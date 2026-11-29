@@ -10,3 +10,7 @@ Status: baseline investigation in progress. No economic implementation has been 
 | B–J Genesis through final verification | NOT STARTED | No implementation or acceptance criteria claimed |
 
 No commit has been created for this incomplete baseline.
+
+## Genesis ownership foundation
+
+`basalt_economy` now provides a Sandbox environment identifier and version-1 in-memory genesis validation with explicit fully allocated currency and asset supply, checked arithmetic, and separate participant allocations. `cmake --build build-genesis --target basalt_economy_tests --parallel 4` and `ctest --test-dir build-genesis -R EconomyGenesis --output-on-failure` passed (2 tests). This is a foundation only: reservations, order matching, bilateral settlement, clock, persistence and application interfaces are not implemented. The world is not yet an authoritative running exchange.
