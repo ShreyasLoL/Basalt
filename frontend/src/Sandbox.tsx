@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { fetchOptional } from "./api";
 import { PageHeader } from "./WorkspaceUI";
+import { SandboxChart, type SandboxBar } from "./SandboxChart";
 
 type Account = { participant_id: number; cash: number; reserved_cash: number; assets: number; reserved_assets: number };
 type Level = { price: number; quantity: number };
 type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number };
 type Trade = { trade_id: number; price: number; quantity: number; buyer_account_id: string; seller_account_id: string };
 type SandboxSnapshot = { world_id: string; environment: string; revision: number; virtual_time_ns: number; currency: string;
-  asset_symbol: string; durable: boolean; autonomous_demo?: boolean; trades_truncated: boolean; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
+  asset_symbol: string; durable: boolean; autonomous_demo?: boolean; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const path = "/api/v1/sandbox/worlds/sandbox-default";
 const numberFormat = new Intl.NumberFormat();
 
@@ -33,7 +34,7 @@ export function Sandbox() {
     const sequence = ++requestSequence.current;
     try {
       const result = await fetchOptional<SandboxSnapshot>(path);
-      if (!safeNumbers(result) || result.environment !== "SANDBOX" || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades)) throw new Error("Sandbox data cannot be displayed safely.");
+      if (!safeNumbers(result) || result.environment !== "SANDBOX" || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
       if (sequence !== requestSequence.current) return;
       setWorld(result); setError("");
     } catch (cause) { if (sequence === requestSequence.current) { setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }
@@ -72,6 +73,7 @@ export function Sandbox() {
       <section className="panel"><h2>Order book</h2><p>Best bid: {world.bids[0]?.price ?? "—"} · Best ask: {world.asks[0]?.price ?? "—"}</p>
         {world.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{world.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id })}>Cancel</button></td></tr>)}</tbody></table></div>}</section>
       <section className="panel"><h2>Committed executions</h2>{world.trades_truncated && <p>Older executions are not shown.</p>}{world.trades.length === 0 ? <p>No executions yet. Crossing participant orders create trades.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox executions"><table><thead><tr><th>Trade</th><th>Buyer</th><th>Seller</th><th>Price</th><th>Quantity</th></tr></thead><tbody>{world.trades.slice(-100).reverse().map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.buyer_account_id}</td><td>{trade.seller_account_id}</td><td>{trade.price}</td><td>{trade.quantity}</td></tr>)}</tbody></table></div>}</section>
+      <SandboxChart bars={world.bars} truncated={world.bars_truncated} currency={world.currency} />
     </>}
   </>;
 }
