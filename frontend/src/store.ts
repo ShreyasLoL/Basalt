@@ -98,15 +98,15 @@ function mergeMarketWatch(
     const currentIsNewerByTime =
       currentRow.eventTimeNs !== null &&
       (snapshotRow.eventTimeNs === null || currentRow.eventTimeNs >= snapshotRow.eventTimeNs);
-    if (streamHasNewerSeq || currentIsNewerByTime) {
+    if (currentIsNewerByTime || (streamHasNewerSeq && snapshotRow.eventTimeNs === null)) {
       return {
         ...snapshotRow,
         priceUnit: currentRow.priceUnit,
-        lastPrice: currentRow.lastPrice ?? snapshotRow.lastPrice,
-        bidPrice: currentRow.bidPrice ?? snapshotRow.bidPrice,
-        askPrice: currentRow.askPrice ?? snapshotRow.askPrice,
-        spread: currentRow.spread ?? snapshotRow.spread,
-        volume: currentRow.volume ?? snapshotRow.volume,
+        lastPrice: currentRow.lastPrice,
+        bidPrice: currentRow.bidPrice,
+        askPrice: currentRow.askPrice,
+        spread: currentRow.spread,
+        volume: currentRow.volume,
         source: currentRow.source ?? snapshotRow.source,
         quality: currentRow.quality,
         eventTimeNs: currentRow.eventTimeNs ?? snapshotRow.eventTimeNs,
@@ -330,7 +330,7 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
       } else if (event.type === "quote" && event.instrumentId !== null) {
         marketWatch = marketWatch.map((row) => {
           if (row.instrumentId !== event.instrumentId) return row;
-          const priceUnit = payload.price_unit === "TICKS" ? "TICKS" : "MICRO_INR";
+          const priceUnit = payload.price_unit === "TICKS" || payload.price_unit === "MICRO_INR" ? payload.price_unit : row.priceUnit;
           return {
             ...row,
             priceUnit,

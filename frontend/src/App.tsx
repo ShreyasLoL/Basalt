@@ -418,7 +418,7 @@ const Overview = memo(function Overview({
   const row = rows.find(item => item.instrumentId === selectedId);
   const mode = useWorkstation(state => state.mode);
   const [showHistory, setShowHistory] = useState(false);
-  const quoteOrigin = mode === "legacy" ? "Internal simulated book" : sourceLabel(row?.source ?? null);
+  const quoteOrigin = row?.instrumentId === "SIM:LEGACY" || mode === "legacy" ? "Internal simulated book" : sourceLabel(row?.source ?? null);
   const portfolio = useWorkstation(state => state.portfolio);
   const strategies = useWorkstation(state => state.strategies);
   const activity = useWorkstation(state => state.activity);
@@ -471,9 +471,9 @@ const Overview = memo(function Overview({
       </div>
       {showHistory && mode === "v1" && row && <ChartPanel instrumentId={row.instrumentId} mode={mode} />}
       <MetricBand label="Market snapshot">
-        <Metric label="Best bid" value={book?.bestBid === null || book?.bestBid === undefined ? "—" : formatPrice(book.bestBid, book.priceUnit)} tone="positive" detail={quoteOrigin} />
-        <Metric label="Best ask" value={book?.bestAsk === null || book?.bestAsk === undefined ? "—" : formatPrice(book.bestAsk, book.priceUnit)} tone="negative" detail={quoteOrigin} />
-        <Metric label="Spread" value={book?.spread === null || book?.spread === undefined ? "—" : formatPrice(book.spread, book.priceUnit)} detail={book?.priceUnit === "TICKS" ? "Price ticks" : "Quoted price difference"} />
+        <Metric label="Best bid" value={row?.bidPrice == null ? "—" : formatPrice(row.bidPrice, row.priceUnit)} tone="positive" detail={quoteOrigin} />
+        <Metric label="Best ask" value={row?.askPrice == null ? "—" : formatPrice(row.askPrice, row.priceUnit)} tone="negative" detail={quoteOrigin} />
+        <Metric label="Spread" value={row?.spread == null ? "—" : formatPrice(row.spread, row.priceUnit)} detail={row?.priceUnit === "TICKS" ? "Price ticks" : "Quoted price difference"} />
         <Metric label="Recent executions" value={book ? formatNumber(trades.length) : "—"} detail={mode === "disconnected" ? "Last recorded history" : "Bounded recent history"} />
       </MetricBand>
       <section className="panel">

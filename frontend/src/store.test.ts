@@ -117,7 +117,7 @@ describe("bounded WebSocket event store", () => {
       marketWatch: [{
         ...marketRow,
         lastPrice: 1_500_000,
-        bidPrice: 1_499_000,
+        bidPrice: null,
         askPrice: 1_501_000,
         volume: 90,
         eventTimeNs: 5_000,
@@ -206,6 +206,7 @@ describe("bounded WebSocket event store", () => {
 
     expect(state.lastEventSeq).toBe(120);
     expect(state.marketWatch[0].lastPrice).toBe(1_500_000);
+    expect(state.marketWatch[0].bidPrice).toBeNull();
     expect(state.marketWatch[0].eventTimeNs).toBe(5_000);
     expect(state.trades.map((trade) => trade.tradeId)).toEqual([50, 99]);
     expect(state.activity.map((record) => record.eventSeq)).toEqual([80, 120]);
