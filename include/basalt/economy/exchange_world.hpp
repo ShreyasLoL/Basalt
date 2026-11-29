@@ -20,6 +20,16 @@ struct OrderReceipt {
     Quantity quantity{};
     AdvancedOrderResult result;
 };
+struct WorkingOrderView {
+    OrderId id{};
+    std::uint64_t participant{};
+    Side side{Side::Buy};
+    Price price{};
+    Quantity initial_quantity{};
+    Quantity remaining_quantity{};
+    std::int64_t reserved_cash{};
+    std::uint64_t reserved_assets{};
+};
 
 // A single-threaded command boundary. Callers must serialize access.
 class ExchangeWorld {
@@ -35,6 +45,7 @@ public:
     [[nodiscard]] std::vector<TradeBar> bars() const;
     [[nodiscard]] bool bars_truncated() const noexcept;
     [[nodiscard]] const OrderReceipt* receipt(OrderId id) const noexcept;
+    [[nodiscard]] std::vector<WorkingOrderView> working_orders() const;
 private:
     struct WorkingOrder { std::uint64_t participant; Side side; Price limit; Quantity remaining; };
     struct State {

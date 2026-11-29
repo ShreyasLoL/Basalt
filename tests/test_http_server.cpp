@@ -466,6 +466,12 @@ TEST_F(HttpServerTest, SandboxOrdersSettleThroughGuardedWorldCommands) {
     EXPECT_EQ(body.at("trades").size(), 1U);
     auto pending = post(R"({"participant_id":2,"id":13,"side":"SELL","type":"LIMIT","price":90,"quantity":2})");
     ASSERT_TRUE(pending); ASSERT_EQ(pending->status, 200);
+    const auto working = cli.Get("/api/v1/sandbox/worlds/test-world");
+    ASSERT_TRUE(working);
+    const auto orders = Json::parse(working->body).at("working_orders");
+    ASSERT_EQ(orders.size(), 1U);
+    EXPECT_EQ(orders[0].at("participant_id"), 2);
+    EXPECT_EQ(orders[0].at("reserved_assets"), 2);
     auto cancel = cli.Post(path + "/13/cancel", R"({"participant_id":2})", "application/json");
     ASSERT_TRUE(cancel); EXPECT_EQ(cancel->status, 200);
     EXPECT_EQ(sandbox->snapshot().accounts.at(2).reserved_assets, 0U);

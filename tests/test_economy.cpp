@@ -128,8 +128,14 @@ TEST(EconomyExchange, MatchesAndSettlesPartialOrdersAndReleasesExcess) {
     EXPECT_EQ(exchange.ownership().accounts().at(1).reserved_cash, 200);
     EXPECT_EQ(exchange.ownership().accounts().at(2).cash, 400);
     EXPECT_EQ(exchange.book().bids.front().total_volume, 2U);
+    ASSERT_EQ(exchange.working_orders().size(), 1U);
+    EXPECT_EQ(exchange.working_orders()[0].participant, 1U);
+    EXPECT_EQ(exchange.working_orders()[0].initial_quantity, 7U);
+    EXPECT_EQ(exchange.working_orders()[0].remaining_quantity, 2U);
+    EXPECT_EQ(exchange.working_orders()[0].reserved_cash, 200);
     EXPECT_FALSE(exchange.cancel(2, 11));
     ASSERT_TRUE(exchange.cancel(1, 11));
+    EXPECT_TRUE(exchange.working_orders().empty());
     EXPECT_EQ(exchange.ownership().accounts().at(1).reserved_cash, 0);
     EXPECT_TRUE(exchange.ownership().verify_invariants());
 }
@@ -271,6 +277,9 @@ TEST(EconomyRuntime, JournalReplaysOwnershipBookTimeAndHistory) {
     EXPECT_EQ(actual.accounts.at(1).cash, expected.accounts.at(1).cash);
     EXPECT_EQ(actual.accounts.at(2).reserved_assets, expected.accounts.at(2).reserved_assets);
     EXPECT_EQ(actual.book.asks.front().total_volume, expected.book.asks.front().total_volume);
+    ASSERT_EQ(actual.working_orders.size(), 1U);
+    EXPECT_EQ(actual.working_orders[0].participant, 2U);
+    EXPECT_EQ(actual.working_orders[0].reserved_assets, 4U);
     ASSERT_EQ(actual.trades.size(), 1U);
     EXPECT_EQ(actual.trades[0].trade, expected.trades[0].trade);
     ASSERT_EQ(actual.bars.size(), 1U);

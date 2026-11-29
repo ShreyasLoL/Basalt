@@ -31,6 +31,7 @@ struct RuntimeSnapshot {
     std::int64_t virtual_time_ns{};
     std::map<std::uint64_t, Account> accounts;
     BookSnapshot book;
+    std::vector<WorkingOrderView> working_orders;
     std::vector<InstrumentTrade> trades;
     std::vector<TradeBar> bars;
     bool bars_truncated{};
@@ -93,7 +94,7 @@ public:
     [[nodiscard]] RuntimeSnapshot snapshot() const override {
         std::lock_guard lock(mutex_);
         return {exchange_.ownership().genesis(), revision_, virtual_time_ns_, exchange_.ownership().accounts(),
-                exchange_.book(), exchange_.recent_trades(), exchange_.bars(), exchange_.bars_truncated()};
+                exchange_.book(), exchange_.working_orders(), exchange_.recent_trades(), exchange_.bars(), exchange_.bars_truncated()};
     }
     [[nodiscard]] bool durable() const noexcept override { return false; }
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override {

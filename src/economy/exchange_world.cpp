@@ -19,6 +19,17 @@ const OrderReceipt* ExchangeWorld::receipt(OrderId id) const noexcept {
     const auto found = state_->receipts.find(id);
     return found == state_->receipts.end() ? nullptr : &found->second;
 }
+std::vector<WorkingOrderView> ExchangeWorld::working_orders() const {
+    std::vector<WorkingOrderView> orders;
+    orders.reserve(state_->working.size());
+    for (const auto& [id, order] : state_->working) {
+        const auto& reservation = state_->world.reservations().at(id);
+        const auto& receipt = state_->receipts.at(id);
+        orders.push_back({id, order.participant, order.side, order.limit, receipt.quantity,
+                          order.remaining, reservation.cash, reservation.assets});
+    }
+    return orders;
+}
 
 bool ExchangeWorld::consistent(const State& state) {
     if (!state.world.verify_invariants() || !state.engine.verify_invariants() ||
