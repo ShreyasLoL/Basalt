@@ -318,6 +318,9 @@ TEST(EconomyDurableWorld, PersistsAcceptedCommandsAndDoesNotPublishFailedWrite) 
     const auto path = dir / "world.bcp";
     auto opened = DurableWorld::open(path, valid_genesis());
     ASSERT_TRUE(opened);
+    auto competing = DurableWorld::open(path, valid_genesis());
+    ASSERT_FALSE(competing);
+    EXPECT_EQ(competing.error().code, "WORLD_LOCKED");
     ASSERT_TRUE(opened.value()->submit(2, 1, basalt::Side::Sell, 50, 5));
     ASSERT_TRUE(opened.value()->step());
     ASSERT_TRUE(opened.value()->submit(1, 2, basalt::Side::Buy, 50, 3));
@@ -337,5 +340,7 @@ TEST(EconomyDurableWorld, PersistsAcceptedCommandsAndDoesNotPublishFailedWrite) 
     EXPECT_EQ(restored.value()->snapshot().accounts.at(2).reserved_assets, 0U);
     restored.value().reset();
     EXPECT_TRUE(std::filesystem::remove(path));
+    auto lock_path = path; lock_path += ".lock";
+    EXPECT_TRUE(std::filesystem::remove(lock_path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }

@@ -5,9 +5,10 @@
 
 namespace basalt::economy {
 // Serializes commands and publishes a staged world only after checkpoint replacement.
-// Requires exclusive ownership of its checkpoint path; no interprocess locking is provided.
+// Holds an exclusive OS lock for its checkpoint path for the lifetime of the instance.
 class DurableWorld {
 public:
+    ~DurableWorld();
     [[nodiscard]] static common::Result<std::unique_ptr<DurableWorld>> open(
         const std::filesystem::path& path, GenesisConfig initial);
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
@@ -16,10 +17,11 @@ public:
     [[nodiscard]] common::Result<void> step();
     [[nodiscard]] RuntimeSnapshot snapshot() const;
 private:
-    DurableWorld(std::filesystem::path path, std::unique_ptr<WorldRuntime> world)
-        : path_(std::move(path)), world_(std::move(world)) {}
+    struct PathLock;
+    DurableWorld(std::filesystem::path path, std::unique_ptr<WorldRuntime> world, std::unique_ptr<PathLock> lock);
     std::filesystem::path path_;
     mutable std::mutex mutex_;
     std::unique_ptr<WorldRuntime> world_;
+    std::unique_ptr<PathLock> path_lock_;
 };
 }
