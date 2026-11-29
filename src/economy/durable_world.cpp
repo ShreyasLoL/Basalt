@@ -63,35 +63,32 @@ common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::file
 }
 common::Result<AdvancedOrderResult> DurableWorld::submit(std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity) {
     std::lock_guard lock(mutex_);
-    auto staged = WorldRuntime::replay(world_->journal());
-    if (!staged) return common::Result<AdvancedOrderResult>::failure(staged.error());
-    auto result = staged.value()->submit(participant, id, side, limit, quantity);
+    auto staged = world_->clone();
+    auto result = staged->submit(participant, id, side, limit, quantity);
     if (!result) return result;
-    auto saved = save_checkpoint(*staged.value(), path_);
+    auto saved = save_checkpoint(*staged, path_);
     if (!saved) return common::Result<AdvancedOrderResult>::failure(saved.error());
-    world_.swap(staged.value());
+    world_.swap(staged);
     return result;
 }
 common::Result<void> DurableWorld::cancel(std::uint64_t participant, OrderId id) {
     std::lock_guard lock(mutex_);
-    auto staged = WorldRuntime::replay(world_->journal());
-    if (!staged) return common::Result<void>::failure(staged.error());
-    auto result = staged.value()->cancel(participant, id);
+    auto staged = world_->clone();
+    auto result = staged->cancel(participant, id);
     if (!result) return result;
-    auto saved = save_checkpoint(*staged.value(), path_);
+    auto saved = save_checkpoint(*staged, path_);
     if (!saved) return saved;
-    world_.swap(staged.value());
+    world_.swap(staged);
     return common::Result<void>::success();
 }
 common::Result<void> DurableWorld::step() {
     std::lock_guard lock(mutex_);
-    auto staged = WorldRuntime::replay(world_->journal());
-    if (!staged) return common::Result<void>::failure(staged.error());
-    auto result = staged.value()->step();
+    auto staged = world_->clone();
+    auto result = staged->step();
     if (!result) return result;
-    auto saved = save_checkpoint(*staged.value(), path_);
+    auto saved = save_checkpoint(*staged, path_);
     if (!saved) return saved;
-    world_.swap(staged.value());
+    world_.swap(staged);
     return common::Result<void>::success();
 }
 RuntimeSnapshot DurableWorld::snapshot() const {

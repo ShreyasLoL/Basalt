@@ -211,6 +211,13 @@ public:
                                    receipt->price, receipt->quantity}, revision->second, true};
         return std::nullopt;
     }
+    // A coherent independent copy for transactional staging; replay remains the
+    // recovery mechanism for serialized checkpoints.
+    [[nodiscard]] std::unique_ptr<WorldRuntime> clone() const {
+        std::lock_guard lock(mutex_);
+        return std::unique_ptr<WorldRuntime>(new WorldRuntime(exchange_, virtual_time_ns_, revision_,
+                                                               journal_, participant_order_revisions_));
+    }
     [[nodiscard]] WorldJournal journal() const {
         std::lock_guard lock(mutex_);
         return {exchange_.ownership().genesis(), journal_};
@@ -241,6 +248,12 @@ public:
         return Result::success(std::move(runtime));
     }
 private:
+    WorldRuntime(const ExchangeWorld& exchange, std::int64_t time, std::uint64_t revision,
+                 const std::vector<WorldCommand>& journal, const std::map<OrderId, std::uint64_t>& participant_revisions)
+        : exchange_(exchange), revision_(revision), virtual_time_ns_(time), journal_(journal),
+          participant_order_revisions_(participant_revisions) {
+        journal_.reserve(max_commands);
+    }
     static constexpr std::size_t max_commands = 20000;
     mutable std::mutex mutex_;
     ExchangeWorld exchange_;

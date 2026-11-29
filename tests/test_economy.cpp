@@ -646,6 +646,32 @@ TEST(EconomyParticipants, LiquidityTakerCrossesBoundedQuoteAndReplays) {
     EXPECT_FALSE(World::create(config));
 }
 
+TEST(EconomyRuntime, CloneStagesAnIndependentWorldWithEquivalentFuture) {
+    auto config = valid_genesis();
+    config.autonomous_demo = true;
+    config.participant_model_version = 7;
+    config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::Noise},
+                           {2, 1, 0, 50, 10, ParticipantStrategy::MarketMaker}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    for (int i = 0; i < 10; ++i) ASSERT_TRUE(runtime.step());
+    const auto original = runtime.snapshot();
+    auto cloned = runtime.clone();
+    auto replayed = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replayed);
+    ASSERT_TRUE(cloned->step());
+    ASSERT_TRUE(replayed.value()->step());
+    EXPECT_EQ(runtime.snapshot().revision, original.revision);
+    EXPECT_EQ(runtime.snapshot().accounts.at(1).cash, original.accounts.at(1).cash);
+    const auto a = cloned->snapshot(), b = replayed.value()->snapshot();
+    EXPECT_EQ(a.revision, b.revision);
+    EXPECT_EQ(a.accounts.at(1).cash, b.accounts.at(1).cash);
+    EXPECT_EQ(a.accounts.at(2).reserved_assets, b.accounts.at(2).reserved_assets);
+    ASSERT_EQ(a.trades.size(), b.trades.size());
+    for (std::size_t i = 0; i < a.trades.size(); ++i) EXPECT_EQ(a.trades[i].trade, b.trades[i].trade);
+}
+
 TEST(EconomyRuntime, ParticipantScheduleDoesNotReplaceManualOrders) {
     auto config = valid_genesis();
     config.allocations = {{1, 500, 5}, {2, 500, 5}};
