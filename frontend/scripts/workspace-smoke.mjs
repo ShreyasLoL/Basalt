@@ -72,19 +72,22 @@ try {
     assert.ok((light[0]+0.05)/(light[1]+0.05) >= 4.5, fg + " on " + bg + " lacks text contrast");
   }
   console.log("Secondary text, warning text and primary button contrast passed");
+  const routeDurations = [];
   for (const width of [1920, 1440, 1280, 1024, 768, 390, 320]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
     const names = await evaluate('Array.from(document.querySelector(".workspace-picker select").options, o => o.value)');
     assert.ok(names.includes("Benchmarks") && names.includes("Executions"));
     for (const name of names) {
       const value = JSON.stringify(name);
+      const navigationStart = performance.now();
       await evaluate(width > 820
         ? 'Array.from(document.querySelectorAll(".nav-item")).find(b => b.textContent.trim() === ' + value + ').click()'
         : '(() => { const s = document.querySelector(".workspace-picker select"); s.value = ' + value + '; s.dispatchEvent(new Event("change", {bubbles:true})); })()');
       await until('document.querySelector("h1")?.textContent === ' + value);
-      const actual = await evaluate("document.documentElement.scrollWidth");
-      if (actual > width) console.log(await evaluate('Array.from(document.querySelectorAll("body *")).filter(e => e.getBoundingClientRect().right > innerWidth && !e.closest(".table-scroll")).slice(0,10).map(e => e.className || e.tagName)'));
-      assert.ok(actual <= width, name + " overflows at " + width + "px (" + actual + ")");
+      routeDurations.push(performance.now() - navigationStart);
+      const [actual, usable] = await evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]");
+      if (actual > usable) console.log(await evaluate('Array.from(document.querySelectorAll("body *")).filter(e => e.getBoundingClientRect().right > document.documentElement.clientWidth && !e.closest(".table-scroll")).slice(0,10).map(e => e.className || e.tagName)'));
+      assert.ok(actual <= usable, name + " overflows at " + width + "px (" + actual + ")");
       if (screenshotDirectory && (width === 1440 || (width === 390 && ["Overview", "Market Replay", "Portfolio & Risk"].includes(name)))) {
         const { data } = await send("Page.captureScreenshot", { format: "png" });
         await writeFile(join(screenshotDirectory, width + "-" + name.replaceAll(/[^a-z]/gi, "") + ".png"), Buffer.from(data, "base64"));
@@ -92,6 +95,8 @@ try {
     }
     console.log(width + "px: " + names.length + " workspaces");
   }
+  routeDurations.sort((a, b) => a - b);
+  console.log("Route dispatch to observed heading, including debugger round trips (ms):", {median: Math.round(routeDurations[Math.floor(routeDurations.length / 2)]), p95: Math.round(routeDurations[Math.floor(routeDurations.length * .95)])});
   console.log("Gateway responses before fixture checks:", Object.fromEntries(httpFailures));
   console.log("Console warnings/errors:", [...consoleErrors]);
   assert.equal(consoleErrors.size, 0);
@@ -120,7 +125,7 @@ try {
     const onRequest = async ({ data }) => {
       const { method, params } = JSON.parse(data);
       if (method !== "Fetch.requestPaused") return;
-      const bars = [0,1,2].map(i => ({ open_time_ns: (1700000000 + 60 * i) * 1e9,
+      const bars = Array.from({ length: 40 }, (_, i) => ({ open_time_ns: (1700000000 + 60 * i) * 1e9,
         open_micro: 10010+i, low_micro: 10001+i, high_micro: 10015+i, close_micro: 10013+i }));
       await send("Fetch.fulfillRequest", { requestId: params.requestId, responseCode: 200,
         responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ bars })).toString("base64") });
@@ -128,10 +133,19 @@ try {
     socket.addEventListener("message", onRequest);
     try {
       await choose("Charts");
-      await until('document.querySelector(".chart-panel")?.textContent.includes("3 bars") && document.querySelector(".chart-canvas canvas")');
+      await until('document.querySelector(".chart-panel")?.textContent.includes("40 bars") && document.querySelector(".chart-canvas canvas")');
+      await until('document.querySelectorAll(".chart-actions button").length === 2');
+      await evaluate('Array.from(document.querySelectorAll(".chart-actions button")).find(b => b.textContent === "Last 30 bars").click()');
+      await evaluate('Array.from(document.querySelectorAll(".chart-actions button")).find(b => b.textContent === "Fit history").click()');
+      assert.ok(await evaluate('document.querySelector(".chart-wrap").clientHeight >= 320'));
+      assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "Populated chart overflows the usable viewport");
+      if (screenshotDirectory) {
+        const { data } = await send("Page.captureScreenshot", { format: "png" });
+        await writeFile(join(screenshotDirectory, "320-chart-fixture.png"), Buffer.from(data, "base64"));
+      }
       await evaluate('document.querySelector(".chart-panel summary").click()');
-      await until('document.querySelectorAll(".candle-history tbody tr").length === 3');
-      console.log("Fixture chart rendered three bars on canvas and in the accessible data table");
+      await until('document.querySelectorAll(".candle-history tbody tr").length === 40');
+      console.log("Fixture chart rendered 40 bars, accepted both range controls and exposed all rows");
     } finally {
       await send("Fetch.disable");
       socket.removeEventListener("message", onRequest);
@@ -153,7 +167,7 @@ try {
     try {
       await choose("Overview");
       await until('document.querySelector(".quote-hero h2")?.textContent === ' + JSON.stringify(longSymbol));
-      assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "Long quote identifier overflows viewport");
+      assert.equal(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true, "Long quote identifier overflows viewport");
       assert.equal(await evaluate('Array.from(document.querySelectorAll(".quote-summary strong")).every(e => e.scrollWidth <= e.clientWidth)'), true, "Quote values clipped");
     } finally {
       await send("Fetch.disable");
@@ -178,10 +192,13 @@ try {
     await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/*" }] });
     try {
       await until('document.querySelector(".degraded-banner")');
+      await choose("Paper Trading");
+      await until('Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Seed demo book" && !b.disabled)');
       await choose("Market Replay");
       assert.equal(await evaluate('Array.from(document.querySelectorAll(".transport-controls button")).every(b => b.disabled)'), true);
       offline = true;
       await until('document.querySelector(".connection-banner[role=alert]")');
+      await until('document.querySelector(".connection-banner")?.textContent.includes("last successful snapshot")');
       await choose("Paper Trading");
       assert.equal(await evaluate('document.querySelector(".order-ticket button[type=submit]").disabled'), true);
     } finally {
@@ -190,6 +207,8 @@ try {
     }
     await evaluate('document.querySelector(".icon-button").click()');
     await until('document.querySelector(".app-footer")?.textContent.includes("V1")');
+    await until('Array.from(document.querySelectorAll("h2")).some(h => h.textContent === "Paper account")');
+    assert.equal(await evaluate('Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Seed demo book")'), false);
     console.log("Legacy replay gating, disconnected ticket and live v1 recovery passed");
   }
   await send("Page.navigate", { url: gateway });
