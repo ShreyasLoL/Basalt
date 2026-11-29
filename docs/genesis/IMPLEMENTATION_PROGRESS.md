@@ -80,3 +80,6 @@ F04 IN PROGRESS: participant model 5 adds a one-unit market maker that submits r
 
 
 F05/F06 IN PROGRESS: participant model 6 adds momentum and mean-reversion rules using only earlier committed executions, public quotes and the participant's own resources. Momentum reacts to the direction of the latest two executions; mean reversion responds to the latest execution versus its configured reference and only crosses an appropriately priced quote. Both submit bounded real orders. Economy tests passed 35/35, and the participant/checkpoint subset passed 7/7 after adding mean-reversion checkpoint recovery. These are deliberately simple rules without configurable lookback windows or calibrated risk models; the default world remains model 3.
+
+
+F08 IN PROGRESS: model 7 adds a liquidity taker whose deterministic demand selects a side and crosses at most one unit of visible liquidity within a configured reference-based price guard. It uses the same ownership, reservation and settlement path as manual orders. The economy suite passed 36/36, including actual execution, price rejection, conservation, replay and checkpoint configuration recovery. All six requested strategy families now have initial implementations; their calibration, richer risk controls and mixed-population stress verification are still incomplete.

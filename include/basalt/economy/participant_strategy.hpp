@@ -81,6 +81,25 @@ struct ParticipantDecision {
     return std::nullopt;
 }
 
+// Execute at most one unit against a visible quote within a reference-based
+// price guard. Side selection is an independent deterministic demand stream.
+[[nodiscard]] inline std::optional<ParticipantDecision> decide_liquidity_taker(
+    const ParticipantConfig& config, const ParticipantObservation& observation) noexcept {
+    std::uint64_t z = observation.seed ^ observation.participant_id ^
+        (observation.step * 0x9e3779b97f4a7c15ULL) ^ 0x6a09e667f3bcc909ULL;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    z ^= z >> 31;
+    const Price low = observation.tick_size * static_cast<Price>(config.reference_ticks - 2);
+    const Price high = observation.tick_size * (static_cast<Price>(config.reference_ticks) + 2);
+    if ((z & 1) && observation.best_ask && *observation.best_ask <= high &&
+        observation.available_cash >= *observation.best_ask && observation.total_assets < config.inventory_limit)
+        return ParticipantDecision{Side::Buy, *observation.best_ask, 1};
+    if (!(z & 1) && observation.best_bid && *observation.best_bid >= low && observation.available_assets > 0)
+        return ParticipantDecision{Side::Sell, *observation.best_bid, 1};
+    return std::nullopt;
+}
+
 // Quote one unit per side, skewing prices away from further inventory growth
 // as holdings rise. Both quotes reserve real ownership through the exchange.
 [[nodiscard]] inline std::array<std::optional<ParticipantDecision>, 2> decide_market_maker(

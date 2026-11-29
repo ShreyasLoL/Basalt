@@ -32,7 +32,7 @@ struct Reservation {
     std::uint64_t assets{};
 };
 
-enum class ParticipantStrategy : std::uint8_t { Noise = 0, Value = 1, MarketMaker = 2, Momentum = 3, MeanReversion = 4 };
+enum class ParticipantStrategy : std::uint8_t { Noise = 0, Value = 1, MarketMaker = 2, Momentum = 3, MeanReversion = 4, LiquidityTaker = 5 };
 
 struct ParticipantConfig {
     std::uint64_t participant_id{};

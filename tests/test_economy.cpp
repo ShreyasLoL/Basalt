@@ -368,7 +368,7 @@ TEST(EconomyRuntime, VersionedParticipantsProduceRepeatableVariedOrderFlow) {
     ASSERT_TRUE(restored);
     EXPECT_EQ(restored.value()->snapshot().genesis.participant_model_version, 2U);
     EXPECT_EQ(restored.value()->snapshot().trades.size(), a.trades.size());
-    config.participant_model_version = 7;
+    config.participant_model_version = 8;
     EXPECT_FALSE(World::create(config));
 }
 
@@ -576,6 +576,33 @@ TEST(EconomyParticipants, MomentumTradesOnEarlierExecutionsAndReplays) {
     ASSERT_TRUE(replayed);
     EXPECT_EQ(replayed.value()->snapshot().trades.back().trade, state.trades.back().trade);
     config.participant_model_version = 5;
+    EXPECT_FALSE(World::create(config));
+}
+
+TEST(EconomyParticipants, LiquidityTakerCrossesBoundedQuoteAndReplays) {
+    auto config = valid_genesis();
+    config.allocations = {{1, 500, 5}, {2, 500, 5}};
+    config.autonomous_demo = true;
+    config.participant_model_version = 7;
+    config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::LiquidityTaker}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Buy, 49, 1));
+    ASSERT_TRUE(runtime.submit(2, 2, basalt::Side::Sell, 51, 1));
+    ASSERT_TRUE(runtime.step());
+    const auto state = runtime.snapshot();
+    ASSERT_EQ(state.trades.size(), 1U);
+    EXPECT_TRUE(state.trades[0].trade.price == 49 || state.trades[0].trade.price == 51);
+    EXPECT_EQ(state.trades[0].trade.quantity, 1U);
+    EXPECT_EQ(state.accounts.at(1).cash + state.accounts.at(2).cash, 1000);
+    EXPECT_EQ(state.accounts.at(1).asset_quantity + state.accounts.at(2).asset_quantity, 10U);
+    auto replayed = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(replayed.value()->snapshot().trades[0].trade, state.trades[0].trade);
+    ParticipantObservation blocked{1, 42, 1, 500, 5, 5, 1, {}, 47, 53};
+    EXPECT_FALSE(decide_liquidity_taker(config.participants[0], blocked));
+    config.participant_model_version = 6;
     EXPECT_FALSE(World::create(config));
 }
 
@@ -810,6 +837,16 @@ TEST(EconomyCheckpoint, RestoresConfiguredParticipantCycle) {
     EXPECT_EQ(mean_restored.value()->snapshot().genesis.participants[0].strategy, ParticipantStrategy::MeanReversion);
     ASSERT_EQ(mean_restored.value()->snapshot().trades.size(), 2U);
     EXPECT_EQ(mean_restored.value()->snapshot().trades.back().trade, mean_runtime.snapshot().trades.back().trade);
+    config.participant_model_version = 7;
+    config.participants[0].strategy = ParticipantStrategy::LiquidityTaker;
+    auto taker_world = World::create(config);
+    ASSERT_TRUE(taker_world);
+    WorldRuntime taker(std::move(taker_world.value()));
+    ASSERT_TRUE(taker.step());
+    ASSERT_TRUE(save_checkpoint(taker, path));
+    auto taker_restored = load_checkpoint(path);
+    ASSERT_TRUE(taker_restored);
+    EXPECT_EQ(taker_restored.value()->snapshot().genesis.participants[0].strategy, ParticipantStrategy::LiquidityTaker);
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }

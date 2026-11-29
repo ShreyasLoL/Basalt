@@ -119,6 +119,8 @@ public:
                     decisions[0] = decide_momentum(participant, observation);
                 else if (participant.strategy == ParticipantStrategy::MeanReversion)
                     decisions[0] = decide_mean_reversion(participant, observation);
+                else if (participant.strategy == ParticipantStrategy::LiquidityTaker)
+                    decisions[0] = decide_liquidity_taker(participant, observation);
                 else
                     decisions[0] = decide_noise(participant, observation);
                 for (const auto& decision : decisions) {
