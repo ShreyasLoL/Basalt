@@ -4,6 +4,7 @@
 #include "basalt/common/config.hpp"
 #include "basalt/platform/platform_runner.hpp"
 #include "basalt/server/simulation_facade.hpp"
+#include "basalt/economy/runtime.hpp"
 
 #include <httplib.h>
 
@@ -22,7 +23,8 @@ public:
     explicit HttpServer(int port = 8080);
     // The optional platform read model is non-owning and must outlive the server.
     explicit HttpServer(const common::AppConfig& config,
-                        platform::PlatformRunner* platform_runner = nullptr);
+                        platform::PlatformRunner* platform_runner = nullptr,
+                        economy::WorldRuntime* sandbox = nullptr);
     HttpServer(const HttpServer&) = delete;
     HttpServer& operator=(const HttpServer&) = delete;
 
@@ -44,6 +46,7 @@ private:
     httplib::Server server_{};
     SimulationFacade simulation_{};
     platform::PlatformRunner* platform_runner_{};
+    economy::WorldRuntime* sandbox_{};
     bench::BenchmarkRunner benchmark_runner_{};
     mutable std::mutex simulation_rng_mutex_{};
     std::mt19937_64 simulation_rng_{42};

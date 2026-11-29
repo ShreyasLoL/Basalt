@@ -503,6 +503,7 @@ endif()
 
 add_library(basalt_economy STATIC src/economy/world.cpp src/economy/exchange_world.cpp)
 target_link_libraries(basalt_economy PUBLIC basalt_common basalt_core)
+target_link_libraries(basalt_http PUBLIC basalt_economy)
 target_compile_features(basalt_economy PUBLIC cxx_std_20)
 basalt_enable_sanitizers(basalt_economy)
 add_executable(basalt_economy_tests tests/test_economy.cpp)

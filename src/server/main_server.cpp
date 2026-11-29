@@ -74,7 +74,15 @@ int main(int argc, char** argv) {
                   << session.error().code << ": " << session.error().message << '\n';
         return 1;
     }
-    basalt::server::HttpServer server(config, &platform);
+    basalt::economy::GenesisConfig genesis{1, "sandbox-default", 42, 1, "BSC", 2,
+        1000000, 9001, "BASALT", 1, 1000, {{1, 1000000, 0}, {2, 0, 1000}}};
+    auto created = basalt::economy::World::create(std::move(genesis));
+    if (!created) {
+        std::cerr << "Failed to initialize Sandbox genesis\n";
+        return 1;
+    }
+    basalt::economy::WorldRuntime sandbox(std::move(created.value()));
+    basalt::server::HttpServer server(config, &platform, &sandbox);
     std::cout << "BASALT serving http://" << config.bind_address << ':' << port << "\n";
     std::cout << "Synthetic paper session: " << session.value().ticks_processed
               << " ticks, " << session.value().orders << " orders, "

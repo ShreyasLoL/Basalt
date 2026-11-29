@@ -233,9 +233,10 @@ HttpServer::HttpServer(const int port) : port_(port) {
     register_routes();
 }
 
-HttpServer::HttpServer(const common::AppConfig& config, platform::PlatformRunner* platform_runner)
+HttpServer::HttpServer(const common::AppConfig& config, platform::PlatformRunner* platform_runner,
+                       economy::WorldRuntime* sandbox)
     : port_(static_cast<int>(config.port)), bind_address_(config.bind_address),
-      cors_allowed_origins_(config.cors_allowed_origins), platform_runner_(platform_runner) {
+      cors_allowed_origins_(config.cors_allowed_origins), platform_runner_(platform_runner), sandbox_(sandbox) {
     const auto validated = common::ConfigLoader::validate(config);
     if (!validated) throw std::invalid_argument(validated.error().message);
     register_routes();
@@ -300,6 +301,35 @@ void HttpServer::register_routes() {
     server_.set_write_timeout(5, 0);
     server_.set_keep_alive_timeout(2);
     server_.set_keep_alive_max_count(5);
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+))", [this](const httplib::Request& request, httplib::Response& response) {
+        if (sandbox_ == nullptr) {
+            send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected");
+            return;
+        }
+        const auto snapshot = sandbox_->snapshot();
+        if (request.matches[1].str() != snapshot.genesis.world_id) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found");
+            return;
+        }
+        json accounts = json::array();
+        for (const auto& [id, account] : snapshot.accounts) {
+            accounts.push_back({{"participant_id", id}, {"cash", account.cash},
+                {"reserved_cash", account.reserved_cash}, {"assets", account.asset_quantity},
+                {"reserved_assets", account.reserved_assets}});
+        }
+        json bids = json::array(), asks = json::array(), trades = json::array();
+        for (const auto& level : snapshot.book.bids) bids.push_back({{"price", level.price}, {"quantity", level.total_volume}});
+        for (const auto& level : snapshot.book.asks) asks.push_back({{"price", level.price}, {"quantity", level.total_volume}});
+        for (const auto& execution : snapshot.trades) trades.push_back({{"trade_id", execution.trade.trade_id},
+            {"price", execution.trade.price}, {"quantity", execution.trade.quantity}});
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
+            {"world_id", snapshot.genesis.world_id}, {"revision", snapshot.revision},
+            {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
+            {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
+            {"asset_symbol", snapshot.genesis.asset_symbol}, {"issued_assets", snapshot.genesis.issued_assets},
+            {"accounts", std::move(accounts)}, {"bids", std::move(bids)}, {"asks", std::move(asks)},
+            {"trades", std::move(trades)}, {"durable", false}});
+    });
     server_.new_task_queue = [] { return new httplib::ThreadPool(8, 8, 32); };
 #ifdef BASALT_FRONTEND_DIST_DIR
     static_cast<void>(server_.set_mount_point("/assets", BASALT_FRONTEND_DIST_DIR "/assets"));
