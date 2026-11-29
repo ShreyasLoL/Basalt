@@ -37,6 +37,13 @@ const NAV = [
 ] as const;
 
 type WorkspaceName = (typeof NAV)[number]["items"][number];
+type EnvironmentName = "Economy Sandbox" | "Real Markets" | "Research Laboratory";
+
+function environmentForWorkspace(workspace: WorkspaceName): EnvironmentName {
+  if (workspace === "Economy Sandbox") return "Economy Sandbox";
+  if (NAV[3].items.some(item => item === workspace) || NAV[4].items.some(item => item === workspace)) return "Research Laboratory";
+  return "Real Markets";
+}
 
 function workspaceSlug(name: WorkspaceName) {
   return name.toLowerCase().replaceAll(" & ", "-").replaceAll(" ", "-");
@@ -1221,6 +1228,7 @@ export default function App() {
     setRuns(current => [run, ...current.filter(item => item.id !== run.id)].slice(0, 50));
   }, []);
   const [workspace, showWorkspace] = useState<WorkspaceName>(workspaceFromUrl);
+  const environment = environmentForWorkspace(workspace);
   const setWorkspace = useCallback((next: WorkspaceName) => {
     if (workspaceFromUrl() !== next) {
       const url = new URL(window.location.href);
@@ -1248,13 +1256,14 @@ export default function App() {
   }, [workspace]);
 
   useEffect(() => {
+    if (environment === "Economy Sandbox") return;
     void refresh();
     const interval = window.setInterval(() => void refresh(), 1_000);
     return () => window.clearInterval(interval);
-  }, [refresh]);
+  }, [refresh, environment]);
 
   useEffect(() => {
-    if (mode !== "v1" || health?.websocketAvailable === false) {
+    if (environment === "Economy Sandbox" || mode !== "v1" || health?.websocketAvailable === false) {
       setStreamConnected(false);
       return;
     }
@@ -1267,7 +1276,7 @@ export default function App() {
         void refresh({ reconcile: true });
       },
     );
-  }, [mode, health?.websocketAvailable, applyFrames, setStreamConnected, refresh]);
+  }, [mode, health?.websocketAvailable, applyFrames, setStreamConnected, refresh, environment]);
 
   useEffect(() => {
     if (!toast) return;
@@ -1338,15 +1347,23 @@ export default function App() {
           <div className="brand-mark">B</div>
           <div><strong>BASALT</strong><span>RESEARCH WORKSTATION</span></div>
         </div>
+        <label className="environment-picker">Operating environment
+          <select value={environment} onChange={event => {
+            const value = event.target.value as EnvironmentName;
+            setWorkspace(value === "Economy Sandbox" ? "Economy Sandbox" : value === "Real Markets" ? "Overview" : "Strategy Lab");
+          }}>
+            <option>Economy Sandbox</option><option>Real Markets</option><option>Research Laboratory</option>
+          </select>
+        </label>
         <label className="workspace-picker">Workspace
           <select value={workspace} onChange={event => setWorkspace(event.target.value as WorkspaceName)}>
-            {NAV.map(group => <optgroup label={group.group} key={group.group}>
+            {NAV.filter(group => group.group === "SYSTEM" || group.items.some(item => environmentForWorkspace(item) === environment)).map(group => <optgroup label={group.group} key={group.group}>
               {group.items.map(item => <option key={item}>{item}</option>)}
             </optgroup>)}
           </select>
         </label>
         <nav aria-label="Workspaces">
-          {NAV.map((group) => (
+          {NAV.filter(group => group.group === "SYSTEM" || group.items.some(item => environmentForWorkspace(item) === environment)).map((group) => (
             <div className="nav-group" key={group.group}>
               <div className="nav-heading">{group.group}</div>
               {group.items.map((item) => (
@@ -1364,19 +1381,24 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-footer">
-          <div className="status-line"><StatusDot state={sidebarStatusDot} /><span>{sidebarStatusText}</span></div>
-          <small>{health?.version ? "Gateway " + health.version : "Local gateway"} · {mode.toUpperCase()}</small>
+          {environment === "Economy Sandbox" ? <small>Sandbox status is shown in the workspace.</small> : <>
+            <div className="status-line"><StatusDot state={sidebarStatusDot} /><span>{sidebarStatusText}</span></div>
+            <small>{health?.version ? "Gateway " + health.version : "Local gateway"} · {mode.toUpperCase()}</small>
+          </>}
         </div>
       </aside>
 
       <main className="main-shell">
         <header className="topbar">
-          <div className="breadcrumb"><span className="session-indicator" aria-hidden="true" /><strong>Local session</strong><i>/</i><span>{workspace === "Economy Sandbox" ? "Economy Sandbox" : "Paper simulation"}</span></div>
+          <div className="breadcrumb"><span className="session-indicator" aria-hidden="true" /><strong>Local session</strong><i>/</i><span>{environment}</span></div>
           <div className="topbar-actions">
             {workspace !== "Economy Sandbox" && <div className="feed-indicator"><StatusDot state={quality} /><span>{sourceLabel(primarySource)}</span><QualityBadge quality={quality} /></div>}
-            <button className="icon-button" onClick={() => void refresh({ forceV1Probe: true })} aria-label="Refresh market and system state" title="Refresh">↻</button>
+            {environment !== "Economy Sandbox" && <button className="icon-button" onClick={() => void refresh({ forceV1Probe: true })} aria-label="Refresh market and system state" title="Refresh">↻</button>}
           </div>
         </header>
+
+        {environment === "Real Markets" && <p className="environment-note">Legacy and paper-market interfaces; external provider availability is shown in Data Sources.</p>}
+        {environment === "Research Laboratory" && <p className="environment-note">Research interfaces are separate from the active Sandbox. Some gateway capabilities may be unavailable.</p>}
 
         {workspace === "Economy Sandbox" ? null : error ? (
           <div className="connection-banner" role="alert">
@@ -1394,7 +1416,7 @@ export default function App() {
         <div className="workspace-content" id="main-content" ref={content} role="region" aria-label={workspace} tabIndex={-1}>{renderWorkspace()}</div>
         <footer className="app-footer">
           <span>BASALT · LOCAL-FIRST MARKET RESEARCH</span>
-          <span>{lastUpdated ? "Updated " + new Date(lastUpdated).toLocaleTimeString() : "Awaiting data"} · {mode.toUpperCase()}</span>
+          <span>{environment === "Economy Sandbox" ? "Sandbox · manual refresh" : (lastUpdated ? "Updated " + new Date(lastUpdated).toLocaleTimeString() : "Awaiting data") + " · " + mode.toUpperCase()}</span>
         </footer>
       </main>
     </div>

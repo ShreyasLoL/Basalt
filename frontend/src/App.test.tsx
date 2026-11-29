@@ -69,6 +69,32 @@ describe("BASALT workstation", () => {
     vi.unstubAllGlobals();
   });
 
+  it("switches environments without rendering paper data as Sandbox state", async () => {
+    window.history.replaceState(null, "", "/");
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/v1/sandbox/worlds/sandbox-default") return jsonResponse({
+        environment: "SANDBOX", world_id: "sandbox-default", revision: 1, virtual_time_ns: 1,
+        currency: "BSC", asset_symbol: "ORE", durable: false, bars_truncated: false, trades_truncated: false,
+        accounts: [], bids: [], asks: [], working_orders: [], trades: [], bars: [],
+      });
+      if (url.includes("/api/v1/health")) return jsonResponse({ error: "not_found" }, 404);
+      if (url.includes("/api/state")) return jsonResponse(legacyFixture);
+      return jsonResponse({ error: "not_found" }, 404);
+    });
+    vi.stubGlobal("fetch", fetcher);
+    render(<App />);
+    expect(await screen.findByText(/sandbox-default · ORE/)).toBeInTheDocument();
+    expect(screen.queryByText("BASALT-SIM")).not.toBeInTheDocument();
+    expect(fetcher.mock.calls.every(([url]) => !String(url).includes("/api/state"))).toBe(true);
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Real Markets" } });
+    expect(await screen.findByText("BASALT-SIM")).toBeInTheDocument();
+    expect(screen.queryByText(/sandbox-default · ORE/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Research Laboratory" } });
+    expect(screen.getByRole("heading", { name: "Strategy Lab" })).toBeInTheDocument();
+    expect(screen.queryByText(/sandbox-default · ORE/)).not.toBeInTheDocument();
+  });
+
   it("shows a real legacy simulation snapshot with its degraded provenance", async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText("BASALT-SIM")).toBeInTheDocument());
@@ -194,6 +220,7 @@ describe("BASALT workstation", () => {
         total_time_ms: 0.037, p50_latency_ns: 21, throughput_ops_per_sec: 731, p95_latency_ns: 43, p99_latency_ns: 49 }] })) : api(url, init));
     vi.stubGlobal("fetch", fetch);
     render(<App />);
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Research Laboratory" } });
     fireEvent.click(screen.getByRole("button", { name: "Benchmarks" }));
     await waitFor(() => expect(useWorkstation.getState().connected).toBe(true));
     fireEvent.change(screen.getByLabelText("Order count"), { target: { value: "37" } });
@@ -214,6 +241,7 @@ describe("BASALT workstation", () => {
       : String(url).endsWith("/commands") ? Promise.resolve(jsonResponse({ accepted: true })) : api(url, init));
     vi.stubGlobal("fetch", fetch);
     render(<App />);
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Research Laboratory" } });
     fireEvent.click(screen.getByRole("button", { name: "Strategy Lab" }));
     const resume = await screen.findByRole("button", { name: "Resume" });
     expect(screen.getByRole("button", { name: "Pause" })).toBeDisabled();
@@ -229,6 +257,7 @@ describe("BASALT workstation", () => {
     vi.stubGlobal("fetch", (url: RequestInfo | URL) => String(url).endsWith("/datasets") && ++reads === 1
       ? Promise.resolve(jsonResponse({ message: "Offline" }, 503)) : api(url));
     render(<App />);
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Research Laboratory" } });
     fireEvent.click(screen.getByRole("button", { name: "Backtesting" }));
     const retry = await screen.findByRole("button", { name: "Retry research inputs" });
     expect(screen.queryByText("No licensed dataset is indexed")).not.toBeInTheDocument();
@@ -243,6 +272,7 @@ describe("BASALT workstation", () => {
       ? Promise.resolve(jsonResponse({ run_id: "run-" + ++run }, 202)) : api(url, init));
     vi.stubGlobal("fetch", fetchSpy);
     render(<App />);
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Research Laboratory" } });
     fireEvent.click(screen.getByRole("button", { name: "Backtesting" }));
     const dataset = await screen.findByLabelText("Dataset");
     await screen.findByRole("option", { name: /Licensed sample/ });
@@ -270,6 +300,7 @@ describe("BASALT workstation", () => {
     const fetchSpy = v1ApiFetch();
     vi.stubGlobal("fetch", fetchSpy);
     render(<App />);
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Research Laboratory" } });
     fireEvent.click(screen.getByRole("button", { name: "Market Replay" }));
     const session = await screen.findByLabelText("Session ID");
     fireEvent.change(session, { target: { value: "session/a" } });
@@ -300,6 +331,7 @@ describe("BASALT workstation", () => {
   it("keeps replay transport disabled in legacy mode", async () => {
     render(<App />);
     await waitFor(() => expect(useWorkstation.getState().mode).toBe("legacy"));
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Research Laboratory" } });
     fireEvent.click(screen.getByRole("button", { name: "Market Replay" }));
     expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
     expect(screen.getByText("Replay commands are unavailable until the REST v1 service is connected.")).toBeInTheDocument();
@@ -320,6 +352,7 @@ describe("BASALT workstation", () => {
         { name: "Sharpe", units: "ratio", value: null, status: "INSUFFICIENT_RETURN_SAMPLES" },
         { name: "Total Return", units: "fraction", value: 0.0321, status: "OK" }] })) : api(url));
     render(<App />);
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Research Laboratory" } });
     fireEvent.click(screen.getByRole("button", { name: "Analytics" }));
     fireEvent.change(screen.getByLabelText("Run ID"), { target: { value: "run/42" } });
     const load = screen.getByRole("button", { name: "Load results" });
@@ -331,6 +364,7 @@ describe("BASALT workstation", () => {
 
   it("keeps analytics empty until a completed run exists", () => {
     render(<App />);
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Research Laboratory" } });
     fireEvent.click(screen.getByRole("button", { name: "Analytics" }));
     expect(screen.getByLabelText("Run ID")).toHaveValue("");
     expect(screen.queryByRole("region", { name: "Run metrics" })).toBeNull();
