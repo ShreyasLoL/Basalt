@@ -1,7 +1,9 @@
 #include "basalt/economy/world.hpp"
 #include "basalt/economy/exchange_world.hpp"
+#include "basalt/economy/runtime.hpp"
 #include <gtest/gtest.h>
 #include <limits>
+#include <thread>
 
 using namespace basalt::economy;
 
@@ -170,4 +172,26 @@ TEST(EconomyExchange, SweepsMultipleCounterpartiesAndConservesSupply) {
     EXPECT_FALSE(exchange.submit(1, 3, basalt::Side::Buy, 70, 1));
     EXPECT_EQ(exchange.recent_trades().size(), 2U);
     EXPECT_TRUE(exchange.ownership().verify_invariants());
+}
+
+TEST(EconomyRuntime, ConcurrentAdmissionsSerializeAndSnapshotsAreValues) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    const auto before = runtime.snapshot();
+    bool accepted1 = false, accepted2 = false;
+    std::thread first([&] { accepted1 = static_cast<bool>(runtime.submit(1, 1, basalt::Side::Buy, 100, 7)); });
+    std::thread second([&] { accepted2 = static_cast<bool>(runtime.submit(1, 2, basalt::Side::Buy, 100, 7)); });
+    first.join();
+    second.join();
+    EXPECT_NE(accepted1, accepted2);
+    const auto after = runtime.snapshot();
+    EXPECT_EQ(after.revision, 1U);
+    EXPECT_EQ(after.accounts.at(1).reserved_cash, 700);
+    EXPECT_EQ(before.revision, 0U);
+    EXPECT_EQ(before.accounts.at(1).reserved_cash, 0);
+    ASSERT_TRUE(runtime.cancel(1, accepted1 ? 1 : 2));
+    EXPECT_EQ(runtime.snapshot().revision, 2U);
+    EXPECT_FALSE(runtime.cancel(1, 999));
+    EXPECT_EQ(runtime.snapshot().revision, 2U);
 }
