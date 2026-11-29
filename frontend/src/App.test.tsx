@@ -53,7 +53,7 @@ function v1ApiFetch() {
 
 describe("BASALT workstation", () => {
   beforeEach(() => {
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(null, "", "/?workspace=overview");
     useWorkstation.setState({ ...EMPTY_DASHBOARD, optionalStatus: {} });
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

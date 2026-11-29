@@ -1,0 +1,76 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { fetchOptional } from "./api";
+import { PageHeader } from "./WorkspaceUI";
+
+type Account = { participant_id: number; cash: number; reserved_cash: number; assets: number; reserved_assets: number };
+type Level = { price: number; quantity: number };
+type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number };
+type Trade = { trade_id: number; price: number; quantity: number; buyer_account_id: string; seller_account_id: string };
+type SandboxSnapshot = { world_id: string; environment: string; revision: number; virtual_time_ns: number; currency: string;
+  asset_symbol: string; durable: boolean; trades_truncated: boolean; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
+const path = "/api/v1/sandbox/worlds/sandbox-default";
+
+function safeNumbers(value: unknown): boolean {
+  if (typeof value === "number") return Number.isSafeInteger(value);
+  if (Array.isArray(value)) return value.every(safeNumbers);
+  if (value && typeof value === "object") return Object.values(value).every(safeNumbers);
+  return true;
+}
+
+export function Sandbox() {
+  const [world, setWorld] = useState<SandboxSnapshot | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [participant, setParticipant] = useState("1");
+  const [id, setId] = useState("");
+  const [price, setPrice] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [side, setSide] = useState("BUY");
+  const [message, setMessage] = useState("");
+  const requestSequence = useRef(0);
+  const refresh = useCallback(async () => {
+    const sequence = ++requestSequence.current;
+    try {
+      const result = await fetchOptional<SandboxSnapshot>(path);
+      if (!safeNumbers(result) || result.environment !== "SANDBOX" || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades)) throw new Error("Sandbox data cannot be displayed safely.");
+      if (sequence !== requestSequence.current) return;
+      setWorld(result); setError("");
+    } catch (cause) { if (sequence === requestSequence.current) { setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }
+  }, []);
+  useEffect(() => { void refresh(); return () => { ++requestSequence.current; }; }, [refresh]);
+  async function command(url: string, body: object) {
+    setBusy(true); setMessage("");
+    try { await fetchOptional(url, { method: "POST", body: JSON.stringify(body) }); setMessage("Command accepted."); await refresh(); }
+    catch (cause) { setMessage(cause instanceof Error ? cause.message : "Command failed."); }
+    finally { setBusy(false); }
+  }
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const values = [participant, id, price, quantity].map(Number);
+    if (values.some(value => !Number.isSafeInteger(value) || value <= 0)) { setMessage("Enter positive whole numbers within the safe integer range."); return; }
+    void command(path + "/orders", { participant_id: values[0], id: values[1], side, type: "LIMIT", price: values[2], quantity: values[3] });
+  }
+  return <>
+    <PageHeader title="Economy Sandbox" subtitle="A separate local world. Prices and holdings below come from its exchange and ledger." action={<button className="subtle-button" onClick={() => void refresh()}>Refresh Sandbox</button>} />
+    {error && <div role="alert" className="connection-banner">{error} <button className="text-button" onClick={() => void refresh()}>Retry</button></div>}
+    {!world && !error && <p role="status">Loading Sandbox world…</p>}
+    {world && <>
+      <section className="panel"><h2>{world.world_id} · {world.asset_symbol}</h2><p>Revision {world.revision} · Virtual time {world.virtual_time_ns} ns · {world.durable ? "Checkpoint-backed" : "Volatile: resets on restart"}</p>
+        <p>Prices and cash use the smallest {world.currency} unit. Manual clock; one step advances one second.</p>
+        <button className="subtle-button" disabled={busy} onClick={() => void command(path + "/step", {})}>Advance one second</button>
+      </section>
+      <section className="panel"><h2>Participant ownership</h2><div className="table-scroll" tabIndex={0} role="region" aria-label="Participant ownership"><table><thead><tr><th>Participant</th><th>Cash</th><th>Cash reserved</th><th>Assets</th><th>Assets reserved</th></tr></thead><tbody>{world.accounts.map(a => <tr key={a.participant_id}><td>{a.participant_id}</td><td>{a.cash}</td><td>{a.reserved_cash}</td><td>{a.assets}</td><td>{a.reserved_assets}</td></tr>)}</tbody></table></div></section>
+      <section className="panel"><h2>Limit order</h2><form className="ticket-form" onSubmit={submit}>
+        <label>Participant ID<input inputMode="numeric" value={participant} onChange={e => setParticipant(e.target.value)} required /></label>
+        <label>Order ID<input inputMode="numeric" value={id} onChange={e => setId(e.target.value)} required /></label>
+        <label>Side<select value={side} onChange={e => setSide(e.target.value)}><option>BUY</option><option>SELL</option></select></label>
+        <label>Price in {world.currency} minor units<input inputMode="numeric" value={price} onChange={e => setPrice(e.target.value)} required /></label>
+        <label>Quantity<input inputMode="numeric" value={quantity} onChange={e => setQuantity(e.target.value)} required /></label>
+        <button className="primary-button" disabled={busy}>Submit limit order</button>
+      </form>{message && <p role="status">{message}</p>}</section>
+      <section className="panel"><h2>Order book</h2><p>Best bid: {world.bids[0]?.price ?? "—"} · Best ask: {world.asks[0]?.price ?? "—"}</p>
+        {world.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{world.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id })}>Cancel</button></td></tr>)}</tbody></table></div>}</section>
+      <section className="panel"><h2>Committed executions</h2>{world.trades_truncated && <p>Older executions are not shown.</p>}{world.trades.length === 0 ? <p>No executions yet. Crossing participant orders create trades.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox executions"><table><thead><tr><th>Trade</th><th>Buyer</th><th>Seller</th><th>Price</th><th>Quantity</th></tr></thead><tbody>{world.trades.slice(-100).reverse().map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.buyer_account_id}</td><td>{trade.seller_account_id}</td><td>{trade.price}</td><td>{trade.quantity}</td></tr>)}</tbody></table></div>}</section>
+    </>}
+  </>;
+}

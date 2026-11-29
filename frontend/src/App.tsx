@@ -6,6 +6,7 @@ import { InstrumentDetails } from "./InstrumentDetails";
 import { RunResults } from "./RunResults";
 import { Benchmarks } from "./Benchmarks";
 import { ChartPanel } from "./ChartPanel";
+import { Sandbox } from "./Sandbox";
 import {
   cancelOrder,
   connectWebSocket,
@@ -28,6 +29,7 @@ import type {
 } from "./types";
 
 const NAV = [
+  { group: "ECONOMY", items: ["Economy Sandbox"] },
   { group: "MARKETS", items: ["Overview", "Market Watch", "Instrument Workstation", "Charts", "Order Book"] },
   { group: "PAPER TRADING", items: [ "Paper Trading", "Orders", "Executions", "Portfolio & Risk"] },
   { group: "RESEARCH", items: ["Strategy Lab", "Backtesting", "Market Replay", "Analytics", "Benchmarks"] },
@@ -45,7 +47,7 @@ function workspaceFromUrl(): WorkspaceName {
   for (const group of NAV) {
     for (const item of group.items) if (workspaceSlug(item) === slug) return item;
   }
-  return "Overview";
+  return "Economy Sandbox";
 }
 
 function sourceLabel(source: string | null): string {
@@ -1284,6 +1286,8 @@ export default function App() {
 
   function renderWorkspace() {
     switch (workspace) {
+      case "Economy Sandbox":
+        return <Sandbox />;
       case "Overview":
         return <Overview onNavigate={setWorkspace} />;
       case "Market Watch":
@@ -1367,14 +1371,14 @@ export default function App() {
 
       <main className="main-shell">
         <header className="topbar">
-          <div className="breadcrumb"><span className="session-indicator" aria-hidden="true" /><strong>Local session</strong><i>/</i><span>Paper simulation</span></div>
+          <div className="breadcrumb"><span className="session-indicator" aria-hidden="true" /><strong>Local session</strong><i>/</i><span>{workspace === "Economy Sandbox" ? "Economy Sandbox" : "Paper simulation"}</span></div>
           <div className="topbar-actions">
-            <div className="feed-indicator"><StatusDot state={quality} /><span>{sourceLabel(primarySource)}</span><QualityBadge quality={quality} /></div>
+            {workspace !== "Economy Sandbox" && <div className="feed-indicator"><StatusDot state={quality} /><span>{sourceLabel(primarySource)}</span><QualityBadge quality={quality} /></div>}
             <button className="icon-button" onClick={() => void refresh({ forceV1Probe: true })} aria-label="Refresh market and system state" title="Refresh">↻</button>
           </div>
         </header>
 
-        {error ? (
+        {workspace === "Economy Sandbox" ? null : error ? (
           <div className="connection-banner" role="alert">
             <span>{error}{lastUpdated && mode === "disconnected" ? " Displaying the last successful snapshot from " + new Date(lastUpdated).toLocaleTimeString() + "." : ""}</span>
             <button className="text-button" onClick={() => void refresh({ forceV1Probe: true })}>Retry</button>
