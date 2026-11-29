@@ -19,6 +19,7 @@ struct OrderReceipt {
     Price price{};
     Quantity quantity{};
     AdvancedOrderResult result;
+    std::uint64_t instrument_id{};
 };
 struct WorkingOrderView {
     OrderId id{};
@@ -29,6 +30,7 @@ struct WorkingOrderView {
     Quantity remaining_quantity{};
     std::int64_t reserved_cash{};
     std::uint64_t reserved_assets{};
+    std::uint64_t instrument_id{};
 };
 
 // A single-threaded command boundary. Callers must serialize access.
@@ -39,18 +41,23 @@ public:
     void swap(ExchangeWorld& other) noexcept { state_.swap(other.state_); }
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
         OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns = 0);
+    [[nodiscard]] common::Result<AdvancedOrderResult> submit_instrument(std::uint64_t instrument,
+        std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns = 0);
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id);
     [[nodiscard]] const World& ownership() const noexcept;
     [[nodiscard]] BookSnapshot book() const;
+    [[nodiscard]] BookSnapshot book(std::uint64_t instrument) const;
     // Most recent committed executions, oldest first; capped at 1000.
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades() const;
+    [[nodiscard]] std::vector<InstrumentTrade> recent_trades(std::uint64_t instrument) const;
     [[nodiscard]] bool trades_truncated() const noexcept;
     [[nodiscard]] std::vector<TradeBar> bars() const;
+    [[nodiscard]] std::vector<TradeBar> bars(std::uint64_t instrument) const;
     [[nodiscard]] bool bars_truncated() const noexcept;
     [[nodiscard]] const OrderReceipt* receipt(OrderId id) const noexcept;
     [[nodiscard]] std::vector<WorkingOrderView> working_orders() const;
 private:
-    struct WorkingOrder { std::uint64_t participant; Side side; Price limit; Quantity remaining; };
+    struct WorkingOrder { std::uint64_t participant; Side side; Price limit; Quantity remaining; std::uint64_t instrument; };
     struct State {
         explicit State(World value) : world(std::move(value)) {}
         State(const State&) = default;
@@ -59,10 +66,10 @@ private:
         std::map<OrderId, WorkingOrder> working;
         std::set<OrderId> used_ids;
         std::map<OrderId, OrderReceipt> receipts;
-        std::deque<InstrumentTrade> trades;
-        bool trades_truncated{};
-        std::deque<TradeBar> bars;
-        bool bars_truncated{};
+        std::map<std::uint64_t, std::deque<InstrumentTrade>> trades;
+        std::set<std::uint64_t> trades_truncated;
+        std::map<std::uint64_t, std::deque<TradeBar>> bars;
+        std::set<std::uint64_t> bars_truncated;
     };
     [[nodiscard]] static bool consistent(const State& state);
     std::unique_ptr<State> state_;

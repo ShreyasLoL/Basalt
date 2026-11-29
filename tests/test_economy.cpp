@@ -201,6 +201,37 @@ TEST(EconomySettlement, RejectionCannotPartiallyMoveOwnership) {
     EXPECT_TRUE(world.verify_invariants());
 }
 
+TEST(EconomyExchange, TradesAndReservesMultipleInstrumentsIndependently) {
+    auto config = valid_genesis();
+    config.version = 2;
+    config.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
+    auto created = World::create(config);
+    ASSERT_TRUE(created);
+    ExchangeWorld exchange(std::move(created.value()));
+    ASSERT_TRUE(exchange.submit(2, 1, basalt::Side::Sell, 50, 3));
+    ASSERT_TRUE(exchange.submit_instrument(2, 2, 2, basalt::Side::Sell, 40, 4));
+    EXPECT_FALSE(exchange.submit_instrument(2, 1, 3, basalt::Side::Buy, 41, 1));
+    EXPECT_FALSE(exchange.submit_instrument(99, 1, 3, basalt::Side::Buy, 40, 1));
+    ASSERT_TRUE(exchange.submit_instrument(2, 1, 3, basalt::Side::Buy, 42, 2));
+    const auto& buyer = exchange.ownership().accounts().at(1);
+    const auto& seller = exchange.ownership().accounts().at(2);
+    EXPECT_EQ(buyer.cash, 920);
+    EXPECT_EQ(buyer.asset_quantity, 0U);
+    EXPECT_EQ(buyer.additional_assets.at(2).quantity, 7U);
+    EXPECT_EQ(seller.reserved_assets, 3U);
+    EXPECT_EQ(seller.additional_assets.at(2).reserved, 2U);
+    ASSERT_EQ(exchange.book().asks.size(), 1U);
+    ASSERT_EQ(exchange.book(2).asks.size(), 1U);
+    EXPECT_TRUE(exchange.recent_trades().empty());
+    ASSERT_EQ(exchange.recent_trades(2).size(), 1U);
+    EXPECT_EQ(exchange.recent_trades(2)[0].trade.price, 40);
+    EXPECT_TRUE(exchange.bars().empty());
+    ASSERT_EQ(exchange.bars(2).size(), 1U);
+    ASSERT_TRUE(exchange.cancel(2, 2));
+    EXPECT_EQ(exchange.ownership().accounts().at(2).additional_assets.at(2).reserved, 0U);
+    EXPECT_TRUE(exchange.ownership().verify_invariants());
+}
+
 TEST(EconomyExchange, MatchesAndSettlesPartialOrdersAndReleasesExcess) {
     auto initial = World::create(valid_genesis());
     ASSERT_TRUE(initial);

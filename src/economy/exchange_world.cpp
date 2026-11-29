@@ -10,13 +10,21 @@ common::Error error(const char* message) { return {"ORDER_REJECTED", message}; }
 ExchangeWorld::ExchangeWorld(World world) : state_(std::make_unique<State>(std::move(world))) {}
 ExchangeWorld::ExchangeWorld(const ExchangeWorld& other) : state_(std::make_unique<State>(*other.state_)) {}
 const World& ExchangeWorld::ownership() const noexcept { return state_->world; }
-BookSnapshot ExchangeWorld::book() const { return state_->engine.get_snapshot(state_->world.genesis().instrument_id); }
-std::vector<InstrumentTrade> ExchangeWorld::recent_trades() const {
-    return {state_->trades.begin(), state_->trades.end()};
+BookSnapshot ExchangeWorld::book() const { return book(state_->world.genesis().instrument_id); }
+BookSnapshot ExchangeWorld::book(std::uint64_t instrument) const { return state_->engine.get_snapshot(instrument); }
+std::vector<InstrumentTrade> ExchangeWorld::recent_trades() const { return recent_trades(state_->world.genesis().instrument_id); }
+std::vector<InstrumentTrade> ExchangeWorld::recent_trades(std::uint64_t instrument) const {
+    const auto found = state_->trades.find(instrument);
+    return found == state_->trades.end() ? std::vector<InstrumentTrade>{} :
+        std::vector<InstrumentTrade>{found->second.begin(), found->second.end()};
 }
-bool ExchangeWorld::trades_truncated() const noexcept { return state_->trades_truncated; }
-std::vector<TradeBar> ExchangeWorld::bars() const { return {state_->bars.begin(), state_->bars.end()}; }
-bool ExchangeWorld::bars_truncated() const noexcept { return state_->bars_truncated; }
+bool ExchangeWorld::trades_truncated() const noexcept { return state_->trades_truncated.contains(state_->world.genesis().instrument_id); }
+std::vector<TradeBar> ExchangeWorld::bars() const { return bars(state_->world.genesis().instrument_id); }
+std::vector<TradeBar> ExchangeWorld::bars(std::uint64_t instrument) const {
+    const auto found = state_->bars.find(instrument);
+    return found == state_->bars.end() ? std::vector<TradeBar>{} : std::vector<TradeBar>{found->second.begin(), found->second.end()};
+}
+bool ExchangeWorld::bars_truncated() const noexcept { return state_->bars_truncated.contains(state_->world.genesis().instrument_id); }
 const OrderReceipt* ExchangeWorld::receipt(OrderId id) const noexcept {
     const auto found = state_->receipts.find(id);
     return found == state_->receipts.end() ? nullptr : &found->second;
@@ -28,7 +36,7 @@ std::vector<WorkingOrderView> ExchangeWorld::working_orders() const {
         const auto& reservation = state_->world.reservations().at(id);
         const auto& receipt = state_->receipts.at(id);
         orders.push_back({id, order.participant, order.side, order.limit, receipt.quantity,
-                          order.remaining, reservation.cash, reservation.assets});
+                          order.remaining, reservation.cash, reservation.assets, order.instrument});
     }
     return orders;
 }
@@ -36,47 +44,56 @@ std::vector<WorkingOrderView> ExchangeWorld::working_orders() const {
 bool ExchangeWorld::consistent(const State& state) {
     if (!state.world.verify_invariants() || !state.engine.verify_invariants() ||
         state.working.size() != state.world.reservations().size()) return false;
-    const auto snapshot = state.engine.get_snapshot(state.world.genesis().instrument_id);
-    if (snapshot.resting_orders.size() != state.working.size()) return false;
-    for (const auto& order : snapshot.resting_orders) {
-        const auto working = state.working.find(order.id);
-        const auto reservation = state.world.reservations().find(order.id);
-        if (working == state.working.end() || reservation == state.world.reservations().end() ||
-            working->second.side != order.side || working->second.limit != order.price ||
-            working->second.remaining != order.remaining_quantity ||
-            reservation->second.participant_id != working->second.participant) return false;
-        if (order.side == Side::Buy) {
-            const auto expected = common::checked_multiply(order.price,
-                static_cast<std::int64_t>(order.remaining_quantity));
-            if (!expected || reservation->second.cash != expected.value() || reservation->second.assets != 0)
-                return false;
-        } else if (reservation->second.assets != order.remaining_quantity || reservation->second.cash != 0) {
-            return false;
+    std::size_t working_count = 0;
+    for (const auto instrument : state.engine.instruments()) {
+        const auto snapshot = state.engine.get_snapshot(instrument);
+        working_count += snapshot.resting_orders.size();
+        for (const auto& order : snapshot.resting_orders) {
+            const auto working = state.working.find(order.id);
+            const auto reservation = state.world.reservations().find(order.id);
+            if (working == state.working.end() || reservation == state.world.reservations().end() ||
+                working->second.instrument != instrument || reservation->second.instrument_id != instrument ||
+                working->second.side != order.side || working->second.limit != order.price ||
+                working->second.remaining != order.remaining_quantity ||
+                reservation->second.participant_id != working->second.participant) return false;
+            if (order.side == Side::Buy) {
+                const auto expected = common::checked_multiply(order.price, static_cast<std::int64_t>(order.remaining_quantity));
+                if (!expected || reservation->second.cash != expected.value() || reservation->second.assets != 0) return false;
+            } else if (reservation->second.assets != order.remaining_quantity || reservation->second.cash != 0) return false;
         }
     }
+    if (working_count != state.working.size()) return false;
     return true;
 }
 
 common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t participant, OrderId id,
                                                           Side side, Price limit, Quantity quantity,
                                                           TimestampNs virtual_time_ns) {
+    return submit_instrument(state_->world.genesis().instrument_id, participant, id, side, limit, quantity, virtual_time_ns);
+}
+
+common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64_t instrument, std::uint64_t participant,
+    OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns) {
     using Result = common::Result<AdvancedOrderResult>;
     const auto& genesis = state_->world.genesis();
+    Price tick = 0;
+    if (instrument == genesis.instrument_id) tick = genesis.tick_size;
+    else for (const auto& item : genesis.additional_instruments) if (item.instrument_id == instrument) { tick = item.tick_size; break; }
     if (id == 0 || state_->used_ids.contains(id) || state_->used_ids.size() >= 10000 ||
         !state_->world.accounts().contains(participant) || (side != Side::Buy && side != Side::Sell) ||
-        limit <= 0 || limit > MAX_ORDER_PRICE || limit % genesis.tick_size != 0 ||
+        tick <= 0 || limit <= 0 || limit > MAX_ORDER_PRICE || limit % tick != 0 ||
         quantity == 0 || quantity > MAX_ORDER_QUANTITY)
         return Result::failure(error("Invalid, duplicate or unsupported limit order"));
     const auto notional = common::checked_multiply(limit, static_cast<std::int64_t>(quantity));
     if (!notional) return Result::failure(error("Order notional overflow"));
     auto staged = std::make_unique<State>(*state_);
     const Reservation reservation{participant, side == Side::Buy ? notional.value() : 0,
-                                  side == Side::Sell ? quantity : 0};
+                                  side == Side::Sell ? quantity : 0, instrument};
     if (!staged->world.reserve(id, reservation)) return Result::failure(error("Insufficient available ownership"));
-    staged->working.emplace(id, WorkingOrder{participant, side, limit, quantity});
+    staged->working.emplace(id, WorkingOrder{participant, side, limit, quantity, instrument});
     AdvancedOrderRequest request{};
     request.id = id;
-    request.instrument_id = genesis.instrument_id;
+    request.instrument_id = instrument;
     request.side = side;
     request.type = AdvancedOrderType::Limit;
     request.price = limit;
@@ -103,17 +120,19 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t particip
         sell->second.remaining -= trade.quantity;
         if (buy->second.remaining == 0) staged->working.erase(buy);
         if (sell->second.remaining == 0) staged->working.erase(sell);
-        staged->trades.push_back(execution);
-        if (staged->trades.size() > 1000) { staged->trades.pop_front(); staged->trades_truncated = true; }
+        auto& trades = staged->trades[instrument];
+        trades.push_back(execution);
+        if (trades.size() > 1000) { trades.pop_front(); staged->trades_truncated.insert(instrument); }
+        auto& bars = staged->bars[instrument];
         constexpr TimestampNs minute = 60'000'000'000ULL;
         const auto bucket = (trade.timestamp_ns / minute) * minute;
-        if (staged->bars.empty() || staged->bars.back().start_ns != bucket) {
-            if (!staged->bars.empty() && bucket < staged->bars.back().start_ns)
+        if (bars.empty() || bars.back().start_ns != bucket) {
+            if (!bars.empty() && bucket < bars.back().start_ns)
                 return Result::failure(error("Virtual time cannot move backwards"));
-            staged->bars.push_back({bucket, trade.price, trade.price, trade.price, trade.price, trade.quantity});
-            if (staged->bars.size() > 1000) { staged->bars.pop_front(); staged->bars_truncated = true; }
+            bars.push_back({bucket, trade.price, trade.price, trade.price, trade.price, trade.quantity});
+            if (bars.size() > 1000) { bars.pop_front(); staged->bars_truncated.insert(instrument); }
         } else {
-            auto& bar = staged->bars.back();
+            auto& bar = bars.back();
             if (trade.quantity > std::numeric_limits<Quantity>::max() - bar.volume)
                 return Result::failure(error("Bar volume overflow"));
             bar.high = std::max(bar.high, trade.price);
@@ -133,7 +152,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t particip
         }
     }
     staged->used_ids.insert(id);
-    staged->receipts.emplace(id, OrderReceipt{participant, side, limit, quantity, result});
+    staged->receipts.emplace(id, OrderReceipt{participant, side, limit, quantity, result, instrument});
     if (!consistent(*staged))
         return Result::failure(error("Post-trade invariant failed"));
     state_.swap(staged);
@@ -146,7 +165,7 @@ common::Result<void> ExchangeWorld::cancel(std::uint64_t participant, OrderId id
         return common::Result<void>::failure(error("Order not owned or not working"));
     auto staged = std::make_unique<State>(*state_);
     const auto reservation = staged->world.reservations().at(id);
-    if (!staged->engine.cancel_order(staged->world.genesis().instrument_id, id).success ||
+    if (!staged->engine.cancel_order(reservation.instrument_id, id).success ||
         !staged->world.release(id, reservation.cash, reservation.assets))
         return common::Result<void>::failure(error("Cancellation failed"));
     staged->working.erase(id);
