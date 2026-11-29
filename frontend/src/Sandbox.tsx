@@ -3,13 +3,15 @@ import { fetchOptional } from "./api";
 import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
 
-type Account = { participant_id: number; cash: number; reserved_cash: number; assets: number; reserved_assets: number };
+type Holding = { instrument_id: number; assets: number; reserved_assets: number };
+type Account = { participant_id: number; cash: number; reserved_cash: number; assets: number; reserved_assets: number; additional_assets?: Holding[] };
 type Participant = { participant_id: number; strategy: string; interval_steps: number; phase: number };
 type Level = { price: number; quantity: number };
 type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number };
 type Trade = { trade_id: number; price: number; quantity: number; buyer_account_id: string; seller_account_id: string };
+type Market = { instrument_id: number; asset_symbol: string; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[]; trades_truncated: boolean; bars: SandboxBar[]; bars_truncated: boolean };
 type SandboxSnapshot = { world_id: string; environment: string; revision: number; virtual_time_ns: number; currency: string;
-  asset_symbol: string; durable: boolean; autonomous_demo?: boolean; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
+  asset_symbol: string; additional_markets?: Market[]; durable: boolean; autonomous_demo?: boolean; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const path = "/api/v1/sandbox/worlds/sandbox-default";
 const numberFormat = new Intl.NumberFormat();
 
@@ -32,12 +34,13 @@ export function Sandbox() {
   const [speed, setSpeed] = useState("1");
   const [message, setMessage] = useState("");
   const [accountPage, setAccountPage] = useState(0);
+  const [selectedInstrument, setSelectedInstrument] = useState("primary");
   const requestSequence = useRef(0);
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
     try {
       const result = await fetchOptional<SandboxSnapshot>(path);
-      if (!safeNumbers(result) || result.environment !== "SANDBOX" || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
+      if (!safeNumbers(result) || result.environment !== "SANDBOX" || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
       if (sequence !== requestSequence.current) return;
       setWorld(result); setError("");
     } catch (cause) { if (sequence === requestSequence.current) { setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }
@@ -58,17 +61,20 @@ export function Sandbox() {
     event.preventDefault();
     const values = [participant, id, price, quantity].map(Number);
     if (values.some(value => !Number.isSafeInteger(value) || value <= 0)) { setMessage("Enter positive whole numbers within the safe integer range."); return; }
-    void command(path + "/orders", { participant_id: values[0], id: values[1], side, type: "LIMIT", price: values[2], quantity: values[3] });
+    const selected = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
+    void command(path + "/orders", { participant_id: values[0], id: values[1], side, type: "LIMIT", price: values[2], quantity: values[3], ...(selected ? { instrument_id: selected.instrument_id } : {}) });
   }
+  const selectedMarket = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
+  const market = selectedMarket ?? world;
   const pageCount = Math.max(1, Math.ceil((world?.accounts.length ?? 0) / 20));
   const visiblePage = Math.min(accountPage, pageCount - 1);
   return <>
     <PageHeader title="Economy Sandbox" subtitle="A separate local world. Prices and holdings below come from its exchange and ledger." action={<button className="subtle-button" onClick={() => void refresh()}>Refresh Sandbox</button>} />
     {error && <div role="alert" className="connection-banner">{error} <button className="text-button" onClick={() => void refresh()}>Retry</button></div>}
     {!world && !error && <p role="status">Loading Sandbox world…</p>}
-    {world && <>
-      <section className="panel"><h2>{world.world_id} · {world.asset_symbol}</h2><p>Revision {numberFormat.format(world.revision)} · Virtual time {numberFormat.format(world.virtual_time_ns)} ns · {world.durable ? "Checkpoint-backed" : "Volatile: resets on restart"}</p>
-        <p>Prices and cash use the smallest {world.currency} unit. Clock: {world.clock_mode === "RUNNING" ? `running · target ${world.speed}×` : "paused"}; each step advances one second{world.autonomous_demo ? " and runs the demonstration participant cycle" : ""}.</p>
+    {world && market && <>
+      <section className="panel"><h2>{world.world_id} · {market.asset_symbol}</h2>{(world.additional_markets?.length ?? 0) > 0 && <label>Market <select value={selectedMarket ? selectedInstrument : "primary"} onChange={event => setSelectedInstrument(event.target.value)}><option value="primary">{world.asset_symbol}</option>{world.additional_markets?.map(item => <option key={item.instrument_id} value={item.instrument_id}>{item.asset_symbol}</option>)}</select></label>}<p>Revision {numberFormat.format(world.revision)} · Virtual time {numberFormat.format(world.virtual_time_ns)} ns · {world.durable ? "Checkpoint-backed" : "Volatile: resets on restart"}</p>
+        <p>Prices and cash use the smallest {world.currency} unit. Clock: {world.clock_mode === "RUNNING" ? `running · target ${world.speed}×` : "paused"}; each step advances one second{world.autonomous_demo ? ` and runs participants in ${world.asset_symbol}` : ""}.</p>
         {world.pacing_error && <p role="alert">Automatic pacing stopped: {world.pacing_error}</p>}
         <div className="button-row"><label>Speed <select value={speed} onChange={event => setSpeed(event.target.value)} disabled={busy}><option value="1">1×</option><option value="10">10×</option><option value="100">100×</option></select></label>
           <button className="subtle-button" disabled={busy} onClick={() => void command(path + "/play", { speed: Number(speed) })}>Play</button>
@@ -79,7 +85,8 @@ export function Sandbox() {
       <section className="panel"><h2>Participant ownership</h2><div className="table-scroll" tabIndex={0} role="region" aria-label="Participant ownership"><table><thead><tr><th>Participant</th><th>Strategy</th><th>Schedule</th><th>Cash</th><th>Cash reserved</th><th>Assets</th><th>Assets reserved</th></tr></thead><tbody>{world.accounts.slice(visiblePage * 20, visiblePage * 20 + 20).map(a => {
         const configured = world.participants?.find(p => p.participant_id === a.participant_id);
         const strategy = configured ? configured.strategy.toLowerCase().replaceAll("_", " ") : "Manual or legacy";
-        return <tr key={a.participant_id}><td>{a.participant_id}</td><td>{strategy}{configured && !world.autonomous_demo ? " (disabled)" : ""}</td><td>{configured ? `Every ${numberFormat.format(configured.interval_steps)} ${configured.interval_steps === 1 ? "step" : "steps"}, phase ${numberFormat.format(configured.phase)}` : "-"}</td><td>{numberFormat.format(a.cash)}</td><td>{numberFormat.format(a.reserved_cash)}</td><td>{numberFormat.format(a.assets)}</td><td>{numberFormat.format(a.reserved_assets)}</td></tr>;
+        const holding = selectedMarket ? a.additional_assets?.find(h => h.instrument_id === selectedMarket.instrument_id) : undefined;
+        return <tr key={a.participant_id}><td>{a.participant_id}</td><td>{strategy}{configured && !world.autonomous_demo ? " (disabled)" : ""}</td><td>{configured ? `Every ${numberFormat.format(configured.interval_steps)} ${configured.interval_steps === 1 ? "step" : "steps"}, phase ${numberFormat.format(configured.phase)}` : "-"}</td><td>{numberFormat.format(a.cash)}</td><td>{numberFormat.format(a.reserved_cash)}</td><td>{selectedMarket ? (holding ? numberFormat.format(holding.assets) : "-") : numberFormat.format(a.assets)}</td><td>{selectedMarket ? (holding ? numberFormat.format(holding.reserved_assets) : "-") : numberFormat.format(a.reserved_assets)}</td></tr>;
       })}</tbody></table></div>{pageCount > 1 && <div className="button-row"><button className="subtle-button" disabled={visiblePage === 0} onClick={() => setAccountPage(visiblePage - 1)}>Previous participants</button><span aria-live="polite">Page {visiblePage + 1} of {pageCount}</span><button className="subtle-button" disabled={visiblePage + 1 >= pageCount} onClick={() => setAccountPage(visiblePage + 1)}>Next participants</button></div>}</section>
       <section className="panel"><h2>Limit order</h2><form className="ticket-form sandbox-ticket" onSubmit={submit}>
         <label>Participant ID<input inputMode="numeric" value={participant} onChange={e => setParticipant(e.target.value)} required /></label>
@@ -89,10 +96,10 @@ export function Sandbox() {
         <label>Quantity<input inputMode="numeric" value={quantity} onChange={e => setQuantity(e.target.value)} required /></label>
         <button className="primary-button" disabled={busy}>Submit limit order</button>
       </form>{message && <p role="status">{message}</p>}</section>
-      <section className="panel"><h2>Order book</h2><p>Best bid: {world.bids[0]?.price ?? "—"} · Best ask: {world.asks[0]?.price ?? "—"}</p>
-        {world.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{world.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id })}>Cancel</button></td></tr>)}</tbody></table></div>}</section>
-      <section className="panel"><h2>Committed executions</h2>{world.trades_truncated && <p>Older executions are not shown.</p>}{world.trades.length === 0 ? <p>No executions yet. Crossing participant orders create trades.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox executions"><table><thead><tr><th>Trade</th><th>Buyer</th><th>Seller</th><th>Price</th><th>Quantity</th></tr></thead><tbody>{world.trades.slice(-100).reverse().map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.buyer_account_id}</td><td>{trade.seller_account_id}</td><td>{trade.price}</td><td>{trade.quantity}</td></tr>)}</tbody></table></div>}</section>
-      <SandboxChart bars={world.bars} truncated={world.bars_truncated} currency={world.currency} />
+      <section className="panel"><h2>Order book</h2><p>Best bid: {market.bids[0]?.price ?? "—"} · Best ask: {market.asks[0]?.price ?? "—"}</p>
+        {market.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{market.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id })}>Cancel</button></td></tr>)}</tbody></table></div>}</section>
+      <section className="panel"><h2>Committed executions</h2>{market.trades_truncated && <p>Older executions are not shown.</p>}{market.trades.length === 0 ? <p>No executions yet. Crossing participant orders create trades.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox executions"><table><thead><tr><th>Trade</th><th>Buyer</th><th>Seller</th><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.trades.slice(-100).reverse().map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.buyer_account_id}</td><td>{trade.seller_account_id}</td><td>{trade.price}</td><td>{trade.quantity}</td></tr>)}</tbody></table></div>}</section>
+      <SandboxChart bars={market.bars} truncated={market.bars_truncated} currency={world.currency} />
     </>}
   </>;
 }

@@ -64,3 +64,23 @@ it("paginates the participant table", async () => {
   expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Next participants" })).toBeDisabled();
 });
+
+it("switches market data and routes the ticket to the selected instrument", async () => {
+  const market = { instrument_id: 9002, asset_symbol: "SLATE", bids: [{ price: 37, quantity: 2 }], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
+  const multi = { ...snapshot, accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: 9002, assets: 75, reserved_assets: 0 }] }], additional_markets: [market] };
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {} : multi));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  await screen.findByText(/sandbox-default/);
+  fireEvent.change(screen.getByLabelText("Market"), { target: { value: "9002" } });
+  expect(screen.getByText(/sandbox-default.*SLATE/)).toBeInTheDocument();
+  expect(screen.getByText("75")).toBeInTheDocument();
+  expect(screen.getByText(/Best bid: 37/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "40" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/orders") && init?.method === "POST")).toBe(true));
+  const call = fetcher.mock.calls.find(([url]) => String(url).endsWith("/orders"));
+  expect(JSON.parse(String(call?.[1]?.body)).instrument_id).toBe(9002);
+});

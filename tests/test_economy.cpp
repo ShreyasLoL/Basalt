@@ -30,6 +30,8 @@ TEST(EconomyGenesis, DefaultPopulationHasSixStrategiesAndAllocatedSupply) {
     auto config = default_genesis();
     ASSERT_EQ(config.allocations.size(), 100U);
     ASSERT_EQ(config.participants.size(), 100U);
+    ASSERT_EQ(config.additional_instruments.size(), 1U);
+    EXPECT_EQ(config.additional_instruments[0].symbol, "SLATE");
     std::array<bool, 6> seen{};
     for (const auto& participant : config.participants)
         seen.at(static_cast<std::size_t>(participant.strategy)) = true;
@@ -56,6 +58,9 @@ TEST(EconomyParticipants, DefaultPopulationTradesAndReplaysOverMultipleSchedules
     }
     EXPECT_EQ(cash, state.genesis.issued_cash);
     EXPECT_EQ(assets, state.genesis.issued_assets);
+    std::uint64_t slate = 0;
+    for (const auto& [id, account] : state.accounts) slate += account.additional_assets.at(9002).quantity;
+    EXPECT_EQ(slate, state.genesis.additional_instruments[0].issued_assets);
     auto replayed = WorldRuntime::replay(runtime.journal());
     ASSERT_TRUE(replayed);
     const auto restored = replayed.value()->snapshot();

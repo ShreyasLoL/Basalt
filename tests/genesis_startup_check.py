@@ -62,24 +62,31 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert initial_default['durable'] is True and initial_default['revision'] == 0
             assert initial_default['participant_model_version'] == 7
             assert len(initial_default['accounts']) == 100
+            assert initial_default['additional_markets'][0]['asset_symbol'] == 'SLATE'
+            assert sum(a['additional_assets'][0]['assets'] for a in initial_default['accounts']) == 10000
             assert len(initial_default['participants']) == 100
             assert {p['strategy'] for p in initial_default['participants']} == {
                 'NOISE', 'VALUE', 'MARKET_MAKER', 'MOMENTUM', 'MEAN_REVERSION', 'LIQUIDITY_TAKER'}
             for _ in range(20):
                 request = urllib.request.Request(url + '/step', b'{}', {'Content-Type':'application/json'}, method='POST')
                 with urllib.request.urlopen(request, timeout=5) as response: assert response.status == 200
+            post({'participant_id':2,'id':1,'instrument_id':9002,'side':'SELL','type':'LIMIT','price':50,'quantity':4})
+            post({'participant_id':1,'id':2,'instrument_id':9002,'side':'BUY','type':'LIMIT','price':50,'quantity':4})
             with urllib.request.urlopen(url, timeout=5) as response: before_restart = json.load(response)
             assert before_restart['trades']
+            assert len(before_restart['additional_markets'][0]['trades']) == 1
+            assert sum(a['additional_assets'][0]['assets'] for a in before_restart['accounts']) == 10000
             assert sum(account['cash'] for account in before_restart['accounts']) == before_restart['issued_cash']
             assert sum(account['assets'] for account in before_restart['accounts']) == before_restart['issued_assets']
         finally:
             proc.terminate(); proc.wait(timeout=10)
         proc, restored_default = run_default()
         try:
-            assert restored_default['durable'] is True and restored_default['revision'] == 20
+            assert restored_default['durable'] is True and restored_default['revision'] == 22
             assert restored_default['virtual_time_ns'] == 20000000001
             assert restored_default['accounts'] == before_restart['accounts']
             assert restored_default['trades'] == before_restart['trades']
+            assert restored_default['additional_markets'] == before_restart['additional_markets']
         finally:
             proc.terminate(); proc.wait(timeout=10)
         print('PASS: default private Sandbox survives actual server restart')
