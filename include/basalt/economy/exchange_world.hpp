@@ -8,6 +8,12 @@
 
 namespace basalt::economy {
 
+struct TradeBar {
+    TimestampNs start_ns{};
+    Price open{}, high{}, low{}, close{};
+    Quantity volume{};
+};
+
 // A single-threaded command boundary. Callers must serialize access.
 class ExchangeWorld {
 public:
@@ -19,6 +25,8 @@ public:
     [[nodiscard]] BookSnapshot book() const;
     // Most recent committed executions, oldest first; capped at 1000.
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades() const;
+    [[nodiscard]] std::vector<TradeBar> bars() const;
+    [[nodiscard]] bool bars_truncated() const noexcept;
 private:
     struct WorkingOrder { std::uint64_t participant; Side side; Price limit; Quantity remaining; };
     struct State {
@@ -29,6 +37,8 @@ private:
         std::map<OrderId, WorkingOrder> working;
         std::set<OrderId> used_ids;
         std::deque<InstrumentTrade> trades;
+        std::deque<TradeBar> bars;
+        bool bars_truncated{};
     };
     [[nodiscard]] static bool consistent(const State& state);
     std::unique_ptr<State> state_;

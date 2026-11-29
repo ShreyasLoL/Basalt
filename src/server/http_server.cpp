@@ -317,12 +317,14 @@ void HttpServer::register_routes() {
                 {"reserved_cash", account.reserved_cash}, {"assets", account.asset_quantity},
                 {"reserved_assets", account.reserved_assets}});
         }
-        json bids = json::array(), asks = json::array(), trades = json::array();
+        json bids = json::array(), asks = json::array(), trades = json::array(), bars = json::array();
         for (const auto& level : snapshot.book.bids) bids.push_back({{"price", level.price}, {"quantity", level.total_volume}});
         for (const auto& level : snapshot.book.asks) asks.push_back({{"price", level.price}, {"quantity", level.total_volume}});
         for (const auto& execution : snapshot.trades) trades.push_back({{"trade_id", execution.trade.trade_id},
             {"price", execution.trade.price}, {"quantity", execution.trade.quantity},
             {"virtual_time_ns", execution.trade.timestamp_ns}});
+        for (const auto& bar : snapshot.bars) bars.push_back({{"start_ns", bar.start_ns},
+            {"open", bar.open}, {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume}});
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
             {"world_id", snapshot.genesis.world_id}, {"revision", snapshot.revision},
             {"virtual_time_ns", snapshot.virtual_time_ns}, {"clock_mode", "MANUAL"},
@@ -330,7 +332,8 @@ void HttpServer::register_routes() {
             {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"issued_assets", snapshot.genesis.issued_assets},
             {"accounts", std::move(accounts)}, {"bids", std::move(bids)}, {"asks", std::move(asks)},
-            {"trades", std::move(trades)}, {"durable", false}});
+            {"trades", std::move(trades)}, {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
+            {"bars_truncated", snapshot.bars_truncated}, {"durable", false}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/step)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;

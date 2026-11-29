@@ -217,3 +217,30 @@ TEST(EconomyRuntime, ManualClockStepsAndExecutionUsesVirtualTime) {
     EXPECT_FALSE(overflow.step());
     EXPECT_EQ(overflow.snapshot().revision, 0U);
 }
+
+TEST(EconomyRuntime, BarsAggregateOnlyCommittedTradesByVirtualMinute) {
+    auto config = valid_genesis();
+    config.allocations = {{1, 1000, 0}, {2, 0, 10}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 40, 2));
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 40, 2));
+    ASSERT_TRUE(runtime.submit(2, 3, basalt::Side::Sell, 60, 3));
+    ASSERT_TRUE(runtime.submit(1, 4, basalt::Side::Buy, 60, 3));
+    for (int i = 0; i < 60; ++i) ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(runtime.submit(2, 5, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(runtime.submit(1, 6, basalt::Side::Buy, 50, 1));
+    auto snapshot = runtime.snapshot();
+    ASSERT_EQ(snapshot.bars.size(), 2U);
+    EXPECT_EQ(snapshot.bars[0].open, 40);
+    EXPECT_EQ(snapshot.bars[0].high, 60);
+    EXPECT_EQ(snapshot.bars[0].low, 40);
+    EXPECT_EQ(snapshot.bars[0].close, 60);
+    EXPECT_EQ(snapshot.bars[0].volume, 5U);
+    EXPECT_EQ(snapshot.bars[1].start_ns, 60'000'000'000ULL);
+    EXPECT_EQ(snapshot.bars[1].volume, 1U);
+    EXPECT_FALSE(snapshot.bars_truncated);
+    EXPECT_FALSE(runtime.submit(1, 6, basalt::Side::Buy, 50, 1));
+    EXPECT_EQ(runtime.snapshot().bars.size(), 2U);
+}

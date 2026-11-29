@@ -420,6 +420,9 @@ TEST_F(HttpServerTest, SandboxSnapshotUsesItsOwnWorldAndCommittedState) {
     EXPECT_EQ(body.at("revision"), 2);
     EXPECT_EQ(body.at("accounts").at(0).at("cash"), 800);
     EXPECT_EQ(body.at("trades").size(), 1U);
+    ASSERT_EQ(body.at("bars").size(), 1U);
+    EXPECT_EQ(body.at("bars").at(0).at("close"), 50);
+    EXPECT_EQ(body.at("bars").at(0).at("volume"), 4);
     EXPECT_EQ(body.at("durable"), false);
     const auto missing = cli.Get("/api/v1/sandbox/worlds/other");
     ASSERT_TRUE(missing);

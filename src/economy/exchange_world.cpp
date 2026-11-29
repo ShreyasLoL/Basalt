@@ -1,4 +1,5 @@
 #include "basalt/economy/exchange_world.hpp"
+#include <algorithm>
 #include <limits>
 #include <utility>
 
@@ -12,6 +13,8 @@ BookSnapshot ExchangeWorld::book() const { return state_->engine.get_snapshot(st
 std::vector<InstrumentTrade> ExchangeWorld::recent_trades() const {
     return {state_->trades.begin(), state_->trades.end()};
 }
+std::vector<TradeBar> ExchangeWorld::bars() const { return {state_->bars.begin(), state_->bars.end()}; }
+bool ExchangeWorld::bars_truncated() const noexcept { return state_->bars_truncated; }
 
 bool ExchangeWorld::consistent(const State& state) {
     if (!state.world.verify_invariants() || !state.engine.verify_invariants() ||
@@ -85,6 +88,22 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t particip
         if (sell->second.remaining == 0) staged->working.erase(sell);
         staged->trades.push_back(execution);
         if (staged->trades.size() > 1000) staged->trades.pop_front();
+        constexpr TimestampNs minute = 60'000'000'000ULL;
+        const auto bucket = (trade.timestamp_ns / minute) * minute;
+        if (staged->bars.empty() || staged->bars.back().start_ns != bucket) {
+            if (!staged->bars.empty() && bucket < staged->bars.back().start_ns)
+                return Result::failure(error("Virtual time cannot move backwards"));
+            staged->bars.push_back({bucket, trade.price, trade.price, trade.price, trade.price, trade.quantity});
+            if (staged->bars.size() > 1000) { staged->bars.pop_front(); staged->bars_truncated = true; }
+        } else {
+            auto& bar = staged->bars.back();
+            if (trade.quantity > std::numeric_limits<Quantity>::max() - bar.volume)
+                return Result::failure(error("Bar volume overflow"));
+            bar.high = std::max(bar.high, trade.price);
+            bar.low = std::min(bar.low, trade.price);
+            bar.close = trade.price;
+            bar.volume += trade.quantity;
+        }
     }
     // Cancel-newest is the only permitted STP policy: release the incoming remainder.
     if (!result.stp_cancellations.empty()) {

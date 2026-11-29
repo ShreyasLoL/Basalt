@@ -13,6 +13,8 @@ struct RuntimeSnapshot {
     std::map<std::uint64_t, Account> accounts;
     BookSnapshot book;
     std::vector<InstrumentTrade> trades;
+    std::vector<TradeBar> bars;
+    bool bars_truncated{};
 };
 
 // Owns one world; commands and value snapshots share a single serialization boundary.
@@ -53,7 +55,7 @@ public:
     [[nodiscard]] RuntimeSnapshot snapshot() const {
         std::lock_guard lock(mutex_);
         return {exchange_.ownership().genesis(), revision_, virtual_time_ns_, exchange_.ownership().accounts(),
-                exchange_.book(), exchange_.recent_trades()};
+                exchange_.book(), exchange_.recent_trades(), exchange_.bars(), exchange_.bars_truncated()};
     }
 private:
     mutable std::mutex mutex_;
