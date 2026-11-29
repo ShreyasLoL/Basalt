@@ -359,6 +359,7 @@ protected:
 
     [[nodiscard]] virtual std::vector<std::string> configured_origins() const { return {}; }
     [[nodiscard]] virtual bool autonomous_demo() const { return false; }
+    [[nodiscard]] virtual bool multi_asset() const { return false; }
 
     void SetUp() override {
         platform = std::make_unique<basalt::platform::PlatformRunner>();
@@ -368,6 +369,10 @@ protected:
         basalt::economy::GenesisConfig genesis{1, "test-world", 42, 1, "BSC", 2,
             1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
         genesis.autonomous_demo = autonomous_demo();
+        if (multi_asset()) {
+            genesis.version = 2;
+            genesis.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
+        }
         auto world = basalt::economy::World::create(std::move(genesis));
         ASSERT_TRUE(world);
         sandbox = std::make_unique<basalt::economy::WorldRuntime>(std::move(world.value()));
@@ -399,6 +404,36 @@ protected:
         return {"http://localhost:5173"};
     }
 };
+class MultiAssetSandboxHttpTest : public HttpServerTest {
+protected:
+    [[nodiscard]] bool multi_asset() const override { return true; }
+};
+
+TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings) {
+    auto cli = client();
+    const std::string base = "/api/v1/sandbox/worlds/test-world";
+    auto sell = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"instrument_id":2,"side":"SELL","type":"LIMIT","price":40,"quantity":4})", "application/json");
+    ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200);
+    auto buy = cli.Post(base + "/orders", R"({"participant_id":1,"id":2,"instrument_id":2,"side":"BUY","type":"LIMIT","price":42,"quantity":2})", "application/json");
+    ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200);
+    EXPECT_EQ(Json::parse(buy->body).at("instrument_id"), 2);
+    auto state = cli.Get(base);
+    ASSERT_TRUE(state); ASSERT_EQ(state->status, 200);
+    const auto body = Json::parse(state->body);
+    EXPECT_TRUE(body.at("trades").empty());
+    ASSERT_EQ(body.at("additional_markets").size(), 1U);
+    const auto& market = body.at("additional_markets").at(0);
+    EXPECT_EQ(market.at("asset_symbol"), "COPPER");
+    EXPECT_EQ(market.at("trades").at(0).at("price"), 40);
+    EXPECT_EQ(market.at("working_orders").at(0).at("remaining_quantity"), 2);
+    EXPECT_EQ(body.at("accounts").at(0).at("additional_assets").at(0).at("assets"), 7);
+    auto lookup = cli.Get(base + "/orders/2?participant_id=1");
+    ASSERT_TRUE(lookup); ASSERT_EQ(lookup->status, 200);
+    EXPECT_EQ(Json::parse(lookup->body).at("instrument_id"), 2);
+    auto invalid = cli.Post(base + "/orders", R"({"participant_id":1,"id":3,"instrument_id":0,"side":"BUY","type":"LIMIT","price":40,"quantity":1})", "application/json");
+    ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+}
+
 class AutonomousSandboxHttpTest : public HttpServerTest {
 protected:
     [[nodiscard]] bool autonomous_demo() const override { return true; }

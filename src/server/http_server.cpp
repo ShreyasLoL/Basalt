@@ -326,9 +326,12 @@ void HttpServer::register_routes() {
         }
         json accounts = json::array();
         for (const auto& [id, account] : snapshot.accounts) {
+            json holdings = json::array();
+            for (const auto& [instrument, position] : account.additional_assets)
+                holdings.push_back({{"instrument_id", instrument}, {"assets", position.quantity}, {"reserved_assets", position.reserved}});
             accounts.push_back({{"participant_id", id}, {"cash", account.cash},
                 {"reserved_cash", account.reserved_cash}, {"assets", account.asset_quantity},
-                {"reserved_assets", account.reserved_assets}});
+                {"reserved_assets", account.reserved_assets}, {"additional_assets", std::move(holdings)}});
         }
         json participants = json::array();
         for (const auto& participant : snapshot.genesis.participants) {
@@ -357,11 +360,37 @@ void HttpServer::register_routes() {
             {"virtual_time_ns", execution.trade.timestamp_ns}});
         for (const auto& bar : snapshot.bars) bars.push_back({{"start_ns", bar.start_ns},
             {"open", bar.open}, {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume}});
-        for (const auto& order : snapshot.working_orders) orders.push_back({{"order_id", order.id},
+        auto encode_order = [](const auto& order) { return json{{"order_id", order.id}, {"instrument_id", order.instrument_id},
             {"participant_id", order.participant}, {"side", order.side == Side::Buy ? "BUY" : "SELL"},
             {"price", order.price}, {"initial_quantity", order.initial_quantity},
             {"remaining_quantity", order.remaining_quantity}, {"reserved_cash", order.reserved_cash},
-            {"reserved_assets", order.reserved_assets}});
+            {"reserved_assets", order.reserved_assets}}; };
+        for (const auto& order : snapshot.working_orders)
+            if (order.instrument_id == snapshot.genesis.instrument_id) orders.push_back(encode_order(order));
+        json additional_markets = json::array();
+        for (const auto& instrument : snapshot.genesis.additional_instruments) {
+            const auto& market = snapshot.additional_markets.at(instrument.instrument_id);
+            json market_bids = json::array(), market_asks = json::array(), market_trades = json::array();
+            json market_bars = json::array(), market_orders = json::array();
+            for (const auto& level : market.book.bids) market_bids.push_back({{"price", level.price}, {"quantity", level.total_volume}});
+            for (const auto& level : market.book.asks) market_asks.push_back({{"price", level.price}, {"quantity", level.total_volume}});
+            for (const auto& execution : market.trades) market_trades.push_back({{"trade_id", execution.trade.trade_id},
+                {"price", execution.trade.price}, {"quantity", execution.trade.quantity},
+                {"buy_order_id", execution.trade.buy_order_id}, {"sell_order_id", execution.trade.sell_order_id},
+                {"buyer_account_id", execution.buyer_account_id}, {"seller_account_id", execution.seller_account_id},
+                {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"},
+                {"sequence", execution.trade.sequence}, {"virtual_time_ns", execution.trade.timestamp_ns}});
+            for (const auto& bar : market.bars) market_bars.push_back({{"start_ns", bar.start_ns}, {"open", bar.open},
+                {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume}});
+            for (const auto& order : snapshot.working_orders)
+                if (order.instrument_id == instrument.instrument_id) market_orders.push_back(encode_order(order));
+            additional_markets.push_back({{"instrument_id", instrument.instrument_id}, {"asset_symbol", instrument.symbol},
+                {"tick_size", instrument.tick_size}, {"issued_assets", instrument.issued_assets},
+                {"bids", std::move(market_bids)}, {"asks", std::move(market_asks)},
+                {"trades", std::move(market_trades)}, {"trades_truncated", market.trades_truncated},
+                {"bars", std::move(market_bars)}, {"bars_truncated", market.bars_truncated},
+                {"working_orders", std::move(market_orders)}});
+        }
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
             {"world_id", snapshot.genesis.world_id}, {"revision", snapshot.revision},
             {"virtual_time_ns", snapshot.virtual_time_ns}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
@@ -373,7 +402,7 @@ void HttpServer::register_routes() {
             {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"tick_size", snapshot.genesis.tick_size},
             {"issued_assets", snapshot.genesis.issued_assets},
-            {"accounts", std::move(accounts)}, {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"working_orders", std::move(orders)},
+            {"accounts", std::move(accounts)}, {"additional_markets", std::move(additional_markets)}, {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"working_orders", std::move(orders)},
             {"trades", std::move(trades)}, {"trades_truncated", snapshot.trades_truncated},
             {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
             {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}});
@@ -392,7 +421,7 @@ void HttpServer::register_routes() {
         const auto order = sandbox_->accepted_order(participant, id);
         if (!order) { send_v1_error(response, request, 404, "ORDER_NOT_FOUND", "Accepted order was not found"); return; }
         send_json(response, json{{"schema_version", 1}, {"world_id", request.matches[1].str()},
-            {"participant_id", participant}, {"order_id", id}, {"accepted_revision", order->accepted_revision},
+            {"participant_id", participant}, {"order_id", id}, {"instrument_id", order->command.instrument_id == 0 ? sandbox_->snapshot().genesis.instrument_id : order->command.instrument_id}, {"accepted_revision", order->accepted_revision},
             {"side", order->command.side == Side::Buy ? "BUY" : "SELL"}, {"type", "LIMIT"},
             {"price", order->command.price}, {"quantity", order->command.quantity},
             {"origin", order->autonomous ? "PARTICIPANT" : "MANUAL"},
@@ -445,10 +474,12 @@ void HttpServer::register_routes() {
         static_cast<void>(json_unsigned_value(body.at("quantity"), quantity));
         static_cast<void>(json_signed_range(body.at("price"), 1, MAX_ORDER_PRICE, price));
         static_cast<void>(parse_side(body.at("side").get<std::string>(), side));
-        const auto result = sandbox_->submit(participant, id, side, price, quantity);
+        std::uint64_t instrument = 0;
+        if (body.contains("instrument_id")) static_cast<void>(json_unsigned_value(body.at("instrument_id"), instrument));
+        const auto result = sandbox_->submit_instrument(instrument, participant, id, side, price, quantity);
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         send_json(response, json{{"schema_version", 1}, {"order_id", id},
-            {"status", std::string(to_string(result.value().status))},
+            {"instrument_id", result.value().instrument_id}, {"status", std::string(to_string(result.value().status))},
             {"filled_quantity", result.value().filled_quantity}, {"remaining_quantity", result.value().remaining_quantity}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+)/cancel)", [this](const httplib::Request& request, httplib::Response& response) {

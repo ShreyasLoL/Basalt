@@ -116,6 +116,9 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
     case MutationBodySchema::SandboxOrder: {
         if (schema == MutationBodySchema::SandboxOrder) {
             std::uint64_t participant = 0, id = 0;
+            std::uint64_t instrument = 0;
+            if (body.contains("instrument_id") && !unsigned_range(body.at("instrument_id"), 1, UINT64_MAX, instrument))
+                return invalid("INVALID_FIELD", "instrument_id must be positive");
             if (!unsigned_range(body.at("participant_id"), 1, UINT64_MAX, participant) ||
                 !unsigned_range(body.at("id"), 1, UINT64_MAX, id) || !body.contains("price") ||
                 !body.at("type").is_string() || body.at("type") != "LIMIT")
@@ -222,6 +225,7 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
     static constexpr std::array<std::string_view, 3> order_required{"side", "type", "quantity"};
     static constexpr std::array<std::string_view, 5> order_allowed{"id", "side", "type", "price", "quantity"};
     static constexpr std::array<std::string_view, 6> sandbox_order{"participant_id", "id", "side", "type", "price", "quantity"};
+    static constexpr std::array<std::string_view, 7> sandbox_order_allowed{"participant_id", "id", "side", "type", "price", "quantity", "instrument_id"};
     static constexpr std::array<std::string_view, 1> sandbox_cancel{"participant_id"};
     static constexpr std::array<std::string_view, 1> sandbox_play{"speed"};
     static constexpr std::array<std::string_view, 1> step_allowed{"count"};
@@ -236,7 +240,7 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
         break;
     case MutationBodySchema::SandboxOrder:
         required = sandbox_order;
-        allowed = sandbox_order;
+        allowed = sandbox_order_allowed;
         break;
     case MutationBodySchema::SandboxCancel:
         required = sandbox_cancel;

@@ -101,3 +101,6 @@ G03 EXCHANGE IN PROGRESS: ExchangeWorld now routes instrument-scoped limit order
 
 
 G03 RUNTIME IN PROGRESS: instrument-scoped submissions now pass through WorldRuntime, PacedWorld and DurableWorld. Journal commands optionally record secondary instrument IDs, with old six-field commands read as primary; checkpoint recovery reconstructs secondary books, positions, executions and bars. Order retries must match their original instrument. The economy suite passed 44/44, including a partially filled secondary order, restart, cancellation and ID mismatch rejection. Secondary trading is not yet exposed through HTTP or the workstation.
+
+
+G03/H03 IN PROGRESS: the guarded Sandbox order API accepts an optional positive instrument ID; omitted IDs retain the primary market behavior. Snapshots include per-account secondary holdings and per-instrument books, orders, executions and candles, while primary arrays remain primary-scoped. Order receipts identify the instrument. The economy and HTTP suites passed 68/68, including a secondary trade through loopback, holdings, lookup and malformed-ID validation. Default genesis and workstation selection are still primary-only at this milestone.
