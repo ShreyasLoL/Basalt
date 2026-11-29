@@ -1,5 +1,6 @@
 #include "basalt/economy/world.hpp"
 #include "basalt/economy/default_genesis.hpp"
+#include "basalt/economy/company_observation.hpp"
 #include "basalt/economy/exchange_world.hpp"
 #include "basalt/economy/runtime.hpp"
 #include "basalt/economy/checkpoint.hpp"
@@ -95,6 +96,35 @@ TEST(EconomyGenesis, CompaniesReferenceUniqueIssuedInstruments) {
     config = default_genesis();
     config.version = 2;
     EXPECT_FALSE(World::create(config));
+}
+
+TEST(EconomyCompanies, ValuationRequiresActualExecutionAndTracksEachMarket) {
+    auto config = valid_genesis();
+    config.version = 3;
+    config.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
+    config.companies = {{1, "Ore Works", "Materials", 1, 75}, {2, "Copper Labs", "Technology", 2, 25}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    auto observations = observe_companies(runtime.snapshot());
+    ASSERT_EQ(observations.size(), 2U);
+    EXPECT_FALSE(observations[0].last_trade_price);
+    EXPECT_FALSE(observations[0].market_cap);
+    EXPECT_EQ(observations[0].fundamental_reference, 75);
+    ASSERT_TRUE(runtime.submit_instrument(2, 2, 1, basalt::Side::Sell, 40, 1));
+    ASSERT_TRUE(runtime.submit_instrument(2, 1, 2, basalt::Side::Buy, 40, 1));
+    observations = observe_companies(runtime.snapshot());
+    EXPECT_FALSE(observations[0].market_cap);
+    ASSERT_TRUE(observations[1].last_trade_price);
+    EXPECT_EQ(*observations[1].last_trade_price, 40);
+    ASSERT_TRUE(observations[1].market_cap);
+    EXPECT_EQ(*observations[1].market_cap, 800U);
+    EXPECT_EQ(observations[1].fundamental_reference, 50);
+    auto overflow = runtime.snapshot();
+    overflow.genesis.additional_instruments[0].issued_assets = std::numeric_limits<std::uint64_t>::max();
+    observations = observe_companies(overflow);
+    EXPECT_FALSE(observations[1].market_cap);
+    EXPECT_TRUE(observations[1].market_cap_overflow);
 }
 
 TEST(EconomyGenesis, AdditionalAssetsRequireExplicitConservedAllocations) {

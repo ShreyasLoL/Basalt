@@ -67,7 +67,7 @@ it("paginates the participant table", async () => {
 
 it("switches market data and routes the ticket to the selected instrument", async () => {
   const market = { instrument_id: 9002, asset_symbol: "SLATE", bids: [{ price: 37, quantity: 2 }], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
-  const multi = { ...snapshot, accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: 9002, assets: 75, reserved_assets: 0 }] }], additional_markets: [market] };
+  const multi = { ...snapshot, instrument_id: 9001, companies: [{ name: "Slate Systems", sector: "Technology", instrument_id: 9002, outstanding_shares: "10000", fundamental_reference: 50, last_trade_price: null, market_cap_minor: null, market_cap_status: "NO_TRADE" }], accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: 9002, assets: 75, reserved_assets: 0 }] }], additional_markets: [market] };
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {} : multi));
   vi.stubGlobal("fetch", fetcher);
   render(<Sandbox />);
@@ -75,6 +75,7 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   fireEvent.change(screen.getByLabelText("Market"), { target: { value: "9002" } });
   expect(screen.getByText(/sandbox-default.*SLATE/)).toBeInTheDocument();
   expect(screen.getByText("75")).toBeInTheDocument();
+  expect(screen.getByText(/Slate Systems.*unavailable until first trade/)).toBeInTheDocument();
   expect(screen.getByText(/Best bid: 37/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "40" } });
