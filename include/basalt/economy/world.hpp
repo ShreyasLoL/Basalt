@@ -65,6 +65,14 @@ struct InstrumentGenesis {
     std::vector<AssetAllocation> allocations;
 };
 
+struct CompanyGenesis {
+    std::uint64_t company_id{};
+    std::string name;
+    std::string sector;
+    std::uint64_t instrument_id{};
+    std::uint32_t fundamental_ticks{};
+};
+
 struct GenesisConfig {
     std::uint32_t version{1};
     std::string world_id;
@@ -84,6 +92,7 @@ struct GenesisConfig {
     std::vector<ParticipantConfig> participants{};
     // Version 2 adds explicitly allocated secondary instruments.
     std::vector<InstrumentGenesis> additional_instruments{};
+    std::vector<CompanyGenesis> companies{};
 };
 
 class World {

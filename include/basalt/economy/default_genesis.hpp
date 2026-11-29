@@ -8,7 +8,9 @@ namespace basalt::economy {
 [[nodiscard]] inline GenesisConfig default_genesis() {
     GenesisConfig genesis{1, "sandbox-default", 42, 1, "BSC", 2,
         1'980'000, 9001, "BASALT", 1, 1'980, {{1, 1'000'000, 0}, {2, 0, 1'000}}};
-    genesis.version = 2;
+    genesis.version = 3;
+    genesis.companies = {{1, "Basalt Materials", "Materials", 9001, 50},
+                         {2, "Slate Systems", "Technology", 9002, 50}};
     genesis.additional_instruments.push_back({9002, "SLATE", 1, 10'000, {}});
     genesis.autonomous_demo = true;
     genesis.participant_model_version = 8;

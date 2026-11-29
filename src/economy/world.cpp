@@ -11,7 +11,7 @@ common::Result<World> World::create(GenesisConfig config) {
     const auto fail = [](const char* message) {
         return common::Result<World>::failure({"INVALID_GENESIS", message});
     };
-    if ((config.version != 1 && config.version != 2) || config.world_id.empty() || config.start_time_ns < 0 ||
+    if ((config.version != 1 && config.version != 2 && config.version != 3) || config.world_id.empty() || config.start_time_ns < 0 ||
         config.currency.empty() || config.currency_decimals > 9 || config.issued_cash < 0 ||
         config.instrument_id == 0 || config.asset_symbol.empty() || config.tick_size <= 0 ||
         config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 8)
@@ -52,6 +52,19 @@ common::Result<World> World::create(GenesisConfig config) {
             world.accounts_.at(allocation.participant_id).additional_assets.at(instrument.instrument_id).quantity = allocation.quantity;
         }
         if (issued != instrument.issued_assets) return fail("Additional allocations must equal issued supply");
+    }
+    if (config.version < 3 && !config.companies.empty()) return fail("Companies require genesis version 3");
+    if (config.companies.size() > instrument_ids.size()) return fail("Too many companies");
+    std::set<std::uint64_t> company_ids, company_instruments;
+    for (const auto& company : config.companies) {
+        std::int64_t tick = company.instrument_id == config.instrument_id ? config.tick_size : 0;
+        for (const auto& instrument : config.additional_instruments)
+            if (instrument.instrument_id == company.instrument_id) { tick = instrument.tick_size; break; }
+        const auto fundamental = common::checked_multiply(tick, static_cast<std::int64_t>(company.fundamental_ticks));
+        if (company.company_id == 0 || company.name.empty() || company.sector.empty() || tick <= 0 ||
+            company.fundamental_ticks == 0 || !fundamental || fundamental.value() > MAX_ORDER_PRICE ||
+            !company_ids.insert(company.company_id).second || !company_instruments.insert(company.instrument_id).second)
+            return fail("Invalid company configuration");
     }
     std::sort(config.participants.begin(), config.participants.end(), [](const auto& a, const auto& b) {
         return a.participant_id < b.participant_id;

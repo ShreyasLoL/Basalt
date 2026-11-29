@@ -80,6 +80,23 @@ TEST(EconomyParticipants, DefaultPopulationTradesAndReplaysOverMultipleSchedules
         EXPECT_EQ(actual_secondary[i].trade, replayed_secondary[i].trade);
 }
 
+TEST(EconomyGenesis, CompaniesReferenceUniqueIssuedInstruments) {
+    auto config = default_genesis();
+    ASSERT_EQ(config.companies.size(), 2U);
+    ASSERT_TRUE(World::create(config));
+    config.companies[1].instrument_id = config.companies[0].instrument_id;
+    EXPECT_FALSE(World::create(config));
+    config = default_genesis();
+    config.companies[1].instrument_id = 123456;
+    EXPECT_FALSE(World::create(config));
+    config = default_genesis();
+    config.companies[0].sector.clear();
+    EXPECT_FALSE(World::create(config));
+    config = default_genesis();
+    config.version = 2;
+    EXPECT_FALSE(World::create(config));
+}
+
 TEST(EconomyGenesis, AdditionalAssetsRequireExplicitConservedAllocations) {
     auto config = valid_genesis();
     config.version = 2;
@@ -141,7 +158,7 @@ TEST(EconomyGenesis, RejectsUnallocatedSupplyDuplicateIdsAndOverflow) {
     config.allocations[1].cash = 1;
     EXPECT_FALSE(World::create(config));
     config = valid_genesis();
-    config.version = 3;
+    config.version = 4;
     EXPECT_FALSE(World::create(config));
 }
 
@@ -926,6 +943,16 @@ TEST(EconomyCheckpoint, RestoresAdditionalAssetGenesis) {
     EXPECT_EQ(restored.value()->snapshot().genesis.additional_instruments.at(0).symbol, "COPPER");
     EXPECT_EQ(restored.value()->snapshot().accounts.at(1).additional_assets.at(2).quantity, 5U);
     EXPECT_EQ(restored.value()->snapshot().accounts.at(2).reserved_assets, 2U);
+    config.version = 3;
+    config.companies = {{1, "Ore Works", "Materials", 1, 50}, {2, "Copper Labs", "Technology", 2, 25}};
+    auto with_companies = World::create(config);
+    ASSERT_TRUE(with_companies);
+    WorldRuntime companies(std::move(with_companies.value()));
+    ASSERT_TRUE(save_checkpoint(companies, path));
+    auto loaded_companies = load_checkpoint(path);
+    ASSERT_TRUE(loaded_companies);
+    EXPECT_EQ(loaded_companies.value()->snapshot().genesis.companies.at(1).name, "Copper Labs");
+    EXPECT_EQ(loaded_companies.value()->snapshot().genesis.companies.at(1).fundamental_ticks, 25U);
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }

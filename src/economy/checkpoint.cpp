@@ -24,7 +24,8 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
     const auto& g = journal.genesis;
     if (g.allocations.size() > 10000)
         return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
-    Json allocations = Json::array(), commands = Json::array(), participants = Json::array(), instruments = Json::array();
+    Json allocations = Json::array(), commands = Json::array(), participants = Json::array(), instruments = Json::array(), companies = Json::array();
+    for (const auto& company : g.companies) companies.push_back({company.company_id, company.name, company.sector, company.instrument_id, company.fundamental_ticks});
     for (const auto& instrument : g.additional_instruments) {
         Json holdings = Json::array();
         for (const auto& a : instrument.allocations) holdings.push_back({a.participant_id, a.quantity});
@@ -47,7 +48,7 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
         {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
         {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version},
-        {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}};
+        {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}};
     return persistence::CheckpointStore(path).save({journal.commands.size(), format,
         Json{{"schema_version", 1}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
 }
@@ -111,6 +112,17 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
                     instrument.allocations.push_back({u64(a[0]), u64(a[1])});
                 }
                 g.additional_instruments.push_back(std::move(instrument));
+            }
+        }
+        if (j.contains("companies")) {
+            const auto& companies = j.at("companies");
+            if (!companies.is_array() || companies.size() > 257) throw std::invalid_argument("companies");
+            for (const auto& company : companies) {
+                if (!company.is_array() || company.size() != 5) throw std::invalid_argument("company");
+                const auto fundamental = u64(company[4]);
+                if (fundamental > UINT32_MAX) throw std::invalid_argument("company fundamental");
+                g.companies.push_back({u64(company[0]), company[1].get<std::string>(), company[2].get<std::string>(),
+                                       u64(company[3]), static_cast<std::uint32_t>(fundamental)});
             }
         }
         const auto& allocations = j.at("allocations");
