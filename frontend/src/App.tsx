@@ -26,9 +26,9 @@ import type {
 } from "./types";
 
 const NAV = [
-  { group: "WORKSPACE", items: ["Overview", "Market Watch", "Instrument Workstation", "Charts", "Order Book"] },
-  { group: "PAPER", items: ["Strategy Lab", "Paper Trading", "Orders", "Executions", "Portfolio & Risk"] },
-  { group: "RESEARCH", items: ["Backtesting", "Market Replay", "Analytics", "Benchmarks"] },
+  { group: "MARKETS", items: ["Overview", "Market Watch", "Instrument Workstation", "Charts", "Order Book"] },
+  { group: "PAPER TRADING", items: [ "Paper Trading", "Orders", "Executions", "Portfolio & Risk"] },
+  { group: "RESEARCH", items: ["Strategy Lab", "Backtesting", "Market Replay", "Analytics", "Benchmarks"] },
   { group: "SYSTEM", items: ["Data Sources", "System Monitor", "Settings"] },
 ] as const;
 
@@ -1335,10 +1335,6 @@ export default function App() {
           <div className="brand-mark">B</div>
           <div><strong>BASALT</strong><span>RESEARCH WORKSTATION</span></div>
         </div>
-        <div className="sidebar-status">
-          <div className="status-line"><StatusDot state={sidebarStatusDot} /><span>{sidebarStatusText}</span></div>
-          <div className="status-meta">PAPER TRADING · NO LIVE ORDERS</div>
-        </div>
         <label className="workspace-picker">Workspace
           <select value={workspace} onChange={event => setWorkspace(event.target.value as WorkspaceName)}>
             {NAV.map(group => <optgroup label={group.group} key={group.group}>
@@ -1364,12 +1360,15 @@ export default function App() {
             </div>
           ))}
         </nav>
-        <div className="sidebar-footer"><span>ENGINE</span><strong>{health?.state ?? "UNKNOWN"}</strong><small>{health?.version ?? "Local build"}</small></div>
+        <div className="sidebar-footer">
+          <div className="status-line"><StatusDot state={sidebarStatusDot} /><span>{sidebarStatusText}</span></div>
+          <small>{health?.version ? "Gateway " + health.version : "Local gateway"} · {mode.toUpperCase()}</small>
+        </div>
       </aside>
 
       <main className="main-shell">
         <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><i>/</i><strong>{workspace}</strong></div>
+          <div className="breadcrumb"><span className="session-indicator" aria-hidden="true" /><strong>Local session</strong><i>/</i><span>Paper simulation</span></div>
           <div className="topbar-actions">
             {workspace === "Market Watch" && <label className="search-box"><span aria-hidden="true">⌕</span><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter instruments" aria-label="Filter instruments" /></label>}
             <div className="feed-indicator"><StatusDot state={quality} /><span>{sourceLabel(primarySource)}</span><QualityBadge quality={quality} /></div>

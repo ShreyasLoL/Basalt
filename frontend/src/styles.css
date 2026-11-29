@@ -35,7 +35,7 @@
   --radius: 14px;
   --control-radius: 6px;
   --layout-gap: 16px;
-  --display: Georgia, Cambria, serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
@@ -48,7 +48,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   outline-offset: 2px;
 }
 
-.app-shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); }
+.app-shell { display: grid; grid-template-columns: 216px minmax(0, 1fr); }
 .sidebar {
   position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh;
   padding: 20px 14px 16px; border-right: 1px solid var(--line-soft);
@@ -62,7 +62,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .status-meta { margin: 8px 0 0 16px; color: var(--quiet); font-size: 9px; letter-spacing: .08em; }
 .status-dot { display: inline-block; width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--quiet); }
 .status-dot.amber { background: var(--amber); }
-.sidebar nav { overflow: auto; padding-top: 13px; }
+.sidebar nav { overflow: auto; min-height: 0; padding-block: 16px; }
 .nav-group { margin-bottom: 16px; }
 .nav-heading, .eyebrow { color: var(--quiet); font-size: 9px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
 .nav-heading { padding: 0 11px 6px; }
@@ -71,6 +71,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .nav-indicator { display: block; width: 3px; height: 15px; border-radius: 4px; background: transparent; }
 .sidebar-footer { display: grid; grid-template-columns: 1fr auto; margin-top: auto; padding: 13px 10px 0; border-top: 1px solid var(--line-soft); color: var(--quiet); font-size: 9px; letter-spacing: .08em; }
 .sidebar-footer strong { color: #d1d5db; font-size: 10px; }
+.session-indicator { width: 8px; height: 8px; border-radius: 2px; background: var(--blue); }
 .sidebar-footer small { grid-column: 1 / -1; margin-top: 5px; color: var(--quiet); letter-spacing: 0; }
 
 .main-shell { min-width: 0; display: flex; flex-direction: column; }
@@ -259,7 +260,7 @@ td small { display: block; margin-top: 3px; color: var(--quiet); }
 /* BASALT design system: quiet surfaces, clear hierarchy, and generous controls. */
 .sidebar { background: #080809; border-right-color: var(--line-soft); }
 .brand-mark { border-color: rgba(94, 106, 210, .6); border-radius: 10px; color: #a0a8ff; }
-.nav-item { min-height: 40px; border-radius: var(--control-radius); color: #b4b4ba; font-size: 12px; }
+.nav-item { min-height: 32px; border-radius: var(--control-radius); color: #b4b4ba; font-size: 12px; }
 .nav-item:hover { background: #151619; }
 .nav-item.selected { background: rgba(94, 106, 210, .15); color: var(--text-strong); }
 .nav-item.selected .nav-indicator { background: var(--accent); }
@@ -275,7 +276,7 @@ td small { display: block; margin-top: 3px; color: var(--quiet); }
 .feed-indicator { font-size: 10px; }
 .icon-button { width: 40px; height: 40px; border-color: var(--line); border-radius: 8px; background: var(--panel); font-size: 18px; }
 .icon-button:hover { border-color: var(--accent); color: #d9dcff; }
-.workspace-content { padding-top: 32px; }
+.workspace-content { padding-top: 22px; }
 .page-header h1 { color: #f1f1f4; letter-spacing: -.035em; }
 .page-header p { color: #aaaab0; font-size: 13px; }
 .app-footer { font-size: 10px; }
@@ -390,7 +391,7 @@ td small { font-size: 10px; }
 
 /* Workstation hierarchy */
 
-.page-header h1 { font-family: var(--display); font-weight: 500; font-size: clamp(30px, 3vw, 46px); }
+.page-header h1 { font-family: var(--display); font-weight: 600; line-height: 1.18; font-size: clamp(25px, 2.2vw, 34px); }
 .panel, .metric-card { border-radius: var(--radius); }
 @media (min-width: 821px) { .ticket-form.benchmark-form { display: grid; grid-template-columns: 2fr 1fr 1fr auto; align-items: end; } }
 .blotter-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-block: 12px; color: var(--muted); }
