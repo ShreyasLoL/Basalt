@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <algorithm>
+#include <set>
 #include <fstream>
 #include <chrono>
 #ifdef _WIN32
@@ -31,7 +32,7 @@ TEST(EconomyGenesis, DefaultPopulationHasSixStrategiesAndAllocatedSupply) {
     auto config = default_genesis();
     ASSERT_EQ(config.allocations.size(), 100U);
     ASSERT_EQ(config.participants.size(), 100U);
-    ASSERT_EQ(config.additional_instruments.size(), 1U);
+    ASSERT_EQ(config.additional_instruments.size(), 11U);
     EXPECT_EQ(config.additional_instruments[0].symbol, "SLATE");
     std::array<bool, 6> seen{};
     for (const auto& participant : config.participants)
@@ -67,6 +68,11 @@ TEST(EconomyParticipants, DefaultPopulationTradesAndReplaysOverMultipleSchedules
     std::uint64_t slate = 0;
     for (const auto& [id, account] : state.accounts) slate += account.additional_assets.at(9002).quantity;
     EXPECT_EQ(slate, state.genesis.additional_instruments[0].issued_assets);
+    for (const auto& instrument : state.genesis.additional_instruments) {
+        std::uint64_t supply = 0;
+        for (const auto& [id, account] : state.accounts) supply += account.additional_assets.at(instrument.instrument_id).quantity;
+        EXPECT_EQ(supply, instrument.issued_assets);
+    }
     auto replayed = WorldRuntime::replay(runtime.journal());
     ASSERT_TRUE(replayed);
     const auto restored = replayed.value()->snapshot();
@@ -83,7 +89,10 @@ TEST(EconomyParticipants, DefaultPopulationTradesAndReplaysOverMultipleSchedules
 
 TEST(EconomyGenesis, CompaniesReferenceUniqueIssuedInstruments) {
     auto config = default_genesis();
-    ASSERT_EQ(config.companies.size(), 2U);
+    ASSERT_EQ(config.companies.size(), 12U);
+    std::set<std::string> sectors;
+    for (const auto& company : config.companies) sectors.insert(company.sector);
+    EXPECT_EQ(sectors.size(), 6U);
     ASSERT_TRUE(World::create(config));
     config.companies[1].instrument_id = config.companies[0].instrument_id;
     EXPECT_FALSE(World::create(config));

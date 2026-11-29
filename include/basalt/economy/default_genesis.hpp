@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/economy/world.hpp"
+#include <iterator>
 
 namespace basalt::economy {
 
@@ -9,9 +10,21 @@ namespace basalt::economy {
     GenesisConfig genesis{1, "sandbox-default", 42, 1, "BSC", 2,
         1'980'000, 9001, "BASALT", 1, 1'980, {{1, 1'000'000, 0}, {2, 0, 1'000}}};
     genesis.version = 3;
-    genesis.companies = {{1, "Basalt Materials", "Materials", 9001, 50},
-                         {2, "Slate Systems", "Technology", 9002, 50}};
-    genesis.additional_instruments.push_back({9002, "SLATE", 1, 10'000, {}});
+    // Provisional fictional issuers; these are initial conditions, not fixed limits.
+    struct Issuer { const char* symbol; const char* name; const char* sector; };
+    constexpr Issuer issuers[] = {
+        {"SLATE", "Slate Systems", "Technology"}, {"QUARTZ", "Quartz Networks", "Technology"},
+        {"COBALT", "Cobalt Resources", "Materials"}, {"EMBER", "Ember Energy", "Energy"},
+        {"TIDAL", "Tidal Power", "Energy"}, {"GROVE", "Grove Foods", "Consumer"},
+        {"HARBOR", "Harbor Retail", "Consumer"}, {"VITAL", "Vital Health", "Health"},
+        {"CEDAR", "Cedar Care", "Health"}, {"ATLAS", "Atlas Logistics", "Industrials"},
+        {"FORGE", "Forge Equipment", "Industrials"}};
+    genesis.companies.push_back({1, "Basalt Materials", "Materials", 9001, 50});
+    for (std::size_t i = 0; i < std::size(issuers); ++i) {
+        const auto instrument = static_cast<std::uint64_t>(9002 + i);
+        genesis.additional_instruments.push_back({instrument, issuers[i].symbol, 1, 10'000, {}});
+        genesis.companies.push_back({static_cast<std::uint64_t>(i + 2), issuers[i].name, issuers[i].sector, instrument, 50});
+    }
     genesis.autonomous_demo = true;
     genesis.participant_model_version = 8;
     genesis.participants = {{1, 1, 0, 50, 1000, ParticipantStrategy::Noise},
@@ -19,13 +32,14 @@ namespace basalt::economy {
     constexpr ParticipantStrategy strategies[] = {ParticipantStrategy::Noise, ParticipantStrategy::MarketMaker,
         ParticipantStrategy::Momentum, ParticipantStrategy::MeanReversion, ParticipantStrategy::Value,
         ParticipantStrategy::LiquidityTaker};
-    for (std::uint64_t id = 1; id <= 100; ++id)
-        genesis.additional_instruments.front().allocations.push_back({id, 100});
+    for (auto& instrument : genesis.additional_instruments)
+        for (std::uint64_t id = 1; id <= 100; ++id) instrument.allocations.push_back({id, 100});
     for (std::uint64_t id = 3; id <= 100; ++id) {
         genesis.allocations.push_back({id, 10'000, 10});
-        const bool secondary = ((id - 3) / 6) % 2 != 0;
+        const auto market = ((id - 3) / 6) % 12;
         genesis.participants.push_back({id, 20, static_cast<std::uint32_t>((id - 3) % 20), 50,
-                                       secondary ? 200U : 20U, strategies[(id - 3) % 6], secondary ? 9002U : 0U});
+                                       market == 0 ? 20U : 200U, strategies[(id - 3) % 6],
+                                       market == 0 ? 0U : 9001U + market});
     }
     return genesis;
 }

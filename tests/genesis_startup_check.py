@@ -62,6 +62,8 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert initial_default['durable'] is True and initial_default['revision'] == 0
             assert initial_default['participant_model_version'] == 8
             assert len(initial_default['accounts']) == 100
+            assert len(initial_default['additional_markets']) == 11
+            assert len(initial_default['companies']) == 12
             assert initial_default['additional_markets'][0]['asset_symbol'] == 'SLATE'
             assert sum(a['additional_assets'][0]['assets'] for a in initial_default['accounts']) == 10000
             assert len(initial_default['participants']) == 100
