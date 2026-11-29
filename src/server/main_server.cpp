@@ -1,3 +1,4 @@
+#include "basalt/economy/default_genesis.hpp"
 #include "basalt/server/http_server.hpp"
 #include "basalt/server/mcp_server.hpp"
 #include "basalt/platform/platform_runner.hpp"
@@ -93,11 +94,7 @@ int main(int argc, char** argv) {
                   << session.error().code << ": " << session.error().message << '\n';
         return 1;
     }
-    basalt::economy::GenesisConfig genesis{1, "sandbox-default", 42, 1, "BSC", 2,
-        1000000, 9001, "BASALT", 1, 1000, {{1, 1000000, 0}, {2, 0, 1000}}};
-    genesis.autonomous_demo = true;
-    genesis.participant_model_version = 3;
-    genesis.participants = {{1, 1, 0, 50, 1000}, {2, 1, 0, 50, 1000}};
+    auto genesis = basalt::economy::default_genesis();
     std::unique_ptr<basalt::economy::SandboxRuntime> sandbox;
     if (!sandbox_checkpoint && !sandbox_volatile) {
         const auto directory = basalt::economy::default_world_directory();

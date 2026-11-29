@@ -60,7 +60,8 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         proc, initial_default = run_default()
         try:
             assert initial_default['durable'] is True and initial_default['revision'] == 0
-            assert initial_default['participant_model_version'] == 3
+            assert initial_default['participant_model_version'] == 7
+            assert len(initial_default['accounts']) == 100
             for _ in range(20):
                 request = urllib.request.Request(url + '/step', b'{}', {'Content-Type':'application/json'}, method='POST')
                 with urllib.request.urlopen(request, timeout=5) as response: assert response.status == 200

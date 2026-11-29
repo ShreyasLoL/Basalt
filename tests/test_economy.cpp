@@ -1,4 +1,5 @@
 #include "basalt/economy/world.hpp"
+#include "basalt/economy/default_genesis.hpp"
 #include "basalt/economy/exchange_world.hpp"
 #include "basalt/economy/runtime.hpp"
 #include "basalt/economy/checkpoint.hpp"
@@ -23,6 +24,45 @@ using namespace basalt::economy;
 static GenesisConfig valid_genesis() {
     return {1, "world-1", 42, 100, "BSC", 2, 1000, 1, "ORE", 1, 10,
             {{1, 1000, 0}, {2, 0, 10}}};
+}
+
+TEST(EconomyGenesis, DefaultPopulationHasSixStrategiesAndAllocatedSupply) {
+    auto config = default_genesis();
+    ASSERT_EQ(config.allocations.size(), 100U);
+    ASSERT_EQ(config.participants.size(), 100U);
+    std::array<bool, 6> seen{};
+    for (const auto& participant : config.participants)
+        seen.at(static_cast<std::size_t>(participant.strategy)) = true;
+    for (bool present : seen) EXPECT_TRUE(present);
+    auto world = World::create(config);
+    ASSERT_TRUE(world);
+    EXPECT_TRUE(world.value().verify_invariants());
+}
+
+TEST(EconomyParticipants, DefaultPopulationTradesAndReplaysOverMultipleSchedules) {
+    auto world = World::create(default_genesis());
+    ASSERT_TRUE(world);
+    WorldRuntime runtime(std::move(world.value()));
+    for (int i = 0; i < 200; ++i) ASSERT_TRUE(runtime.step()) << "step " << i;
+    const auto state = runtime.snapshot();
+    ASSERT_FALSE(state.trades.empty());
+    std::int64_t cash = 0;
+    std::uint64_t assets = 0;
+    for (const auto& [id, account] : state.accounts) {
+        cash += account.cash;
+        assets += account.asset_quantity;
+        EXPECT_LE(account.reserved_cash, account.cash);
+        EXPECT_LE(account.reserved_assets, account.asset_quantity);
+    }
+    EXPECT_EQ(cash, state.genesis.issued_cash);
+    EXPECT_EQ(assets, state.genesis.issued_assets);
+    auto replayed = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replayed);
+    const auto restored = replayed.value()->snapshot();
+    ASSERT_EQ(restored.trades.size(), state.trades.size());
+    for (std::size_t i = 0; i < state.trades.size(); ++i)
+        EXPECT_EQ(restored.trades[i].trade, state.trades[i].trade);
+    EXPECT_EQ(restored.accounts.at(1).cash, state.accounts.at(1).cash);
 }
 
 TEST(EconomyGenesis, CreatesFullyAllocatedIndependentAccounts) {

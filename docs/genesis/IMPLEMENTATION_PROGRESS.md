@@ -1,6 +1,6 @@
 # Genesis implementation progress
 
-**NEXT ACTION:** Expand participant archetypes and information boundaries, then continue environment-specific workstation and recovery verification.
+**NEXT ACTION:** Expand world instruments and real economic entities, improve scalable persistence, and continue environment-specific workstation and recovery verification.
 
 | Milestones | Status | Evidence and limitations |
 |---|---|---|
@@ -83,3 +83,6 @@ F05/F06 IN PROGRESS: participant model 6 adds momentum and mean-reversion rules 
 
 
 F08 IN PROGRESS: model 7 adds a liquidity taker whose deterministic demand selects a side and crosses at most one unit of visible liquidity within a configured reference-based price guard. It uses the same ownership, reservation and settlement path as manual orders. The economy suite passed 36/36, including actual execution, price rejection, conservation, replay and checkpoint configuration recovery. All six requested strategy families now have initial implementations; their calibration, richer risk controls and mixed-population stress verification are still incomplete.
+
+
+G04/F10 IN PROGRESS: newly created default Sandbox worlds now contain 100 explicitly allocated accounts spanning the six implemented strategy families, with staggered schedules. Existing persisted worlds retain their own genesis and are not migrated. A 200-step mixed-population test verified real trades, account/reservation bounds, conservation and deterministic replay; an isolated server test verified 20 steps, trading and restart recovery for the default population. The affected economy and HTTP suites passed 61/61. This is still a single-instrument world with simplified strategies; long-duration capacity, performance at scale and strategy calibration are not established.
