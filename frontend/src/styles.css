@@ -113,8 +113,28 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .health-copy strong { color: var(--text); }
 .text-button { padding: 3px 0; border: 0; background: none; cursor: pointer; }
 
+.watch-panel .section-heading { align-items: center; }
+.watch-panel .table-scroll { max-height: min(66vh, 48rem); overflow: auto; }
+.watch-panel thead th { position: sticky; top: 0; z-index: 1; background: var(--panel-raised); }
+.watch-panel tr > :first-child { position: sticky; left: 0; background: var(--panel); }
+.watch-panel th:first-child { z-index: 2; }
+.watch-panel .selected-row > :first-child { box-shadow: inset 2px 0 var(--blue); background: var(--panel-raised); }
+.watch-panel tr > :is(:nth-child(n+3):nth-child(-n+7), :last-child) { text-align: right; }
+.watch-panel tbody td { padding-block: 4px; }
+.watch-panel tbody .instrument-select { min-height: 36px; }
+.watch-panel .clickable-row { cursor: default; }
 .sort-button { color: inherit; background: transparent; border: 0; cursor: pointer; font: inherit; text-transform: inherit; min-height: 28px; }
-.sort-button:hover, th[aria-sort] .sort-button { color: var(--blue); }
+.sort-button:hover, th[aria-sort] .watch-panel .section-heading { align-items: center; }
+.watch-panel .table-scroll { max-height: min(66vh, 48rem); overflow: auto; }
+.watch-panel thead th { position: sticky; top: 0; z-index: 1; background: var(--panel-raised); }
+.watch-panel tr > :first-child { position: sticky; left: 0; background: var(--panel); }
+.watch-panel th:first-child { z-index: 2; }
+.watch-panel .selected-row > :first-child { box-shadow: inset 2px 0 var(--blue); background: var(--panel-raised); }
+.watch-panel tr > :is(:nth-child(n+3):nth-child(-n+7), :last-child) { text-align: right; }
+.watch-panel tbody td { padding-block: 4px; }
+.watch-panel tbody .instrument-select { min-height: 36px; }
+.watch-panel .clickable-row { cursor: default; }
+.sort-button { color: var(--blue); }
 .table-panel { padding-bottom: 8px; }
 .table-scroll { overscroll-behavior-inline: contain; width: 100%; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; }

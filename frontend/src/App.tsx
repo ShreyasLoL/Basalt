@@ -186,8 +186,10 @@ const MarketWatch = memo(function MarketWatch({
   rows,
   selected,
   onSelect,
-  emptyState,
+  emptyState, filter, onFilter,
 }: {
+  filter: string;
+  onFilter: (value: string) => void;
   rows: MarketRow[];
   selected: string | null;
   onSelect: (id: string) => void;
@@ -216,10 +218,10 @@ const MarketWatch = memo(function MarketWatch({
     </th>;
   }
   return (
-    <div className="panel table-panel">
+    <div className="panel table-panel watch-panel">
       <div className="section-heading">
-        <div><div className="eyebrow">WATCHLIST</div><h2>Market Watch</h2></div>
-        <span className="quiet-label">{formatNumber(rows.length)} instruments</span>
+        <label className="search-box"><input value={filter} onChange={event => onFilter(event.target.value)} placeholder="Symbol, exchange or ID" aria-label="Filter instruments" /></label>
+        <span className="quiet-label">{formatNumber(rows.length)} {rows.length === 1 ? "instrument" : "instruments"}</span>
       </div>
       {rows.length === 0 ? (
         emptyState ?? <EmptyState title="No instruments available" detail="The instrument catalog or market watch endpoint has not returned data." />
@@ -578,8 +580,9 @@ function CancelOrderButton({
 const MarketWatchWorkspace = memo(function MarketWatchWorkspace({
   filter,
   onSelect,
-  onClearFilter,
+  onClearFilter, onFilter,
 }: {
+  onFilter: (value: string) => void;
   filter: string;
   onSelect: (id: string) => void;
   onClearFilter: () => void;
@@ -597,6 +600,7 @@ const MarketWatchWorkspace = memo(function MarketWatchWorkspace({
     <>
       <PageHeader title="Market Watch" subtitle="Instrument quotes with source, quality and event freshness." />
       <MarketWatch
+        filter={filter} onFilter={onFilter}
         rows={filteredRows}
         selected={selectedInstrumentId}
         onSelect={onSelect}
@@ -1229,7 +1233,7 @@ export default function App() {
       case "Overview":
         return <Overview onNavigate={setWorkspace} />;
       case "Market Watch":
-        return <MarketWatchWorkspace filter={filter} onSelect={selectInstrument} onClearFilter={() => setFilter("")} />;
+        return <MarketWatchWorkspace filter={filter} onFilter={setFilter} onSelect={selectInstrument} onClearFilter={() => setFilter("")} />;
       case "Instrument Workstation":
         return <InstrumentWorkstation onMessage={notify} />;
       case "Orders":
@@ -1311,7 +1315,6 @@ export default function App() {
         <header className="topbar">
           <div className="breadcrumb"><span className="session-indicator" aria-hidden="true" /><strong>Local session</strong><i>/</i><span>Paper simulation</span></div>
           <div className="topbar-actions">
-            {workspace === "Market Watch" && <label className="search-box"><span aria-hidden="true">⌕</span><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter instruments" aria-label="Filter instruments" /></label>}
             <div className="feed-indicator"><StatusDot state={quality} /><span>{sourceLabel(primarySource)}</span><QualityBadge quality={quality} /></div>
             <button className="icon-button" onClick={() => void refresh({ forceV1Probe: true })} aria-label="Refresh market and system state" title="Refresh">↻</button>
           </div>
