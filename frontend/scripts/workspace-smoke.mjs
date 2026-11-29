@@ -13,9 +13,19 @@ await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror
 let seq = 0;
 const pending = new Map();
 const exceptions = [];
+const httpFailures = new Map();
+const consoleErrors = new Set();
 socket.onmessage = ({ data }) => {
   const message = JSON.parse(data);
   if (message.method === "Runtime.exceptionThrown") exceptions.push(message.params.exceptionDetails.text);
+  if (message.method === "Network.responseReceived" && message.params.response.status >= 400) {
+    const { status, url } = message.params.response;
+    const key = status + " " + new URL(url).pathname;
+    httpFailures.set(key, (httpFailures.get(key) ?? 0) + 1);
+  }
+  if (message.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(message.params.type)) {
+    consoleErrors.add(message.params.args.map(arg => arg.value ?? arg.description).join(" "));
+  }
   const callback = pending.get(message.id);
   if (callback) {
     pending.delete(message.id);
@@ -48,6 +58,7 @@ async function until(expression) {
 }
 try {
   await send("Runtime.enable");
+  await send("Network.enable");
   await send("Page.navigate", { url: gateway });
   await until('document.querySelector(".workspace-picker select")');
   const palette = await evaluate('Object.fromEntries(["--quiet","--panel-raised","--text","--amber","--warning-surface","--accent","--accent-hover"].map(k => [k,getComputedStyle(document.documentElement).getPropertyValue(k).trim()]))');
@@ -61,7 +72,7 @@ try {
     assert.ok((light[0]+0.05)/(light[1]+0.05) >= 4.5, fg + " on " + bg + " lacks text contrast");
   }
   console.log("Secondary text, warning text and primary button contrast passed");
-  for (const width of [1440, 768, 390, 320]) {
+  for (const width of [1920, 1440, 1280, 1024, 768, 390, 320]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
     const names = await evaluate('Array.from(document.querySelector(".workspace-picker select").options, o => o.value)');
     assert.ok(names.includes("Benchmarks") && names.includes("Executions"));
@@ -74,13 +85,16 @@ try {
       const actual = await evaluate("document.documentElement.scrollWidth");
       if (actual > width) console.log(await evaluate('Array.from(document.querySelectorAll("body *")).filter(e => e.getBoundingClientRect().right > innerWidth && !e.closest(".table-scroll")).slice(0,10).map(e => e.className || e.tagName)'));
       assert.ok(actual <= width, name + " overflows at " + width + "px (" + actual + ")");
-      if (screenshotDirectory && ["Overview", "Market Replay", "Portfolio & Risk"].includes(name) && [1440,390].includes(width)) {
+      if (screenshotDirectory && (width === 1440 || (width === 390 && ["Overview", "Market Replay", "Portfolio & Risk"].includes(name)))) {
         const { data } = await send("Page.captureScreenshot", { format: "png" });
         await writeFile(join(screenshotDirectory, width + "-" + name.replaceAll(/[^a-z]/gi, "") + ".png"), Buffer.from(data, "base64"));
       }
     }
     console.log(width + "px: " + names.length + " workspaces");
   }
+  console.log("Gateway responses before fixture checks:", Object.fromEntries(httpFailures));
+  console.log("Console warnings/errors:", [...consoleErrors]);
+  assert.equal(consoleErrors.size, 0);
   if (integrationFlag === "--integration") {
     // Use only with a disposable gateway. The benchmark submits a bounded job.
     const choose = async name => {

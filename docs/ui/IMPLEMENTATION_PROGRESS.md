@@ -46,3 +46,14 @@ Baseline `70c7bcd` introduced quote hierarchy, skip-link positioning and formatt
 | AN | Align warning, acknowledgment and focus colors and verify text contrast | Verified | 0f03609 | Four text contrast pairs and final Chrome sweep | Coverage is limited to tested pairs |
 
 The final application revision is `0f03609`. Milestone Z records that tested revision. The documentation-only handoff follows it in Git. Verification scope, commands and remaining service dependencies are in [the implementation report](../UI_REDESIGN_IMPLEMENTATION.md).
+
+## Project Monolith
+
+Started on `main` at `814400b` with an empty index. The modified ignore file, skill collection, root design reference, Kraken references, local MCP configuration and skills lockfile belong to the existing checkout.
+
+The earlier milestones cover route navigation, validated commands, dataset selection, units, stream reconciliation, chart cleanup, responsive grids, retry and keyboard semantics. The new pass targets the remaining issues in [the defect register](FRONTEND_DEFECT_REGISTER.md).
+
+| Milestone | State | Verification |
+| --- | --- | --- |
+| Baseline and direction comparison | VERIFIED | 31 tests, typecheck, build, 119 Chrome layouts, live benchmark and three isolated compositions |
+| Layout, data hierarchy and workflow refinements | IN_PROGRESS | See defect register |
