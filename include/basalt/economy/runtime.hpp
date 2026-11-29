@@ -86,7 +86,7 @@ public:
             return common::Result<void>::failure({"JOURNAL_FULL", "World command journal is full"});
         const auto next = common::checked_add(virtual_time_ns_, 1'000'000'000LL);
         if (!next) return common::Result<void>::failure(next.error());
-        if (exchange_.ownership().genesis().autonomous_demo && exchange_.ownership().genesis().participant_model_version == 3) {
+        if (exchange_.ownership().genesis().autonomous_demo && exchange_.ownership().genesis().participant_model_version >= 3) {
             ExchangeWorld staged(exchange_);
             auto revisions = participant_order_revisions_;
             // Order admission replaces staged state, so retain an independent configuration copy.
@@ -109,7 +109,8 @@ public:
                     trades.empty() ? std::nullopt : std::optional<Price>{trades.back().trade.price},
                     book.bids.empty() ? std::nullopt : std::optional<Price>{book.bids.front().price},
                     book.asks.empty() ? std::nullopt : std::optional<Price>{book.asks.front().price}};
-                const auto decision = decide_noise(participant, observation);
+                const auto decision = participant.strategy == ParticipantStrategy::Value
+                    ? decide_value(participant, observation) : decide_noise(participant, observation);
                 if (!decision) continue;
                 while (candidate > 1 && staged.receipt(candidate)) --candidate;
                 if (candidate <= 1) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});

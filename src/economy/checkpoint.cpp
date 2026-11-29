@@ -25,7 +25,7 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
     if (g.allocations.size() > 10000)
         return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
     Json allocations = Json::array(), commands = Json::array(), participants = Json::array();
-    for (const auto& p : g.participants) participants.push_back({p.participant_id, p.interval_steps, p.phase, p.reference_ticks, p.inventory_limit});
+    for (const auto& p : g.participants) participants.push_back({p.participant_id, p.interval_steps, p.phase, p.reference_ticks, p.inventory_limit, static_cast<unsigned>(p.strategy)});
     for (const auto& a : g.allocations) allocations.push_back({a.participant_id, a.cash, a.asset_quantity});
     for (const auto& c : journal.commands) commands.push_back({static_cast<int>(c.kind), c.participant, c.id,
         static_cast<int>(c.side), c.price, c.quantity});
@@ -68,12 +68,15 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
             const auto& participants = j.at("participants");
             if (!participants.is_array() || participants.size() > 10000) throw std::invalid_argument("participants");
             for (const auto& p : participants) {
-                if (!p.is_array() || p.size() != 5) throw std::invalid_argument("participant");
+                if (!p.is_array() || (p.size() != 5 && p.size() != 6)) throw std::invalid_argument("participant");
                 const auto interval = u64(p[1]), phase = u64(p[2]), reference = u64(p[3]);
                 if (interval > UINT32_MAX || phase > UINT32_MAX || reference > UINT32_MAX)
                     throw std::invalid_argument("participant overflow");
+                const auto strategy = p.size() == 6 ? u64(p[5]) : 0;
+                if (strategy > 1) throw std::invalid_argument("participant strategy");
                 g.participants.push_back({u64(p[0]), static_cast<std::uint32_t>(interval),
-                    static_cast<std::uint32_t>(phase), static_cast<std::uint32_t>(reference), u64(p[4])});
+                    static_cast<std::uint32_t>(phase), static_cast<std::uint32_t>(reference), u64(p[4]),
+                    static_cast<ParticipantStrategy>(strategy)});
             }
         }
         const auto& allocations = j.at("allocations");

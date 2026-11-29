@@ -32,12 +32,15 @@ struct Reservation {
     std::uint64_t assets{};
 };
 
+enum class ParticipantStrategy : std::uint8_t { Noise = 0, Value = 1 };
+
 struct ParticipantConfig {
     std::uint64_t participant_id{};
     std::uint32_t interval_steps{1};
     std::uint32_t phase{};
     std::uint32_t reference_ticks{50};
     std::uint64_t inventory_limit{};
+    ParticipantStrategy strategy{ParticipantStrategy::Noise};
 };
 
 struct GenesisConfig {

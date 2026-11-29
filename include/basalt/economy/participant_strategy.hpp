@@ -42,4 +42,16 @@ struct ParticipantDecision {
     return ParticipantDecision{side, price, 1};
 }
 
+// Value is a configured reference, not a synthetic execution or market price.
+[[nodiscard]] inline std::optional<ParticipantDecision> decide_value(
+    const ParticipantConfig& config, const ParticipantObservation& observation) noexcept {
+    const Price reference = observation.tick_size * static_cast<Price>(config.reference_ticks);
+    if (observation.best_ask && *observation.best_ask < reference &&
+        observation.available_cash >= reference && observation.total_assets < config.inventory_limit)
+        return ParticipantDecision{Side::Buy, reference, 1};
+    if (observation.best_bid && *observation.best_bid > reference && observation.available_assets > 0)
+        return ParticipantDecision{Side::Sell, reference, 1};
+    return std::nullopt;
+}
+
 } // namespace basalt::economy

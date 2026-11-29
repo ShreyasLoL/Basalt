@@ -368,7 +368,7 @@ TEST(EconomyRuntime, VersionedParticipantsProduceRepeatableVariedOrderFlow) {
     ASSERT_TRUE(restored);
     EXPECT_EQ(restored.value()->snapshot().genesis.participant_model_version, 2U);
     EXPECT_EQ(restored.value()->snapshot().trades.size(), a.trades.size());
-    config.participant_model_version = 4;
+    config.participant_model_version = 5;
     EXPECT_FALSE(World::create(config));
 }
 
@@ -441,6 +441,38 @@ TEST(EconomyParticipants, NoiseDecisionUsesOnlyOwnResourcesAndIsDeterministic) {
     }
     EXPECT_TRUE(saw_buy);
     EXPECT_TRUE(saw_sell);
+}
+
+TEST(EconomyParticipants, ValueStrategyUsesQuotesAndSettlesThroughExchange) {
+    auto config = valid_genesis();
+    config.autonomous_demo = true;
+    config.participant_model_version = 4;
+    config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::Value}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.step());
+    EXPECT_TRUE(runtime.snapshot().trades.empty());
+    ASSERT_TRUE(runtime.submit(2, 10, basalt::Side::Sell, 45, 2));
+    ASSERT_TRUE(runtime.step());
+    const auto state = runtime.snapshot();
+    ASSERT_EQ(state.trades.size(), 1U);
+    EXPECT_EQ(state.trades[0].trade.price, 45);
+    EXPECT_EQ(state.accounts.at(1).cash, 955);
+    EXPECT_EQ(state.accounts.at(1).asset_quantity, 1U);
+    EXPECT_EQ(state.accounts.at(2).cash, 45);
+    auto replayed = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(replayed.value()->snapshot().trades[0].trade, state.trades[0].trade);
+    ParticipantObservation seller{1, 42, 1, 0, 1, 1, 1, {}, 55, {}};
+    const auto decision = decide_value(config.participants.front(), seller);
+    ASSERT_TRUE(decision);
+    EXPECT_EQ(decision->side, basalt::Side::Sell);
+    EXPECT_EQ(decision->limit, 50);
+    seller.best_bid = 50;
+    EXPECT_FALSE(decide_value(config.participants.front(), seller));
+    config.participant_model_version = 3;
+    EXPECT_FALSE(World::create(config));
 }
 
 TEST(EconomyRuntime, ParticipantScheduleDoesNotReplaceManualOrders) {
@@ -635,6 +667,19 @@ TEST(EconomyCheckpoint, RestoresConfiguredParticipantCycle) {
     ASSERT_TRUE(scheduled_restored.value()->step());
     EXPECT_EQ(scheduled_restored.value()->snapshot().accounts.at(1).cash, scheduled.snapshot().accounts.at(1).cash);
     EXPECT_EQ(scheduled_restored.value()->snapshot().trades.size(), scheduled.snapshot().trades.size());
+    config.participant_model_version = 4;
+    config.participants[0].strategy = ParticipantStrategy::Value;
+    auto value_world = World::create(config);
+    ASSERT_TRUE(value_world);
+    WorldRuntime value_runtime(std::move(value_world.value()));
+    ASSERT_TRUE(value_runtime.submit(2, 10, basalt::Side::Sell, 45, 1));
+    ASSERT_TRUE(value_runtime.step());
+    ASSERT_TRUE(save_checkpoint(value_runtime, path));
+    auto value_restored = load_checkpoint(path);
+    ASSERT_TRUE(value_restored);
+    EXPECT_EQ(value_restored.value()->snapshot().genesis.participants[0].strategy, ParticipantStrategy::Value);
+    ASSERT_EQ(value_restored.value()->snapshot().trades.size(), 1U);
+    EXPECT_EQ(value_restored.value()->snapshot().trades[0].trade.price, 45);
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }

@@ -71,3 +71,6 @@ F01–F03 IN PROGRESS: participant model 3 adds persisted per-account decision int
 
 
 F09 IN PROGRESS: the model-3 noise decision is now a pure function over its configuration, its own available resources, and a limited public observation (last execution and best bid/ask). The scheduler constructs the observation from committed staged state before each decision; it does not pass private counterparty accounts or future events. The version-3 decision algorithm is unchanged. Economy tests passed 31/31, including deterministic and exhausted-resource decisions, and the isolated server trade/restart check passed. Additional strategy types and strict API-level isolation remain outstanding.
+
+
+F07 IN PROGRESS: model 4 adds a persisted value strategy alongside noise. It submits one-unit limit orders only when an observable best quote is favorable to its configured reference and its own available cash or inventory permits; the reference does not create prices or transfers. Tests exercise buy settlement at the resting quote, sell/no-action decisions, version rejection, journal replay and checkpoint recovery. The economy suite passed 32/32 and the isolated default-world restart check passed. New default worlds still use model 3; there is not yet an application workflow for selecting strategies or configuring participant populations.
