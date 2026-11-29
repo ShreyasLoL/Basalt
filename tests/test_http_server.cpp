@@ -426,6 +426,37 @@ TEST_F(HttpServerTest, SandboxSnapshotUsesItsOwnWorldAndCommittedState) {
     EXPECT_EQ(missing->status, 404);
 }
 
+TEST_F(HttpServerTest, SandboxOrdersSettleThroughGuardedWorldCommands) {
+    auto cli = client();
+    const std::string path = "/api/v1/sandbox/worlds/test-world/orders";
+    const auto post = [&](const std::string& body) { return cli.Post(path, body, "application/json"); };
+    auto sell = post(R"({"participant_id":2,"id":10,"side":"SELL","type":"LIMIT","price":50,"quantity":4})");
+    ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200);
+    auto buy = post(R"({"participant_id":1,"id":11,"side":"BUY","type":"LIMIT","price":60,"quantity":4})");
+    ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200);
+    EXPECT_EQ(Json::parse(buy->body).at("filled_quantity"), 4);
+    auto invalid = post(R"({"participant_id":1,"id":12,"side":"BUY","type":"MARKET","price":1,"quantity":1})");
+    ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+    auto unknown = cli.Post("/api/v1/sandbox/worlds/other/orders", R"({"participant_id":1,"id":12,"side":"BUY","type":"LIMIT","price":1,"quantity":1})", "application/json");
+    ASSERT_TRUE(unknown); EXPECT_EQ(unknown->status, 404);
+    auto extra = post(R"({"participant_id":1,"id":12,"side":"BUY","type":"LIMIT","price":1,"quantity":1,"unexpected":true})");
+    ASSERT_TRUE(extra); EXPECT_EQ(extra->status, 400);
+    auto foreign = cli.Post(path, httplib::Headers{{"Origin", "http://evil.example"}}, R"({"participant_id":1,"id":12,"side":"BUY","type":"LIMIT","price":1,"quantity":1})", "application/json");
+    ASSERT_TRUE(foreign); EXPECT_EQ(foreign->status, 403);
+    auto state = cli.Get("/api/v1/sandbox/worlds/test-world");
+    ASSERT_TRUE(state);
+    const auto body = Json::parse(state->body);
+    EXPECT_EQ(body.at("revision"), 2);
+    EXPECT_EQ(body.at("accounts").at(0).at("cash"), 800);
+    EXPECT_EQ(body.at("accounts").at(1).at("cash"), 200);
+    EXPECT_EQ(body.at("trades").size(), 1U);
+    auto pending = post(R"({"participant_id":2,"id":13,"side":"SELL","type":"LIMIT","price":90,"quantity":2})");
+    ASSERT_TRUE(pending); ASSERT_EQ(pending->status, 200);
+    auto cancel = cli.Post(path + "/13/cancel", R"({"participant_id":2})", "application/json");
+    ASSERT_TRUE(cancel); EXPECT_EQ(cancel->status, 200);
+    EXPECT_EQ(sandbox->snapshot().accounts.at(2).reserved_assets, 0U);
+}
+
 TEST_F(HttpServerTest, CompilesPatchedHttpTransportAndRejectsPercentEncodedOriginAuthority) {
     EXPECT_STREQ(CPPHTTPLIB_VERSION, "0.58.0");
 

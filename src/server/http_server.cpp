@@ -330,6 +330,46 @@ void HttpServer::register_routes() {
             {"accounts", std::move(accounts)}, {"bids", std::move(bids)}, {"asks", std::move(asks)},
             {"trades", std::move(trades)}, {"durable", false}});
     });
+    server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (request.matches[1].str() != sandbox_->snapshot().genesis.world_id) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxOrder);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        const auto& body = validated.body;
+        std::uint64_t participant = 0, id = 0, quantity = 0;
+        std::int64_t price = 0;
+        Side side{};
+        static_cast<void>(json_unsigned_value(body.at("participant_id"), participant));
+        static_cast<void>(json_unsigned_value(body.at("id"), id));
+        static_cast<void>(json_unsigned_value(body.at("quantity"), quantity));
+        static_cast<void>(json_signed_range(body.at("price"), 1, MAX_ORDER_PRICE, price));
+        static_cast<void>(parse_side(body.at("side").get<std::string>(), side));
+        const auto result = sandbox_->submit(participant, id, side, price, quantity);
+        if (!result) { send_v1_error(response, request, 400, result.error().code, result.error().message); return; }
+        send_json(response, json{{"schema_version", 1}, {"order_id", id},
+            {"status", std::string(to_string(result.value().status))},
+            {"filled_quantity", result.value().filled_quantity}, {"remaining_quantity", result.value().remaining_quantity}});
+    });
+    server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+)/cancel)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (request.matches[1].str() != sandbox_->snapshot().genesis.world_id) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxCancel);
+        std::uint64_t id = 0, participant = 0;
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        if (!parse_unsigned_path(request.matches[2], id) || id == 0) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Order ID must be positive"); return;
+        }
+        static_cast<void>(json_unsigned_value(validated.body.at("participant_id"), participant));
+        const auto result = sandbox_->cancel(participant, id);
+        if (!result) { send_v1_error(response, request, 400, result.error().code, result.error().message); return; }
+        send_json(response, json{{"schema_version", 1}, {"order_id", id}, {"status", "CANCELLED"}});
+    });
     server_.new_task_queue = [] { return new httplib::ThreadPool(8, 8, 32); };
 #ifdef BASALT_FRONTEND_DIST_DIR
     static_cast<void>(server_.set_mount_point("/assets", BASALT_FRONTEND_DIST_DIR "/assets"));

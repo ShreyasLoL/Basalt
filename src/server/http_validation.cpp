@@ -112,7 +112,15 @@ std::string uppercase(std::string value) {
 std::optional<MutationBodyValidation> validate_values(const Json& body,
                                                        const MutationBodySchema schema) {
     switch (schema) {
-    case MutationBodySchema::Order: {
+    case MutationBodySchema::Order:
+    case MutationBodySchema::SandboxOrder: {
+        if (schema == MutationBodySchema::SandboxOrder) {
+            std::uint64_t participant = 0, id = 0;
+            if (!unsigned_range(body.at("participant_id"), 1, UINT64_MAX, participant) ||
+                !unsigned_range(body.at("id"), 1, UINT64_MAX, id) || !body.contains("price") ||
+                !body.at("type").is_string() || body.at("type") != "LIMIT")
+                return invalid("INVALID_FIELD", "Sandbox requires participant_id, id and a LIMIT price");
+        }
         if (body.contains("id")) {
             std::uint64_t id = 0;
             if (!unsigned_value(body.at("id"), id))
@@ -142,6 +150,12 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
             if (!signed_range(body.at("price"), 0, 0, price))
                 return invalid("INVALID_FIELD", "MARKET order price, when present, must be zero");
         }
+        break;
+    }
+    case MutationBodySchema::SandboxCancel: {
+        std::uint64_t participant = 0;
+        if (!unsigned_range(body.at("participant_id"), 1, UINT64_MAX, participant))
+            return invalid("INVALID_FIELD", "participant_id must be positive");
         break;
     }
     case MutationBodySchema::Step:
@@ -182,7 +196,7 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
 
 MutationBodyValidation validate_mutation_body(const std::string_view text,
                                                const MutationBodySchema schema) {
-    const bool allow_empty = schema != MutationBodySchema::Order;
+    const bool allow_empty = schema != MutationBodySchema::Order && schema != MutationBodySchema::SandboxOrder && schema != MutationBodySchema::SandboxCancel;
     Json body;
     if (text.empty() && allow_empty) {
         body = Json::object();
@@ -200,6 +214,8 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
     static constexpr std::array<std::string_view, 0> no_fields{};
     static constexpr std::array<std::string_view, 3> order_required{"side", "type", "quantity"};
     static constexpr std::array<std::string_view, 5> order_allowed{"id", "side", "type", "price", "quantity"};
+    static constexpr std::array<std::string_view, 6> sandbox_order{"participant_id", "id", "side", "type", "price", "quantity"};
+    static constexpr std::array<std::string_view, 1> sandbox_cancel{"participant_id"};
     static constexpr std::array<std::string_view, 1> step_allowed{"count"};
     static constexpr std::array<std::string_view, 1> reset_allowed{"seed_demo"};
     static constexpr std::array<std::string_view, 3> benchmark_allowed{"profile", "order_count", "compare_baseline"};
@@ -209,6 +225,14 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
     case MutationBodySchema::Order:
         required = order_required;
         allowed = order_allowed;
+        break;
+    case MutationBodySchema::SandboxOrder:
+        required = sandbox_order;
+        allowed = sandbox_order;
+        break;
+    case MutationBodySchema::SandboxCancel:
+        required = sandbox_cancel;
+        allowed = sandbox_cancel;
         break;
     case MutationBodySchema::Step:
         allowed = step_allowed;
