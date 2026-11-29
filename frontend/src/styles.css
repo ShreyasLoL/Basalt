@@ -182,6 +182,9 @@ td small { display: block; margin-top: 3px; color: var(--quiet); }
 
 .order-ticket { min-width: 0; }
 .ticket-form { display: flex; flex-direction: column; }
+.sandbox-ticket { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; align-items: end; }
+.sandbox-ticket label { min-width: 0; gap: 4px; }
+.sandbox-ticket button { min-height: 40px; }
 .ticket-form label, .replay-panel label { display: flex; flex-direction: column; }
 .ticket-form input, .ticket-form select, .replay-panel input, .replay-panel select {
   width: 100%; border: 1px solid #344157;

@@ -9,6 +9,7 @@ type Trade = { trade_id: number; price: number; quantity: number; buyer_account_
 type SandboxSnapshot = { world_id: string; environment: string; revision: number; virtual_time_ns: number; currency: string;
   asset_symbol: string; durable: boolean; trades_truncated: boolean; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const path = "/api/v1/sandbox/worlds/sandbox-default";
+const numberFormat = new Intl.NumberFormat();
 
 function safeNumbers(value: unknown): boolean {
   if (typeof value === "number") return Number.isSafeInteger(value);
@@ -55,12 +56,12 @@ export function Sandbox() {
     {error && <div role="alert" className="connection-banner">{error} <button className="text-button" onClick={() => void refresh()}>Retry</button></div>}
     {!world && !error && <p role="status">Loading Sandbox world…</p>}
     {world && <>
-      <section className="panel"><h2>{world.world_id} · {world.asset_symbol}</h2><p>Revision {world.revision} · Virtual time {world.virtual_time_ns} ns · {world.durable ? "Checkpoint-backed" : "Volatile: resets on restart"}</p>
+      <section className="panel"><h2>{world.world_id} · {world.asset_symbol}</h2><p>Revision {numberFormat.format(world.revision)} · Virtual time {numberFormat.format(world.virtual_time_ns)} ns · {world.durable ? "Checkpoint-backed" : "Volatile: resets on restart"}</p>
         <p>Prices and cash use the smallest {world.currency} unit. Manual clock; one step advances one second.</p>
         <button className="subtle-button" disabled={busy} onClick={() => void command(path + "/step", {})}>Advance one second</button>
       </section>
-      <section className="panel"><h2>Participant ownership</h2><div className="table-scroll" tabIndex={0} role="region" aria-label="Participant ownership"><table><thead><tr><th>Participant</th><th>Cash</th><th>Cash reserved</th><th>Assets</th><th>Assets reserved</th></tr></thead><tbody>{world.accounts.map(a => <tr key={a.participant_id}><td>{a.participant_id}</td><td>{a.cash}</td><td>{a.reserved_cash}</td><td>{a.assets}</td><td>{a.reserved_assets}</td></tr>)}</tbody></table></div></section>
-      <section className="panel"><h2>Limit order</h2><form className="ticket-form" onSubmit={submit}>
+      <section className="panel"><h2>Participant ownership</h2><div className="table-scroll" tabIndex={0} role="region" aria-label="Participant ownership"><table><thead><tr><th>Participant</th><th>Cash</th><th>Cash reserved</th><th>Assets</th><th>Assets reserved</th></tr></thead><tbody>{world.accounts.map(a => <tr key={a.participant_id}><td>{a.participant_id}</td><td>{numberFormat.format(a.cash)}</td><td>{numberFormat.format(a.reserved_cash)}</td><td>{numberFormat.format(a.assets)}</td><td>{numberFormat.format(a.reserved_assets)}</td></tr>)}</tbody></table></div></section>
+      <section className="panel"><h2>Limit order</h2><form className="ticket-form sandbox-ticket" onSubmit={submit}>
         <label>Participant ID<input inputMode="numeric" value={participant} onChange={e => setParticipant(e.target.value)} required /></label>
         <label>Order ID<input inputMode="numeric" value={id} onChange={e => setId(e.target.value)} required /></label>
         <label>Side<select value={side} onChange={e => setSide(e.target.value)}><option>BUY</option><option>SELL</option></select></label>
