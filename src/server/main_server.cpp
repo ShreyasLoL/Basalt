@@ -2,6 +2,7 @@
 #include "basalt/server/mcp_server.hpp"
 #include "basalt/platform/platform_runner.hpp"
 #include "basalt/economy/durable_world.hpp"
+#include "basalt/economy/private_storage.hpp"
 
 #include "basalt/common/config.hpp"
 
@@ -54,11 +55,12 @@ int main(int argc, char** argv) {
     basalt::common::AppConfig config = std::move(loaded_config).value();
     int port = static_cast<int>(config.port);
     std::optional<std::filesystem::path> sandbox_checkpoint;
+    bool sandbox_volatile = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--help" || argument == "-h") {
-            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH] | basalt_server --mcp-stdio\n"
-                         "Use an existing private directory; its permissions are not verified. Without a checkpoint Sandbox is volatile.\n";
+            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] | basalt_server --mcp-stdio\n"
+                         "By default Sandbox uses a verified private directory. An explicit checkpoint requires a trusted private directory.\n";
             return 0;
         }
         if (argument == "--port" && i + 1 < argc) {
@@ -66,7 +68,9 @@ int main(int argc, char** argv) {
                 std::cerr << "Invalid port number\n";
                 return 2;
             }
-        } else if (argument == "--sandbox-checkpoint" && i + 1 < argc && !sandbox_checkpoint) {
+        } else if (argument == "--sandbox-volatile" && !sandbox_volatile && !sandbox_checkpoint) {
+            sandbox_volatile = true;
+        } else if (argument == "--sandbox-checkpoint" && i + 1 < argc && !sandbox_checkpoint && !sandbox_volatile) {
             sandbox_checkpoint = std::filesystem::path(argv[++i]);
             std::error_code ec;
             if (sandbox_checkpoint->empty() || sandbox_checkpoint->parent_path().empty() ||
@@ -93,6 +97,11 @@ int main(int argc, char** argv) {
     genesis.autonomous_demo = true;
     genesis.participant_model_version = 2;
     std::unique_ptr<basalt::economy::SandboxRuntime> sandbox;
+    if (!sandbox_checkpoint && !sandbox_volatile) {
+        const auto directory = basalt::economy::default_world_directory();
+        if (!directory) { std::cerr << "Sandbox private storage could not be verified; refusing to start\n"; return 1; }
+        sandbox_checkpoint = directory.value() / "sandbox-default.bcp";
+    }
     if (sandbox_checkpoint) {
         auto opened = basalt::economy::DurableWorld::open(*sandbox_checkpoint, std::move(genesis));
         if (!opened) {

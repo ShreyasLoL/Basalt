@@ -3,10 +3,16 @@
 #include "basalt/economy/runtime.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/economy/durable_world.hpp"
+#include "basalt/economy/private_storage.hpp"
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#include <sddl.h>
+#endif
 #include <limits>
 #include <thread>
 
@@ -525,3 +531,49 @@ TEST(EconomyDurableWorld, RejectsDirectoryAsCheckpointWithoutReplacingIt) {
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
+
+TEST(EconomyPrivateStorage, CreatesAndReopensDedicatedPrivateChild) {
+    const auto parent = std::filesystem::temp_directory_path() /
+        ("basalt-private-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(parent));
+    const auto created = private_world_directory(parent);
+    ASSERT_TRUE(created) << created.error().message;
+    EXPECT_EQ(created.value(), parent / "BasaltGenesis");
+    EXPECT_TRUE(private_world_directory(parent));
+    EXPECT_FALSE(private_world_directory(std::filesystem::path("relative")));
+    EXPECT_TRUE(std::filesystem::remove(created.value()));
+    EXPECT_TRUE(std::filesystem::remove(parent));
+}
+
+TEST(EconomyPrivateStorage, RefusesExistingNonDirectoryWithoutChangingIt) {
+    const auto parent = std::filesystem::temp_directory_path() /
+        ("basalt-private-invalid-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(parent));
+    const auto child = parent / "BasaltGenesis";
+    { std::ofstream file(child); file << "keep"; }
+    EXPECT_FALSE(private_world_directory(parent));
+    std::ifstream file(child); std::string content; file >> content;
+    EXPECT_EQ(content, "keep");
+    file.close();
+    EXPECT_TRUE(std::filesystem::remove(child));
+    EXPECT_TRUE(std::filesystem::remove(parent));
+}
+
+#ifdef _WIN32
+TEST(EconomyPrivateStorage, RefusesExistingBroadAclWithoutModifyingIt) {
+    const auto parent = std::filesystem::temp_directory_path() /
+        ("basalt-private-acl-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(parent));
+    const auto child = parent / "BasaltGenesis";
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    ASSERT_TRUE(ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;OICI;FA;;;WD)", SDDL_REVISION_1, &descriptor, nullptr));
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+    const auto created = CreateDirectoryW(child.c_str(), &attributes);
+    LocalFree(descriptor);
+    ASSERT_TRUE(created);
+    EXPECT_FALSE(private_world_directory(parent));
+    EXPECT_TRUE(std::filesystem::is_directory(child));
+    EXPECT_TRUE(std::filesystem::remove(child));
+    EXPECT_TRUE(std::filesystem::remove(parent));
+}
+#endif

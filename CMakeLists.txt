@@ -501,15 +501,19 @@ else()
 endif()
 
 
-add_library(basalt_economy STATIC src/economy/world.cpp src/economy/exchange_world.cpp src/economy/checkpoint.cpp src/economy/durable_world.cpp)
+add_library(basalt_economy STATIC src/economy/world.cpp src/economy/exchange_world.cpp src/economy/checkpoint.cpp src/economy/durable_world.cpp src/economy/private_storage.cpp)
 target_link_libraries(basalt_economy PUBLIC basalt_common basalt_core basalt_persistence PRIVATE nlohmann_json::nlohmann_json)
 target_link_libraries(basalt_http PUBLIC basalt_economy)
+if(WIN32)
+    target_link_libraries(basalt_economy PRIVATE advapi32)
+endif()
 target_compile_features(basalt_economy PUBLIC cxx_std_20)
 basalt_enable_sanitizers(basalt_economy)
 add_executable(basalt_economy_tests tests/test_economy.cpp)
 target_link_libraries(basalt_economy_tests PRIVATE basalt_economy GTest::gtest_main)
 gtest_discover_tests(basalt_economy_tests)
 basalt_enable_sanitizers(basalt_economy_tests)
+
 
 
 

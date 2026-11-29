@@ -352,6 +352,8 @@ http://127.0.0.1:8080
 
 The HTTP server also runs a deterministic, offline 12-tick paper session at startup. Its ledger is available at `GET /api/v1/portfolio/1`; the startup output reports the session counts.
 
+The Sandbox is a separate world. By default its checkpoint is kept in a dedicated `BasaltGenesis` directory under `%LOCALAPPDATA%` on Windows or `$HOME` on other supported systems. The server creates that directory with private permissions or verifies an existing directory without changing it, and refuses startup if it cannot verify storage or recover the checkpoint. `--sandbox-volatile` starts a fresh in-memory world instead. `--sandbox-checkpoint PATH` selects a checkpoint in an existing directory; the operator must ensure that directory is private and trusted. Checkpoint writes replay the bounded command journal and may be slow as it grows; a lost response after a commit should be reconciled by order ID.
+
 ### Run the deterministic end-to-end demo
 
 ```powershell

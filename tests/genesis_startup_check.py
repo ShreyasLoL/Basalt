@@ -1,4 +1,4 @@
-import json, pathlib, socket, subprocess, tempfile, time, urllib.request
+import json, os, pathlib, socket, subprocess, tempfile, time, urllib.request
 exe = pathlib.Path('build-genesis/basalt_server.exe').resolve()
 with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     checkpoint = str(pathlib.Path(directory) / 'world.bcp')
@@ -43,4 +43,32 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     assert failed.returncode != 0 and b'CHECKPOINT_CRC' in failed.stderr
     assert checkpoint_path.read_bytes() == damaged
     print('PASS: restart recovery, exclusive process ownership and corrupt checkpoint rejection')
+    if os.name == 'nt':
+        private_parent = pathlib.Path(directory) / 'private-parent'
+        private_parent.mkdir()
+        test_env = os.environ.copy()
+        test_env['LOCALAPPDATA'] = str(private_parent)
+        def run_default():
+            process = subprocess.Popen([str(exe), '--port', str(port)], env=test_env, stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            for _ in range(100):
+                if process.poll() is not None: raise RuntimeError(process.stderr.read().decode())
+                try:
+                    with urllib.request.urlopen(url, timeout=1) as response: return process, json.load(response)
+                except (OSError, urllib.error.URLError): time.sleep(.05)
+            process.terminate(); process.wait(); raise RuntimeError('default startup timeout')
+        proc, initial_default = run_default()
+        try:
+            assert initial_default['durable'] is True and initial_default['revision'] == 0
+            request = urllib.request.Request(url + '/step', b'{}', {'Content-Type':'application/json'}, method='POST')
+            with urllib.request.urlopen(request, timeout=5) as response: assert response.status == 200
+        finally:
+            proc.terminate(); proc.wait(timeout=10)
+        proc, restored_default = run_default()
+        try:
+            assert restored_default['durable'] is True and restored_default['revision'] == 1
+            assert restored_default['virtual_time_ns'] == 1000000001
+        finally:
+            proc.terminate(); proc.wait(timeout=10)
+        print('PASS: default private Sandbox survives actual server restart')
 
