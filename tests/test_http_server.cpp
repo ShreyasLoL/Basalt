@@ -441,6 +441,9 @@ TEST_F(HttpServerTest, SandboxOrdersSettleThroughGuardedWorldCommands) {
     auto buy = post(R"({"participant_id":1,"id":11,"side":"BUY","type":"LIMIT","price":60,"quantity":4})");
     ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200);
     EXPECT_EQ(Json::parse(buy->body).at("filled_quantity"), 4);
+    auto retry = post(R"({"participant_id":1,"id":11,"side":"BUY","type":"LIMIT","price":60,"quantity":4})");
+    ASSERT_TRUE(retry); EXPECT_EQ(retry->status, 200);
+    EXPECT_EQ(Json::parse(retry->body), Json::parse(buy->body));
     const auto lookup = cli.Get(path + "/11?participant_id=1");
     ASSERT_TRUE(lookup); ASSERT_EQ(lookup->status, 200);
     EXPECT_EQ(Json::parse(lookup->body).at("accepted_revision"), 2);

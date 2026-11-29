@@ -246,7 +246,7 @@ TEST(EconomyRuntime, BarsAggregateOnlyCommittedTradesByVirtualMinute) {
     EXPECT_EQ(snapshot.bars[1].start_ns, 60'000'000'000ULL);
     EXPECT_EQ(snapshot.bars[1].volume, 1U);
     EXPECT_FALSE(snapshot.bars_truncated);
-    EXPECT_FALSE(runtime.submit(1, 6, basalt::Side::Buy, 50, 1));
+    EXPECT_TRUE(runtime.submit(1, 6, basalt::Side::Buy, 50, 1));
     EXPECT_EQ(runtime.snapshot().bars.size(), 2U);
 }
 
@@ -277,6 +277,27 @@ TEST(EconomyRuntime, JournalReplaysOwnershipBookTimeAndHistory) {
     EXPECT_EQ(actual.bars[0].volume, expected.bars[0].volume);
     journal.commands.push_back({WorldCommandKind::Cancel, 1, 999});
     EXPECT_FALSE(WorldRuntime::replay(journal));
+}
+
+TEST(EconomyRuntime, OrderRetryReturnsOriginalOutcomeWithoutRepeatingTrade) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 4));
+    auto first = runtime.submit(1, 2, basalt::Side::Buy, 60, 4);
+    ASSERT_TRUE(first);
+    auto retry = runtime.submit(1, 2, basalt::Side::Buy, 60, 4);
+    ASSERT_TRUE(retry);
+    EXPECT_EQ(retry.value().trades[0].trade, first.value().trades[0].trade);
+    EXPECT_EQ(runtime.snapshot().revision, 2U);
+    EXPECT_EQ(runtime.snapshot().trades.size(), 1U);
+    EXPECT_FALSE(runtime.submit(1, 2, basalt::Side::Buy, 61, 4));
+    auto restored = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(restored);
+    auto after_restart = restored.value()->submit(1, 2, basalt::Side::Buy, 60, 4);
+    ASSERT_TRUE(after_restart);
+    EXPECT_EQ(after_restart.value().trades[0].trade, first.value().trades[0].trade);
+    EXPECT_EQ(restored.value()->snapshot().revision, 2U);
 }
 
 TEST(EconomyCheckpoint, RestoresAndDetectsCorruption) {

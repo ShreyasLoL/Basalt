@@ -15,6 +15,10 @@ std::vector<InstrumentTrade> ExchangeWorld::recent_trades() const {
 }
 std::vector<TradeBar> ExchangeWorld::bars() const { return {state_->bars.begin(), state_->bars.end()}; }
 bool ExchangeWorld::bars_truncated() const noexcept { return state_->bars_truncated; }
+const OrderReceipt* ExchangeWorld::receipt(OrderId id) const noexcept {
+    const auto found = state_->receipts.find(id);
+    return found == state_->receipts.end() ? nullptr : &found->second;
+}
 
 bool ExchangeWorld::consistent(const State& state) {
     if (!state.world.verify_invariants() || !state.engine.verify_invariants() ||
@@ -116,6 +120,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t particip
         }
     }
     staged->used_ids.insert(id);
+    staged->receipts.emplace(id, OrderReceipt{participant, side, limit, quantity, result});
     if (!consistent(*staged))
         return Result::failure(error("Post-trade invariant failed"));
     state_.swap(staged);

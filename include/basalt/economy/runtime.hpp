@@ -59,6 +59,11 @@ public:
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
         OrderId id, Side side, Price limit, Quantity quantity) override {
         std::lock_guard lock(mutex_);
+        if (const auto* receipt = exchange_.receipt(id)) {
+            if (receipt->participant != participant || receipt->side != side || receipt->price != limit || receipt->quantity != quantity)
+                return common::Result<AdvancedOrderResult>::failure({"ORDER_REJECTED", "Order ID was already used with different parameters"});
+            return common::Result<AdvancedOrderResult>::success(receipt->result);
+        }
         if (journal_.size() == max_commands)
             return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World command journal is full"});
         auto result = exchange_.submit(participant, id, side, limit, quantity, static_cast<TimestampNs>(virtual_time_ns_));

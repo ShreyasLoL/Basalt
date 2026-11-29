@@ -13,6 +13,13 @@ struct TradeBar {
     Price open{}, high{}, low{}, close{};
     Quantity volume{};
 };
+struct OrderReceipt {
+    std::uint64_t participant{};
+    Side side{Side::Buy};
+    Price price{};
+    Quantity quantity{};
+    AdvancedOrderResult result;
+};
 
 // A single-threaded command boundary. Callers must serialize access.
 class ExchangeWorld {
@@ -27,6 +34,7 @@ public:
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades() const;
     [[nodiscard]] std::vector<TradeBar> bars() const;
     [[nodiscard]] bool bars_truncated() const noexcept;
+    [[nodiscard]] const OrderReceipt* receipt(OrderId id) const noexcept;
 private:
     struct WorkingOrder { std::uint64_t participant; Side side; Price limit; Quantity remaining; };
     struct State {
@@ -36,6 +44,7 @@ private:
         MultiInstrumentEngine engine;
         std::map<OrderId, WorkingOrder> working;
         std::set<OrderId> used_ids;
+        std::map<OrderId, OrderReceipt> receipts;
         std::deque<InstrumentTrade> trades;
         std::deque<TradeBar> bars;
         bool bars_truncated{};
