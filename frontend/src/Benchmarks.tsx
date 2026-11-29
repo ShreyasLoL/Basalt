@@ -27,6 +27,12 @@ export function Benchmarks({ connected }: { connected: boolean }) {
     profile: string; orders: number; baseline: boolean; results: Measurement[];
   } | null>(null);
   const results = lastRun?.results;
+  const peakByProfile = new Map<string, number>();
+  for (const row of results ?? []) {
+    if (Number.isFinite(row.throughput_ops_per_sec)) {
+      peakByProfile.set(row.profile_name, Math.max(peakByProfile.get(row.profile_name) ?? 0, row.throughput_ops_per_sec));
+    }
+  }
   async function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const orders = Number(count);
@@ -64,10 +70,13 @@ export function Benchmarks({ connected }: { connected: boolean }) {
       {error && <p role="alert">{error}</p>}
       {lastRun && <p className="body-copy">Last completed run · {lastRun.profile.replaceAll("_", " ").toLowerCase()} · {formatNumber(lastRun.orders)} requested orders · {lastRun.baseline ? "baseline included" : "engine only"}</p>}
       {results?.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Benchmark measurements">
-        <table><thead><tr><th>Workload</th><th>Implementation</th><th>Orders</th><th>Ops/s</th><th>Elapsed ms</th><th>p50 ns</th><th>p95 ns</th><th>p99 ns</th></tr></thead>
+        <table><caption>Throughput bars share a scale within each workload. Latency is measured in nanoseconds.</caption><thead><tr><th>Workload</th><th>Implementation</th><th>Orders</th><th>Ops/s</th><th>Elapsed ms</th><th>p50 ns</th><th>p95 ns</th><th>p99 ns</th></tr></thead>
           <tbody>{results.map(row => <tr key={row.profile_name + row.implementation}>
             <td>{row.profile_name}</td><td>{row.implementation}</td><td>{formatNumber(row.orders_processed)}</td>
-            <td>{formatMeasurement(row.throughput_ops_per_sec)}</td><td>{formatMeasurement(row.total_time_ms)}</td>
+            <td><span>{formatMeasurement(row.throughput_ops_per_sec)}</span>
+              {(peakByProfile.get(row.profile_name) ?? 0) > 0 && Number.isFinite(row.throughput_ops_per_sec) && row.throughput_ops_per_sec >= 0 &&
+                <meter className="throughput-meter" aria-hidden="true" min={0} max={peakByProfile.get(row.profile_name)} value={row.throughput_ops_per_sec} />}
+            </td><td>{formatMeasurement(row.total_time_ms)}</td>
             <td>{formatMeasurement(row.p50_latency_ns)}</td><td>{formatMeasurement(row.p95_latency_ns)}</td><td>{formatMeasurement(row.p99_latency_ns)}</td>
           </tr>)}</tbody></table>
       </div> : <p role="status">{busy ? "Measuring workload…" : results ? "The gateway returned no measurements." : error ? "" : "Run a workload to measure throughput and latency."}</p>}

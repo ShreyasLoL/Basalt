@@ -482,3 +482,9 @@ td small { font-size: 10px; }
 .reference-grid dd { margin: 4px 0 0; color: var(--muted); }
 
 .settings-grid strong { overflow-wrap: anywhere; }
+
+[aria-label="Benchmark measurements"] caption { color: var(--muted); text-align: left; padding-block: 8px; }
+.throughput-meter { display: block; width: 100%; min-width: 4rem; height: 6px; }
+.throughput-meter::-webkit-meter-bar { background: var(--line); border: 0; }
+.throughput-meter::-webkit-meter-optimum-value { background: var(--blue); }
+.throughput-meter::-moz-meter-bar { background: var(--blue); }
