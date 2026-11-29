@@ -616,6 +616,20 @@ const MarketWatchWorkspace = memo(function MarketWatchWorkspace({
   );
 });
 
+function InstrumentHeader({ title }: { title: string }) {
+  const rows = useWorkstation(state => state.marketWatch);
+  const selected = useWorkstation(state => state.selectedInstrumentId);
+  const select = useWorkstation(state => state.setSelectedInstrument);
+  const active = rows.find(row => row.instrumentId === selected);
+  return <PageHeader title={title} subtitle={active ? active.exchange + " · " + active.instrumentId : "Select an instrument from Market Watch."}
+    action={rows.length > 0 && <label className="instrument-picker">Instrument
+      <select value={selected ?? ""} onChange={event => select(event.target.value)}>
+        {!active && <option value="">Select instrument</option>}
+        {rows.map(row => <option key={row.instrumentId} value={row.instrumentId}>{row.symbol} · {row.instrumentId}</option>)}
+      </select>
+    </label>} />;
+}
+
 const InstrumentWorkstation = memo(function InstrumentWorkstation({
   onMessage,
 }: {
@@ -629,7 +643,7 @@ const InstrumentWorkstation = memo(function InstrumentWorkstation({
 
   return (
     <>
-      <PageHeader title="Instrument Workstation" subtitle={selectedInstrumentId ?? "Select an instrument from Market Watch."} />
+      <InstrumentHeader title="Instrument Workstation" />
       <div className="workstation-grid">
         <div className="stack">
           <ChartPanel instrumentId={selectedInstrumentId} mode={mode} />
@@ -797,7 +811,7 @@ function TradingRecords({ workspace, onMessage }: {
   const trades = useWorkstation(state => state.trades);
   const selectedId = useWorkstation(state => state.selectedInstrumentId);
   return <>
-    <PageHeader title={workspace} subtitle={selectedId ?? "Select an instrument in Market Watch."} />
+    <InstrumentHeader title={workspace} />
     {workspace === "Charts" ? <ChartPanel instrumentId={selectedId} mode={mode} /> : <section className="panel">
       <div className="section-heading"><h2>{workspace === "Orders" ? "Working orders" : "Paper fills"}</h2></div>
       {workspace === "Executions" ? <ExecutionHistory trades={trades.filter(trade => trade.instrumentId === selectedId)} unit={book?.priceUnit ?? "TICKS"} />
