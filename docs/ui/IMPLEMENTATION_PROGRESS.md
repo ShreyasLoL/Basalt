@@ -59,3 +59,5 @@ The earlier milestones cover route navigation, validated commands, dataset selec
 | Layout, data hierarchy and workflow refinements | IN_PROGRESS | See defect register |
 
 Shell and baseline checkpoints: `b72f882` captured the baseline and `af0bc96` consolidated navigation and local-session context. Both baseline and shell passed the full frontend suite.
+
+Monolith workspace checkpoints: `0abc3ee` shared metric bands and compact empty states, `5cdd440` local watchlist tools, `f45fc6d` instrument switching, `cc8cf5a` chart layout and range controls, and `88ca1d8` paper session and replay controls. Midpoint Chrome sweep passed all 119 layouts, live benchmark, fixture chart and offline recovery.

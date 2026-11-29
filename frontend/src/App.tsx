@@ -444,7 +444,7 @@ const Overview = memo(function Overview({
           </div>
           {row ? (
             <div className="quote-summary">
-              <div><span>Last price</span><strong>{row.lastPrice === null ? "—" : formatPrice(row.lastPrice, row.priceUnit)}</strong></div>
+              <div><span>{mode === "disconnected" ? "Last recorded price" : "Last price"}</span><strong>{row.lastPrice === null ? "—" : formatPrice(row.lastPrice, row.priceUnit)}</strong></div>
               <div><span>Source</span><strong>{sourceLabel(row.source)}</strong></div>
               <div><span>Exchange</span><strong>{row.exchange}</strong></div>
               <div><span>Volume</span><strong>{formatNumber(row.volume)}</strong></div>
@@ -474,7 +474,7 @@ const Overview = memo(function Overview({
         <Metric label="Best bid" value={book?.bestBid === null || book?.bestBid === undefined ? "—" : formatPrice(book.bestBid, book.priceUnit)} tone="positive" detail={quoteOrigin} />
         <Metric label="Best ask" value={book?.bestAsk === null || book?.bestAsk === undefined ? "—" : formatPrice(book.bestAsk, book.priceUnit)} tone="negative" detail={quoteOrigin} />
         <Metric label="Spread" value={book?.spread === null || book?.spread === undefined ? "—" : formatPrice(book.spread, book.priceUnit)} detail={book?.priceUnit === "TICKS" ? "Price ticks" : "Quoted price difference"} />
-        <Metric label="Recent executions" value={formatNumber(trades.length)} detail="Bounded recent history" />
+        <Metric label="Recent executions" value={book ? formatNumber(trades.length) : "—"} detail={mode === "disconnected" ? "Last recorded history" : "Bounded recent history"} />
       </MetricBand>
       <section className="panel">
         <div className="section-heading">
@@ -876,6 +876,7 @@ const PortfolioRisk = memo(function PortfolioRisk({
   return (
     <>
       <PageHeader title="Portfolio & Risk" subtitle="Account state uses ledger postings and conservative bid/ask marks." action={<button className="danger-button primary-button" onClick={() => void killSwitch()} disabled={busy || mode !== "v1" || risk?.killSwitch === true}>{risk?.killSwitch ? "Kill switch latched" : "Emergency kill switch"}</button>} />
+      {risk?.killSwitch && <div className="inline-notice" role="status">The paper kill switch is latched. New simulated orders are blocked.</div>}
       {!portfolio && portfolioStatus === "unavailable" && <EndpointNotice endpoint="/api/v1/portfolio/1" />}
       {!risk && riskStatus === "unavailable" && <EndpointNotice endpoint="/api/v1/risk/1" />}
       <MetricBand label="Paper account snapshot">
@@ -898,7 +899,7 @@ const PortfolioRisk = memo(function PortfolioRisk({
           {risk?.limits.length ? <div className="limit-list">{risk.limits.map((limit) => <div className="limit-row" key={limit.name}><div><strong>{limit.name}</strong><span>{limit.unit === "micro-INR" ? formatMoney(limit.used) : formatMeasurement(limit.used)} / {limit.unit === "micro-INR" ? formatMoney(limit.limit) : formatMeasurement(limit.limit) + " " + limit.unit}</span></div>{limit.used !== null && limit.limit !== null && limit.limit > 0 && <div className="limit-track"><span style={{ width: Math.min(100, Math.max(0, limit.used / limit.limit * 100)) + "%" }} /></div>}</div>)}</div> : <EmptyState title="Risk limits unavailable" detail="No utilization values are presented until the risk service responds." />}
         </section>
       </div>
-      {risk?.rejections.length ? <section className="panel"><div className="section-heading"><div><div className="eyebrow">RISK EVENTS</div><h2>Recent rejections</h2></div></div><div className="event-list">{risk.rejections.map((entry, index) => <div className="event-row" key={entry.eventSeq + ":" + index}><span className="mono quiet">#{entry.eventSeq}</span><span className="event-type reject">{entry.code}</span>{entry.message !== entry.code && <div className="event-copy"><span>{entry.message}</span></div>}</div>)}</div></section> : null}
+      {risk?.rejections.length ? <section className="panel"><div className="section-heading"><div><div className="eyebrow">RISK EVENTS</div><h2>Recent rejections</h2></div></div><div className="event-list">{[...risk.rejections].sort((a, b) => b.eventSeq - a.eventSeq).map((entry, index) => <div className="event-row" key={entry.eventSeq + ":" + index}><span className="mono quiet">#{entry.eventSeq}</span><span className="event-type reject">{entry.code}</span>{entry.message !== entry.code && <div className="event-copy"><span>{entry.message}</span></div>}</div>)}</div></section> : null}
     </>
   );
 });
@@ -1074,6 +1075,7 @@ const Analytics = memo(function Analytics({ queuedRun }: { queuedRun: string }) 
 });
 
 const DataSources = memo(function DataSources() {
+  const rows = useWorkstation(state => state.marketWatch);
   const mode = useWorkstation((state) => state.mode);
   const [sources, setSources] = useState<Array<{ id: string; name: string; state: string; source: string; quality: string; subscriptions?: number }>>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">("loading");
@@ -1109,7 +1111,15 @@ const DataSources = memo(function DataSources() {
         : sources.length === 0 ? <EmptyState title="No provider adapters connected" detail="Synthetic and recorded data remain available offline; provider credentials are never displayed." /> : (
         <section className="panel table-panel"><div className="table-scroll" role="region" aria-label="Provider inventory" tabIndex={0}><table><thead><tr><th>Provider</th><th>State</th><th>Source type</th><th>Quality</th><th>Subscriptions</th></tr></thead><tbody>{sources.map((source) => <tr key={source.id}><td>{source.name}</td><td>{source.state}</td><td>{source.source}</td><td><QualityBadge quality={source.quality as FeedQualityState} /></td><td>{formatNumber(source.subscriptions)}</td></tr>)}</tbody></table></div></section>
       )}
-      <section className="panel info-panel"><div className="eyebrow">PROVENANCE</div><p>Every canonical event records its source, quality, event time, receive time, and instrument mapping.</p></section>
+      <section className="panel table-panel">
+        <div className="section-heading"><h2>Quote provenance</h2><span className="quiet-label">{mode === "disconnected" ? "Last recorded snapshot" : "Market snapshot"}</span></div>
+        {rows.length ? <div className="table-scroll" role="region" aria-label="Quote provenance" tabIndex={0}>
+          <table><thead><tr><th>Instrument</th><th>Exchange</th><th>Source</th><th>Feed</th><th>Event time (ms)</th><th>Receive time (ms)</th></tr></thead>
+            <tbody>{rows.map(row => <tr key={row.instrumentId}><th scope="row">{row.symbol}<small>{row.instrumentId}</small></th>
+              <td>{row.exchange}</td><td>{sourceLabel(row.source)}</td><td><QualityBadge quality={row.quality} /></td>
+              <td>{formatEventTime(row.eventTimeNs)}</td><td>{formatEventTime(row.receiveTimeNs)}</td></tr>)}</tbody></table>
+        </div> : <p className="table-empty">Awaiting instrument quotes.</p>}
+      </section>
     </>
   );
 });
@@ -1350,7 +1360,7 @@ export default function App() {
 
         {error ? (
           <div className="connection-banner" role="alert">
-            <span>{error}</span>
+            <span>{error}{lastUpdated && mode === "disconnected" ? " Displaying the last successful snapshot from " + new Date(lastUpdated).toLocaleTimeString() + "." : ""}</span>
             <button className="text-button" onClick={() => void refresh({ forceV1Probe: true })}>Retry</button>
           </div>
         ) : mode === "legacy" ? (
