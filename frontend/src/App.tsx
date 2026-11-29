@@ -1,3 +1,4 @@
+import { MetricReference } from "./MetricReference";
 import { EmptyState, Metric, MetricBand, PageHeader } from "./WorkspaceUI";
 import { formatEventTime, formatMeasurement, formatNumber, formatPrice, formatMoney } from "./format";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -1082,16 +1083,7 @@ const Analytics = memo(function Analytics({ queuedRun }: { queuedRun: string }) 
     <>
       <PageHeader title="Analytics" subtitle="Performance metrics are calculated from completed paper or backtest ledgers." />
       <RunResults initialId={queuedRun} connected={mode === "v1"} />
-      <details className="metric-reference"><summary>Metric definitions</summary><div className="bento">
-        {Object.entries({
-          "Return and risk": ["Total return", "Benchmark-relative return", "CAGR", "Volatility", "Sharpe", "Sortino", "Maximum drawdown", "Calmar"],
-          "Trade outcomes": ["Win rate", "Profit factor", "Average win/loss", "Expectancy", "Trade count"],
-          "Execution and exposure": ["Turnover", "Exposure", "Fee impact", "Slippage impact", "Capacity"],
-        }).map(([group, metrics]) => <section className="panel" key={group}>
-          <div className="section-heading"><h2>{group}</h2></div>
-          <dl className="facts">{metrics.map(name => <div className="fact-row" key={name}><dt>{name}</dt><dd>—</dd></div>)}</dl>
-        </section>)}
-      </div></details>
+      <MetricReference />
     </>
   );
 });

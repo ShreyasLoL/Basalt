@@ -476,3 +476,7 @@ td small { font-size: 10px; }
 .run-inputs[open] .facts { margin-block: 10px; }
 [aria-label="Strategy lifecycle"] th small { display: block; color: var(--muted); font-weight: 400; }
 [aria-label="Strategy lifecycle"] td:nth-child(5) { white-space: normal; overflow-wrap: anywhere; max-width: 32ch; }
+
+.reference-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: var(--layout-gap); align-items: start; margin-top: 12px; }
+.reference-grid dl > div { padding-block: 8px; border-top: 1px solid var(--line-soft); }
+.reference-grid dd { margin: 4px 0 0; color: var(--muted); }

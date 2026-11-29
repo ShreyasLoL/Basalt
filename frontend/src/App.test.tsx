@@ -330,7 +330,8 @@ describe("BASALT workstation", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Analytics" }));
     expect(screen.getByLabelText("Run ID")).toHaveValue("");
-    expect(screen.getAllByText("—").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("region", { name: "Run metrics" })).toBeNull();
+    expect(screen.getByText("Metric definitions")).toBeInTheDocument();
   });
 
   it("makes zero /api/v1 calls between 30s re-probe intervals in legacy mode", async () => {
