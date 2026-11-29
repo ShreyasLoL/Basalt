@@ -368,7 +368,7 @@ TEST(EconomyRuntime, VersionedParticipantsProduceRepeatableVariedOrderFlow) {
     ASSERT_TRUE(restored);
     EXPECT_EQ(restored.value()->snapshot().genesis.participant_model_version, 2U);
     EXPECT_EQ(restored.value()->snapshot().trades.size(), a.trades.size());
-    config.participant_model_version = 5;
+    config.participant_model_version = 6;
     EXPECT_FALSE(World::create(config));
 }
 
@@ -472,6 +472,53 @@ TEST(EconomyParticipants, ValueStrategyUsesQuotesAndSettlesThroughExchange) {
     seller.best_bid = 50;
     EXPECT_FALSE(decide_value(config.participants.front(), seller));
     config.participant_model_version = 3;
+    EXPECT_FALSE(World::create(config));
+}
+
+TEST(EconomyParticipants, MarketMakerQuotesReplacesAndSettlesWithInventorySkew) {
+    auto config = valid_genesis();
+    config.allocations = {{1, 500, 5}, {2, 500, 5}};
+    config.autonomous_demo = true;
+    config.participant_model_version = 5;
+    config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::MarketMaker}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.step());
+    auto state = runtime.snapshot();
+    ASSERT_EQ(state.working_orders.size(), 2U);
+    ASSERT_EQ(state.book.bids.size(), 1U);
+    ASSERT_EQ(state.book.asks.size(), 1U);
+    EXPECT_EQ(state.book.bids[0].price, 49);
+    EXPECT_EQ(state.book.asks[0].price, 51);
+    EXPECT_EQ(state.accounts.at(1).reserved_cash, 49);
+    EXPECT_EQ(state.accounts.at(1).reserved_assets, 1U);
+    ASSERT_TRUE(runtime.submit(2, 11, basalt::Side::Buy, 51, 1));
+    state = runtime.snapshot();
+    ASSERT_EQ(state.trades.size(), 1U);
+    EXPECT_EQ(state.trades[0].trade.price, 51);
+    EXPECT_EQ(state.accounts.at(1).asset_quantity, 4U);
+    ASSERT_TRUE(runtime.step());
+    state = runtime.snapshot();
+    EXPECT_EQ(state.book.bids[0].price, 50);
+    EXPECT_EQ(state.book.asks[0].price, 52);
+    EXPECT_EQ(state.working_orders.size(), 2U);
+    EXPECT_EQ(state.accounts.at(1).cash + state.accounts.at(2).cash, 1000);
+    EXPECT_EQ(state.accounts.at(1).asset_quantity + state.accounts.at(2).asset_quantity, 10U);
+    auto restored = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).reserved_cash, state.accounts.at(1).reserved_cash);
+    ParticipantObservation empty{1, 42, 1, 0, 0, 0, 1, {}, {}, {}};
+    auto quotes = decide_market_maker(config.participants[0], empty);
+    EXPECT_FALSE(quotes[0]);
+    EXPECT_FALSE(quotes[1]);
+    empty.available_cash = 1000;
+    empty.available_assets = 10;
+    empty.total_assets = 10;
+    quotes = decide_market_maker(config.participants[0], empty);
+    EXPECT_FALSE(quotes[0]);
+    ASSERT_TRUE(quotes[1]);
+    config.participant_model_version = 4;
     EXPECT_FALSE(World::create(config));
 }
 
@@ -680,6 +727,17 @@ TEST(EconomyCheckpoint, RestoresConfiguredParticipantCycle) {
     EXPECT_EQ(value_restored.value()->snapshot().genesis.participants[0].strategy, ParticipantStrategy::Value);
     ASSERT_EQ(value_restored.value()->snapshot().trades.size(), 1U);
     EXPECT_EQ(value_restored.value()->snapshot().trades[0].trade.price, 45);
+    config.participant_model_version = 5;
+    config.participants[0].strategy = ParticipantStrategy::MarketMaker;
+    auto maker_world = World::create(config);
+    ASSERT_TRUE(maker_world);
+    WorldRuntime maker(std::move(maker_world.value()));
+    ASSERT_TRUE(maker.step());
+    ASSERT_TRUE(save_checkpoint(maker, path));
+    auto maker_restored = load_checkpoint(path);
+    ASSERT_TRUE(maker_restored);
+    EXPECT_EQ(maker_restored.value()->snapshot().genesis.participants[0].strategy, ParticipantStrategy::MarketMaker);
+    EXPECT_EQ(maker_restored.value()->snapshot().accounts.at(1).reserved_cash, maker.snapshot().accounts.at(1).reserved_cash);
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }

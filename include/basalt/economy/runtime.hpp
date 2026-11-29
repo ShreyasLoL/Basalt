@@ -109,15 +109,21 @@ public:
                     trades.empty() ? std::nullopt : std::optional<Price>{trades.back().trade.price},
                     book.bids.empty() ? std::nullopt : std::optional<Price>{book.bids.front().price},
                     book.asks.empty() ? std::nullopt : std::optional<Price>{book.asks.front().price}};
-                const auto decision = participant.strategy == ParticipantStrategy::Value
-                    ? decide_value(participant, observation) : decide_noise(participant, observation);
-                if (!decision) continue;
-                while (candidate > 1 && staged.receipt(candidate)) --candidate;
-                if (candidate <= 1) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});
-                const auto id = candidate--;
-                if (!staged.submit(participant.participant_id, id, decision->side, decision->limit, decision->quantity, static_cast<TimestampNs>(next.value())))
-                    return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order could not commit"});
-                revisions.emplace(id, revision_ + 1);
+                std::array<std::optional<ParticipantDecision>, 2> decisions{};
+                if (participant.strategy == ParticipantStrategy::MarketMaker)
+                    decisions = decide_market_maker(participant, observation);
+                else
+                    decisions[0] = participant.strategy == ParticipantStrategy::Value
+                        ? decide_value(participant, observation) : decide_noise(participant, observation);
+                for (const auto& decision : decisions) {
+                    if (!decision) continue;
+                    while (candidate > 1 && staged.receipt(candidate)) --candidate;
+                    if (candidate <= 1) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});
+                    const auto id = candidate--;
+                    if (!staged.submit(participant.participant_id, id, decision->side, decision->limit, decision->quantity, static_cast<TimestampNs>(next.value())))
+                        return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order could not commit"});
+                    revisions.emplace(id, revision_ + 1);
+                }
             }
             exchange_.swap(staged);
             participant_order_revisions_.swap(revisions);

@@ -3,6 +3,7 @@
 #include "basalt/economy/world.hpp"
 #include "basalt/core/types.hpp"
 #include <optional>
+#include <array>
 
 namespace basalt::economy {
 
@@ -52,6 +53,21 @@ struct ParticipantDecision {
     if (observation.best_bid && *observation.best_bid > reference && observation.available_assets > 0)
         return ParticipantDecision{Side::Sell, reference, 1};
     return std::nullopt;
+}
+
+// Quote one unit per side, skewing prices away from further inventory growth
+// as holdings rise. Both quotes reserve real ownership through the exchange.
+[[nodiscard]] inline std::array<std::optional<ParticipantDecision>, 2> decide_market_maker(
+    const ParticipantConfig& config, const ParticipantObservation& observation) noexcept {
+    const auto half = config.inventory_limit / 2;
+    const std::int64_t offset = observation.total_assets < half ? 1 : (observation.total_assets > half ? -1 : 0);
+    const Price bid = observation.tick_size * (static_cast<Price>(config.reference_ticks) - 1 + offset);
+    const Price ask = observation.tick_size * (static_cast<Price>(config.reference_ticks) + 1 + offset);
+    std::array<std::optional<ParticipantDecision>, 2> result{};
+    if (observation.available_cash >= bid && observation.total_assets < config.inventory_limit)
+        result[0] = ParticipantDecision{Side::Buy, bid, 1};
+    if (observation.available_assets > 0) result[1] = ParticipantDecision{Side::Sell, ask, 1};
+    return result;
 }
 
 } // namespace basalt::economy

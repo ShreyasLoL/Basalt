@@ -73,7 +73,7 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
                 if (interval > UINT32_MAX || phase > UINT32_MAX || reference > UINT32_MAX)
                     throw std::invalid_argument("participant overflow");
                 const auto strategy = p.size() == 6 ? u64(p[5]) : 0;
-                if (strategy > 1) throw std::invalid_argument("participant strategy");
+                if (strategy > 2) throw std::invalid_argument("participant strategy");
                 g.participants.push_back({u64(p[0]), static_cast<std::uint32_t>(interval),
                     static_cast<std::uint32_t>(phase), static_cast<std::uint32_t>(reference), u64(p[4]),
                     static_cast<ParticipantStrategy>(strategy)});
