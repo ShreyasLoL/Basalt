@@ -23,6 +23,7 @@ struct WorldJournal {
 struct AcceptedOrder {
     WorldCommand command;
     std::uint64_t accepted_revision{};
+    bool autonomous{};
 };
 
 struct RuntimeSnapshot {
@@ -103,7 +104,11 @@ public:
                 const auto buy = sell ? staged.submit(buyer, id - 1, Side::Buy, anchor.value(), 1, static_cast<TimestampNs>(next.value()))
                                       : common::Result<AdvancedOrderResult>::failure(sell.error());
                 if (!sell || !buy) return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant cycle could not commit"});
+                auto revisions = participant_order_revisions_;
+                revisions.emplace(id, revision_ + 1);
+                revisions.emplace(id - 1, revision_ + 1);
                 exchange_.swap(staged);
+                participant_order_revisions_.swap(revisions);
             }
         }
         virtual_time_ns_ = next.value();
@@ -131,8 +136,13 @@ public:
         for (std::size_t index = 0; index < journal_.size(); ++index) {
             const auto& command = journal_[index];
             if (command.kind == WorldCommandKind::Submit && command.participant == participant && command.id == id)
-                return AcceptedOrder{command, index + 1};
+                return AcceptedOrder{command, index + 1, false};
         }
+        const auto revision = participant_order_revisions_.find(id);
+        const auto* receipt = exchange_.receipt(id);
+        if (revision != participant_order_revisions_.end() && receipt && receipt->participant == participant)
+            return AcceptedOrder{{WorldCommandKind::Submit, participant, id, receipt->side,
+                                   receipt->price, receipt->quantity}, revision->second, true};
         return std::nullopt;
     }
     [[nodiscard]] WorldJournal journal() const {
@@ -171,6 +181,7 @@ private:
     std::uint64_t revision_{};
     std::int64_t virtual_time_ns_{};
     std::vector<WorldCommand> journal_;
+    std::map<OrderId, std::uint64_t> participant_order_revisions_;
 };
 
 } // namespace basalt::economy

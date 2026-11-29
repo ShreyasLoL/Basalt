@@ -374,6 +374,7 @@ void HttpServer::register_routes() {
             {"participant_id", participant}, {"order_id", id}, {"accepted_revision", order->accepted_revision},
             {"side", order->command.side == Side::Buy ? "BUY" : "SELL"}, {"type", "LIMIT"},
             {"price", order->command.price}, {"quantity", order->command.quantity},
+            {"origin", order->autonomous ? "PARTICIPANT" : "MANUAL"},
             {"durable", sandbox_->durable()}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/step)", [this](const httplib::Request& request, httplib::Response& response) {

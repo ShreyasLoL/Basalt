@@ -357,6 +357,7 @@ protected:
     int port{};
 
     [[nodiscard]] virtual std::vector<std::string> configured_origins() const { return {}; }
+    [[nodiscard]] virtual bool autonomous_demo() const { return false; }
 
     void SetUp() override {
         platform = std::make_unique<basalt::platform::PlatformRunner>();
@@ -365,6 +366,7 @@ protected:
         config.cors_allowed_origins = configured_origins();
         basalt::economy::GenesisConfig genesis{1, "test-world", 42, 1, "BSC", 2,
             1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+        genesis.autonomous_demo = autonomous_demo();
         auto world = basalt::economy::World::create(std::move(genesis));
         ASSERT_TRUE(world);
         sandbox = std::make_unique<basalt::economy::WorldRuntime>(std::move(world.value()));
@@ -396,6 +398,24 @@ protected:
         return {"http://localhost:5173"};
     }
 };
+class AutonomousSandboxHttpTest : public HttpServerTest {
+protected:
+    [[nodiscard]] bool autonomous_demo() const override { return true; }
+};
+
+TEST_F(AutonomousSandboxHttpTest, ParticipantOrderLookupIncludesOriginAndRevision) {
+    auto cli = client();
+    const auto step = cli.Post("/api/v1/sandbox/worlds/test-world/step", "{}", "application/json");
+    ASSERT_TRUE(step); ASSERT_EQ(step->status, 200);
+    const auto snapshot = sandbox->snapshot();
+    ASSERT_EQ(snapshot.trades.size(), 1U);
+    const auto id = snapshot.trades[0].trade.buy_order_id;
+    const auto lookup = cli.Get("/api/v1/sandbox/worlds/test-world/orders/" + std::to_string(id) + "?participant_id=1");
+    ASSERT_TRUE(lookup); ASSERT_EQ(lookup->status, 200);
+    const auto body = Json::parse(lookup->body);
+    EXPECT_EQ(body.at("origin"), "PARTICIPANT");
+    EXPECT_EQ(body.at("accepted_revision"), 1);
+}
 
 TEST_F(HttpServerTest, SameOriginGetSucceedsWithoutWildcardCors) {
     auto cli = client();
@@ -453,6 +473,7 @@ TEST_F(HttpServerTest, SandboxOrdersSettleThroughGuardedWorldCommands) {
     const auto lookup = cli.Get(path + "/11?participant_id=1");
     ASSERT_TRUE(lookup); ASSERT_EQ(lookup->status, 200);
     EXPECT_EQ(Json::parse(lookup->body).at("accepted_revision"), 2);
+    EXPECT_EQ(Json::parse(lookup->body).at("origin"), "MANUAL");
     const auto wrong_owner = cli.Get(path + "/11?participant_id=2");
     ASSERT_TRUE(wrong_owner); EXPECT_EQ(wrong_owner->status, 404);
     auto invalid = post(R"({"participant_id":1,"id":12,"side":"BUY","type":"MARKET","price":1,"quantity":1})");
