@@ -26,6 +26,7 @@ private:
         std::map<OrderId, WorkingOrder> working;
         std::set<OrderId> used_ids;
     };
+    [[nodiscard]] static bool consistent(const State& state);
     std::unique_ptr<State> state_;
 };
 

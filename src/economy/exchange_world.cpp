@@ -10,6 +10,30 @@ ExchangeWorld::ExchangeWorld(World world) : state_(std::make_unique<State>(std::
 const World& ExchangeWorld::ownership() const noexcept { return state_->world; }
 BookSnapshot ExchangeWorld::book() const { return state_->engine.get_snapshot(state_->world.genesis().instrument_id); }
 
+bool ExchangeWorld::consistent(const State& state) {
+    if (!state.world.verify_invariants() || !state.engine.verify_invariants() ||
+        state.working.size() != state.world.reservations().size()) return false;
+    const auto snapshot = state.engine.get_snapshot(state.world.genesis().instrument_id);
+    if (snapshot.resting_orders.size() != state.working.size()) return false;
+    for (const auto& order : snapshot.resting_orders) {
+        const auto working = state.working.find(order.id);
+        const auto reservation = state.world.reservations().find(order.id);
+        if (working == state.working.end() || reservation == state.world.reservations().end() ||
+            working->second.side != order.side || working->second.limit != order.price ||
+            working->second.remaining != order.remaining_quantity ||
+            reservation->second.participant_id != working->second.participant) return false;
+        if (order.side == Side::Buy) {
+            const auto expected = common::checked_multiply(order.price,
+                static_cast<std::int64_t>(order.remaining_quantity));
+            if (!expected || reservation->second.cash != expected.value() || reservation->second.assets != 0)
+                return false;
+        } else if (reservation->second.assets != order.remaining_quantity || reservation->second.cash != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t participant, OrderId id,
                                                           Side side, Price limit, Quantity quantity) {
     using Result = common::Result<AdvancedOrderResult>;
@@ -66,7 +90,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t particip
         }
     }
     staged->used_ids.insert(id);
-    if (!staged->world.verify_invariants() || !staged->engine.verify_invariants())
+    if (!consistent(*staged))
         return Result::failure(error("Post-trade invariant failed"));
     state_.swap(staged);
     return Result::success(std::move(result));
@@ -82,7 +106,7 @@ common::Result<void> ExchangeWorld::cancel(std::uint64_t participant, OrderId id
         !staged->world.release(id, reservation.cash, reservation.assets))
         return common::Result<void>::failure(error("Cancellation failed"));
     staged->working.erase(id);
-    if (!staged->world.verify_invariants() || !staged->engine.verify_invariants())
+    if (!consistent(*staged))
         return common::Result<void>::failure(error("Cancellation invariant failed"));
     state_.swap(staged);
     return common::Result<void>::success();
