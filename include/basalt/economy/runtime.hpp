@@ -108,13 +108,19 @@ public:
                     account.available_cash(), account.available_assets(), account.asset_quantity, genesis.tick_size,
                     trades.empty() ? std::nullopt : std::optional<Price>{trades.back().trade.price},
                     book.bids.empty() ? std::nullopt : std::optional<Price>{book.bids.front().price},
-                    book.asks.empty() ? std::nullopt : std::optional<Price>{book.asks.front().price}};
+                    book.asks.empty() ? std::nullopt : std::optional<Price>{book.asks.front().price},
+                    trades.size() < 2 ? std::nullopt : std::optional<Price>{trades[trades.size() - 2].trade.price}};
                 std::array<std::optional<ParticipantDecision>, 2> decisions{};
                 if (participant.strategy == ParticipantStrategy::MarketMaker)
                     decisions = decide_market_maker(participant, observation);
+                else if (participant.strategy == ParticipantStrategy::Value)
+                    decisions[0] = decide_value(participant, observation);
+                else if (participant.strategy == ParticipantStrategy::Momentum)
+                    decisions[0] = decide_momentum(participant, observation);
+                else if (participant.strategy == ParticipantStrategy::MeanReversion)
+                    decisions[0] = decide_mean_reversion(participant, observation);
                 else
-                    decisions[0] = participant.strategy == ParticipantStrategy::Value
-                        ? decide_value(participant, observation) : decide_noise(participant, observation);
+                    decisions[0] = decide_noise(participant, observation);
                 for (const auto& decision : decisions) {
                     if (!decision) continue;
                     while (candidate > 1 && staged.receipt(candidate)) --candidate;

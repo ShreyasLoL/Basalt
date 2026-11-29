@@ -20,6 +20,7 @@ struct ParticipantObservation {
     std::optional<Price> last_trade;
     std::optional<Price> best_bid;
     std::optional<Price> best_ask;
+    std::optional<Price> previous_trade{};
 };
 
 struct ParticipantDecision {
@@ -52,6 +53,31 @@ struct ParticipantDecision {
         return ParticipantDecision{Side::Buy, reference, 1};
     if (observation.best_bid && *observation.best_bid > reference && observation.available_assets > 0)
         return ParticipantDecision{Side::Sell, reference, 1};
+    return std::nullopt;
+}
+
+// Both strategies observe only completed executions and currently visible quotes.
+[[nodiscard]] inline std::optional<ParticipantDecision> decide_momentum(
+    const ParticipantConfig& config, const ParticipantObservation& observation) noexcept {
+    if (!observation.last_trade || !observation.previous_trade) return std::nullopt;
+    if (*observation.last_trade > *observation.previous_trade && observation.best_ask &&
+        observation.available_cash >= *observation.best_ask && observation.total_assets < config.inventory_limit)
+        return ParticipantDecision{Side::Buy, *observation.best_ask, 1};
+    if (*observation.last_trade < *observation.previous_trade && observation.best_bid && observation.available_assets > 0)
+        return ParticipantDecision{Side::Sell, *observation.best_bid, 1};
+    return std::nullopt;
+}
+
+[[nodiscard]] inline std::optional<ParticipantDecision> decide_mean_reversion(
+    const ParticipantConfig& config, const ParticipantObservation& observation) noexcept {
+    if (!observation.last_trade) return std::nullopt;
+    const Price reference = observation.tick_size * static_cast<Price>(config.reference_ticks);
+    if (*observation.last_trade < reference && observation.best_ask && *observation.best_ask <= reference &&
+        observation.available_cash >= *observation.best_ask && observation.total_assets < config.inventory_limit)
+        return ParticipantDecision{Side::Buy, *observation.best_ask, 1};
+    if (*observation.last_trade > reference && observation.best_bid && *observation.best_bid >= reference &&
+        observation.available_assets > 0)
+        return ParticipantDecision{Side::Sell, *observation.best_bid, 1};
     return std::nullopt;
 }
 

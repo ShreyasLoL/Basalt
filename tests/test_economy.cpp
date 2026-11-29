@@ -368,7 +368,7 @@ TEST(EconomyRuntime, VersionedParticipantsProduceRepeatableVariedOrderFlow) {
     ASSERT_TRUE(restored);
     EXPECT_EQ(restored.value()->snapshot().genesis.participant_model_version, 2U);
     EXPECT_EQ(restored.value()->snapshot().trades.size(), a.trades.size());
-    config.participant_model_version = 6;
+    config.participant_model_version = 7;
     EXPECT_FALSE(World::create(config));
 }
 
@@ -519,6 +519,63 @@ TEST(EconomyParticipants, MarketMakerQuotesReplacesAndSettlesWithInventorySkew) 
     EXPECT_FALSE(quotes[0]);
     ASSERT_TRUE(quotes[1]);
     config.participant_model_version = 4;
+    EXPECT_FALSE(World::create(config));
+}
+
+TEST(EconomyParticipants, HistoricalStrategiesUseOnlyCompletedObservations) {
+    ParticipantConfig config{3, 1, 0, 50, 10, ParticipantStrategy::Momentum};
+    ParticipantObservation observation{3, 42, 1, 1000, 2, 2, 1, {}, {}, {}};
+    EXPECT_FALSE(decide_momentum(config, observation));
+    observation.last_trade = 45;
+    observation.previous_trade = 40;
+    observation.best_ask = 46;
+    auto decision = decide_momentum(config, observation);
+    ASSERT_TRUE(decision);
+    EXPECT_EQ(decision->side, basalt::Side::Buy);
+    EXPECT_EQ(decision->limit, 46);
+    observation.previous_trade = 48;
+    observation.best_bid = 44;
+    decision = decide_momentum(config, observation);
+    ASSERT_TRUE(decision);
+    EXPECT_EQ(decision->side, basalt::Side::Sell);
+    decision = decide_mean_reversion(config, observation);
+    ASSERT_TRUE(decision);
+    EXPECT_EQ(decision->side, basalt::Side::Buy);
+    observation.last_trade = 55;
+    observation.best_bid = 54;
+    decision = decide_mean_reversion(config, observation);
+    ASSERT_TRUE(decision);
+    EXPECT_EQ(decision->side, basalt::Side::Sell);
+    observation.best_bid = 49;
+    EXPECT_FALSE(decide_mean_reversion(config, observation));
+}
+
+TEST(EconomyParticipants, MomentumTradesOnEarlierExecutionsAndReplays) {
+    auto config = valid_genesis();
+    config.issued_cash = 2000;
+    config.allocations = {{1, 1000, 0}, {2, 0, 10}, {3, 1000, 0}};
+    config.autonomous_demo = true;
+    config.participant_model_version = 6;
+    config.participants = {{3, 1, 0, 50, 10, ParticipantStrategy::Momentum}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 40, 1));
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 40, 1));
+    ASSERT_TRUE(runtime.submit(2, 3, basalt::Side::Sell, 45, 1));
+    ASSERT_TRUE(runtime.submit(1, 4, basalt::Side::Buy, 45, 1));
+    ASSERT_TRUE(runtime.submit(2, 5, basalt::Side::Sell, 46, 1));
+    ASSERT_TRUE(runtime.step());
+    const auto state = runtime.snapshot();
+    ASSERT_EQ(state.trades.size(), 3U);
+    EXPECT_EQ(state.trades.back().trade.price, 46);
+    EXPECT_EQ(state.accounts.at(3).cash, 954);
+    EXPECT_EQ(state.accounts.at(3).asset_quantity, 1U);
+    auto replayed = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(replayed.value()->snapshot().trades.back().trade, state.trades.back().trade);
+    config.participant_model_version = 5;
     EXPECT_FALSE(World::create(config));
 }
 
@@ -738,6 +795,21 @@ TEST(EconomyCheckpoint, RestoresConfiguredParticipantCycle) {
     ASSERT_TRUE(maker_restored);
     EXPECT_EQ(maker_restored.value()->snapshot().genesis.participants[0].strategy, ParticipantStrategy::MarketMaker);
     EXPECT_EQ(maker_restored.value()->snapshot().accounts.at(1).reserved_cash, maker.snapshot().accounts.at(1).reserved_cash);
+    config.participant_model_version = 6;
+    config.participants[0].strategy = ParticipantStrategy::MeanReversion;
+    auto mean_world = World::create(config);
+    ASSERT_TRUE(mean_world);
+    WorldRuntime mean_runtime(std::move(mean_world.value()));
+    ASSERT_TRUE(mean_runtime.submit(2, 1, basalt::Side::Sell, 40, 2));
+    ASSERT_TRUE(mean_runtime.submit(1, 2, basalt::Side::Buy, 40, 1));
+    ASSERT_TRUE(mean_runtime.step());
+    ASSERT_EQ(mean_runtime.snapshot().trades.size(), 2U);
+    ASSERT_TRUE(save_checkpoint(mean_runtime, path));
+    auto mean_restored = load_checkpoint(path);
+    ASSERT_TRUE(mean_restored);
+    EXPECT_EQ(mean_restored.value()->snapshot().genesis.participants[0].strategy, ParticipantStrategy::MeanReversion);
+    ASSERT_EQ(mean_restored.value()->snapshot().trades.size(), 2U);
+    EXPECT_EQ(mean_restored.value()->snapshot().trades.back().trade, mean_runtime.snapshot().trades.back().trade);
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
