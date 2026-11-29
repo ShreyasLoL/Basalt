@@ -13,7 +13,7 @@ class ExchangeWorld {
 public:
     explicit ExchangeWorld(World world);
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
-        OrderId id, Side side, Price limit, Quantity quantity);
+        OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns = 0);
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id);
     [[nodiscard]] const World& ownership() const noexcept;
     [[nodiscard]] BookSnapshot book() const;

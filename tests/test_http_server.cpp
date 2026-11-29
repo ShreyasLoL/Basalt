@@ -457,6 +457,20 @@ TEST_F(HttpServerTest, SandboxOrdersSettleThroughGuardedWorldCommands) {
     EXPECT_EQ(sandbox->snapshot().accounts.at(2).reserved_assets, 0U);
 }
 
+TEST_F(HttpServerTest, SandboxManualStepAdvancesVirtualTime) {
+    auto cli = client();
+    const auto step = cli.Post("/api/v1/sandbox/worlds/test-world/step", "{}", "application/json");
+    ASSERT_TRUE(step); EXPECT_EQ(step->status, 200);
+    const auto invalid = cli.Post("/api/v1/sandbox/worlds/test-world/step", R"({"count":2})", "application/json");
+    ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+    const auto state = cli.Get("/api/v1/sandbox/worlds/test-world");
+    ASSERT_TRUE(state);
+    const auto body = Json::parse(state->body);
+    EXPECT_EQ(body.at("virtual_time_ns"), 1000000001);
+    EXPECT_EQ(body.at("revision"), 1);
+    EXPECT_EQ(body.at("clock_mode"), "MANUAL");
+}
+
 TEST_F(HttpServerTest, CompilesPatchedHttpTransportAndRejectsPercentEncodedOriginAuthority) {
     EXPECT_STREQ(CPPHTTPLIB_VERSION, "0.58.0");
 

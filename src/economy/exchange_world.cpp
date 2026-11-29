@@ -38,7 +38,8 @@ bool ExchangeWorld::consistent(const State& state) {
 }
 
 common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t participant, OrderId id,
-                                                          Side side, Price limit, Quantity quantity) {
+                                                          Side side, Price limit, Quantity quantity,
+                                                          TimestampNs virtual_time_ns) {
     using Result = common::Result<AdvancedOrderResult>;
     const auto& genesis = state_->world.genesis();
     if (id == 0 || state_->used_ids.contains(id) || state_->used_ids.size() >= 10000 ||
@@ -63,7 +64,8 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t particip
     request.account_id = std::to_string(participant);
     auto result = staged->engine.submit_order(request);
     if (result.status == OrderStatus::Rejected) return Result::failure(error("Matching engine rejected order"));
-    for (const auto& execution : result.trades) {
+    for (auto& execution : result.trades) {
+        execution.trade.timestamp_ns = virtual_time_ns;
         const auto& trade = execution.trade;
         auto buy = staged->working.find(trade.buy_order_id);
         auto sell = staged->working.find(trade.sell_order_id);

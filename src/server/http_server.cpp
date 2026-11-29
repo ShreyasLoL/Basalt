@@ -321,14 +321,31 @@ void HttpServer::register_routes() {
         for (const auto& level : snapshot.book.bids) bids.push_back({{"price", level.price}, {"quantity", level.total_volume}});
         for (const auto& level : snapshot.book.asks) asks.push_back({{"price", level.price}, {"quantity", level.total_volume}});
         for (const auto& execution : snapshot.trades) trades.push_back({{"trade_id", execution.trade.trade_id},
-            {"price", execution.trade.price}, {"quantity", execution.trade.quantity}});
+            {"price", execution.trade.price}, {"quantity", execution.trade.quantity},
+            {"virtual_time_ns", execution.trade.timestamp_ns}});
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
             {"world_id", snapshot.genesis.world_id}, {"revision", snapshot.revision},
+            {"virtual_time_ns", snapshot.virtual_time_ns}, {"clock_mode", "MANUAL"},
             {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
             {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"issued_assets", snapshot.genesis.issued_assets},
             {"accounts", std::move(accounts)}, {"bids", std::move(bids)}, {"asks", std::move(asks)},
             {"trades", std::move(trades)}, {"durable", false}});
+    });
+    server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/step)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (request.matches[1].str() != sandbox_->snapshot().genesis.world_id) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::Step);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        if (validated.body.contains("count") && validated.body.at("count") != 1) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Only one step is supported"); return;
+        }
+        const auto result = sandbox_->step();
+        if (!result) { send_v1_error(response, request, 400, result.error().code, result.error().message); return; }
+        send_json(response, json{{"schema_version", 1}, {"advanced_ns", 1000000000}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;

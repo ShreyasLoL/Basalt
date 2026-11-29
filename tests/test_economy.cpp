@@ -195,3 +195,25 @@ TEST(EconomyRuntime, ConcurrentAdmissionsSerializeAndSnapshotsAreValues) {
     EXPECT_FALSE(runtime.cancel(1, 999));
     EXPECT_EQ(runtime.snapshot().revision, 2U);
 }
+
+TEST(EconomyRuntime, ManualClockStepsAndExecutionUsesVirtualTime) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    EXPECT_EQ(runtime.snapshot().virtual_time_ns, 100);
+    ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 2));
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 50, 2));
+    const auto snapshot = runtime.snapshot();
+    EXPECT_EQ(snapshot.virtual_time_ns, 1'000'000'100LL);
+    ASSERT_EQ(snapshot.trades.size(), 1U);
+    EXPECT_EQ(snapshot.trades.front().trade.timestamp_ns, 1'000'000'100ULL);
+    EXPECT_EQ(snapshot.revision, 3U);
+    auto config = valid_genesis();
+    config.start_time_ns = std::numeric_limits<std::int64_t>::max();
+    auto at_limit = World::create(config);
+    ASSERT_TRUE(at_limit);
+    WorldRuntime overflow(std::move(at_limit.value()));
+    EXPECT_FALSE(overflow.step());
+    EXPECT_EQ(overflow.snapshot().revision, 0U);
+}
