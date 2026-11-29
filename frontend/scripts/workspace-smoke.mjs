@@ -109,7 +109,23 @@ try {
     };
     await choose("Instrument Workstation");
     await until('Array.from(document.querySelectorAll("dt")).some(dt => dt.textContent === "Price tick")');
-    console.log("Live instrument catalog loaded");
+    const selection = await evaluate('Array.from(document.querySelector(".instrument-picker select").options, o => o.value)');
+    if (selection.length > 1) {
+      const switchTo = async id => {
+        await evaluate('(() => { const s = document.querySelector(".instrument-picker select"); s.value = ' +
+          JSON.stringify(id) + '; s.dispatchEvent(new Event("change", {bubbles:true})); })()');
+        await until('document.querySelector(".order-ticket")?.textContent.includes(' + JSON.stringify("Instrument " + id) + ')');
+        await until('Array.from(document.querySelectorAll("dt")).some(dt => dt.textContent === "Price tick")');
+      };
+      await switchTo(selection[1]);
+      await switchTo(selection[0]);
+    }
+    console.log("Live instrument catalog loaded. Instrument choices:", selection.length);
+    await choose("Analytics");
+    await evaluate('document.querySelector(".metric-reference summary").click()');
+    await until('document.querySelector(".reference-grid")?.getBoundingClientRect().height > 0');
+    assert.equal(await evaluate('document.querySelectorAll(".reference-grid dt").length'), 18);
+    assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
     await choose("Benchmarks");
     await evaluate(`(() => {
       const count = document.querySelector('input[type="number"]');
@@ -218,6 +234,12 @@ try {
     if (key === "Tab") assert.equal(await evaluate("document.activeElement.className"), "skip-link");
   }
   await until('document.activeElement.id === "main-content"');
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  try {
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".icon-button")).transitionDuration'), "0s");
+  } finally {
+    await send("Emulation.setEmulatedMedia", { features: [] });
+  }
   assert.deepEqual(exceptions, []);
   console.log("Keyboard skip link passed. No uncaught runtime exceptions.");
 } finally {
