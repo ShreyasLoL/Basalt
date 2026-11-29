@@ -3,6 +3,7 @@
 #include "basalt/platform/platform_runner.hpp"
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/private_storage.hpp"
+#include "basalt/economy/paced_world.hpp"
 
 #include "basalt/common/config.hpp"
 
@@ -114,8 +115,9 @@ int main(int argc, char** argv) {
         if (!created) { std::cerr << "Failed to initialize Sandbox genesis\n"; return 1; }
         sandbox = std::make_unique<basalt::economy::WorldRuntime>(std::move(created.value()));
     }
-    basalt::server::HttpServer server(config, &platform, sandbox.get());
-    std::cout << "Sandbox storage: " << (sandbox->durable() ? "checkpoint" : "volatile") << '\n';
+    basalt::economy::PacedWorld paced(std::move(sandbox));
+    basalt::server::HttpServer server(config, &platform, &paced);
+    std::cout << "Sandbox storage: " << (paced.durable() ? "checkpoint" : "volatile") << '\n';
     std::cout << "BASALT serving http://" << config.bind_address << ':' << port << "\n";
     std::cout << "Synthetic paper session: " << session.value().ticks_processed
               << " ticks, " << session.value().orders << " orders, "

@@ -8,7 +8,7 @@ type Level = { price: number; quantity: number };
 type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number };
 type Trade = { trade_id: number; price: number; quantity: number; buyer_account_id: string; seller_account_id: string };
 type SandboxSnapshot = { world_id: string; environment: string; revision: number; virtual_time_ns: number; currency: string;
-  asset_symbol: string; durable: boolean; autonomous_demo?: boolean; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
+  asset_symbol: string; durable: boolean; autonomous_demo?: boolean; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const path = "/api/v1/sandbox/worlds/sandbox-default";
 const numberFormat = new Intl.NumberFormat();
 
@@ -28,6 +28,7 @@ export function Sandbox() {
   const [price, setPrice] = useState("");
   const [quantity, setQuantity] = useState("");
   const [side, setSide] = useState("BUY");
+  const [speed, setSpeed] = useState("1");
   const [message, setMessage] = useState("");
   const requestSequence = useRef(0);
   const refresh = useCallback(async () => {
@@ -40,6 +41,11 @@ export function Sandbox() {
     } catch (cause) { if (sequence === requestSequence.current) { setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }
   }, []);
   useEffect(() => { void refresh(); return () => { ++requestSequence.current; }; }, [refresh]);
+  useEffect(() => {
+    if (world?.clock_mode !== "RUNNING") return;
+    const interval = window.setInterval(() => void refresh(), 1000);
+    return () => window.clearInterval(interval);
+  }, [world?.clock_mode, refresh]);
   async function command(url: string, body: object) {
     setBusy(true); setMessage("");
     try { await fetchOptional(url, { method: "POST", body: JSON.stringify(body) }); setMessage("Command accepted."); await refresh(); }
@@ -58,8 +64,13 @@ export function Sandbox() {
     {!world && !error && <p role="status">Loading Sandbox world…</p>}
     {world && <>
       <section className="panel"><h2>{world.world_id} · {world.asset_symbol}</h2><p>Revision {numberFormat.format(world.revision)} · Virtual time {numberFormat.format(world.virtual_time_ns)} ns · {world.durable ? "Checkpoint-backed" : "Volatile: resets on restart"}</p>
-        <p>Prices and cash use the smallest {world.currency} unit. Manual clock; one step advances one second{world.autonomous_demo ? " and runs the demonstration participant cycle" : ""}.</p>
-        <button className="subtle-button" disabled={busy} onClick={() => void command(path + "/step", {})}>Advance one second</button>
+        <p>Prices and cash use the smallest {world.currency} unit. Clock: {world.clock_mode === "RUNNING" ? `running · target ${world.speed}×` : "paused"}; each step advances one second{world.autonomous_demo ? " and runs the demonstration participant cycle" : ""}.</p>
+        {world.pacing_error && <p role="alert">Automatic pacing stopped: {world.pacing_error}</p>}
+        <div className="button-row"><label>Speed <select value={speed} onChange={event => setSpeed(event.target.value)} disabled={busy}><option value="1">1×</option><option value="10">10×</option><option value="100">100×</option></select></label>
+          <button className="subtle-button" disabled={busy} onClick={() => void command(path + "/play", { speed: Number(speed) })}>Play</button>
+          <button className="subtle-button" disabled={busy || world.clock_mode !== "RUNNING"} onClick={() => void command(path + "/pause", {})}>Pause</button>
+          <button className="subtle-button" disabled={busy || world.clock_mode === "RUNNING"} onClick={() => void command(path + "/step", {})}>Advance one second</button>
+        </div>
       </section>
       <section className="panel"><h2>Participant ownership</h2><div className="table-scroll" tabIndex={0} role="region" aria-label="Participant ownership"><table><thead><tr><th>Participant</th><th>Cash</th><th>Cash reserved</th><th>Assets</th><th>Assets reserved</th></tr></thead><tbody>{world.accounts.map(a => <tr key={a.participant_id}><td>{a.participant_id}</td><td>{numberFormat.format(a.cash)}</td><td>{numberFormat.format(a.reserved_cash)}</td><td>{numberFormat.format(a.assets)}</td><td>{numberFormat.format(a.reserved_assets)}</td></tr>)}</tbody></table></div></section>
       <section className="panel"><h2>Limit order</h2><form className="ticket-form sandbox-ticket" onSubmit={submit}>

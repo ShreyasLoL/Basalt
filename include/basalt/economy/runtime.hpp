@@ -37,6 +37,9 @@ struct RuntimeSnapshot {
     bool trades_truncated{};
     std::vector<TradeBar> bars;
     bool bars_truncated{};
+    bool running{};
+    unsigned speed{1};
+    std::string pacing_error;
 };
 
 class SandboxRuntime {
@@ -48,6 +51,8 @@ public:
     [[nodiscard]] virtual RuntimeSnapshot snapshot() const = 0;
     [[nodiscard]] virtual std::optional<AcceptedOrder> accepted_order(std::uint64_t, OrderId) const = 0;
     [[nodiscard]] virtual bool durable() const noexcept = 0;
+    [[nodiscard]] virtual common::Result<void> play(unsigned) { return common::Result<void>::failure({"PACING_UNAVAILABLE", "Automatic pacing is unavailable"}); }
+    [[nodiscard]] virtual common::Result<void> pause() { return common::Result<void>::failure({"PACING_UNAVAILABLE", "Automatic pacing is unavailable"}); }
 };
 
 // Owns one world; commands and value snapshots share a single serialization boundary.
@@ -139,7 +144,7 @@ public:
         std::lock_guard lock(mutex_);
         return {exchange_.ownership().genesis(), revision_, virtual_time_ns_, exchange_.ownership().accounts(),
                 exchange_.book(), exchange_.working_orders(), exchange_.recent_trades(), exchange_.trades_truncated(),
-                exchange_.bars(), exchange_.bars_truncated()};
+                exchange_.bars(), exchange_.bars_truncated(), false, 1, {}};
     }
     [[nodiscard]] bool durable() const noexcept override { return false; }
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override {

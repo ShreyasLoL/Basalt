@@ -1,0 +1,64 @@
+#include "basalt/economy/paced_world.hpp"
+#include <chrono>
+#include <stdexcept>
+
+namespace basalt::economy {
+PacedWorld::PacedWorld(std::unique_ptr<SandboxRuntime> world) : world_(std::move(world)) {
+    if (!world_) throw std::invalid_argument("PacedWorld requires a world");
+    worker_ = std::thread(&PacedWorld::run, this);
+}
+PacedWorld::~PacedWorld() {
+    { std::lock_guard lock(mutex_); stopping_ = true; running_ = false; ++generation_; }
+    wake_.notify_all();
+    if (worker_.joinable()) worker_.join();
+}
+common::Result<AdvancedOrderResult> PacedWorld::submit(std::uint64_t participant, OrderId id, Side side, Price price, Quantity quantity) {
+    std::lock_guard lock(mutex_); return world_->submit(participant, id, side, price, quantity);
+}
+common::Result<void> PacedWorld::cancel(std::uint64_t participant, OrderId id) {
+    std::lock_guard lock(mutex_); return world_->cancel(participant, id);
+}
+common::Result<void> PacedWorld::step() {
+    std::lock_guard lock(mutex_);
+    if (running_) return common::Result<void>::failure({"WORLD_RUNNING", "Pause before manually stepping"});
+    return world_->step();
+}
+common::Result<void> PacedWorld::play(unsigned speed) {
+    if (speed != 1 && speed != 10 && speed != 100)
+        return common::Result<void>::failure({"INVALID_SPEED", "Speed must be 1, 10 or 100"});
+    { std::lock_guard lock(mutex_); speed_ = speed; running_ = true; error_.clear(); ++generation_; }
+    wake_.notify_all();
+    return common::Result<void>::success();
+}
+common::Result<void> PacedWorld::pause() {
+    { std::lock_guard lock(mutex_); running_ = false; ++generation_; }
+    wake_.notify_all();
+    return common::Result<void>::success();
+}
+RuntimeSnapshot PacedWorld::snapshot() const {
+    std::lock_guard lock(mutex_);
+    auto snapshot = world_->snapshot();
+    snapshot.running = running_; snapshot.speed = speed_; snapshot.pacing_error = error_;
+    return snapshot;
+}
+std::optional<AcceptedOrder> PacedWorld::accepted_order(std::uint64_t participant, OrderId id) const {
+    std::lock_guard lock(mutex_); return world_->accepted_order(participant, id);
+}
+bool PacedWorld::durable() const noexcept { return world_->durable(); }
+void PacedWorld::run() {
+    std::unique_lock lock(mutex_);
+    while (!stopping_) {
+        wake_.wait(lock, [this] { return stopping_ || running_; });
+        if (stopping_) break;
+        const auto generation = generation_;
+        const auto delay = std::chrono::milliseconds(1000 / speed_);
+        if (wake_.wait_for(lock, delay, [this, generation] { return stopping_ || !running_ || generation_ != generation; })) continue;
+        try {
+            const auto result = world_->step();
+            if (!result) { running_ = false; error_ = result.error().code; ++generation_; }
+        } catch (...) {
+            running_ = false; error_ = "PACING_FAILURE"; ++generation_;
+        }
+    }
+}
+}

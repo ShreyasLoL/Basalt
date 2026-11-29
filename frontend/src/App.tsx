@@ -1416,7 +1416,7 @@ export default function App() {
         <div className="workspace-content" id="main-content" ref={content} role="region" aria-label={workspace} tabIndex={-1}>{renderWorkspace()}</div>
         <footer className="app-footer">
           <span>BASALT · LOCAL-FIRST MARKET RESEARCH</span>
-          <span>{environment === "Economy Sandbox" ? "Sandbox · manual refresh" : (lastUpdated ? "Updated " + new Date(lastUpdated).toLocaleTimeString() : "Awaiting data") + " · " + mode.toUpperCase()}</span>
+          <span>{environment === "Economy Sandbox" ? "Sandbox · local world" : (lastUpdated ? "Updated " + new Date(lastUpdated).toLocaleTimeString() : "Awaiting data") + " · " + mode.toUpperCase()}</span>
         </footer>
       </main>
     </div>

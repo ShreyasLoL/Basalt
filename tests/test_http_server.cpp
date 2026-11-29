@@ -3,6 +3,7 @@
 #include "basalt/server/request_guard.hpp"
 #include "basalt/server/simulation_facade.hpp"
 #include "basalt/economy/durable_world.hpp"
+#include "basalt/economy/paced_world.hpp"
 
 #include <gtest/gtest.h>
 #include <httplib.h>
@@ -515,7 +516,7 @@ TEST_F(HttpServerTest, SandboxManualStepAdvancesVirtualTime) {
     const auto body = Json::parse(state->body);
     EXPECT_EQ(body.at("virtual_time_ns"), 1000000001);
     EXPECT_EQ(body.at("revision"), 1);
-    EXPECT_EQ(body.at("clock_mode"), "MANUAL");
+    EXPECT_EQ(body.at("clock_mode"), "PAUSED");
 }
 
 TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
@@ -571,6 +572,34 @@ TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
     auto lock_path = path; lock_path += ".lock";
     EXPECT_TRUE(std::filesystem::remove(lock_path));
     EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(PacedSandboxHttp, PlayAndPauseControlActualWorldTime) {
+    basalt::economy::GenesisConfig genesis{1, "paced", 42, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    auto initial = basalt::economy::World::create(genesis);
+    ASSERT_TRUE(initial);
+    basalt::economy::PacedWorld world(std::make_unique<basalt::economy::WorldRuntime>(std::move(initial.value())));
+    basalt::common::AppConfig config;
+    basalt::server::HttpServer server(config, nullptr, &world);
+    ASSERT_TRUE(server.bind_to_any_port());
+    std::thread worker([&] { static_cast<void>(server.run_bound()); });
+    server.wait_until_ready();
+    httplib::Client cli("127.0.0.1", server.port());
+    const auto base = std::string("/api/v1/sandbox/worlds/paced/");
+    auto play = cli.Post(base + "play", R"({"speed":100})", "application/json");
+    EXPECT_TRUE(play); if (play) EXPECT_EQ(play->status, 200);
+    for (int i = 0; i < 200 && world.snapshot().revision == 0; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    EXPECT_GT(world.snapshot().revision, 0U);
+    auto pause = cli.Post(base + "pause", "{}", "application/json");
+    EXPECT_TRUE(pause); if (pause) EXPECT_EQ(pause->status, 200);
+    const auto revision = world.snapshot().revision;
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    EXPECT_EQ(world.snapshot().revision, revision);
+    auto snapshot = cli.Get("/api/v1/sandbox/worlds/paced");
+    EXPECT_TRUE(snapshot); if (snapshot) EXPECT_EQ(Json::parse(snapshot->body).at("clock_mode"), "PAUSED");
+    server.stop(); worker.join();
 }
 
 TEST_F(HttpServerTest, CompilesPatchedHttpTransportAndRejectsPercentEncodedOriginAuthority) {

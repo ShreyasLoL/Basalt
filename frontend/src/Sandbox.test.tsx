@@ -4,7 +4,7 @@ import { Sandbox } from "./Sandbox";
 import { SandboxChart } from "./SandboxChart";
 vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, CandlestickSeries: {},
   createChart: () => ({ addSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() }) }));
-const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", durable: false, trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, reserved_cash: 0, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
+const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, reserved_cash: 0, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("shows Sandbox state and submits an order", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { status: "NEW" } : snapshot));
@@ -31,4 +31,23 @@ it("labels virtual candle data and exposes the source values", () => {
   expect(screen.getByRole("img", { name: /latest close 55 BSC minor units/ })).toBeInTheDocument();
   expect(screen.getByText("Older candles are not shown.")).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Sandbox candle values", hidden: true })).toHaveTextContent("60");
+});
+it("sends pacing commands and disables single-step while running", async () => {
+  let running = false;
+  const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url).endsWith("/play") && init?.method === "POST") { running = true; return Response.json({ clock_mode: "RUNNING" }); }
+    if (String(url).endsWith("/pause") && init?.method === "POST") { running = false; return Response.json({ clock_mode: "PAUSED" }); }
+    return Response.json({ ...snapshot, clock_mode: running ? "RUNNING" : "PAUSED", speed: 10 });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  await screen.findByText(/sandbox-default/);
+  fireEvent.change(screen.getByLabelText("Speed"), { target: { value: "10" } });
+  fireEvent.click(screen.getByRole("button", { name: "Play" }));
+  await waitFor(() => expect(screen.getByText(/running · target 10×/)).toBeInTheDocument());
+  expect(screen.getByRole("button", { name: "Advance one second" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Advance one second" })).toBeEnabled());
+  const play = fetcher.mock.calls.find(([url]) => String(url).endsWith("/play"));
+  expect(JSON.parse(String(play?.[1]?.body))).toEqual({ speed: 10 });
 });

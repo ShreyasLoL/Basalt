@@ -4,6 +4,7 @@
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/private_storage.hpp"
+#include "basalt/economy/paced_world.hpp"
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <fstream>
@@ -230,6 +231,42 @@ TEST(EconomyRuntime, ConcurrentAdmissionsSerializeAndSnapshotsAreValues) {
     EXPECT_EQ(runtime.snapshot().revision, 2U);
     EXPECT_FALSE(runtime.cancel(1, 999));
     EXPECT_EQ(runtime.snapshot().revision, 2U);
+}
+
+TEST(EconomyPacing, PausingStopsStepsAndManualStepAdvancesOnce) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    PacedWorld runtime(std::make_unique<WorldRuntime>(std::move(initial.value())));
+    EXPECT_FALSE(runtime.play(5));
+    ASSERT_TRUE(runtime.play(100));
+    for (int i = 0; i < 200 && runtime.snapshot().revision == 0; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    EXPECT_GT(runtime.snapshot().revision, 0U);
+    EXPECT_FALSE(runtime.step());
+    ASSERT_TRUE(runtime.pause());
+    const auto paused = runtime.snapshot();
+    EXPECT_FALSE(paused.running);
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    EXPECT_EQ(runtime.snapshot().revision, paused.revision);
+    ASSERT_TRUE(runtime.step());
+    EXPECT_EQ(runtime.snapshot().virtual_time_ns, paused.virtual_time_ns + 1'000'000'000LL);
+    EXPECT_EQ(runtime.snapshot().revision, paused.revision + 1);
+}
+
+TEST(EconomyPacing, FailedParticipantStepStopsPacing) {
+    auto config = valid_genesis();
+    config.autonomous_demo = true;
+    config.tick_size = basalt::MAX_ORDER_PRICE;
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    PacedWorld runtime(std::make_unique<WorldRuntime>(std::move(initial.value())));
+    ASSERT_TRUE(runtime.play(100));
+    for (int i = 0; i < 200 && runtime.snapshot().running; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const auto snapshot = runtime.snapshot();
+    EXPECT_FALSE(snapshot.running);
+    EXPECT_EQ(snapshot.pacing_error, "PARTICIPANT_CONFIG");
+    EXPECT_EQ(snapshot.revision, 0U);
 }
 
 TEST(EconomyRuntime, ManualClockStepsAndExecutionUsesVirtualTime) {

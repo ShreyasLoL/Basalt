@@ -1,0 +1,35 @@
+#pragma once
+#include "basalt/economy/runtime.hpp"
+#include <condition_variable>
+#include <thread>
+
+namespace basalt::economy {
+// Paces the same authoritative steps; manual commands remain available while running.
+// Playback state is deliberately not persisted: recovered worlds start paused.
+class PacedWorld final : public SandboxRuntime {
+public:
+    explicit PacedWorld(std::unique_ptr<SandboxRuntime> world);
+    ~PacedWorld() override;
+    PacedWorld(const PacedWorld&) = delete;
+    PacedWorld& operator=(const PacedWorld&) = delete;
+    [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t, OrderId, Side, Price, Quantity) override;
+    [[nodiscard]] common::Result<void> cancel(std::uint64_t, OrderId) override;
+    [[nodiscard]] common::Result<void> step() override;
+    [[nodiscard]] common::Result<void> play(unsigned speed) override;
+    [[nodiscard]] common::Result<void> pause() override;
+    [[nodiscard]] RuntimeSnapshot snapshot() const override;
+    [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t, OrderId) const override;
+    [[nodiscard]] bool durable() const noexcept override;
+private:
+    void run();
+    std::unique_ptr<SandboxRuntime> world_;
+    mutable std::mutex mutex_;
+    std::condition_variable wake_;
+    bool stopping_{};
+    bool running_{};
+    unsigned speed_{1};
+    std::uint64_t generation_{};
+    std::string error_;
+    std::thread worker_;
+};
+}

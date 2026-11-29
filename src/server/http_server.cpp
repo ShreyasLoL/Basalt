@@ -173,7 +173,9 @@ void send_v1_error(httplib::Response& response, const httplib::Request& request,
 
 void send_sandbox_command_error(httplib::Response& response, const httplib::Request& request,
                                 const common::Error& error) {
-    if (error.code == "ORDER_REJECTED" || error.code == "ARITHMETIC_OVERFLOW") {
+    if (error.code == "WORLD_RUNNING") {
+        send_v1_error(response, request, 409, error.code, error.message);
+    } else if (error.code == "ORDER_REJECTED" || error.code == "ARITHMETIC_OVERFLOW" || error.code == "INVALID_SPEED") {
         send_v1_error(response, request, 400, error.code, error.message);
     } else {
         // Storage and recovery errors may contain filesystem details; do not expose them.
@@ -347,7 +349,8 @@ void HttpServer::register_routes() {
             {"reserved_assets", order.reserved_assets}});
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
             {"world_id", snapshot.genesis.world_id}, {"revision", snapshot.revision},
-            {"virtual_time_ns", snapshot.virtual_time_ns}, {"clock_mode", "MANUAL"},
+            {"virtual_time_ns", snapshot.virtual_time_ns}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
+            {"speed", snapshot.speed}, {"pacing_error", snapshot.pacing_error},
             {"autonomous_demo", snapshot.genesis.autonomous_demo},
             {"participant_model_version", snapshot.genesis.participant_model_version},
             {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
@@ -377,6 +380,21 @@ void HttpServer::register_routes() {
             {"price", order->command.price}, {"quantity", order->command.quantity},
             {"origin", order->autonomous ? "PARTICIPANT" : "MANUAL"},
             {"durable", sandbox_->durable()}});
+    });
+    server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/(play|pause))", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (request.matches[1].str() != sandbox_->snapshot().genesis.world_id) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        const bool play = request.matches[2].str() == "play";
+        auto validated = detail::validate_mutation_body(request.body, play ? detail::MutationBodySchema::SandboxPlay : detail::MutationBodySchema::SandboxPause);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        std::uint64_t speed = 0;
+        if (play) static_cast<void>(json_unsigned_value(validated.body.at("speed"), speed));
+        const auto result = play ? sandbox_->play(static_cast<unsigned>(speed)) : sandbox_->pause();
+        if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
+        send_json(response, json{{"schema_version", 1}, {"clock_mode", play ? "RUNNING" : "PAUSED"}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/step)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;

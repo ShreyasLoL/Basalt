@@ -158,6 +158,13 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
             return invalid("INVALID_FIELD", "participant_id must be positive");
         break;
     }
+    case MutationBodySchema::SandboxPlay: {
+        std::uint64_t speed = 0;
+        if (!unsigned_value(body.at("speed"), speed) || (speed != 1 && speed != 10 && speed != 100))
+            return invalid("INVALID_FIELD", "speed must be 1, 10 or 100");
+        break;
+    }
+    case MutationBodySchema::SandboxPause: break;
     case MutationBodySchema::Step:
         if (body.contains("count")) {
             std::uint64_t count = 0;
@@ -196,7 +203,7 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
 
 MutationBodyValidation validate_mutation_body(const std::string_view text,
                                                const MutationBodySchema schema) {
-    const bool allow_empty = schema != MutationBodySchema::Order && schema != MutationBodySchema::SandboxOrder && schema != MutationBodySchema::SandboxCancel;
+    const bool allow_empty = schema != MutationBodySchema::Order && schema != MutationBodySchema::SandboxOrder && schema != MutationBodySchema::SandboxCancel && schema != MutationBodySchema::SandboxPlay;
     Json body;
     if (text.empty() && allow_empty) {
         body = Json::object();
@@ -216,6 +223,7 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
     static constexpr std::array<std::string_view, 5> order_allowed{"id", "side", "type", "price", "quantity"};
     static constexpr std::array<std::string_view, 6> sandbox_order{"participant_id", "id", "side", "type", "price", "quantity"};
     static constexpr std::array<std::string_view, 1> sandbox_cancel{"participant_id"};
+    static constexpr std::array<std::string_view, 1> sandbox_play{"speed"};
     static constexpr std::array<std::string_view, 1> step_allowed{"count"};
     static constexpr std::array<std::string_view, 1> reset_allowed{"seed_demo"};
     static constexpr std::array<std::string_view, 3> benchmark_allowed{"profile", "order_count", "compare_baseline"};
@@ -234,6 +242,11 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
         required = sandbox_cancel;
         allowed = sandbox_cancel;
         break;
+    case MutationBodySchema::SandboxPlay:
+        required = sandbox_play;
+        allowed = sandbox_play;
+        break;
+    case MutationBodySchema::SandboxPause: break;
     case MutationBodySchema::Step:
         allowed = step_allowed;
         break;
