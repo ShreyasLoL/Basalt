@@ -1,3 +1,4 @@
+import { EmptyState, Metric, MetricBand, PageHeader } from "./WorkspaceUI";
 import { formatEventTime, formatMeasurement, formatNumber, formatPrice, formatMoney } from "./format";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { InstrumentDetails } from "./InstrumentDetails";
@@ -58,66 +59,6 @@ function StatusDot({ state }: { state: FeedQualityState | "OK" | "ERROR" | "UNKN
 
 function QualityBadge({ quality }: { quality: FeedQualityState }) {
   return <span className={"quality-badge " + quality.toLowerCase()}>{quality}</span>;
-}
-
-function PageHeader({
-  title,
-  subtitle,
-  action,
-}: {
-  title: string;
-  subtitle: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="page-header">
-      <div>
-
-        <h1>{title}</h1>
-        <p>{subtitle}</p>
-      </div>
-      {action}
-    </div>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  detail,
-  tone = "neutral",
-}: {
-  label: string;
-  value: string;
-  detail?: string;
-  tone?: "neutral" | "positive" | "negative" | "warning";
-}) {
-  return (
-    <div className="metric-card">
-      <div className="eyebrow">{label}</div>
-      <div className={"metric-value " + tone}>{value}</div>
-      {detail && <div className="metric-detail">{detail}</div>}
-    </div>
-  );
-}
-
-function EmptyState({
-  title,
-  detail,
-  action,
-}: {
-  title: string;
-  detail: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="empty-state">
-      <div className="empty-mark" aria-hidden="true">—</div>
-      <strong>{title}</strong>
-      <p>{detail}</p>
-      {action}
-    </div>
-  );
 }
 
 const BookLadder = memo(function BookLadder({
@@ -527,12 +468,12 @@ const Overview = memo(function Overview({
         </section>
       </div>
       {showHistory && mode === "v1" && row && <ChartPanel instrumentId={row.instrumentId} mode={mode} />}
-      <div className="metric-grid">
+      <MetricBand label="Market snapshot">
         <Metric label="Best bid" value={book?.bestBid === null || book?.bestBid === undefined ? "—" : formatPrice(book.bestBid, book.priceUnit)} tone="positive" detail={quoteOrigin} />
         <Metric label="Best ask" value={book?.bestAsk === null || book?.bestAsk === undefined ? "—" : formatPrice(book.bestAsk, book.priceUnit)} tone="negative" detail={quoteOrigin} />
         <Metric label="Spread" value={book?.spread === null || book?.spread === undefined ? "—" : formatPrice(book.spread, book.priceUnit)} detail={book?.priceUnit === "TICKS" ? "Price ticks" : "Quoted price difference"} />
         <Metric label="Recent executions" value={formatNumber(trades.length)} detail="Bounded recent history" />
-      </div>
+      </MetricBand>
       <section className="panel">
         <div className="section-heading">
           <div><div className="eyebrow">RECENT PAPER EXECUTIONS</div><h2>Time and sales</h2></div>
@@ -910,12 +851,12 @@ const PortfolioRisk = memo(function PortfolioRisk({
       <PageHeader title="Portfolio & Risk" subtitle="Account state uses ledger postings and conservative bid/ask marks." action={<button className="danger-button primary-button" onClick={() => void killSwitch()} disabled={busy || mode !== "v1" || risk?.killSwitch === true}>{risk?.killSwitch ? "Kill switch latched" : "Emergency kill switch"}</button>} />
       {!portfolio && portfolioStatus === "unavailable" && <EndpointNotice endpoint="/api/v1/portfolio/1" />}
       {!risk && riskStatus === "unavailable" && <EndpointNotice endpoint="/api/v1/risk/1" />}
-      <div className="metric-grid">
+      <MetricBand label="Paper account snapshot">
         <Metric label="Cash balance" value={portfolio ? formatMoney(portfolio.cashMicro) : "—"} detail={portfolio ? "Account " + portfolio.accountId : "No account data"} />
         <Metric label="Equity" value={formatMoney(portfolio?.equityMicro)} detail={portfolio?.equityMicro == null ? "Account valuation unavailable" : "Ledger valuation"} />
         <Metric label="Realized P&L" value={portfolio ? formatMoney(portfolio.realizedPnlMicro) : "—"} tone={pnlTone(portfolio?.realizedPnlMicro)} />
         <Metric label="Unrealized P&L" tone={pnlTone(portfolio?.unrealizedPnlMicro)} value={portfolio ? formatMoney(portfolio.unrealizedPnlMicro) : "—"} detail={portfolio ? "Account ledger" : "No ledger snapshot"} />
-      </div>
+      </MetricBand>
       <div className="bento">
         <section className="panel">
           <div className="section-heading"><div><div className="eyebrow">POSITIONS</div><h2>Position ledger</h2></div>{portfolio && <span className="quiet-label">Fees paid · {formatMoney(portfolio.feesMicro)}</span>}</div>
@@ -1169,7 +1110,7 @@ const SystemMonitor = memo(function SystemMonitor() {
       {status === "unavailable" && <EndpointNotice endpoint="/api/v1/system/metrics" />}
       {metrics ? (
         <>
-          <div className="metric-grid"><Metric label="Event rate" value={metrics.eventRate === null ? "—" : formatNumber(metrics.eventRate) + " / s"} /><Metric label="Queue depth" value={formatNumber(metrics.queueDepth)} /><Metric label="Replacements" value={formatNumber(metrics.replacements)} /><Metric label="Dropped events" value={formatNumber(metrics.dropped)} tone={metrics.dropped ? "warning" : "neutral"} /></div>
+          <MetricBand label="Runtime counters"><Metric label="Event rate" value={metrics.eventRate === null ? "—" : formatNumber(metrics.eventRate) + " / s"} /><Metric label="Queue depth" value={formatNumber(metrics.queueDepth)} /><Metric label="Replacements" value={formatNumber(metrics.replacements)} /><Metric label="Dropped events" value={formatNumber(metrics.dropped)} tone={metrics.dropped ? "warning" : "neutral"} /></MetricBand>
           <section className="panel">
             <div className="section-heading"><h2>Event ordering</h2></div>
             <dl className="facts">

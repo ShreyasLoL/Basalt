@@ -57,3 +57,5 @@ The earlier milestones cover route navigation, validated commands, dataset selec
 | --- | --- | --- |
 | Baseline and direction comparison | VERIFIED | 31 tests, typecheck, build, 119 Chrome layouts, live benchmark and three isolated compositions |
 | Layout, data hierarchy and workflow refinements | IN_PROGRESS | See defect register |
+
+Shell and baseline checkpoints: `b72f882` captured the baseline and `af0bc96` consolidated navigation and local-session context. Both baseline and shell passed the full frontend suite.
