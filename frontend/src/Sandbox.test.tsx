@@ -4,7 +4,7 @@ import { Sandbox } from "./Sandbox";
 import { SandboxChart } from "./SandboxChart";
 vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, CandlestickSeries: {},
   createChart: () => ({ addSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() }) }));
-const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, reserved_cash: 0, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
+const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, reserved_cash: 0, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("shows Sandbox state and submits an order", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { status: "NEW" } : snapshot));
@@ -12,6 +12,8 @@ it("shows Sandbox state and submits an order", async () => {
   render(<Sandbox />);
   expect(await screen.findByText(/sandbox-default/)).toBeInTheDocument();
   expect(screen.getByText("800")).toBeInTheDocument();
+  expect(screen.getByText("market maker")).toBeInTheDocument();
+  expect(screen.getByText("Every 20 steps, phase 3")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
@@ -50,4 +52,15 @@ it("sends pacing commands and disables single-step while running", async () => {
   await waitFor(() => expect(screen.getByRole("button", { name: "Advance one second" })).toBeEnabled());
   const play = fetcher.mock.calls.find(([url]) => String(url).endsWith("/play"));
   expect(JSON.parse(String(play?.[1]?.body))).toEqual({ speed: 10 });
+});
+
+it("paginates the participant table", async () => {
+  const accounts = Array.from({ length: 21 }, (_, i) => ({ participant_id: i + 1, cash: 800, reserved_cash: 0, assets: 4, reserved_assets: 0 }));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts })));
+  render(<Sandbox />);
+  await screen.findByText("Page 1 of 2");
+  expect(screen.getByRole("button", { name: "Previous participants" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Next participants" }));
+  expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Next participants" })).toBeDisabled();
 });

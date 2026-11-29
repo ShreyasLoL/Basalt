@@ -330,6 +330,21 @@ void HttpServer::register_routes() {
                 {"reserved_cash", account.reserved_cash}, {"assets", account.asset_quantity},
                 {"reserved_assets", account.reserved_assets}});
         }
+        json participants = json::array();
+        for (const auto& participant : snapshot.genesis.participants) {
+            const char* strategy = "UNKNOWN";
+            switch (participant.strategy) {
+            case economy::ParticipantStrategy::Noise: strategy = "NOISE"; break;
+            case economy::ParticipantStrategy::Value: strategy = "VALUE"; break;
+            case economy::ParticipantStrategy::MarketMaker: strategy = "MARKET_MAKER"; break;
+            case economy::ParticipantStrategy::Momentum: strategy = "MOMENTUM"; break;
+            case economy::ParticipantStrategy::MeanReversion: strategy = "MEAN_REVERSION"; break;
+            case economy::ParticipantStrategy::LiquidityTaker: strategy = "LIQUIDITY_TAKER"; break;
+            }
+            participants.push_back({{"participant_id", participant.participant_id}, {"strategy", strategy},
+                {"interval_steps", participant.interval_steps}, {"phase", participant.phase},
+                {"reference_ticks", participant.reference_ticks}, {"inventory_limit", participant.inventory_limit}});
+        }
         json bids = json::array(), asks = json::array(), trades = json::array(), bars = json::array(), orders = json::array();
         for (const auto& level : snapshot.book.bids) bids.push_back({{"price", level.price}, {"quantity", level.total_volume}});
         for (const auto& level : snapshot.book.asks) asks.push_back({{"price", level.price}, {"quantity", level.total_volume}});
@@ -353,9 +368,11 @@ void HttpServer::register_routes() {
             {"speed", snapshot.speed}, {"pacing_error", snapshot.pacing_error},
             {"autonomous_demo", snapshot.genesis.autonomous_demo},
             {"participant_model_version", snapshot.genesis.participant_model_version},
+            {"participants", std::move(participants)},
             {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
             {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
-            {"asset_symbol", snapshot.genesis.asset_symbol}, {"issued_assets", snapshot.genesis.issued_assets},
+            {"asset_symbol", snapshot.genesis.asset_symbol}, {"tick_size", snapshot.genesis.tick_size},
+            {"issued_assets", snapshot.genesis.issued_assets},
             {"accounts", std::move(accounts)}, {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"working_orders", std::move(orders)},
             {"trades", std::move(trades)}, {"trades_truncated", snapshot.trades_truncated},
             {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},

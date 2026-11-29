@@ -4,11 +4,12 @@ import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
 
 type Account = { participant_id: number; cash: number; reserved_cash: number; assets: number; reserved_assets: number };
+type Participant = { participant_id: number; strategy: string; interval_steps: number; phase: number };
 type Level = { price: number; quantity: number };
 type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number };
 type Trade = { trade_id: number; price: number; quantity: number; buyer_account_id: string; seller_account_id: string };
 type SandboxSnapshot = { world_id: string; environment: string; revision: number; virtual_time_ns: number; currency: string;
-  asset_symbol: string; durable: boolean; autonomous_demo?: boolean; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
+  asset_symbol: string; durable: boolean; autonomous_demo?: boolean; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const path = "/api/v1/sandbox/worlds/sandbox-default";
 const numberFormat = new Intl.NumberFormat();
 
@@ -30,12 +31,13 @@ export function Sandbox() {
   const [side, setSide] = useState("BUY");
   const [speed, setSpeed] = useState("1");
   const [message, setMessage] = useState("");
+  const [accountPage, setAccountPage] = useState(0);
   const requestSequence = useRef(0);
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
     try {
       const result = await fetchOptional<SandboxSnapshot>(path);
-      if (!safeNumbers(result) || result.environment !== "SANDBOX" || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
+      if (!safeNumbers(result) || result.environment !== "SANDBOX" || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
       if (sequence !== requestSequence.current) return;
       setWorld(result); setError("");
     } catch (cause) { if (sequence === requestSequence.current) { setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }
@@ -58,6 +60,8 @@ export function Sandbox() {
     if (values.some(value => !Number.isSafeInteger(value) || value <= 0)) { setMessage("Enter positive whole numbers within the safe integer range."); return; }
     void command(path + "/orders", { participant_id: values[0], id: values[1], side, type: "LIMIT", price: values[2], quantity: values[3] });
   }
+  const pageCount = Math.max(1, Math.ceil((world?.accounts.length ?? 0) / 20));
+  const visiblePage = Math.min(accountPage, pageCount - 1);
   return <>
     <PageHeader title="Economy Sandbox" subtitle="A separate local world. Prices and holdings below come from its exchange and ledger." action={<button className="subtle-button" onClick={() => void refresh()}>Refresh Sandbox</button>} />
     {error && <div role="alert" className="connection-banner">{error} <button className="text-button" onClick={() => void refresh()}>Retry</button></div>}
@@ -72,7 +76,11 @@ export function Sandbox() {
           <button className="subtle-button" disabled={busy || world.clock_mode === "RUNNING"} onClick={() => void command(path + "/step", {})}>Advance one second</button>
         </div>
       </section>
-      <section className="panel"><h2>Participant ownership</h2><div className="table-scroll" tabIndex={0} role="region" aria-label="Participant ownership"><table><thead><tr><th>Participant</th><th>Cash</th><th>Cash reserved</th><th>Assets</th><th>Assets reserved</th></tr></thead><tbody>{world.accounts.map(a => <tr key={a.participant_id}><td>{a.participant_id}</td><td>{numberFormat.format(a.cash)}</td><td>{numberFormat.format(a.reserved_cash)}</td><td>{numberFormat.format(a.assets)}</td><td>{numberFormat.format(a.reserved_assets)}</td></tr>)}</tbody></table></div></section>
+      <section className="panel"><h2>Participant ownership</h2><div className="table-scroll" tabIndex={0} role="region" aria-label="Participant ownership"><table><thead><tr><th>Participant</th><th>Strategy</th><th>Schedule</th><th>Cash</th><th>Cash reserved</th><th>Assets</th><th>Assets reserved</th></tr></thead><tbody>{world.accounts.slice(visiblePage * 20, visiblePage * 20 + 20).map(a => {
+        const configured = world.participants?.find(p => p.participant_id === a.participant_id);
+        const strategy = configured ? configured.strategy.toLowerCase().replaceAll("_", " ") : "Manual or legacy";
+        return <tr key={a.participant_id}><td>{a.participant_id}</td><td>{strategy}{configured && !world.autonomous_demo ? " (disabled)" : ""}</td><td>{configured ? `Every ${numberFormat.format(configured.interval_steps)} ${configured.interval_steps === 1 ? "step" : "steps"}, phase ${numberFormat.format(configured.phase)}` : "-"}</td><td>{numberFormat.format(a.cash)}</td><td>{numberFormat.format(a.reserved_cash)}</td><td>{numberFormat.format(a.assets)}</td><td>{numberFormat.format(a.reserved_assets)}</td></tr>;
+      })}</tbody></table></div>{pageCount > 1 && <div className="button-row"><button className="subtle-button" disabled={visiblePage === 0} onClick={() => setAccountPage(visiblePage - 1)}>Previous participants</button><span aria-live="polite">Page {visiblePage + 1} of {pageCount}</span><button className="subtle-button" disabled={visiblePage + 1 >= pageCount} onClick={() => setAccountPage(visiblePage + 1)}>Next participants</button></div>}</section>
       <section className="panel"><h2>Limit order</h2><form className="ticket-form sandbox-ticket" onSubmit={submit}>
         <label>Participant ID<input inputMode="numeric" value={participant} onChange={e => setParticipant(e.target.value)} required /></label>
         <label>Order ID<input inputMode="numeric" value={id} onChange={e => setId(e.target.value)} required /></label>
