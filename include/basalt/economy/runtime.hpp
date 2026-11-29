@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/economy/exchange_world.hpp"
+#include "basalt/economy/participant_strategy.hpp"
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -100,20 +101,20 @@ public:
                         !staged.cancel(participant.participant_id, order.id))
                         return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order replacement failed"});
                 }
-                // A participant's stream depends on its own identity and simulated step, not counterparty state.
-                std::uint64_t z = genesis.seed ^ (step_number * 0x9e3779b97f4a7c15ULL) ^ participant.participant_id;
-                z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
-                z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-                z ^= z >> 31;
-                const auto side = (z & 1) ? Side::Buy : Side::Sell;
-                const auto price = genesis.tick_size * static_cast<Price>(participant.reference_ticks - 2 + ((z >> 1) % 5));
                 const auto& account = staged.ownership().accounts().at(participant.participant_id);
-                if ((side == Side::Buy && (account.available_cash() < price || account.asset_quantity >= participant.inventory_limit)) ||
-                    (side == Side::Sell && account.available_assets() == 0)) continue;
+                const auto trades = staged.recent_trades();
+                const auto book = staged.book();
+                const ParticipantObservation observation{participant.participant_id, genesis.seed, step_number,
+                    account.available_cash(), account.available_assets(), account.asset_quantity, genesis.tick_size,
+                    trades.empty() ? std::nullopt : std::optional<Price>{trades.back().trade.price},
+                    book.bids.empty() ? std::nullopt : std::optional<Price>{book.bids.front().price},
+                    book.asks.empty() ? std::nullopt : std::optional<Price>{book.asks.front().price}};
+                const auto decision = decide_noise(participant, observation);
+                if (!decision) continue;
                 while (candidate > 1 && staged.receipt(candidate)) --candidate;
                 if (candidate <= 1) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});
                 const auto id = candidate--;
-                if (!staged.submit(participant.participant_id, id, side, price, 1, static_cast<TimestampNs>(next.value())))
+                if (!staged.submit(participant.participant_id, id, decision->side, decision->limit, decision->quantity, static_cast<TimestampNs>(next.value())))
                     return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order could not commit"});
                 revisions.emplace(id, revision_ + 1);
             }

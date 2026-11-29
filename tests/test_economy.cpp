@@ -415,6 +415,34 @@ TEST(EconomyRuntime, ScheduledIndependentParticipantsReplayAndConserveOwnership)
     EXPECT_EQ(runtime.snapshot().accounts.at(1).cash, replay.value()->snapshot().accounts.at(1).cash);
 }
 
+TEST(EconomyParticipants, NoiseDecisionUsesOnlyOwnResourcesAndIsDeterministic) {
+    const ParticipantConfig config{1, 1, 0, 50, 10};
+    ParticipantObservation observation{1, 42, 1, 1000, 5, 5, 1, {}, {}, {}};
+    bool saw_buy = false, saw_sell = false;
+    for (std::uint64_t step = 1; step <= 20; ++step) {
+        observation.step = step;
+        const auto first = decide_noise(config, observation);
+        ASSERT_TRUE(first);
+        const auto second = decide_noise(config, observation);
+        ASSERT_TRUE(second);
+        EXPECT_EQ(first->side, second->side);
+        EXPECT_EQ(first->limit, second->limit);
+        EXPECT_GE(first->limit, 48);
+        EXPECT_LE(first->limit, 52);
+        auto blocked = observation;
+        if (first->side == basalt::Side::Buy) {
+            saw_buy = true;
+            blocked.available_cash = 0;
+        } else {
+            saw_sell = true;
+            blocked.available_assets = 0;
+        }
+        EXPECT_FALSE(decide_noise(config, blocked));
+    }
+    EXPECT_TRUE(saw_buy);
+    EXPECT_TRUE(saw_sell);
+}
+
 TEST(EconomyRuntime, ParticipantScheduleDoesNotReplaceManualOrders) {
     auto config = valid_genesis();
     config.allocations = {{1, 500, 5}, {2, 500, 5}};
