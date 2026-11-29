@@ -16,12 +16,18 @@ struct Allocation {
     std::uint64_t asset_quantity{};
 };
 
+struct AssetPosition {
+    std::uint64_t quantity{};
+    std::uint64_t reserved{};
+};
+
 struct Account {
     std::uint64_t participant_id{};
     std::int64_t cash{};
     std::uint64_t asset_quantity{};
     std::int64_t reserved_cash{};
     std::uint64_t reserved_assets{};
+    std::map<std::uint64_t, AssetPosition> additional_assets{};
     [[nodiscard]] std::int64_t available_cash() const noexcept { return cash - reserved_cash; }
     [[nodiscard]] std::uint64_t available_assets() const noexcept { return asset_quantity - reserved_assets; }
 };
@@ -30,6 +36,8 @@ struct Reservation {
     std::uint64_t participant_id{};
     std::int64_t cash{};
     std::uint64_t assets{};
+    // Zero selects the primary instrument for compatibility with existing callers.
+    std::uint64_t instrument_id{};
 };
 
 enum class ParticipantStrategy : std::uint8_t { Noise = 0, Value = 1, MarketMaker = 2, Momentum = 3, MeanReversion = 4, LiquidityTaker = 5 };
@@ -41,6 +49,19 @@ struct ParticipantConfig {
     std::uint32_t reference_ticks{50};
     std::uint64_t inventory_limit{};
     ParticipantStrategy strategy{ParticipantStrategy::Noise};
+};
+
+struct AssetAllocation {
+    std::uint64_t participant_id{};
+    std::uint64_t quantity{};
+};
+
+struct InstrumentGenesis {
+    std::uint64_t instrument_id{};
+    std::string symbol;
+    std::int64_t tick_size{};
+    std::uint64_t issued_assets{};
+    std::vector<AssetAllocation> allocations;
 };
 
 struct GenesisConfig {
@@ -60,6 +81,8 @@ struct GenesisConfig {
     bool autonomous_demo{};
     std::uint32_t participant_model_version{1};
     std::vector<ParticipantConfig> participants{};
+    // Version 2 adds explicitly allocated secondary instruments.
+    std::vector<InstrumentGenesis> additional_instruments{};
 };
 
 class World {
@@ -71,6 +94,8 @@ public:
     [[nodiscard]] const std::map<std::uint64_t, Reservation>& reservations() const noexcept { return reservations_; }
     [[nodiscard]] common::Result<void> transfer_cash(std::uint64_t from, std::uint64_t to, std::int64_t amount);
     [[nodiscard]] common::Result<void> transfer_assets(std::uint64_t from, std::uint64_t to, std::uint64_t amount);
+    [[nodiscard]] common::Result<void> transfer_assets(std::uint64_t instrument, std::uint64_t from,
+                                                       std::uint64_t to, std::uint64_t amount);
     [[nodiscard]] common::Result<void> reserve(std::uint64_t id, Reservation reservation);
     [[nodiscard]] common::Result<void> release(std::uint64_t id, std::int64_t cash, std::uint64_t assets);
     // Settles one fill using existing reservations; price is currency minor units per asset.

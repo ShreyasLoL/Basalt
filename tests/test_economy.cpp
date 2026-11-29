@@ -65,6 +65,47 @@ TEST(EconomyParticipants, DefaultPopulationTradesAndReplaysOverMultipleSchedules
     EXPECT_EQ(restored.accounts.at(1).cash, state.accounts.at(1).cash);
 }
 
+TEST(EconomyGenesis, AdditionalAssetsRequireExplicitConservedAllocations) {
+    auto config = valid_genesis();
+    config.version = 2;
+    config.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
+    auto created = World::create(config);
+    ASSERT_TRUE(created);
+    EXPECT_EQ(created.value().accounts().at(1).additional_assets.at(2).quantity, 5U);
+    EXPECT_TRUE(created.value().verify_invariants());
+    config.additional_instruments[0].issued_assets = 21;
+    EXPECT_FALSE(World::create(config));
+    config.additional_instruments[0].issued_assets = 20;
+    config.additional_instruments[0].allocations.push_back({1, 0});
+    EXPECT_FALSE(World::create(config));
+    config.additional_instruments[0].allocations.pop_back();
+    config.version = 1;
+    EXPECT_FALSE(World::create(config));
+}
+
+TEST(EconomySettlement, AdditionalInstrumentUsesIndependentReservations) {
+    auto config = valid_genesis();
+    config.version = 2;
+    config.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
+    auto created = World::create(config);
+    ASSERT_TRUE(created);
+    auto& world = created.value();
+    ASSERT_TRUE(world.reserve(10, {1, 200, 0, 2}));
+    ASSERT_TRUE(world.reserve(11, {2, 0, 4, 2}));
+    ASSERT_TRUE(world.reserve(12, {2, 0, 3, 1}));
+    EXPECT_FALSE(world.settle(10, 12, 40, 1));
+    ASSERT_TRUE(world.settle(10, 11, 40, 3));
+    EXPECT_EQ(world.accounts().at(1).cash, 880);
+    EXPECT_EQ(world.accounts().at(1).additional_assets.at(2).quantity, 8U);
+    EXPECT_EQ(world.accounts().at(2).additional_assets.at(2).quantity, 12U);
+    EXPECT_EQ(world.accounts().at(2).additional_assets.at(2).reserved, 1U);
+    EXPECT_EQ(world.accounts().at(2).reserved_assets, 3U);
+    ASSERT_TRUE(world.release(10, 80, 0));
+    ASSERT_TRUE(world.release(11, 0, 1));
+    ASSERT_TRUE(world.transfer_assets(2, 2, 1, 2));
+    EXPECT_TRUE(world.verify_invariants());
+}
+
 TEST(EconomyGenesis, CreatesFullyAllocatedIndependentAccounts) {
     auto result = World::create(valid_genesis());
     ASSERT_TRUE(result);
@@ -85,7 +126,7 @@ TEST(EconomyGenesis, RejectsUnallocatedSupplyDuplicateIdsAndOverflow) {
     config.allocations[1].cash = 1;
     EXPECT_FALSE(World::create(config));
     config = valid_genesis();
-    config.version = 2;
+    config.version = 3;
     EXPECT_FALSE(World::create(config));
 }
 
@@ -816,6 +857,28 @@ TEST(EconomyCheckpoint, RestoresAndDetectsCorruption) {
     EXPECT_FALSE(load_checkpoint(path));
     std::filesystem::remove(path);
     std::filesystem::remove(directory);
+}
+
+TEST(EconomyCheckpoint, RestoresAdditionalAssetGenesis) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-assets-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto config = valid_genesis();
+    config.version = 2;
+    config.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
+    auto world = World::create(config);
+    ASSERT_TRUE(world);
+    WorldRuntime runtime(std::move(world.value()));
+    ASSERT_TRUE(runtime.submit(2, 7, basalt::Side::Sell, 50, 2));
+    ASSERT_TRUE(save_checkpoint(runtime, path));
+    auto restored = load_checkpoint(path);
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().genesis.additional_instruments.at(0).symbol, "COPPER");
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).additional_assets.at(2).quantity, 5U);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(2).reserved_assets, 2U);
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
 TEST(EconomyCheckpoint, RestoresConfiguredParticipantCycle) {

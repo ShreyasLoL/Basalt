@@ -24,7 +24,13 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
     const auto& g = journal.genesis;
     if (g.allocations.size() > 10000)
         return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
-    Json allocations = Json::array(), commands = Json::array(), participants = Json::array();
+    Json allocations = Json::array(), commands = Json::array(), participants = Json::array(), instruments = Json::array();
+    for (const auto& instrument : g.additional_instruments) {
+        Json holdings = Json::array();
+        for (const auto& a : instrument.allocations) holdings.push_back({a.participant_id, a.quantity});
+        instruments.push_back({{"instrument_id", instrument.instrument_id}, {"symbol", instrument.symbol},
+            {"tick_size", instrument.tick_size}, {"issued_assets", instrument.issued_assets}, {"allocations", std::move(holdings)}});
+    }
     for (const auto& p : g.participants) participants.push_back({p.participant_id, p.interval_steps, p.phase, p.reference_ticks, p.inventory_limit, static_cast<unsigned>(p.strategy)});
     for (const auto& a : g.allocations) allocations.push_back({a.participant_id, a.cash, a.asset_quantity});
     for (const auto& c : journal.commands) commands.push_back({static_cast<int>(c.kind), c.participant, c.id,
@@ -34,7 +40,7 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
         {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
         {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version},
-        {"participants", std::move(participants)}};
+        {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}};
     return persistence::CheckpointStore(path).save({journal.commands.size(), format,
         Json{{"schema_version", 1}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
 }
@@ -77,6 +83,27 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
                 g.participants.push_back({u64(p[0]), static_cast<std::uint32_t>(interval),
                     static_cast<std::uint32_t>(phase), static_cast<std::uint32_t>(reference), u64(p[4]),
                     static_cast<ParticipantStrategy>(strategy)});
+            }
+        }
+        if (j.contains("additional_instruments")) {
+            const auto& instruments = j.at("additional_instruments");
+            if (!instruments.is_array() || instruments.size() > 256) throw std::invalid_argument("instruments");
+            std::size_t total_allocations = 0;
+            for (const auto& item : instruments) {
+                InstrumentGenesis instrument;
+                instrument.instrument_id = u64(item.at("instrument_id"));
+                instrument.symbol = item.at("symbol").get<std::string>();
+                instrument.tick_size = i64(item.at("tick_size"));
+                instrument.issued_assets = u64(item.at("issued_assets"));
+                const auto& holdings = item.at("allocations");
+                if (!holdings.is_array() || holdings.size() > 10000 ||
+                    holdings.size() > 1'000'000 - total_allocations) throw std::invalid_argument("asset allocations");
+                total_allocations += holdings.size();
+                for (const auto& a : holdings) {
+                    if (!a.is_array() || a.size() != 2) throw std::invalid_argument("asset allocation");
+                    instrument.allocations.push_back({u64(a[0]), u64(a[1])});
+                }
+                g.additional_instruments.push_back(std::move(instrument));
             }
         }
         const auto& allocations = j.at("allocations");
