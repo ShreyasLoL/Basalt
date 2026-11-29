@@ -441,6 +441,11 @@ TEST_F(HttpServerTest, SandboxOrdersSettleThroughGuardedWorldCommands) {
     auto buy = post(R"({"participant_id":1,"id":11,"side":"BUY","type":"LIMIT","price":60,"quantity":4})");
     ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200);
     EXPECT_EQ(Json::parse(buy->body).at("filled_quantity"), 4);
+    const auto lookup = cli.Get(path + "/11?participant_id=1");
+    ASSERT_TRUE(lookup); ASSERT_EQ(lookup->status, 200);
+    EXPECT_EQ(Json::parse(lookup->body).at("accepted_revision"), 2);
+    const auto wrong_owner = cli.Get(path + "/11?participant_id=2");
+    ASSERT_TRUE(wrong_owner); EXPECT_EQ(wrong_owner->status, 404);
     auto invalid = post(R"({"participant_id":1,"id":12,"side":"BUY","type":"MARKET","price":1,"quantity":1})");
     ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
     auto unknown = cli.Post("/api/v1/sandbox/worlds/other/orders", R"({"participant_id":1,"id":12,"side":"BUY","type":"LIMIT","price":1,"quantity":1})", "application/json");
@@ -520,6 +525,11 @@ TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
         EXPECT_EQ(snapshot.accounts.at(2).cash, 200);
         EXPECT_EQ(snapshot.trades.size(), 1U);
         EXPECT_TRUE(reopened.value()->durable());
+        const auto accepted = reopened.value()->accepted_order(1, 2);
+        ASSERT_TRUE(accepted);
+        EXPECT_EQ(accepted->accepted_revision, 2U);
+        EXPECT_EQ(accepted->command.price, 60);
+        EXPECT_FALSE(reopened.value()->accepted_order(2, 2));
     }
     EXPECT_TRUE(std::filesystem::remove(path));
     auto lock_path = path; lock_path += ".lock";

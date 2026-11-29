@@ -3,6 +3,7 @@
 #include "basalt/economy/exchange_world.hpp"
 #include <limits>
 #include <mutex>
+#include <optional>
 
 namespace basalt::economy {
 
@@ -18,6 +19,10 @@ struct WorldCommand {
 struct WorldJournal {
     GenesisConfig genesis;
     std::vector<WorldCommand> commands;
+};
+struct AcceptedOrder {
+    WorldCommand command;
+    std::uint64_t accepted_revision{};
 };
 
 struct RuntimeSnapshot {
@@ -38,6 +43,7 @@ public:
     [[nodiscard]] virtual common::Result<void> cancel(std::uint64_t, OrderId) = 0;
     [[nodiscard]] virtual common::Result<void> step() = 0;
     [[nodiscard]] virtual RuntimeSnapshot snapshot() const = 0;
+    [[nodiscard]] virtual std::optional<AcceptedOrder> accepted_order(std::uint64_t, OrderId) const = 0;
     [[nodiscard]] virtual bool durable() const noexcept = 0;
 };
 
@@ -85,6 +91,15 @@ public:
                 exchange_.book(), exchange_.recent_trades(), exchange_.bars(), exchange_.bars_truncated()};
     }
     [[nodiscard]] bool durable() const noexcept override { return false; }
+    [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override {
+        std::lock_guard lock(mutex_);
+        for (std::size_t index = 0; index < journal_.size(); ++index) {
+            const auto& command = journal_[index];
+            if (command.kind == WorldCommandKind::Submit && command.participant == participant && command.id == id)
+                return AcceptedOrder{command, index + 1};
+        }
+        return std::nullopt;
+    }
     [[nodiscard]] WorldJournal journal() const {
         std::lock_guard lock(mutex_);
         return {exchange_.ownership().genesis(), journal_};

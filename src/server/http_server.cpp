@@ -346,6 +346,25 @@ void HttpServer::register_routes() {
             {"trades", std::move(trades)}, {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
             {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}});
     });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+))", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (request.matches[1].str() != sandbox_->snapshot().genesis.world_id) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        std::uint64_t id = 0, participant = 0;
+        if (!parse_unsigned_path(request.matches[2], id) || id == 0 || !request.has_param("participant_id") ||
+            request.params.count("participant_id") != 1 ||
+            !parse_unsigned_path(request.get_param_value("participant_id"), participant) || participant == 0) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive order and participant IDs are required"); return;
+        }
+        const auto order = sandbox_->accepted_order(participant, id);
+        if (!order) { send_v1_error(response, request, 404, "ORDER_NOT_FOUND", "Accepted order was not found"); return; }
+        send_json(response, json{{"schema_version", 1}, {"world_id", request.matches[1].str()},
+            {"participant_id", participant}, {"order_id", id}, {"accepted_revision", order->accepted_revision},
+            {"side", order->command.side == Side::Buy ? "BUY" : "SELL"}, {"type", "LIMIT"},
+            {"price", order->command.price}, {"quantity", order->command.quantity},
+            {"durable", sandbox_->durable()}});
+    });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/step)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }

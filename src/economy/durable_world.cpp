@@ -94,4 +94,8 @@ RuntimeSnapshot DurableWorld::snapshot() const {
     std::lock_guard lock(mutex_);
     return world_->snapshot();
 }
+std::optional<AcceptedOrder> DurableWorld::accepted_order(std::uint64_t participant, OrderId id) const {
+    std::lock_guard lock(mutex_);
+    return world_->accepted_order(participant, id);
+}
 }
