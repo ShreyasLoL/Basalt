@@ -23,20 +23,23 @@ export function Benchmarks({ connected }: { connected: boolean }) {
   const [baseline, setBaseline] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [results, setResults] = useState<Measurement[] | null>(null);
+  const [lastRun, setLastRun] = useState<{
+    profile: string; orders: number; baseline: boolean; results: Measurement[];
+  } | null>(null);
+  const results = lastRun?.results;
   async function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const orders = Number(count);
     if (!connected || busy || !Number.isSafeInteger(orders) || orders < 1 || orders > 10000) return;
     setBusy(true);
     setError("");
-    setResults(null);
+
     try {
       const response = await fetchOptional<{ results: Measurement[] }>("/api/benchmark", {
         method: "POST", body: JSON.stringify({ profile, order_count: orders, compare_baseline: baseline }),
       });
       if (!Array.isArray(response.results)) throw new Error("Gateway returned no result set.");
-      setResults(response.results);
+      setLastRun({ profile, orders, baseline, results: response.results });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Benchmark request failed.");
     } finally {
@@ -58,14 +61,16 @@ export function Benchmarks({ connected }: { connected: boolean }) {
     </section>
     <section className="panel" aria-busy={busy}>
       <div className="section-heading"><h2>Measured results</h2></div>
-      {error ? <p role="alert">{error}</p> : results?.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Benchmark measurements">
+      {error && <p role="alert">{error}</p>}
+      {lastRun && <p className="body-copy">Last completed run · {lastRun.profile.replaceAll("_", " ").toLowerCase()} · {formatNumber(lastRun.orders)} requested orders · {lastRun.baseline ? "baseline included" : "engine only"}</p>}
+      {results?.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Benchmark measurements">
         <table><thead><tr><th>Workload</th><th>Implementation</th><th>Orders</th><th>Ops/s</th><th>Elapsed ms</th><th>p50 ns</th><th>p95 ns</th><th>p99 ns</th></tr></thead>
           <tbody>{results.map(row => <tr key={row.profile_name + row.implementation}>
             <td>{row.profile_name}</td><td>{row.implementation}</td><td>{formatNumber(row.orders_processed)}</td>
             <td>{formatMeasurement(row.throughput_ops_per_sec)}</td><td>{formatMeasurement(row.total_time_ms)}</td>
             <td>{formatMeasurement(row.p50_latency_ns)}</td><td>{formatMeasurement(row.p95_latency_ns)}</td><td>{formatMeasurement(row.p99_latency_ns)}</td>
           </tr>)}</tbody></table>
-      </div> : <p role="status">{busy ? "Measuring workload…" : results ? "The gateway returned no measurements." : "Run a workload to measure throughput and latency."}</p>}
+      </div> : <p role="status">{busy ? "Measuring workload…" : results ? "The gateway returned no measurements." : error ? "" : "Run a workload to measure throughput and latency."}</p>}
     </section>
   </>;
 }
