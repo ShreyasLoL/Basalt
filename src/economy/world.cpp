@@ -11,7 +11,8 @@ common::Result<World> World::create(GenesisConfig config) {
     if (config.version != 1 || config.world_id.empty() || config.start_time_ns < 0 ||
         config.currency.empty() || config.currency_decimals > 9 || config.issued_cash < 0 ||
         config.instrument_id == 0 || config.asset_symbol.empty() || config.tick_size <= 0 ||
-        config.allocations.empty()) return fail("Invalid genesis metadata");
+        config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 2)
+        return fail("Invalid genesis metadata");
     World world;
     std::int64_t cash = 0;
     std::uint64_t assets = 0;

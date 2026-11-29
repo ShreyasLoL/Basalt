@@ -32,7 +32,7 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         {"start_time_ns", g.start_time_ns}, {"currency", g.currency}, {"currency_decimals", g.currency_decimals},
         {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
         {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
-        {"autonomous_demo", g.autonomous_demo}};
+        {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version}};
     return persistence::CheckpointStore(path).save({journal.commands.size(), format,
         Json{{"schema_version", 1}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
 }
@@ -57,6 +57,11 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
         g.asset_symbol = j.at("asset_symbol").get<std::string>(); g.tick_size = i64(j.at("tick_size"));
         g.issued_assets = u64(j.at("issued_assets"));
         if (j.contains("autonomous_demo")) g.autonomous_demo = j.at("autonomous_demo").get<bool>();
+        if (j.contains("participant_model_version")) {
+            const auto model = u64(j.at("participant_model_version"));
+            if (model > UINT32_MAX) throw std::invalid_argument("participant model overflow");
+            g.participant_model_version = static_cast<std::uint32_t>(model);
+        }
         const auto& allocations = j.at("allocations");
         const auto& commands = document.at("commands");
         if (!allocations.is_array() || allocations.size() > 10000 || !commands.is_array() || commands.size() > 20000 ||

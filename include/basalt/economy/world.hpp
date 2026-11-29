@@ -47,6 +47,7 @@ struct GenesisConfig {
     std::vector<Allocation> allocations;
     // Version-1 optional demonstration participant cycle; disabled for existing worlds.
     bool autonomous_demo{};
+    std::uint32_t participant_model_version{1};
 };
 
 class World {

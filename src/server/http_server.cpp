@@ -349,6 +349,7 @@ void HttpServer::register_routes() {
             {"world_id", snapshot.genesis.world_id}, {"revision", snapshot.revision},
             {"virtual_time_ns", snapshot.virtual_time_ns}, {"clock_mode", "MANUAL"},
             {"autonomous_demo", snapshot.genesis.autonomous_demo},
+            {"participant_model_version", snapshot.genesis.participant_model_version},
             {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
             {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"issued_assets", snapshot.genesis.issued_assets},

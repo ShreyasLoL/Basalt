@@ -82,13 +82,24 @@ public:
         if (!next) return common::Result<void>::failure(next.error());
         if (exchange_.ownership().genesis().autonomous_demo) {
             ExchangeWorld staged(exchange_);
-            const auto tick = staged.ownership().genesis().tick_size;
-            const auto anchor = common::checked_multiply(tick, 50);
-            if (!anchor || anchor.value() > MAX_ORDER_PRICE)
+            const auto& genesis = staged.ownership().genesis();
+            const auto tick = genesis.tick_size;
+            const auto max_limit = common::checked_multiply(tick, genesis.participant_model_version == 1 ? 50 : 54);
+            if (!max_limit || max_limit.value() > MAX_ORDER_PRICE)
                 return common::Result<void>::failure({"PARTICIPANT_CONFIG", "Participant limit price is outside exchange bounds"});
+            const auto valuation = [&](std::uint64_t participant, bool buying) -> Price {
+                if (genesis.participant_model_version == 1) return max_limit.value();
+                // Independent stateless streams: same seed, command ordering and participant ID replay identically.
+                std::uint64_t z = genesis.seed ^ (revision_ * 0x9e3779b97f4a7c15ULL) ^ participant ^
+                    (buying ? 0x243f6a8885a308d3ULL : 0x13198a2e03707344ULL);
+                z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+                z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+                z ^= z >> 31;
+                return tick * static_cast<Price>((buying ? 50U : 48U) + z % 5U);
+            };
             std::uint64_t buyer = 0, seller = 0;
             for (const auto& [id, account] : staged.ownership().accounts()) {
-                if (account.available_cash() >= anchor.value()) {
+                if (account.available_cash() >= valuation(id, true)) {
                     for (const auto& [other, candidate] : staged.ownership().accounts()) {
                         if (id != other && candidate.available_assets() > 0) { buyer = id; seller = other; break; }
                     }
@@ -100,8 +111,8 @@ public:
                 OrderId id = 9'000'000'000'000'000ULL - revision_ * 2;
                 while (id > 2 && (staged.receipt(id) || staged.receipt(id - 1))) id -= 2;
                 if (id <= 2) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});
-                const auto sell = staged.submit(seller, id, Side::Sell, anchor.value(), 1, static_cast<TimestampNs>(next.value()));
-                const auto buy = sell ? staged.submit(buyer, id - 1, Side::Buy, anchor.value(), 1, static_cast<TimestampNs>(next.value()))
+                const auto sell = staged.submit(seller, id, Side::Sell, valuation(seller, false), 1, static_cast<TimestampNs>(next.value()));
+                const auto buy = sell ? staged.submit(buyer, id - 1, Side::Buy, valuation(buyer, true), 1, static_cast<TimestampNs>(next.value()))
                                       : common::Result<AdvancedOrderResult>::failure(sell.error());
                 if (!sell || !buy) return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant cycle could not commit"});
                 auto revisions = participant_order_revisions_;

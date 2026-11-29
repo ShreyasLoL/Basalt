@@ -303,6 +303,31 @@ TEST(EconomyRuntime, InvalidParticipantPriceDoesNotAdvanceWorld) {
     EXPECT_EQ(state.accounts.at(1).cash, 1000);
 }
 
+TEST(EconomyRuntime, VersionedParticipantsProduceRepeatableVariedOrderFlow) {
+    auto config = valid_genesis();
+    config.autonomous_demo = true;
+    config.participant_model_version = 2;
+    auto first = World::create(config), second = World::create(config);
+    ASSERT_TRUE(first); ASSERT_TRUE(second);
+    WorldRuntime left(std::move(first.value())), right(std::move(second.value()));
+    for (int i = 0; i < 8; ++i) { ASSERT_TRUE(left.step()); ASSERT_TRUE(right.step()); }
+    const auto a = left.snapshot(), b = right.snapshot();
+    ASSERT_FALSE(a.trades.empty());
+    ASSERT_EQ(a.trades.size(), b.trades.size());
+    for (std::size_t i = 0; i < a.trades.size(); ++i) EXPECT_EQ(a.trades[i].trade, b.trades[i].trade);
+    EXPECT_EQ(a.accounts.at(1).cash + a.accounts.at(2).cash, 1000);
+    EXPECT_EQ(a.accounts.at(1).asset_quantity + a.accounts.at(2).asset_quantity, 10U);
+    bool varied = false;
+    for (const auto& trade : a.trades) if (trade.trade.price != a.trades.front().trade.price) varied = true;
+    EXPECT_TRUE(varied);
+    auto restored = WorldRuntime::replay(left.journal());
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().genesis.participant_model_version, 2U);
+    EXPECT_EQ(restored.value()->snapshot().trades.size(), a.trades.size());
+    config.participant_model_version = 3;
+    EXPECT_FALSE(World::create(config));
+}
+
 TEST(EconomyRuntime, BarsAggregateOnlyCommittedTradesByVirtualMinute) {
     auto config = valid_genesis();
     config.allocations = {{1, 1000, 0}, {2, 0, 10}};
@@ -436,6 +461,17 @@ TEST(EconomyCheckpoint, RestoresConfiguredParticipantCycle) {
     EXPECT_TRUE(restored_order->autonomous);
     ASSERT_TRUE(restored.value()->step());
     EXPECT_EQ(restored.value()->snapshot().trades.size(), 2U);
+    config.participant_model_version = 2;
+    auto varied_world = World::create(config);
+    ASSERT_TRUE(varied_world);
+    WorldRuntime varied(std::move(varied_world.value()));
+    for (int i = 0; i < 8; ++i) ASSERT_TRUE(varied.step());
+    ASSERT_TRUE(save_checkpoint(varied, path));
+    auto varied_restored = load_checkpoint(path);
+    ASSERT_TRUE(varied_restored);
+    EXPECT_EQ(varied_restored.value()->snapshot().genesis.participant_model_version, 2U);
+    EXPECT_EQ(varied_restored.value()->snapshot().trades.size(), varied.snapshot().trades.size());
+    EXPECT_EQ(varied_restored.value()->snapshot().accounts.at(1).cash, varied.snapshot().accounts.at(1).cash);
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
