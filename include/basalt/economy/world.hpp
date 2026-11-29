@@ -16,6 +16,22 @@ struct Allocation {
     std::uint64_t asset_quantity{};
 };
 
+struct Account {
+    std::uint64_t participant_id{};
+    std::int64_t cash{};
+    std::uint64_t asset_quantity{};
+    std::int64_t reserved_cash{};
+    std::uint64_t reserved_assets{};
+    [[nodiscard]] std::int64_t available_cash() const noexcept { return cash - reserved_cash; }
+    [[nodiscard]] std::uint64_t available_assets() const noexcept { return asset_quantity - reserved_assets; }
+};
+
+struct Reservation {
+    std::uint64_t participant_id{};
+    std::int64_t cash{};
+    std::uint64_t assets{};
+};
+
 struct GenesisConfig {
     std::uint32_t version{1};
     std::string world_id;
@@ -36,10 +52,17 @@ public:
     [[nodiscard]] static common::Result<World> create(GenesisConfig config);
     [[nodiscard]] Environment environment() const noexcept { return Environment::Sandbox; }
     [[nodiscard]] const GenesisConfig& genesis() const noexcept { return genesis_; }
-    [[nodiscard]] const std::map<std::uint64_t, Allocation>& accounts() const noexcept { return accounts_; }
+    [[nodiscard]] const std::map<std::uint64_t, Account>& accounts() const noexcept { return accounts_; }
+    [[nodiscard]] const std::map<std::uint64_t, Reservation>& reservations() const noexcept { return reservations_; }
+    [[nodiscard]] common::Result<void> transfer_cash(std::uint64_t from, std::uint64_t to, std::int64_t amount);
+    [[nodiscard]] common::Result<void> transfer_assets(std::uint64_t from, std::uint64_t to, std::uint64_t amount);
+    [[nodiscard]] common::Result<void> reserve(std::uint64_t id, Reservation reservation);
+    [[nodiscard]] common::Result<void> release(std::uint64_t id, std::int64_t cash, std::uint64_t assets);
+    [[nodiscard]] common::Result<void> verify_invariants() const;
 private:
     GenesisConfig genesis_;
-    std::map<std::uint64_t, Allocation> accounts_;
+    std::map<std::uint64_t, Account> accounts_;
+    std::map<std::uint64_t, Reservation> reservations_;
 };
 
 } // namespace basalt::economy

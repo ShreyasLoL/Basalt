@@ -32,3 +32,39 @@ TEST(EconomyGenesis, RejectsUnallocatedSupplyDuplicateIdsAndOverflow) {
     config.version = 2;
     EXPECT_FALSE(World::create(config));
 }
+
+TEST(EconomyOwnership, TransfersAndReservationsPreserveSupply) {
+    auto result = World::create(valid_genesis());
+    ASSERT_TRUE(result);
+    auto& world = result.value();
+    ASSERT_TRUE(world.reserve(10, {1, 600, 0}));
+    ASSERT_TRUE(world.reserve(11, {2, 0, 7}));
+    EXPECT_FALSE(world.reserve(12, {1, 401, 0}));
+    EXPECT_FALSE(world.reserve(10, {1, 1, 0}));
+    EXPECT_FALSE(world.transfer_cash(1, 2, 401));
+    EXPECT_FALSE(world.transfer_assets(2, 1, 4));
+    ASSERT_TRUE(world.transfer_cash(1, 2, 400));
+    ASSERT_TRUE(world.transfer_assets(2, 1, 3));
+    ASSERT_TRUE(world.release(10, 250, 0));
+    ASSERT_TRUE(world.release(11, 0, 2));
+    EXPECT_EQ(world.accounts().at(1).available_cash(), 250);
+    EXPECT_EQ(world.accounts().at(2).available_assets(), 2U);
+    EXPECT_FALSE(world.release(10, 351, 0));
+    ASSERT_TRUE(world.release(10, 350, 0));
+    EXPECT_FALSE(world.release(10, 1, 0));
+    EXPECT_TRUE(world.verify_invariants());
+}
+
+TEST(EconomyOwnership, InvalidTransfersLeaveStateUnchanged) {
+    auto result = World::create(valid_genesis());
+    ASSERT_TRUE(result);
+    auto& world = result.value();
+    EXPECT_FALSE(world.transfer_cash(1, 2, -1));
+    EXPECT_FALSE(world.transfer_cash(1, 3, 1));
+    EXPECT_FALSE(world.transfer_cash(1, 1, 1));
+    EXPECT_FALSE(world.transfer_assets(2, 1, 11));
+    EXPECT_FALSE(world.reserve(1, {3, 1, 0}));
+    EXPECT_EQ(world.accounts().at(1).cash, 1000);
+    EXPECT_EQ(world.accounts().at(2).asset_quantity, 10U);
+    EXPECT_TRUE(world.verify_invariants());
+}

@@ -14,3 +14,11 @@ No commit has been created for this incomplete baseline.
 ## Genesis ownership foundation
 
 `basalt_economy` now provides a Sandbox environment identifier and version-1 in-memory genesis validation with explicit fully allocated currency and asset supply, checked arithmetic, and separate participant allocations. `cmake --build build-genesis --target basalt_economy_tests --parallel 4` and `ctest --test-dir build-genesis -R EconomyGenesis --output-on-failure` passed (2 tests). This is a foundation only: reservations, order matching, bilateral settlement, clock, persistence and application interfaces are not implemented. The world is not yet an authoritative running exchange.
+
+## Current continuation: ownership and reservations
+
+- A03–A09 IN PROGRESS: `world.hpp`, `world.cpp` add account totals, available amounts, identified reservations, checked cash/asset transfers, partial release and supply/reservation reconciliation. Committed with this tracker update; see Git history for the commit identifier.
+- Verification: `cmake --build build-genesis --target basalt_economy_tests --parallel 4` and `ctest --test-dir build-genesis -R Economy --output-on-failure`: 4/4 passed.
+- Limitations: reservation consumption, bilateral settlement, concurrent world access and integration with matching are not yet implemented. World methods are single-threaded and callers must serialize access.
+
+**NEXT ACTION:** Integrate participant-owned limit orders with `MultiInstrumentEngine` and implement a tested transaction boundary that prevents matching mutations without bilateral settlement. Review copy semantics before selecting rollback strategy.

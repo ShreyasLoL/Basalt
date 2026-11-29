@@ -17,7 +17,8 @@ common::Result<World> World::create(GenesisConfig config) {
     std::uint64_t assets = 0;
     for (const auto& allocation : config.allocations) {
         if (allocation.participant_id == 0 || allocation.cash < 0 ||
-            !world.accounts_.emplace(allocation.participant_id, allocation).second)
+            !world.accounts_.emplace(allocation.participant_id, Account{allocation.participant_id,
+                allocation.cash, allocation.asset_quantity, 0, 0}).second)
             return fail("Invalid or duplicate participant allocation");
         const auto sum = common::checked_add(cash, allocation.cash);
         if (!sum || allocation.asset_quantity > std::numeric_limits<std::uint64_t>::max() - assets)
@@ -29,6 +30,87 @@ common::Result<World> World::create(GenesisConfig config) {
         return fail("Allocations must equal issued supply");
     world.genesis_ = std::move(config);
     return common::Result<World>::success(std::move(world));
+}
+
+namespace {
+common::Result<void> invalid(const char* message) {
+    return common::Result<void>::failure({"INVALID_OWNERSHIP_OPERATION", message});
+}
+}
+
+common::Result<void> World::transfer_cash(std::uint64_t from, std::uint64_t to, std::int64_t amount) {
+    auto source = accounts_.find(from), destination = accounts_.find(to);
+    if (source == accounts_.end() || destination == accounts_.end() || from == to || amount <= 0 ||
+        amount > source->second.available_cash()) return invalid("Invalid cash transfer");
+    const auto sum = common::checked_add(destination->second.cash, amount);
+    if (!sum) return invalid("Cash transfer overflow");
+    source->second.cash -= amount;
+    destination->second.cash = sum.value();
+    return common::Result<void>::success();
+}
+
+common::Result<void> World::transfer_assets(std::uint64_t from, std::uint64_t to, std::uint64_t amount) {
+    auto source = accounts_.find(from), destination = accounts_.find(to);
+    if (source == accounts_.end() || destination == accounts_.end() || from == to || amount == 0 ||
+        amount > source->second.available_assets() ||
+        amount > std::numeric_limits<std::uint64_t>::max() - destination->second.asset_quantity)
+        return invalid("Invalid asset transfer");
+    source->second.asset_quantity -= amount;
+    destination->second.asset_quantity += amount;
+    return common::Result<void>::success();
+}
+
+common::Result<void> World::reserve(std::uint64_t id, Reservation reservation) {
+    auto account = accounts_.find(reservation.participant_id);
+    if (id == 0 || account == accounts_.end() || reservation.cash < 0 ||
+        (reservation.cash == 0 && reservation.assets == 0) || reservations_.contains(id) ||
+        reservation.cash > account->second.available_cash() || reservation.assets > account->second.available_assets())
+        return invalid("Invalid reservation");
+    reservations_.emplace(id, reservation);
+    account->second.reserved_cash += reservation.cash;
+    account->second.reserved_assets += reservation.assets;
+    return common::Result<void>::success();
+}
+
+common::Result<void> World::release(std::uint64_t id, std::int64_t cash, std::uint64_t assets) {
+    auto found = reservations_.find(id);
+    if (found == reservations_.end() || cash < 0 || (cash == 0 && assets == 0) ||
+        cash > found->second.cash || assets > found->second.assets) return invalid("Invalid reservation release");
+    auto& account = accounts_.at(found->second.participant_id);
+    account.reserved_cash -= cash;
+    account.reserved_assets -= assets;
+    found->second.cash -= cash;
+    found->second.assets -= assets;
+    if (found->second.cash == 0 && found->second.assets == 0) reservations_.erase(found);
+    return common::Result<void>::success();
+}
+
+common::Result<void> World::verify_invariants() const {
+    std::int64_t cash = 0;
+    std::uint64_t assets = 0;
+    std::map<std::uint64_t, Reservation> totals;
+    for (const auto& [id, reservation] : reservations_) {
+        if (id == 0 || !accounts_.contains(reservation.participant_id) || reservation.cash < 0 ||
+            (reservation.cash == 0 && reservation.assets == 0)) return invalid("Invalid reservation state");
+        auto& total = totals[reservation.participant_id];
+        const auto sum = common::checked_add(total.cash, reservation.cash);
+        if (!sum || reservation.assets > std::numeric_limits<std::uint64_t>::max() - total.assets)
+            return invalid("Reservation total overflow");
+        total.cash = sum.value();
+        total.assets += reservation.assets;
+    }
+    for (const auto& [id, account] : accounts_) {
+        const auto sum = common::checked_add(cash, account.cash);
+        if (id != account.participant_id || account.cash < 0 || account.reserved_cash < 0 ||
+            account.reserved_cash > account.cash || account.reserved_assets > account.asset_quantity ||
+            account.reserved_cash != totals[id].cash || account.reserved_assets != totals[id].assets || !sum ||
+            account.asset_quantity > std::numeric_limits<std::uint64_t>::max() - assets)
+            return invalid("Invalid account state");
+        cash = sum.value();
+        assets += account.asset_quantity;
+    }
+    if (cash != genesis_.issued_cash || assets != genesis_.issued_assets) return invalid("Supply mismatch");
+    return common::Result<void>::success();
 }
 
 } // namespace basalt::economy
