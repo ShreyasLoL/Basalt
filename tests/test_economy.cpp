@@ -113,6 +113,8 @@ TEST(EconomyExchange, MatchesAndSettlesPartialOrdersAndReleasesExcess) {
     auto buy = exchange.submit(1, 11, basalt::Side::Buy, 100, 7);
     ASSERT_TRUE(buy);
     ASSERT_EQ(buy.value().trades.size(), 1U);
+    ASSERT_EQ(exchange.recent_trades().size(), 1U);
+    EXPECT_EQ(exchange.recent_trades().front().trade.quantity, 5U);
     EXPECT_EQ(buy.value().trades[0].trade.price, 80);
     EXPECT_EQ(exchange.ownership().accounts().at(1).cash, 600);
     EXPECT_EQ(exchange.ownership().accounts().at(1).asset_quantity, 5U);
@@ -166,5 +168,6 @@ TEST(EconomyExchange, SweepsMultipleCounterpartiesAndConservesSupply) {
     EXPECT_EQ(exchange.ownership().accounts().at(3).reserved_assets, 2U);
     EXPECT_TRUE(exchange.ownership().verify_invariants());
     EXPECT_FALSE(exchange.submit(1, 3, basalt::Side::Buy, 70, 1));
+    EXPECT_EQ(exchange.recent_trades().size(), 2U);
     EXPECT_TRUE(exchange.ownership().verify_invariants());
 }

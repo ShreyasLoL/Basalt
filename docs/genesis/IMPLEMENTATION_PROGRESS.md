@@ -10,3 +10,5 @@
 | C–J | NOT STARTED | No clock, application integration, participants, historical market observations, recovery or visual transformation claimed. |
 
 Verification: after building `basalt_economy_tests`, `ctest --test-dir build-genesis -R Economy --output-on-failure` passed 9/9. `ctest --test-dir build-genesis -R MultiInstrumentEngine --output-on-failure` passed 10/10 after the copy change. The state-copy transaction is an in-process, single-threaded guarantee only; it is not durable and has a 10,000 unique-order limit. Unsupported order types are rejected by omission from the interface. Existing legacy runtimes remain separate.
+
+D03 IN PROGRESS: `ExchangeWorld::recent_trades` returns up to 1,000 committed executions in order; history is staged with settlement, bounded and currently volatile. Rejected duplicate commands do not append history. Economy suite: 9/9 passed. NEXT ACTION: provide synchronized, world-scoped runtime snapshots and command admission; add persistent history and virtual timestamps before claiming replay or candles.

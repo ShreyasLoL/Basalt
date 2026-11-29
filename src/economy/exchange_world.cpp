@@ -9,6 +9,9 @@ common::Error error(const char* message) { return {"ORDER_REJECTED", message}; }
 ExchangeWorld::ExchangeWorld(World world) : state_(std::make_unique<State>(std::move(world))) {}
 const World& ExchangeWorld::ownership() const noexcept { return state_->world; }
 BookSnapshot ExchangeWorld::book() const { return state_->engine.get_snapshot(state_->world.genesis().instrument_id); }
+std::vector<InstrumentTrade> ExchangeWorld::recent_trades() const {
+    return {state_->trades.begin(), state_->trades.end()};
+}
 
 bool ExchangeWorld::consistent(const State& state) {
     if (!state.world.verify_invariants() || !state.engine.verify_invariants() ||
@@ -78,6 +81,8 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t particip
         sell->second.remaining -= trade.quantity;
         if (buy->second.remaining == 0) staged->working.erase(buy);
         if (sell->second.remaining == 0) staged->working.erase(sell);
+        staged->trades.push_back(execution);
+        if (staged->trades.size() > 1000) staged->trades.pop_front();
     }
     // Cancel-newest is the only permitted STP policy: release the incoming remainder.
     if (!result.stp_cancellations.empty()) {
