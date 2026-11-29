@@ -33,8 +33,11 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
     }
     for (const auto& p : g.participants) participants.push_back({p.participant_id, p.interval_steps, p.phase, p.reference_ticks, p.inventory_limit, static_cast<unsigned>(p.strategy)});
     for (const auto& a : g.allocations) allocations.push_back({a.participant_id, a.cash, a.asset_quantity});
-    for (const auto& c : journal.commands) commands.push_back({static_cast<int>(c.kind), c.participant, c.id,
-        static_cast<int>(c.side), c.price, c.quantity});
+    for (const auto& c : journal.commands) {
+        Json command = {static_cast<int>(c.kind), c.participant, c.id, static_cast<int>(c.side), c.price, c.quantity};
+        if (c.instrument_id != 0) command.push_back(c.instrument_id);
+        commands.push_back(std::move(command));
+    }
     Json genesis{{"version", g.version}, {"world_id", g.world_id}, {"seed", g.seed},
         {"start_time_ns", g.start_time_ns}, {"currency", g.currency}, {"currency_decimals", g.currency_decimals},
         {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
@@ -116,11 +119,12 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
         }
         WorldJournal journal{std::move(g), {}};
         for (const auto& c : commands) {
-            if (!c.is_array() || c.size() != 6) throw std::invalid_argument("command");
+            if (!c.is_array() || (c.size() != 6 && c.size() != 7)) throw std::invalid_argument("command");
             const auto kind = u64(c[0]), side = u64(c[3]);
-            if (kind > 2 || side > 1) throw std::invalid_argument("enum");
+            if (kind > 2 || side > 1 || (c.size() == 7 && (kind != 0 || u64(c[6]) == 0)))
+                throw std::invalid_argument("enum or instrument");
             journal.commands.push_back({static_cast<WorldCommandKind>(kind), u64(c[1]), u64(c[2]),
-                static_cast<Side>(side), i64(c[4]), u64(c[5])});
+                static_cast<Side>(side), i64(c[4]), u64(c[5]), c.size() == 7 ? u64(c[6]) : 0});
         }
         return WorldRuntime::replay(journal);
     } catch (const std::exception&) {

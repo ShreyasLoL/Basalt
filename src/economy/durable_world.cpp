@@ -62,9 +62,13 @@ common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::file
     return Result::success(std::unique_ptr<DurableWorld>(new DurableWorld(path, std::move(runtime), std::move(lock))));
 }
 common::Result<AdvancedOrderResult> DurableWorld::submit(std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity) {
+    return submit_instrument(0, participant, id, side, limit, quantity);
+}
+common::Result<AdvancedOrderResult> DurableWorld::submit_instrument(std::uint64_t instrument, std::uint64_t participant,
+    OrderId id, Side side, Price limit, Quantity quantity) {
     std::lock_guard lock(mutex_);
     auto staged = world_->clone();
-    auto result = staged->submit(participant, id, side, limit, quantity);
+    auto result = staged->submit_instrument(instrument, participant, id, side, limit, quantity);
     if (!result) return result;
     auto saved = save_checkpoint(*staged, path_);
     if (!saved) return common::Result<AdvancedOrderResult>::failure(saved.error());

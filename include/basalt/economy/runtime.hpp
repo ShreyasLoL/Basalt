@@ -16,6 +16,7 @@ struct WorldCommand {
     Side side{Side::Buy};
     Price price{};
     Quantity quantity{};
+    std::uint64_t instrument_id{};
 };
 struct WorldJournal {
     GenesisConfig genesis;
@@ -25,6 +26,14 @@ struct AcceptedOrder {
     WorldCommand command;
     std::uint64_t accepted_revision{};
     bool autonomous{};
+};
+
+struct InstrumentSnapshot {
+    BookSnapshot book;
+    std::vector<InstrumentTrade> trades;
+    bool trades_truncated{};
+    std::vector<TradeBar> bars;
+    bool bars_truncated{};
 };
 
 struct RuntimeSnapshot {
@@ -41,12 +50,14 @@ struct RuntimeSnapshot {
     bool running{};
     unsigned speed{1};
     std::string pacing_error;
+    std::map<std::uint64_t, InstrumentSnapshot> additional_markets{};
 };
 
 class SandboxRuntime {
 public:
     virtual ~SandboxRuntime() = default;
     [[nodiscard]] virtual common::Result<AdvancedOrderResult> submit(std::uint64_t, OrderId, Side, Price, Quantity) = 0;
+    [[nodiscard]] virtual common::Result<AdvancedOrderResult> submit_instrument(std::uint64_t, std::uint64_t, OrderId, Side, Price, Quantity) = 0;
     [[nodiscard]] virtual common::Result<void> cancel(std::uint64_t, OrderId) = 0;
     [[nodiscard]] virtual common::Result<void> step() = 0;
     [[nodiscard]] virtual RuntimeSnapshot snapshot() const = 0;
@@ -67,16 +78,22 @@ public:
 
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
         OrderId id, Side side, Price limit, Quantity quantity) override {
+        return submit_instrument(0, participant, id, side, limit, quantity);
+    }
+    [[nodiscard]] common::Result<AdvancedOrderResult> submit_instrument(std::uint64_t instrument, std::uint64_t participant,
+        OrderId id, Side side, Price limit, Quantity quantity) override {
         std::lock_guard lock(mutex_);
+        if (instrument == 0) instrument = exchange_.ownership().genesis().instrument_id;
         if (const auto* receipt = exchange_.receipt(id)) {
-            if (receipt->participant != participant || receipt->side != side || receipt->price != limit || receipt->quantity != quantity)
+            if (receipt->instrument_id != instrument || receipt->participant != participant || receipt->side != side || receipt->price != limit || receipt->quantity != quantity)
                 return common::Result<AdvancedOrderResult>::failure({"ORDER_REJECTED", "Order ID was already used with different parameters"});
             return common::Result<AdvancedOrderResult>::success(receipt->result);
         }
         if (journal_.size() == max_commands)
             return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World command journal is full"});
-        auto result = exchange_.submit(participant, id, side, limit, quantity, static_cast<TimestampNs>(virtual_time_ns_));
-        if (result) { journal_.push_back({WorldCommandKind::Submit, participant, id, side, limit, quantity}); ++revision_; }
+        auto result = exchange_.submit_instrument(instrument, participant, id, side, limit, quantity, static_cast<TimestampNs>(virtual_time_ns_));
+        if (result) { journal_.push_back({WorldCommandKind::Submit, participant, id, side, limit, quantity,
+            instrument == exchange_.ownership().genesis().instrument_id ? 0 : instrument}); ++revision_; }
         return result;
     }
     // One step is one virtual second and, if configured, one deterministic participant cycle.
@@ -192,9 +209,14 @@ public:
     }
     [[nodiscard]] RuntimeSnapshot snapshot() const override {
         std::lock_guard lock(mutex_);
-        return {exchange_.ownership().genesis(), revision_, virtual_time_ns_, exchange_.ownership().accounts(),
+        RuntimeSnapshot result{exchange_.ownership().genesis(), revision_, virtual_time_ns_, exchange_.ownership().accounts(),
                 exchange_.book(), exchange_.working_orders(), exchange_.recent_trades(), exchange_.trades_truncated(),
-                exchange_.bars(), exchange_.bars_truncated(), false, 1, {}};
+                exchange_.bars(), exchange_.bars_truncated(), false, 1, {}, {}};
+        for (const auto& instrument : result.genesis.additional_instruments)
+            result.additional_markets.emplace(instrument.instrument_id, InstrumentSnapshot{exchange_.book(instrument.instrument_id),
+                exchange_.recent_trades(instrument.instrument_id), exchange_.trades_truncated(instrument.instrument_id),
+                exchange_.bars(instrument.instrument_id), exchange_.bars_truncated(instrument.instrument_id)});
+        return result;
     }
     [[nodiscard]] bool durable() const noexcept override { return false; }
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override {
@@ -233,7 +255,7 @@ public:
             bool accepted = false;
             switch (command.kind) {
             case WorldCommandKind::Submit:
-                accepted = static_cast<bool>(runtime->submit(command.participant, command.id, command.side, command.price, command.quantity));
+                accepted = static_cast<bool>(runtime->submit_instrument(command.instrument_id, command.participant, command.id, command.side, command.price, command.quantity));
                 break;
             case WorldCommandKind::Cancel:
                 accepted = static_cast<bool>(runtime->cancel(command.participant, command.id));

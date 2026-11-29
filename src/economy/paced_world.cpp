@@ -15,6 +15,9 @@ PacedWorld::~PacedWorld() {
 common::Result<AdvancedOrderResult> PacedWorld::submit(std::uint64_t participant, OrderId id, Side side, Price price, Quantity quantity) {
     std::lock_guard lock(mutex_); return world_->submit(participant, id, side, price, quantity);
 }
+common::Result<AdvancedOrderResult> PacedWorld::submit_instrument(std::uint64_t instrument, std::uint64_t participant, OrderId id, Side side, Price price, Quantity quantity) {
+    std::lock_guard lock(mutex_); return world_->submit_instrument(instrument, participant, id, side, price, quantity);
+}
 common::Result<void> PacedWorld::cancel(std::uint64_t participant, OrderId id) {
     std::lock_guard lock(mutex_); return world_->cancel(participant, id);
 }

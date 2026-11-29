@@ -18,13 +18,15 @@ std::vector<InstrumentTrade> ExchangeWorld::recent_trades(std::uint64_t instrume
     return found == state_->trades.end() ? std::vector<InstrumentTrade>{} :
         std::vector<InstrumentTrade>{found->second.begin(), found->second.end()};
 }
-bool ExchangeWorld::trades_truncated() const noexcept { return state_->trades_truncated.contains(state_->world.genesis().instrument_id); }
+bool ExchangeWorld::trades_truncated() const noexcept { return trades_truncated(state_->world.genesis().instrument_id); }
+bool ExchangeWorld::trades_truncated(std::uint64_t instrument) const noexcept { return state_->trades_truncated.contains(instrument); }
 std::vector<TradeBar> ExchangeWorld::bars() const { return bars(state_->world.genesis().instrument_id); }
 std::vector<TradeBar> ExchangeWorld::bars(std::uint64_t instrument) const {
     const auto found = state_->bars.find(instrument);
     return found == state_->bars.end() ? std::vector<TradeBar>{} : std::vector<TradeBar>{found->second.begin(), found->second.end()};
 }
-bool ExchangeWorld::bars_truncated() const noexcept { return state_->bars_truncated.contains(state_->world.genesis().instrument_id); }
+bool ExchangeWorld::bars_truncated() const noexcept { return bars_truncated(state_->world.genesis().instrument_id); }
+bool ExchangeWorld::bars_truncated(std::uint64_t instrument) const noexcept { return state_->bars_truncated.contains(instrument); }
 const OrderReceipt* ExchangeWorld::receipt(OrderId id) const noexcept {
     const auto found = state_->receipts.find(id);
     return found == state_->receipts.end() ? nullptr : &found->second;

@@ -51,9 +51,11 @@ public:
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades() const;
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades(std::uint64_t instrument) const;
     [[nodiscard]] bool trades_truncated() const noexcept;
+    [[nodiscard]] bool trades_truncated(std::uint64_t instrument) const noexcept;
     [[nodiscard]] std::vector<TradeBar> bars() const;
     [[nodiscard]] std::vector<TradeBar> bars(std::uint64_t instrument) const;
     [[nodiscard]] bool bars_truncated() const noexcept;
+    [[nodiscard]] bool bars_truncated(std::uint64_t instrument) const noexcept;
     [[nodiscard]] const OrderReceipt* receipt(OrderId id) const noexcept;
     [[nodiscard]] std::vector<WorkingOrderView> working_orders() const;
 private:

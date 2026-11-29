@@ -13,6 +13,7 @@ public:
         const std::filesystem::path& path, GenesisConfig initial);
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
         OrderId id, Side side, Price limit, Quantity quantity) override;
+    [[nodiscard]] common::Result<AdvancedOrderResult> submit_instrument(std::uint64_t, std::uint64_t, OrderId, Side, Price, Quantity) override;
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id) override;
     [[nodiscard]] common::Result<void> step() override;
     [[nodiscard]] RuntimeSnapshot snapshot() const override;

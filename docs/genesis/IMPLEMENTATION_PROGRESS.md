@@ -98,3 +98,6 @@ G03 LEDGER IN PROGRESS: version-2 genesis accepts separately identified secondar
 
 
 G03 EXCHANGE IN PROGRESS: ExchangeWorld now routes instrument-scoped limit orders to independent MultiInstrumentEngine books, reserves the correct asset, settles fills bilaterally and cancels against the correct book. Executions and candles are retained per instrument; legacy snapshot methods remain primary-instrument scoped so secondary trades cannot feed primary participant strategies. A multi-instrument exchange test verifies simultaneous books, tick and instrument rejection, settlement, cancellation and conservation; the economy suite passed 43/43. Runtime commands, journal recovery, HTTP and UI for secondary trading remain to be connected.
+
+
+G03 RUNTIME IN PROGRESS: instrument-scoped submissions now pass through WorldRuntime, PacedWorld and DurableWorld. Journal commands optionally record secondary instrument IDs, with old six-field commands read as primary; checkpoint recovery reconstructs secondary books, positions, executions and bars. Order retries must match their original instrument. The economy suite passed 44/44, including a partially filled secondary order, restart, cancellation and ID mismatch rejection. Secondary trading is not yet exposed through HTTP or the workstation.
