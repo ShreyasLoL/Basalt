@@ -28,6 +28,25 @@ void expect_invariants(const MultiInstrumentEngine& engine) {
 
 } // namespace
 
+TEST(MultiInstrumentEngine, CopyReindexesOrdersAndIsIndependent) {
+    MultiInstrumentEngine original;
+    ASSERT_EQ(original.submit_order(order(1, 7, Side::Sell, AdvancedOrderType::Limit, 100, 5)).status,
+              OrderStatus::New);
+    ASSERT_EQ(original.submit_order(order(2, 8, Side::Buy, AdvancedOrderType::Limit, 90, 2)).status,
+              OrderStatus::New);
+    MultiInstrumentEngine copy(original);
+    ASSERT_TRUE(copy.cancel_order(8, 2).success);
+    const auto fill = copy.submit_order(order(3, 7, Side::Buy, AdvancedOrderType::Limit, 100, 3));
+    ASSERT_EQ(fill.trades.size(), 1U);
+    EXPECT_EQ(copy.get_snapshot(7).asks.front().total_volume, 2U);
+    EXPECT_EQ(original.get_snapshot(7).asks.front().total_volume, 5U);
+    EXPECT_EQ(original.get_snapshot(8).bids.front().total_volume, 2U);
+    EXPECT_TRUE(original.cancel_order(7, 1).success);
+    EXPECT_TRUE(copy.cancel_order(7, 1).success);
+    expect_invariants(copy);
+    expect_invariants(original);
+}
+
 TEST(MultiInstrumentEngine, BooksAreIsolatedAndCannotCrossInstruments) {
     MultiInstrumentEngine engine;
     ASSERT_EQ(engine.submit_order(order(1, 101, Side::Sell, AdvancedOrderType::Limit, 100, 5)).status,

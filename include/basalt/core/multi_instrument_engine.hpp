@@ -75,6 +75,10 @@ struct ModifyOrderResult {
 
 class MultiInstrumentEngine {
 public:
+    MultiInstrumentEngine() = default;
+    // Locations contain list iterators; copying must rebuild them against the copied books.
+    MultiInstrumentEngine(const MultiInstrumentEngine& other);
+    MultiInstrumentEngine& operator=(const MultiInstrumentEngine&) = delete;
     [[nodiscard]] AdvancedOrderResult submit_order(const AdvancedOrderRequest& request,
                                                     TimestampNs timestamp_ns = 0);
     [[nodiscard]] CancelResult cancel_order(common::InstrumentId instrument_id, OrderId order_id);

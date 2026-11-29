@@ -30,6 +30,22 @@ bool same_owner(const AdvancedOrderRequest& left, const AdvancedOrderRequest& ri
 
 } // namespace
 
+MultiInstrumentEngine::MultiInstrumentEngine(const MultiInstrumentEngine& other)
+    : books_(other.books_), stops_(other.stops_), next_sequence_(other.next_sequence_),
+      next_trade_id_(other.next_trade_id_), logical_time_(other.logical_time_) {
+    for (auto& [instrument, book] : books_) {
+        const auto index = [&](auto& levels, Side side) {
+            for (auto& [price, orders] : levels) {
+                for (auto it = orders.begin(); it != orders.end(); ++it) {
+                    locations_.emplace(it->request.id, OrderLocation{instrument, side, price, it});
+                }
+            }
+        };
+        index(book.bids, Side::Buy);
+        index(book.asks, Side::Sell);
+    }
+}
+
 std::string_view to_string(const AdvancedOrderType type) noexcept {
     switch (type) {
     case AdvancedOrderType::Limit: return "LIMIT";
