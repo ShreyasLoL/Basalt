@@ -456,3 +456,17 @@ td small { font-size: 10px; }
   font-variant-numeric: tabular-nums;
 }
 [aria-label="Quote provenance"] th[scope="row"] small { display: block; color: var(--muted); font-weight: 400; }
+
+.best-quote { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.best-quote span { color: var(--muted); }
+.best-quote strong { font-variant-numeric: tabular-nums; }
+.overview-depth { margin-bottom: var(--layout-gap); }
+.overview-depth summary { cursor: pointer; }
+.overview-depth[open] summary { margin-bottom: 12px; }
+[aria-label="Execution history"] tr > :is(:nth-child(3), :nth-child(4), :last-child),
+[aria-label="Working orders"] tr > :is(:nth-child(4), :nth-child(5), :nth-child(6)) { text-align: right; }
+:is([aria-label="Execution history"], [aria-label="Working orders"]) tr > :first-child {
+  position: sticky; left: 0; background: var(--panel); z-index: 1;
+}
+.primary-button.danger-button { background: var(--warning-surface); border-color: var(--warning-border); color: var(--amber); }
+.primary-button.danger-button:hover:not(:disabled) { background: var(--warning-surface); border-color: var(--amber); }

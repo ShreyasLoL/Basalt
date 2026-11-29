@@ -112,6 +112,7 @@ const BookPane = memo(function BookPane({
         </div>
         <span className="quiet-label">{book?.instrumentId}</span>
       </div>
+      {book && !levels.length && best != null && <p className="best-quote"><span>{side === "BUY" ? "Best bid" : "Best ask"}</span><strong>{formatPrice(best, book.priceUnit)}</strong></p>}
       {book ? <div className="table-scroll" role="region" aria-label={side === "BUY" ? "Bid depth" : "Ask depth"} tabIndex={0}><BookLadder levels={levels} unit={book.priceUnit} best={best} maxVolume={maxVolume} /></div> : <p className="table-empty">Awaiting a book snapshot.</p>}
     </section>
   );
@@ -145,7 +146,7 @@ const TradeTable = memo(function TradeTable({
         <tbody>
           {trades.map((trade) => (
             <tr key={trade.tradeId}>
-              <td className="mono">#{trade.tradeId}</td>
+              <th scope="row" className="mono">#{trade.tradeId}</th>
               <td>{trade.instrumentId}</td>
               <td>{formatPrice(trade.price, trade.priceUnit ?? unit)}</td>
               <td className="mono">{formatNumber(trade.quantity)}</td>
@@ -417,6 +418,7 @@ const Overview = memo(function Overview({
   const selectedId = useWorkstation(state => state.selectedInstrumentId);
   const row = rows.find(item => item.instrumentId === selectedId);
   const mode = useWorkstation(state => state.mode);
+  const [showDepth, setShowDepth] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const quoteOrigin = row?.instrumentId === "SIM:LEGACY" || mode === "legacy" ? "Internal simulated book" : sourceLabel(row?.source ?? null);
   const portfolio = useWorkstation(state => state.portfolio);
@@ -469,6 +471,10 @@ const Overview = memo(function Overview({
           <button className="text-button" onClick={() => onNavigate("System Monitor")}>Inspect system →</button>
         </section>
       </div>
+      {book && (book.bids.length > 0 || book.asks.length > 0) && <details className="panel overview-depth" onToggle={event => setShowDepth(event.currentTarget.open)}>
+        <summary>Liquidity preview · first three levels per side</summary>
+        {showDepth && <BookDepth book={{ ...book, bids: book.bids.slice(0, 3), asks: book.asks.slice(0, 3) }} />}
+      </details>}
       {showHistory && mode === "v1" && row && <ChartPanel instrumentId={row.instrumentId} mode={mode} />}
       <MetricBand label="Market snapshot">
         <Metric label="Best bid" value={row?.bidPrice == null ? "—" : formatPrice(row.bidPrice, row.priceUnit)} tone="positive" detail={quoteOrigin} />
@@ -536,7 +542,7 @@ const ActiveOrders = memo(function ActiveOrders({
         <tbody>
           {filtered.map((order) => (
             <tr key={order.id}>
-              <td className="mono">{order.id}</td>
+              <th scope="row" className="mono">{order.id}</th>
               <td><span className={"side-label " + order.side.toLowerCase()}>{order.side}</span></td>
               <td>{order.type}</td>
               <td className="mono">{formatPrice(order.price, unit)}</td>
@@ -672,7 +678,7 @@ const OrdersScreen = memo(function OrdersScreen({
   return (
     <>
       <PageHeader title="Order Book" subtitle="External observed liquidity and internal simulated liquidity are kept separate." />
-      <div className="inline-notice">This gateway reports internal resting orders separately from observed quotes. External depth levels are unavailable.</div>
+      <p className="body-copy">{mode === "legacy" ? "Depth and queue sizes come from the internal simulation book." : "Best prices come from the instrument snapshot. Depth appears when the gateway supplies price levels."}</p>
       <div className="large-book"><BookDepth book={book} /></div>
       <section className="panel">
         <div className="section-heading"><div><div className="eyebrow">INTERNAL CLOB</div><h2>Active resting queue</h2></div><span className="quiet-label">{book ? formatNumber(book.restingOrders.length) + " resting orders" : "Awaiting snapshot"}</span></div>
