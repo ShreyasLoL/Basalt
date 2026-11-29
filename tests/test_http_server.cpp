@@ -499,6 +499,16 @@ TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
         EXPECT_TRUE(sell); EXPECT_TRUE(buy);
         if (sell) EXPECT_EQ(sell->status, 200);
         if (buy) EXPECT_EQ(buy->status, 200);
+        auto temp_path = path; temp_path += ".tmp";
+        EXPECT_TRUE(std::filesystem::create_directory(temp_path));
+        const auto failed = cli.Post(base, R"({"participant_id":2,"id":3,"side":"SELL","type":"LIMIT","price":70,"quantity":1})", "application/json");
+        EXPECT_TRUE(failed);
+        if (failed) {
+            EXPECT_EQ(failed->status, 503);
+            EXPECT_EQ(Json::parse(failed->body).at("code"), "SANDBOX_COMMAND_UNAVAILABLE");
+            EXPECT_EQ(failed->body.find(path.string()), std::string::npos);
+        }
+        EXPECT_TRUE(std::filesystem::remove(temp_path));
         server.stop(); worker.join();
     }
     {

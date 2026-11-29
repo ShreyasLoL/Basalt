@@ -171,6 +171,17 @@ void send_v1_error(httplib::Response& response, const httplib::Request& request,
                              {"request_id", request_id(request)}, {"details", std::move(details)}}, status);
 }
 
+void send_sandbox_command_error(httplib::Response& response, const httplib::Request& request,
+                                const common::Error& error) {
+    if (error.code == "ORDER_REJECTED" || error.code == "ARITHMETIC_OVERFLOW") {
+        send_v1_error(response, request, 400, error.code, error.message);
+    } else {
+        // Storage and recovery errors may contain filesystem details; do not expose them.
+        send_v1_error(response, request, 503, "SANDBOX_COMMAND_UNAVAILABLE",
+                      "Sandbox command could not be committed; inspect server diagnostics");
+    }
+}
+
 json market_row(const platform::PlatformMarketSnapshot& item) {
     const auto& event = item.event;
     json last = nullptr;
@@ -347,7 +358,7 @@ void HttpServer::register_routes() {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Only one step is supported"); return;
         }
         const auto result = sandbox_->step();
-        if (!result) { send_v1_error(response, request, 400, result.error().code, result.error().message); return; }
+        if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         send_json(response, json{{"schema_version", 1}, {"advanced_ns", 1000000000}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders)", [this](const httplib::Request& request, httplib::Response& response) {
@@ -368,7 +379,7 @@ void HttpServer::register_routes() {
         static_cast<void>(json_signed_range(body.at("price"), 1, MAX_ORDER_PRICE, price));
         static_cast<void>(parse_side(body.at("side").get<std::string>(), side));
         const auto result = sandbox_->submit(participant, id, side, price, quantity);
-        if (!result) { send_v1_error(response, request, 400, result.error().code, result.error().message); return; }
+        if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         send_json(response, json{{"schema_version", 1}, {"order_id", id},
             {"status", std::string(to_string(result.value().status))},
             {"filled_quantity", result.value().filled_quantity}, {"remaining_quantity", result.value().remaining_quantity}});
@@ -387,7 +398,7 @@ void HttpServer::register_routes() {
         }
         static_cast<void>(json_unsigned_value(validated.body.at("participant_id"), participant));
         const auto result = sandbox_->cancel(participant, id);
-        if (!result) { send_v1_error(response, request, 400, result.error().code, result.error().message); return; }
+        if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         send_json(response, json{{"schema_version", 1}, {"order_id", id}, {"status", "CANCELLED"}});
     });
     server_.new_task_queue = [] { return new httplib::ThreadPool(8, 8, 32); };
