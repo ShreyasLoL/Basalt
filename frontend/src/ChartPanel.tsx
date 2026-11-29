@@ -18,15 +18,17 @@ interface BarResponse {
 interface ChartPanelProps {
   instrumentId: string | null;
   mode?: ApiMode;
+  expanded?: boolean;
 }
 
 const LEGACY_NO_HISTORY_MESSAGE =
   "Historical bars are unavailable — no history in legacy mode.";
 
-export const ChartPanel = memo(function ChartPanel({ instrumentId, mode }: ChartPanelProps) {
+export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expanded = false }: ChartPanelProps) {
   const storeMode = useWorkstation((state) => state.mode);
   const effectiveMode = mode ?? storeMode;
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [history, setHistory] = useState<NonNullable<BarResponse["bars"]>>([]);
   const count = history.length;
@@ -82,6 +84,7 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode }: Chart
         wickUpColor: up, wickDownColor: down, priceFormat: { type: "price", precision: 4, minMove: 0.0001 },
       }).setData(bars);
       chart.timeScale().fitContent();
+      chartRef.current = chart;
       setFeedback("");
     }
     void loadChart(container).catch((error: unknown) => {
@@ -91,11 +94,11 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode }: Chart
       setFailed(true);
       setFeedback(error instanceof ApiError ? error.message : "Could not display historical bars.");
     });
-    return () => { controller.abort(); chart?.remove(); };
+    return () => { controller.abort(); chartRef.current = null; chart?.remove(); };
   }, [instrumentId, available, attempt]);
 
   return (
-    <section className="panel chart-panel">
+    <section className="panel chart-panel" data-expanded={expanded} data-populated={available && count > 0 && !failed}>
       <div className="section-heading">
         <div>
           <div className="eyebrow">Price history</div>
@@ -107,6 +110,10 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode }: Chart
         <div className="chart-canvas" ref={containerRef} role="img" aria-label={"Candlestick price chart for " + (instrumentId ?? "no selected instrument")} />
         {(count === 0 || failed) && <div className="chart-empty"><div role="status">{message}</div>{available && failed && <button className="subtle-button" onClick={() => setAttempt(value => value + 1)}>Retry history</button>}</div>}
       </div>
+      {available && count > 0 && !feedback && <div className="chart-actions">
+        <button className="subtle-button" onClick={() => chartRef.current?.timeScale().fitContent()}>Fit history</button>
+        {count > 30 && <button className="subtle-button" onClick={() => chartRef.current?.timeScale().setVisibleLogicalRange({ from: count - 30, to: count - 1 })}>Last 30 bars</button>}
+      </div>}
       {count > 0 && <details className="metric-reference">
         <summary>Historical bars ({count})</summary>
         <div className="table-scroll candle-history" role="region" aria-label="Historical candle values" tabIndex={0}>

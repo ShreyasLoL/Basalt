@@ -812,7 +812,7 @@ function TradingRecords({ workspace, onMessage }: {
   const selectedId = useWorkstation(state => state.selectedInstrumentId);
   return <>
     <InstrumentHeader title={workspace} />
-    {workspace === "Charts" ? <ChartPanel instrumentId={selectedId} mode={mode} /> : <section className="panel">
+    {workspace === "Charts" ? <ChartPanel expanded instrumentId={selectedId} mode={mode} /> : <section className="panel">
       <div className="section-heading"><h2>{workspace === "Orders" ? "Working orders" : "Paper fills"}</h2></div>
       {workspace === "Executions" ? <ExecutionHistory trades={trades.filter(trade => trade.instrumentId === selectedId)} unit={book?.priceUnit ?? "TICKS"} />
         : book ? <ActiveOrders orders={book.restingOrders} mode={mode} unit={book.priceUnit} onMessage={onMessage} />

@@ -327,7 +327,11 @@ td small { font-size: 10px; }
 .book-pane { padding: 16px; }
 .book-pane .section-heading h2 { font-size: 14px; }
 .chart-panel { min-height: 330px; }
-.chart-wrap { height: 270px; }
+.chart-wrap { height: 8rem; }
+.chart-panel[data-populated="true"] .chart-wrap { height: clamp(18rem, 36vh, 28rem); }
+.chart-panel[data-expanded="true"][data-populated="true"] .chart-wrap { height: clamp(20rem, 54vh, 44rem); }
+.chart-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.candle-history tr > :not(:first-child) { text-align: right; }
 .chart-empty { background: rgba(20, 21, 22, .72); font-size: 12px; }
 .ticket-form { gap: 13px; }
 .ticket-form label, .replay-panel label { gap: 7px; color: #b7b7be; font-size: 12px; }
