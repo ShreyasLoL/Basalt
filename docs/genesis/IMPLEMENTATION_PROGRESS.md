@@ -119,3 +119,6 @@ G05/H05 IN PROGRESS: company observations report outstanding issued shares, conf
 
 
 G01–G04 IN PROGRESS: new default worlds now issue twelve fictional equities across six sectors, with 100 explicitly allocated accounts and all six strategy families assigned across the markets. Existing checkpoints remain unchanged. The 200-step default-world test checked per-instrument supply and deterministic replay for primary and SLATE executions; an isolated server check verified catalog size, trading and restart. The catalog counts are default initial conditions rather than engine limits. Activity and valuation coverage for every instrument, calibration, long-duration performance and sector analytics remain unverified or incomplete.
+
+
+G06 IN PROGRESS: sector observations sum constituent company market capitalizations only when every constituent has a committed trade price. The API exposes constituent and priced counts, exact decimal totals, and missing-price or overflow status; the selected-company workspace displays the same policy. Targeted native and HTTP tests passed 3/3, including missing constituents and overflow; frontend typecheck, 38 tests and production build passed. Historical sector series and stale-price policy remain outstanding.

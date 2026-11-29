@@ -416,6 +416,7 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     auto before = cli.Get(base);
     ASSERT_TRUE(before); ASSERT_EQ(before->status, 200);
     EXPECT_EQ(Json::parse(before->body).at("companies").at(1).at("market_cap_status"), "NO_TRADE");
+    EXPECT_EQ(Json::parse(before->body).at("sectors").at(1).at("market_cap_status"), "MISSING_PRICES");
     auto sell = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"instrument_id":2,"side":"SELL","type":"LIMIT","price":40,"quantity":4})", "application/json");
     ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200);
     auto buy = cli.Post(base + "/orders", R"({"participant_id":1,"id":2,"instrument_id":2,"side":"BUY","type":"LIMIT","price":42,"quantity":2})", "application/json");
@@ -431,6 +432,7 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     EXPECT_EQ(market.at("trades").at(0).at("price"), 40);
     EXPECT_EQ(body.at("companies").at(1).at("market_cap_minor"), "800");
     EXPECT_EQ(body.at("companies").at(1).at("fundamental_reference"), 50);
+    EXPECT_EQ(body.at("sectors").at(1).at("market_cap_minor"), "800");
     EXPECT_EQ(market.at("working_orders").at(0).at("remaining_quantity"), 2);
     EXPECT_EQ(body.at("accounts").at(0).at("additional_assets").at(0).at("assets"), 7);
     auto lookup = cli.Get(base + "/orders/2?participant_id=1");

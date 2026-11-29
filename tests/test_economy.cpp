@@ -107,6 +107,26 @@ TEST(EconomyGenesis, CompaniesReferenceUniqueIssuedInstruments) {
     EXPECT_FALSE(World::create(config));
 }
 
+TEST(EconomyCompanies, SectorTotalsRequireAllConstituentPricesAndCheckOverflow) {
+    std::vector<CompanyObservation> companies{
+        {{1, "First", "Materials", 1, 50}, 10, 50, 40, 400, false},
+        {{2, "Second", "Materials", 2, 50}, 20, 50, {}, {}, false}};
+    auto sectors = observe_sectors(companies);
+    ASSERT_EQ(sectors.size(), 1U);
+    EXPECT_EQ(sectors[0].company_count, 2U);
+    EXPECT_EQ(sectors[0].priced_companies, 1U);
+    EXPECT_FALSE(sectors[0].market_cap);
+    companies[1].last_trade_price = 30;
+    companies[1].market_cap = 600;
+    sectors = observe_sectors(companies);
+    ASSERT_TRUE(sectors[0].market_cap);
+    EXPECT_EQ(*sectors[0].market_cap, 1000U);
+    companies[1].market_cap = std::numeric_limits<std::uint64_t>::max();
+    sectors = observe_sectors(companies);
+    EXPECT_FALSE(sectors[0].market_cap);
+    EXPECT_TRUE(sectors[0].market_cap_overflow);
+}
+
 TEST(EconomyCompanies, ValuationRequiresActualExecutionAndTracksEachMarket) {
     auto config = valid_genesis();
     config.version = 3;

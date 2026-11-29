@@ -11,8 +11,9 @@ type Order = { order_id: number; participant_id: number; side: string; price: nu
 type Trade = { trade_id: number; price: number; quantity: number; buyer_account_id: string; seller_account_id: string };
 type Market = { instrument_id: number; asset_symbol: string; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[]; trades_truncated: boolean; bars: SandboxBar[]; bars_truncated: boolean };
 type Company = { name: string; sector: string; instrument_id: number; outstanding_shares: string; fundamental_reference: number; last_trade_price: number | null; market_cap_minor: string | null; market_cap_status: string };
+type Sector = { sector: string; company_count: number; priced_companies: number; market_cap_minor: string | null; market_cap_status: string };
 type SandboxSnapshot = { world_id: string; environment: string; revision: number; virtual_time_ns: number; currency: string;
-  asset_symbol: string; instrument_id?: number; additional_markets?: Market[]; companies?: Company[]; durable: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
+  asset_symbol: string; instrument_id?: number; additional_markets?: Market[]; companies?: Company[]; sectors?: Sector[]; durable: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const path = "/api/v1/sandbox/worlds/sandbox-default";
 const numberFormat = new Intl.NumberFormat();
 
@@ -41,7 +42,7 @@ export function Sandbox() {
     const sequence = ++requestSequence.current;
     try {
       const result = await fetchOptional<SandboxSnapshot>(path);
-      if (!safeNumbers(result) || result.environment !== "SANDBOX" || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
+      if (!safeNumbers(result) || result.environment !== "SANDBOX" || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
       if (sequence !== requestSequence.current) return;
       setWorld(result); setError("");
     } catch (cause) { if (sequence === requestSequence.current) { setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }
@@ -68,6 +69,7 @@ export function Sandbox() {
   const selectedMarket = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
   const market = selectedMarket ?? world;
   const selectedCompany = world?.companies?.find(c => c.instrument_id === (selectedMarket?.instrument_id ?? world.instrument_id));
+  const selectedSector = world?.sectors?.find(s => s.sector === selectedCompany?.sector);
   const pageCount = Math.max(1, Math.ceil((world?.accounts.length ?? 0) / 20));
   const visiblePage = Math.min(accountPage, pageCount - 1);
   return <>
@@ -77,6 +79,7 @@ export function Sandbox() {
     {world && market && <>
       <section className="panel"><h2>{world.world_id} · {market.asset_symbol}</h2>{(world.additional_markets?.length ?? 0) > 0 && <label>Market <select value={selectedMarket ? selectedInstrument : "primary"} onChange={event => setSelectedInstrument(event.target.value)}><option value="primary">{world.asset_symbol}</option>{world.additional_markets?.map(item => <option key={item.instrument_id} value={item.instrument_id}>{item.asset_symbol}</option>)}</select></label>}<p>Revision {numberFormat.format(world.revision)} · Virtual time {numberFormat.format(world.virtual_time_ns)} ns · {world.durable ? "Checkpoint-backed" : "Volatile: resets on restart"}</p>
         {selectedCompany && <p>{selectedCompany.name} · {selectedCompany.sector} · Shares {selectedCompany.outstanding_shares} · Fundamental reference {numberFormat.format(selectedCompany.fundamental_reference)} · Last trade {selectedCompany.last_trade_price === null ? "unavailable" : numberFormat.format(selectedCompany.last_trade_price)} · Market capitalization {selectedCompany.market_cap_minor === null ? (selectedCompany.market_cap_status === "OVERFLOW" ? "exceeds supported range" : "unavailable until first trade") : `${selectedCompany.market_cap_minor} ${world.currency} minor units`}</p>}
+        {selectedSector && <p>{selectedSector.sector} sector · {selectedSector.priced_companies} of {selectedSector.company_count} companies have traded · Total capitalization {selectedSector.market_cap_minor === null ? (selectedSector.market_cap_status === "OVERFLOW" ? "exceeds supported range" : "unavailable until all constituents trade") : `${selectedSector.market_cap_minor} ${world.currency} minor units`}</p>}
         <p>Prices and cash use the smallest {world.currency} unit. Clock: {world.clock_mode === "RUNNING" ? `running · target ${world.speed}×` : "paused"}; each step advances one second{world.autonomous_demo ? (world.participant_model_version && world.participant_model_version >= 8 ? " and runs scheduled participants" : ` and runs participants in ${world.asset_symbol}`) : ""}.</p>
         {world.pacing_error && <p role="alert">Automatic pacing stopped: {world.pacing_error}</p>}
         <div className="button-row"><label>Speed <select value={speed} onChange={event => setSpeed(event.target.value)} disabled={busy}><option value="1">1×</option><option value="10">10×</option><option value="100">100×</option></select></label>

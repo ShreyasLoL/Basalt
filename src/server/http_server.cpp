@@ -334,8 +334,9 @@ void HttpServer::register_routes() {
                 {"reserved_cash", account.reserved_cash}, {"assets", account.asset_quantity},
                 {"reserved_assets", account.reserved_assets}, {"additional_assets", std::move(holdings)}});
         }
+        const auto company_observations = economy::observe_companies(snapshot);
         json companies = json::array();
-        for (const auto& item : economy::observe_companies(snapshot)) {
+        for (const auto& item : company_observations) {
             json last_price = nullptr, market_cap = nullptr;
             if (item.last_trade_price) last_price = *item.last_trade_price;
             if (item.market_cap) market_cap = std::to_string(*item.market_cap);
@@ -345,6 +346,14 @@ void HttpServer::register_routes() {
                 {"fundamental_reference", item.fundamental_reference}, {"last_trade_price", std::move(last_price)},
                 {"market_cap_minor", std::move(market_cap)}, {"market_cap_status", item.market_cap ? "AVAILABLE" :
                     (item.market_cap_overflow ? "OVERFLOW" : "NO_TRADE")}});
+        }
+        json sectors = json::array();
+        for (const auto& item : economy::observe_sectors(company_observations)) {
+            json market_cap = nullptr;
+            if (item.market_cap) market_cap = std::to_string(*item.market_cap);
+            sectors.push_back({{"sector", item.sector}, {"company_count", item.company_count},
+                {"priced_companies", item.priced_companies}, {"market_cap_minor", std::move(market_cap)},
+                {"market_cap_status", item.market_cap ? "AVAILABLE" : (item.market_cap_overflow ? "OVERFLOW" : "MISSING_PRICES")}});
         }
         json participants = json::array();
         for (const auto& participant : snapshot.genesis.participants) {
@@ -411,7 +420,7 @@ void HttpServer::register_routes() {
             {"speed", snapshot.speed}, {"pacing_error", snapshot.pacing_error},
             {"autonomous_demo", snapshot.genesis.autonomous_demo},
             {"participant_model_version", snapshot.genesis.participant_model_version},
-            {"participants", std::move(participants)}, {"companies", std::move(companies)},
+            {"participants", std::move(participants)}, {"companies", std::move(companies)}, {"sectors", std::move(sectors)},
             {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
             {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"tick_size", snapshot.genesis.tick_size},
