@@ -1,4 +1,5 @@
 #include "basalt/economy/world.hpp"
+#include "basalt/economy/exchange_world.hpp"
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -102,4 +103,68 @@ TEST(EconomySettlement, RejectionCannotPartiallyMoveOwnership) {
     EXPECT_EQ(world.accounts().at(2).asset_quantity, 10U);
     EXPECT_EQ(world.reservations().at(1).cash, 100);
     EXPECT_TRUE(world.verify_invariants());
+}
+
+TEST(EconomyExchange, MatchesAndSettlesPartialOrdersAndReleasesExcess) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    ExchangeWorld exchange(std::move(initial.value()));
+    ASSERT_TRUE(exchange.submit(2, 10, basalt::Side::Sell, 80, 5));
+    auto buy = exchange.submit(1, 11, basalt::Side::Buy, 100, 7);
+    ASSERT_TRUE(buy);
+    ASSERT_EQ(buy.value().trades.size(), 1U);
+    EXPECT_EQ(buy.value().trades[0].trade.price, 80);
+    EXPECT_EQ(exchange.ownership().accounts().at(1).cash, 600);
+    EXPECT_EQ(exchange.ownership().accounts().at(1).asset_quantity, 5U);
+    EXPECT_EQ(exchange.ownership().accounts().at(1).reserved_cash, 200);
+    EXPECT_EQ(exchange.ownership().accounts().at(2).cash, 400);
+    EXPECT_EQ(exchange.book().bids.front().total_volume, 2U);
+    EXPECT_FALSE(exchange.cancel(2, 11));
+    ASSERT_TRUE(exchange.cancel(1, 11));
+    EXPECT_EQ(exchange.ownership().accounts().at(1).reserved_cash, 0);
+    EXPECT_TRUE(exchange.ownership().verify_invariants());
+}
+
+TEST(EconomyExchange, RejectsInsufficientAndSelfTradeWithoutLosingOwnership) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    ExchangeWorld exchange(std::move(initial.value()));
+    EXPECT_FALSE(exchange.submit(1, 1, basalt::Side::Buy, 101, 10));
+    ASSERT_TRUE(exchange.submit(2, 2, basalt::Side::Sell, 10, 5));
+    ASSERT_TRUE(exchange.ownership().verify_invariants());
+    // Give the seller cash while preserving the reserved asset position.
+    // A crossing buy from the same participant is stopped before trading.
+    auto fresh = valid_genesis();
+    fresh.allocations = {{1, 500, 0}, {2, 500, 10}};
+    auto other = World::create(fresh);
+    ASSERT_TRUE(other);
+    ExchangeWorld self(std::move(other.value()));
+    ASSERT_TRUE(self.submit(2, 3, basalt::Side::Sell, 10, 5));
+    auto rejected = self.submit(2, 4, basalt::Side::Buy, 10, 5);
+    ASSERT_TRUE(rejected);
+    EXPECT_TRUE(rejected.value().trades.empty());
+    EXPECT_EQ(self.ownership().accounts().at(2).reserved_cash, 0);
+    EXPECT_EQ(self.ownership().accounts().at(2).reserved_assets, 5U);
+    EXPECT_TRUE(self.ownership().verify_invariants());
+}
+
+TEST(EconomyExchange, SweepsMultipleCounterpartiesAndConservesSupply) {
+    auto config = valid_genesis();
+    config.allocations = {{1, 1000, 0}, {2, 0, 4}, {3, 0, 6}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    ExchangeWorld exchange(std::move(initial.value()));
+    ASSERT_TRUE(exchange.submit(2, 1, basalt::Side::Sell, 50, 4));
+    ASSERT_TRUE(exchange.submit(3, 2, basalt::Side::Sell, 60, 6));
+    auto result = exchange.submit(1, 3, basalt::Side::Buy, 70, 8);
+    ASSERT_TRUE(result);
+    ASSERT_EQ(result.value().trades.size(), 2U);
+    EXPECT_EQ(exchange.ownership().accounts().at(1).cash, 560);
+    EXPECT_EQ(exchange.ownership().accounts().at(1).asset_quantity, 8U);
+    EXPECT_EQ(exchange.ownership().accounts().at(2).cash, 200);
+    EXPECT_EQ(exchange.ownership().accounts().at(3).cash, 240);
+    EXPECT_EQ(exchange.ownership().accounts().at(3).reserved_assets, 2U);
+    EXPECT_TRUE(exchange.ownership().verify_invariants());
+    EXPECT_FALSE(exchange.submit(1, 3, basalt::Side::Buy, 70, 1));
+    EXPECT_TRUE(exchange.ownership().verify_invariants());
 }

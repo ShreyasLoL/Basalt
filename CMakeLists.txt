@@ -501,11 +501,12 @@ else()
 endif()
 
 
-add_library(basalt_economy STATIC src/economy/world.cpp)
-target_link_libraries(basalt_economy PUBLIC basalt_common)
+add_library(basalt_economy STATIC src/economy/world.cpp src/economy/exchange_world.cpp)
+target_link_libraries(basalt_economy PUBLIC basalt_common basalt_core)
 target_compile_features(basalt_economy PUBLIC cxx_std_20)
 basalt_enable_sanitizers(basalt_economy)
 add_executable(basalt_economy_tests tests/test_economy.cpp)
 target_link_libraries(basalt_economy_tests PRIVATE basalt_economy GTest::gtest_main)
 gtest_discover_tests(basalt_economy_tests)
 basalt_enable_sanitizers(basalt_economy_tests)
+

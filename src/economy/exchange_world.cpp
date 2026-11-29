@@ -1,0 +1,90 @@
+#include "basalt/economy/exchange_world.hpp"
+#include <limits>
+#include <utility>
+
+namespace basalt::economy {
+namespace {
+common::Error error(const char* message) { return {"ORDER_REJECTED", message}; }
+}
+ExchangeWorld::ExchangeWorld(World world) : state_(std::make_unique<State>(std::move(world))) {}
+const World& ExchangeWorld::ownership() const noexcept { return state_->world; }
+BookSnapshot ExchangeWorld::book() const { return state_->engine.get_snapshot(state_->world.genesis().instrument_id); }
+
+common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t participant, OrderId id,
+                                                          Side side, Price limit, Quantity quantity) {
+    using Result = common::Result<AdvancedOrderResult>;
+    const auto& genesis = state_->world.genesis();
+    if (id == 0 || state_->used_ids.contains(id) || state_->used_ids.size() >= 10000 ||
+        !state_->world.accounts().contains(participant) || (side != Side::Buy && side != Side::Sell) ||
+        limit <= 0 || limit > MAX_ORDER_PRICE || limit % genesis.tick_size != 0 ||
+        quantity == 0 || quantity > MAX_ORDER_QUANTITY)
+        return Result::failure(error("Invalid, duplicate or unsupported limit order"));
+    const auto notional = common::checked_multiply(limit, static_cast<std::int64_t>(quantity));
+    if (!notional) return Result::failure(error("Order notional overflow"));
+    auto staged = std::make_unique<State>(*state_);
+    const Reservation reservation{participant, side == Side::Buy ? notional.value() : 0,
+                                  side == Side::Sell ? quantity : 0};
+    if (!staged->world.reserve(id, reservation)) return Result::failure(error("Insufficient available ownership"));
+    staged->working.emplace(id, WorkingOrder{participant, side, limit, quantity});
+    AdvancedOrderRequest request{};
+    request.id = id;
+    request.instrument_id = genesis.instrument_id;
+    request.side = side;
+    request.type = AdvancedOrderType::Limit;
+    request.price = limit;
+    request.quantity = quantity;
+    request.account_id = std::to_string(participant);
+    auto result = staged->engine.submit_order(request);
+    if (result.status == OrderStatus::Rejected) return Result::failure(error("Matching engine rejected order"));
+    for (const auto& execution : result.trades) {
+        const auto& trade = execution.trade;
+        auto buy = staged->working.find(trade.buy_order_id);
+        auto sell = staged->working.find(trade.sell_order_id);
+        if (buy == staged->working.end() || sell == staged->working.end() ||
+            buy->second.side != Side::Buy || sell->second.side != Side::Sell ||
+            trade.quantity > buy->second.remaining || trade.quantity > sell->second.remaining ||
+            trade.price > buy->second.limit || !staged->world.settle(trade.buy_order_id, trade.sell_order_id,
+                                                                      trade.price, trade.quantity))
+            return Result::failure(error("Settlement failed; order was not committed"));
+        const auto excess = common::checked_multiply(buy->second.limit - trade.price,
+                                                      static_cast<std::int64_t>(trade.quantity));
+        if (!excess || (excess.value() > 0 && !staged->world.release(trade.buy_order_id, excess.value(), 0)))
+            return Result::failure(error("Reservation adjustment failed"));
+        buy->second.remaining -= trade.quantity;
+        sell->second.remaining -= trade.quantity;
+        if (buy->second.remaining == 0) staged->working.erase(buy);
+        if (sell->second.remaining == 0) staged->working.erase(sell);
+    }
+    // Cancel-newest is the only permitted STP policy: release the incoming remainder.
+    if (!result.stp_cancellations.empty()) {
+        auto incoming = staged->working.find(id);
+        if (incoming != staged->working.end()) {
+            const auto reserved = staged->world.reservations().at(id);
+            if (!staged->world.release(id, reserved.cash, reserved.assets))
+                return Result::failure(error("Could not release cancelled order"));
+            staged->working.erase(incoming);
+        }
+    }
+    staged->used_ids.insert(id);
+    if (!staged->world.verify_invariants() || !staged->engine.verify_invariants())
+        return Result::failure(error("Post-trade invariant failed"));
+    state_.swap(staged);
+    return Result::success(std::move(result));
+}
+
+common::Result<void> ExchangeWorld::cancel(std::uint64_t participant, OrderId id) {
+    auto found = state_->working.find(id);
+    if (found == state_->working.end() || found->second.participant != participant)
+        return common::Result<void>::failure(error("Order not owned or not working"));
+    auto staged = std::make_unique<State>(*state_);
+    const auto reservation = staged->world.reservations().at(id);
+    if (!staged->engine.cancel_order(staged->world.genesis().instrument_id, id).success ||
+        !staged->world.release(id, reservation.cash, reservation.assets))
+        return common::Result<void>::failure(error("Cancellation failed"));
+    staged->working.erase(id);
+    if (!staged->world.verify_invariants() || !staged->engine.verify_invariants())
+        return common::Result<void>::failure(error("Cancellation invariant failed"));
+    state_.swap(staged);
+    return common::Result<void>::success();
+}
+} // namespace basalt::economy
