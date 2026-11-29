@@ -211,6 +211,10 @@ td small { display: block; margin-top: 3px; color: var(--quiet); }
 .limit-track { margin-top: 6px; overflow: hidden; border-radius: 5px; }
 .limit-track span { display: block; height: 100%; }
 .transport-controls { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; margin: 17px 0; }
+.replay-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 12px; margin-top: 18px; }
+.replay-groups fieldset { min-width: 0; border: 1px solid var(--line); padding: 12px; }
+.replay-groups legend { color: var(--muted); padding-inline: 5px; }
+.replay-groups :is(.transport-controls, .seek-controls) { margin: 0; flex-wrap: wrap; }
 .transport-controls label { min-width: 120px; }
 .model-note { display: flex; flex-direction: column; gap: 5px; padding: 11px 12px; border: 1px solid var(--line-soft); border-radius: var(--control-radius); background: #101112; }
 .model-note strong { color: #e2e2e7; font-size: 12px; font-weight: 600; }
@@ -326,7 +330,7 @@ td small { font-size: 10px; }
 .empty-state p { color: #96969d; font-size: 11px; }
 .book-pane { padding: 16px; }
 .book-pane .section-heading h2 { font-size: 14px; }
-.chart-panel { min-height: 330px; }
+
 .chart-wrap { height: 8rem; }
 .chart-panel[data-populated="true"] .chart-wrap { height: clamp(18rem, 36vh, 28rem); }
 .chart-panel[data-expanded="true"][data-populated="true"] .chart-wrap { height: clamp(20rem, 54vh, 44rem); }

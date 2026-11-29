@@ -743,6 +743,7 @@ const PaperTrading = memo(function PaperTrading({
   const book = useWorkstation((state) => state.book);
   const mode = useWorkstation((state) => state.mode);
   const trades = useWorkstation((state) => state.trades);
+  const portfolio = useWorkstation(state => state.portfolio);
   const [busy, setBusy] = useState(false);
   async function reset(seed: boolean) {
     if (mode !== "legacy" || !window.confirm(seed ? "Replace the current simulation book with demo orders?" : "Clear the current simulation book and execution history?")) return;
@@ -762,15 +763,23 @@ const PaperTrading = memo(function PaperTrading({
       <PageHeader title="Paper Trading" subtitle="Every order and fill in this workspace is simulated; no broker order path is present." />
       <div className="paper-grid">
         <OrderTicket key={mode + ":" + book?.instrumentId} mode={mode} instrumentId={book?.instrumentId ?? null} onMessage={onMessage} />
-        <section className="panel">
+        {mode === "legacy" ? <section className="panel">
           <div className="section-heading"><div><div className="eyebrow">SIMULATION CONTROLS</div><h2>Internal CLOB session</h2></div><span className="sim-tag">PAPER ONLY</span></div>
           <p className="body-copy">The live market-data gateway and paper account ledger are separate from this compatibility CLOB.</p>
           <div className="button-row">
             <button className="subtle-button" disabled={busy || mode !== "legacy"} onClick={() => void reset(true)}>Seed demo book</button>
             <button className="subtle-button danger-button" disabled={busy || mode !== "legacy"} onClick={() => void reset(false)}>Reset empty book</button>
           </div>
-          <div className="inline-notice">The legacy server supports LIMIT and MARKET orders. Advanced types remain disabled until the v1 command gateway is implemented.</div>
-        </section>
+          <div className="inline-notice">The compatibility session accepts limit and market orders.</div>
+        </section> : <section className="panel">
+          <div className="section-heading"><h2>Paper account</h2><span className="sim-tag">PAPER ONLY</span></div>
+          {portfolio && mode === "v1" ? <dl className="facts">
+            <div className="fact-row"><dt>Account</dt><dd>{portfolio.accountId}</dd></div>
+            <div className="fact-row"><dt>Cash balance</dt><dd>{formatMoney(portfolio.cashMicro)}</dd></div>
+            <div className="fact-row"><dt>Equity</dt><dd>{formatMoney(portfolio.equityMicro)}</dd></div>
+            <div className="fact-row"><dt>Fees paid</dt><dd>{formatMoney(portfolio.feesMicro)}</dd></div>
+          </dl> : <EmptyState title="Awaiting account ledger" detail="Balances appear when the local service supplies an account snapshot." />}
+        </section>}
       </div>
       <section className="panel">
         <div className="section-heading"><div><div className="eyebrow">OPEN ORDERS</div><h2>Working order blotter</h2></div><span className="quiet-label">FIFO sequence is preserved by the C++ engine</span></div>
@@ -987,6 +996,7 @@ const Replay = memo(function Replay() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const sessionHint = "Enter a stored session ID. The local replay API validates availability when a command is sent.";
   const [message, setMessage] = useState(sessionHint);
+  const [commandFailed, setCommandFailed] = useState(false);
   const sessionReady = mode === "v1" && session.trim().length > 0;
 
   async function command(action: string, extra: Record<string, unknown> = {}) {
@@ -999,6 +1009,7 @@ const Replay = memo(function Replay() {
       return;
     }
     if (busyAction) return;
+    setCommandFailed(false);
     setBusyAction(action);
     try {
       await fetchOptional("/api/v1/replay/" + encodeURIComponent(session.trim()) + "/commands", {
@@ -1007,6 +1018,7 @@ const Replay = memo(function Replay() {
       });
       setMessage("Replay command accepted: " + action);
     } catch (error) {
+      setCommandFailed(true);
       setMessage(error instanceof Error ? error.message : "Replay endpoint unavailable.");
     } finally {
       setBusyAction(null);
@@ -1021,19 +1033,21 @@ const Replay = memo(function Replay() {
       <section className="panel replay-panel">
         <div className="section-heading"><div><div className="eyebrow">REPLAY TRANSPORT</div><h2>Deterministic session</h2></div><span className="quality-badge">{sessionStatus}</span></div>
         {mode !== "v1" && <div className="inline-notice">Replay commands are unavailable until the REST v1 service is connected.</div>}
-        <label>Session ID<input value={session} disabled={busyAction !== null} onChange={(event) => { setSession(event.target.value); setMessage(sessionHint); }} placeholder="Stored .blog or imported session ID" autoComplete="off" /></label>
-        <div className="transport-controls">
+        <label>Session ID<input value={session} disabled={busyAction !== null} onChange={(event) => { setSession(event.target.value); setMessage(sessionHint); setCommandFailed(false); }} placeholder="Stored .blog or imported session ID" autoComplete="off" /></label>
+        <div className="replay-groups"><fieldset><legend>Playback</legend><div className="transport-controls">
           <button className="subtle-button" type="button" onClick={() => void command("play")} disabled={!sessionReady || busyAction !== null}>{busyAction === "play" ? "Starting…" : "Play"}</button>
           <button className="subtle-button" type="button" onClick={() => void command("pause")} disabled={!sessionReady || busyAction !== null}>{busyAction === "pause" ? "Pausing…" : "Pause"}</button>
           <button className="subtle-button" type="button" onClick={() => void command("step")} disabled={!sessionReady || busyAction !== null}>{busyAction === "step" ? "Stepping…" : "Step +1 event"}</button>
+        </div></fieldset><fieldset><legend>Playback rate</legend><div className="transport-controls">
           <label>Speed<select disabled={!sessionReady || busyAction !== null} value={speed} onChange={(event) => setSpeed(event.target.value)}><option>1x</option><option>5x</option><option>10x</option><option>MAX</option></select></label>
           <button className="subtle-button" type="button" onClick={() => void command("speed", { speed })} disabled={!sessionReady || busyAction !== null}>{busyAction === "speed" ? "Applying…" : "Apply speed"}</button>
         </div>
-        <div className="seek-controls">
+        </fieldset><fieldset><legend>Event navigation</legend><div className="seek-controls">
           <label>Target event sequence<input disabled={!sessionReady || busyAction !== null} type="number" min="0" step="1" inputMode="numeric" value={eventSequence} onChange={(event) => setEventSequence(event.target.value)} placeholder="Enter an event sequence" /></label>
           <button className="subtle-button" type="button" onClick={() => void command("seek", { position: seekSequence })} disabled={!sessionReady || !seekReady || busyAction !== null}>{busyAction === "seek" ? "Seeking…" : "Seek to event"}</button>
         </div>
-        <div className="inline-notice" role="status">{message}</div>
+        </fieldset></div>
+        <p className={commandFailed ? "inline-notice" : "body-copy"} role={commandFailed ? "alert" : "status"}>{message}</p>
       </section>
     </>
   );
