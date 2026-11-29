@@ -234,7 +234,7 @@ HttpServer::HttpServer(const int port) : port_(port) {
 }
 
 HttpServer::HttpServer(const common::AppConfig& config, platform::PlatformRunner* platform_runner,
-                       economy::WorldRuntime* sandbox)
+                       economy::SandboxRuntime* sandbox)
     : port_(static_cast<int>(config.port)), bind_address_(config.bind_address),
       cors_allowed_origins_(config.cors_allowed_origins), platform_runner_(platform_runner), sandbox_(sandbox) {
     const auto validated = common::ConfigLoader::validate(config);
@@ -333,7 +333,7 @@ void HttpServer::register_routes() {
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"issued_assets", snapshot.genesis.issued_assets},
             {"accounts", std::move(accounts)}, {"bids", std::move(bids)}, {"asks", std::move(asks)},
             {"trades", std::move(trades)}, {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
-            {"bars_truncated", snapshot.bars_truncated}, {"durable", false}});
+            {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/step)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;

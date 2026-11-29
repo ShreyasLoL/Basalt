@@ -31,8 +31,18 @@ struct RuntimeSnapshot {
     bool bars_truncated{};
 };
 
+class SandboxRuntime {
+public:
+    virtual ~SandboxRuntime() = default;
+    [[nodiscard]] virtual common::Result<AdvancedOrderResult> submit(std::uint64_t, OrderId, Side, Price, Quantity) = 0;
+    [[nodiscard]] virtual common::Result<void> cancel(std::uint64_t, OrderId) = 0;
+    [[nodiscard]] virtual common::Result<void> step() = 0;
+    [[nodiscard]] virtual RuntimeSnapshot snapshot() const = 0;
+    [[nodiscard]] virtual bool durable() const noexcept = 0;
+};
+
 // Owns one world; commands and value snapshots share a single serialization boundary.
-class WorldRuntime {
+class WorldRuntime : public SandboxRuntime {
 public:
     explicit WorldRuntime(World world) : exchange_(std::move(world)), virtual_time_ns_(exchange_.ownership().genesis().start_time_ns) {
         journal_.reserve(max_commands);
@@ -41,7 +51,7 @@ public:
     WorldRuntime& operator=(const WorldRuntime&) = delete;
 
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
-        OrderId id, Side side, Price limit, Quantity quantity) {
+        OrderId id, Side side, Price limit, Quantity quantity) override {
         std::lock_guard lock(mutex_);
         if (journal_.size() == max_commands)
             return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World command journal is full"});
@@ -50,7 +60,7 @@ public:
         return result;
     }
     // One manual step advances exactly one virtual second. No autonomous scheduler is active yet.
-    [[nodiscard]] common::Result<void> step() {
+    [[nodiscard]] common::Result<void> step() override {
         std::lock_guard lock(mutex_);
         if (journal_.size() == max_commands)
             return common::Result<void>::failure({"JOURNAL_FULL", "World command journal is full"});
@@ -61,7 +71,7 @@ public:
         ++revision_;
         return common::Result<void>::success();
     }
-    [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id) {
+    [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id) override {
         std::lock_guard lock(mutex_);
         if (journal_.size() == max_commands)
             return common::Result<void>::failure({"JOURNAL_FULL", "World command journal is full"});
@@ -69,11 +79,12 @@ public:
         if (result) { journal_.push_back({WorldCommandKind::Cancel, participant, id}); ++revision_; }
         return result;
     }
-    [[nodiscard]] RuntimeSnapshot snapshot() const {
+    [[nodiscard]] RuntimeSnapshot snapshot() const override {
         std::lock_guard lock(mutex_);
         return {exchange_.ownership().genesis(), revision_, virtual_time_ns_, exchange_.ownership().accounts(),
                 exchange_.book(), exchange_.recent_trades(), exchange_.bars(), exchange_.bars_truncated()};
     }
+    [[nodiscard]] bool durable() const noexcept override { return false; }
     [[nodiscard]] WorldJournal journal() const {
         std::lock_guard lock(mutex_);
         return {exchange_.ownership().genesis(), journal_};

@@ -2,6 +2,7 @@
 #include "basalt/server/http_errors.hpp"
 #include "basalt/server/request_guard.hpp"
 #include "basalt/server/simulation_facade.hpp"
+#include "basalt/economy/durable_world.hpp"
 
 #include <gtest/gtest.h>
 #include <httplib.h>
@@ -19,6 +20,8 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <filesystem>
+#include <chrono>
 #include <vector>
 
 #ifdef _WIN32
@@ -472,6 +475,46 @@ TEST_F(HttpServerTest, SandboxManualStepAdvancesVirtualTime) {
     EXPECT_EQ(body.at("virtual_time_ns"), 1000000001);
     EXPECT_EQ(body.at("revision"), 1);
     EXPECT_EQ(body.at("clock_mode"), "MANUAL");
+}
+
+TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-http-world-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    const basalt::economy::GenesisConfig genesis{1, "durable-test", 42, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    {
+        auto world = basalt::economy::DurableWorld::open(path, genesis);
+        ASSERT_TRUE(world);
+        basalt::common::AppConfig config;
+        basalt::server::HttpServer server(config, nullptr, world.value().get());
+        ASSERT_TRUE(server.bind_to_any_port());
+        std::thread worker([&] { static_cast<void>(server.run_bound()); });
+        server.wait_until_ready();
+        httplib::Client cli("127.0.0.1", server.port());
+        const std::string base = "/api/v1/sandbox/worlds/durable-test/orders";
+        const auto sell = cli.Post(base, R"({"participant_id":2,"id":1,"side":"SELL","type":"LIMIT","price":50,"quantity":4})", "application/json");
+        const auto buy = cli.Post(base, R"({"participant_id":1,"id":2,"side":"BUY","type":"LIMIT","price":60,"quantity":4})", "application/json");
+        EXPECT_TRUE(sell); EXPECT_TRUE(buy);
+        if (sell) EXPECT_EQ(sell->status, 200);
+        if (buy) EXPECT_EQ(buy->status, 200);
+        server.stop(); worker.join();
+    }
+    {
+        auto reopened = basalt::economy::DurableWorld::open(path, genesis);
+        ASSERT_TRUE(reopened);
+        const auto snapshot = reopened.value()->snapshot();
+        EXPECT_EQ(snapshot.revision, 2U);
+        EXPECT_EQ(snapshot.accounts.at(1).cash, 800);
+        EXPECT_EQ(snapshot.accounts.at(2).cash, 200);
+        EXPECT_EQ(snapshot.trades.size(), 1U);
+        EXPECT_TRUE(reopened.value()->durable());
+    }
+    EXPECT_TRUE(std::filesystem::remove(path));
+    auto lock_path = path; lock_path += ".lock";
+    EXPECT_TRUE(std::filesystem::remove(lock_path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
 TEST_F(HttpServerTest, CompilesPatchedHttpTransportAndRejectsPercentEncodedOriginAuthority) {
