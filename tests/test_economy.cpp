@@ -365,3 +365,19 @@ TEST(EconomyDurableWorld, PersistsAcceptedCommandsAndDoesNotPublishFailedWrite) 
     EXPECT_TRUE(std::filesystem::remove(lock_path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
+
+TEST(EconomyDurableWorld, RejectsDirectoryAsCheckpointWithoutReplacingIt) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-invalid-checkpoint-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    ASSERT_TRUE(std::filesystem::create_directory(path));
+    auto opened = DurableWorld::open(path, valid_genesis());
+    ASSERT_FALSE(opened);
+    EXPECT_EQ(opened.error().code, "STORAGE_PATH");
+    EXPECT_TRUE(std::filesystem::is_directory(path));
+    auto lock = path; lock += ".lock";
+    EXPECT_TRUE(std::filesystem::remove(lock));
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}

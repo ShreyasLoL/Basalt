@@ -39,8 +39,12 @@ common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::file
         return Result::failure({"WORLD_LOCKED", "Could not exclusively lock Sandbox checkpoint"});
 #endif
     std::error_code ec;
-    const bool exists = std::filesystem::exists(path, ec);
-    if (ec) return Result::failure({"STORAGE_PATH", "Could not inspect checkpoint path"});
+    const auto status = std::filesystem::symlink_status(path, ec);
+    if (ec && ec != std::errc::no_such_file_or_directory)
+        return Result::failure({"STORAGE_PATH", "Could not inspect checkpoint path"});
+    const bool exists = std::filesystem::exists(status);
+    if (std::filesystem::is_symlink(status) || (exists && !std::filesystem::is_regular_file(status)))
+        return Result::failure({"STORAGE_PATH", "Checkpoint must be a regular file, not a link or directory"});
     std::unique_ptr<WorldRuntime> runtime;
     if (exists) {
         auto loaded = load_checkpoint(path);

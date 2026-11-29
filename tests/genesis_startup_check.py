@@ -19,6 +19,10 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     proc, initial = run()
     try:
         assert initial['durable'] is True and initial['revision'] == 0
+        competitor = subprocess.run([str(exe), '--port', str(port), '--sandbox-checkpoint', checkpoint],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        assert competitor.returncode != 0 and b'WORLD_LOCKED' in competitor.stderr
         post({'participant_id':2,'id':1,'side':'SELL','type':'LIMIT','price':50,'quantity':4})
         post({'participant_id':1,'id':2,'side':'BUY','type':'LIMIT','price':60,'quantity':4})
     finally:
@@ -29,5 +33,14 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         assert restored['accounts'][0]['cash'] == 999800 and restored['accounts'][1]['cash'] == 200
     finally:
         proc.terminate(); proc.wait(timeout=10)
-    print('PASS: durable HTTP trade survives actual server restart')
+    checkpoint_path = pathlib.Path(checkpoint)
+    damaged = bytearray(checkpoint_path.read_bytes())
+    damaged[-1] ^= 1
+    checkpoint_path.write_bytes(damaged)
+    failed = subprocess.run([str(exe), '--port', str(port), '--sandbox-checkpoint', checkpoint],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    assert failed.returncode != 0 and b'CHECKPOINT_CRC' in failed.stderr
+    assert checkpoint_path.read_bytes() == damaged
+    print('PASS: restart recovery, exclusive process ownership and corrupt checkpoint rejection')
 
