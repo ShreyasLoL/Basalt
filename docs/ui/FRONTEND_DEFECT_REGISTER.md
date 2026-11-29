@@ -20,3 +20,18 @@ Baseline `814400b`. Open the named workspace at 1440 × 900 unless another viewp
 Local QA screenshots are under `%TEMP%/basalt-monolith`. The baseline directory contains every desktop destination and representative phone captures. The directions directory contains three isolated renderings. Industrial grouped related metrics within a single band. Exchange compacted the watchlist and left more rows visible. Research gave run configuration and results independent surfaces. Use the industrial shell, exchange table density and research split where each fits its task. Keep native controls, local fonts, restrained motion and existing commands.
 
 Baseline checks passed at 1920, 1440, 1280, 1024, 768, 390 and 320 CSS pixels. Initial JavaScript was 92.87 kB gzip, CSS 7.20 kB and the deferred chart chunk 53.09 kB. Chrome reported zero console API warnings/errors and no uncaught exception. The gateway returned 501 for strategy, dataset, history and provider resources. The favicon returned 404.
+
+## Resolution and verification
+
+| Defect | Outcome | Verification |
+| --- | --- | --- |
+| M01, M07 | Fixed in `af0bc96` | All routes opened at seven widths. Missing favicon response disappeared. |
+| M02, M05 | Fixed in `0abc3ee` | Desktop and phone screenshots, semantic metric lists and empty-state tests. |
+| M03 | Fixed in `5cdd440` and `f45fc6d` | Live catalog, local filter and narrow scroll region. |
+| M04 | Fixed in `cc8cf5a` and `88ca1d8` | Live fallback and populated 40-bar fixture. |
+| M06, M09 | Fixed in `88ca1d8` | Live v1 ledger, legacy reset availability, offline gating and replay command tests. |
+| M08 | Fixed in `f45fc6d` | Two live instrument selections checked against ticket and catalog. |
+| M10 | Fixed in `24439dd` and `00c34ee` | Offline retained-snapshot banner and null bid regression. |
+| M11 · P2 · responsive | Fixed in `b7cd38f` | 320px body minimum exceeded the usable width with a vertical scrollbar. Final screenshot and clientWidth assertions confirm the repair. |
+
+Remaining integration limits are documented in [the verification report](MONOLITH_REPORT.md).

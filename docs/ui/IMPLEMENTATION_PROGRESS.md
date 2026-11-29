@@ -56,8 +56,22 @@ The earlier milestones cover route navigation, validated commands, dataset selec
 | Milestone | State | Verification |
 | --- | --- | --- |
 | Baseline and direction comparison | VERIFIED | 31 tests, typecheck, build, 119 Chrome layouts, live benchmark and three isolated compositions |
-| Layout, data hierarchy and workflow refinements | IN_PROGRESS | See defect register |
+| Layout, data hierarchy and workflow refinements | VERIFIED | See [Monolith report](MONOLITH_REPORT.md) for application evidence and live-service limitations |
 
 Shell and baseline checkpoints: `b72f882` captured the baseline and `af0bc96` consolidated navigation and local-session context. Both baseline and shell passed the full frontend suite.
 
 Monolith workspace checkpoints: `0abc3ee` shared metric bands and compact empty states, `5cdd440` local watchlist tools, `f45fc6d` instrument switching, `cc8cf5a` chart layout and range controls, and `88ca1d8` paper session and replay controls. Midpoint Chrome sweep passed all 119 layouts, live benchmark, fixture chart and offline recovery.
+
+### Monolith roadmap disposition
+
+| Requested units | Status | Checkpoint and evidence |
+| --- | --- | --- |
+| 01–03 · alignment, baseline and exploration | VERIFIED | `b72f882`, baseline screenshots and three design trials |
+| 04–10 · palette, type, spacing, surfaces, icons and controls | ALREADY_SATISFIED / VERIFIED refinements | Existing dark theme and semantic states, compact type and rail in `af0bc96`, risk treatment in `5792687` |
+| 11–18 · components, metrics, feedback and shell | VERIFIED | `0abc3ee`, `af0bc96`, `24439dd`, responsive gate `b7cd38f` |
+| 19–22 · overview | VERIFIED | `0abc3ee`, `00c34ee`, `5792687`; optional history and depth depend on available data |
+| 23–30 · market, orders, executions and charts | VERIFIED | `5cdd440`, `f45fc6d`, `cc8cf5a`, `5792687`, `b7cd38f` |
+| 31–35 · strategy, backtesting and analytical results | VERIFIED in fixtures / BLOCKED for positive live catalogs | `1c3a804`, `c593bcb`; previous queue and run inspector preserved |
+| 36–41 · risk, portfolio and data diagnostics | VERIFIED for available data | `24439dd`, `5792687`, `70fae9e`; live adapter inventory and stream are unavailable |
+| 42–45 · replay and benchmark | VERIFIED | `88ca1d8`, `433ea53`, `fab0a80`; replay payloads used fixtures, benchmark used local engine |
+| 46–50 · integration, accessibility, responsive, performance and final QA | VERIFIED for documented checks | `b7cd38f`, `1da13dc`, final sweep at `fab0a80`. Remaining live-service and manual checks are in the report |
