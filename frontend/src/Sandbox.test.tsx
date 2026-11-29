@@ -12,7 +12,7 @@ it("shows Sandbox state and submits an order", async () => {
   render(<Sandbox />);
   expect(await screen.findByText(/sandbox-default/)).toBeInTheDocument();
   expect(screen.getByText("800")).toBeInTheDocument();
-  expect(screen.getByText("market maker")).toBeInTheDocument();
+  expect(screen.getByText("market maker (BASALT)")).toBeInTheDocument();
   expect(screen.getByText("Every 20 steps, phase 3")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });

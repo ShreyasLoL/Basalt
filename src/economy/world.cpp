@@ -14,7 +14,7 @@ common::Result<World> World::create(GenesisConfig config) {
     if ((config.version != 1 && config.version != 2) || config.world_id.empty() || config.start_time_ns < 0 ||
         config.currency.empty() || config.currency_decimals > 9 || config.issued_cash < 0 ||
         config.instrument_id == 0 || config.asset_symbol.empty() || config.tick_size <= 0 ||
-        config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 7)
+        config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 8)
         return fail("Invalid genesis metadata");
     World world;
     std::int64_t cash = 0;
@@ -62,8 +62,13 @@ common::Result<World> World::create(GenesisConfig config) {
         return fail("Invalid participant configuration count");
     std::uint64_t previous_id = 0;
     for (const auto& participant : config.participants) {
-        const auto maximum_price = common::checked_multiply(config.tick_size, static_cast<std::int64_t>(participant.reference_ticks) + 2);
-        if (!world.accounts_.contains(participant.participant_id) || participant.participant_id == previous_id ||
+        const auto instrument_id = participant.instrument_id == 0 ? config.instrument_id : participant.instrument_id;
+        std::int64_t tick = instrument_id == config.instrument_id ? config.tick_size : 0;
+        for (const auto& instrument : config.additional_instruments)
+            if (instrument.instrument_id == instrument_id) { tick = instrument.tick_size; break; }
+        const auto maximum_price = common::checked_multiply(tick, static_cast<std::int64_t>(participant.reference_ticks) + 2);
+        if (tick <= 0 || (config.participant_model_version < 8 && participant.instrument_id != 0) ||
+            !world.accounts_.contains(participant.participant_id) || participant.participant_id == previous_id ||
             participant.interval_steps == 0 || participant.phase >= participant.interval_steps ||
             participant.reference_ticks < 3 || participant.inventory_limit == 0 ||
             (participant.strategy != ParticipantStrategy::Noise && participant.strategy != ParticipantStrategy::Value &&

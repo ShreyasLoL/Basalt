@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         proc, initial_default = run_default()
         try:
             assert initial_default['durable'] is True and initial_default['revision'] == 0
-            assert initial_default['participant_model_version'] == 7
+            assert initial_default['participant_model_version'] == 8
             assert len(initial_default['accounts']) == 100
             assert initial_default['additional_markets'][0]['asset_symbol'] == 'SLATE'
             assert sum(a['additional_assets'][0]['assets'] for a in initial_default['accounts']) == 10000
@@ -70,11 +70,14 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             for _ in range(20):
                 request = urllib.request.Request(url + '/step', b'{}', {'Content-Type':'application/json'}, method='POST')
                 with urllib.request.urlopen(request, timeout=5) as response: assert response.status == 200
+            with urllib.request.urlopen(url, timeout=5) as response: before_manual = json.load(response)
+            assert before_manual['additional_markets'][0]['trades']
+            assert any(p['instrument_id'] == 9002 for p in before_manual['participants'])
             post({'participant_id':2,'id':1,'instrument_id':9002,'side':'SELL','type':'LIMIT','price':50,'quantity':4})
             post({'participant_id':1,'id':2,'instrument_id':9002,'side':'BUY','type':'LIMIT','price':50,'quantity':4})
             with urllib.request.urlopen(url, timeout=5) as response: before_restart = json.load(response)
             assert before_restart['trades']
-            assert len(before_restart['additional_markets'][0]['trades']) == 1
+            assert before_restart['additional_markets'][0]['trades']
             assert sum(a['additional_assets'][0]['assets'] for a in before_restart['accounts']) == 10000
             assert sum(account['cash'] for account in before_restart['accounts']) == before_restart['issued_cash']
             assert sum(account['assets'] for account in before_restart['accounts']) == before_restart['issued_assets']

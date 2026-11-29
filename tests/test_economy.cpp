@@ -48,6 +48,11 @@ TEST(EconomyParticipants, DefaultPopulationTradesAndReplaysOverMultipleSchedules
     for (int i = 0; i < 200; ++i) ASSERT_TRUE(runtime.step()) << "step " << i;
     const auto state = runtime.snapshot();
     ASSERT_FALSE(state.trades.empty());
+    ASSERT_FALSE(state.additional_markets.at(9002).trades.empty());
+    const auto& secondary_trade = state.additional_markets.at(9002).trades.front().trade;
+    const auto secondary_order = runtime.accepted_order(std::stoull(state.additional_markets.at(9002).trades.front().buyer_account_id), secondary_trade.buy_order_id);
+    ASSERT_TRUE(secondary_order);
+    EXPECT_EQ(secondary_order->command.instrument_id, 9002U);
     std::int64_t cash = 0;
     std::uint64_t assets = 0;
     for (const auto& [id, account] : state.accounts) {
@@ -68,6 +73,11 @@ TEST(EconomyParticipants, DefaultPopulationTradesAndReplaysOverMultipleSchedules
     for (std::size_t i = 0; i < state.trades.size(); ++i)
         EXPECT_EQ(restored.trades[i].trade, state.trades[i].trade);
     EXPECT_EQ(restored.accounts.at(1).cash, state.accounts.at(1).cash);
+    const auto& actual_secondary = state.additional_markets.at(9002).trades;
+    const auto& replayed_secondary = restored.additional_markets.at(9002).trades;
+    ASSERT_EQ(actual_secondary.size(), replayed_secondary.size());
+    for (std::size_t i = 0; i < actual_secondary.size(); ++i)
+        EXPECT_EQ(actual_secondary[i].trade, replayed_secondary[i].trade);
 }
 
 TEST(EconomyGenesis, AdditionalAssetsRequireExplicitConservedAllocations) {
@@ -485,7 +495,7 @@ TEST(EconomyRuntime, VersionedParticipantsProduceRepeatableVariedOrderFlow) {
     ASSERT_TRUE(restored);
     EXPECT_EQ(restored.value()->snapshot().genesis.participant_model_version, 2U);
     EXPECT_EQ(restored.value()->snapshot().trades.size(), a.trades.size());
-    config.participant_model_version = 8;
+    config.participant_model_version = 9;
     EXPECT_FALSE(World::create(config));
 }
 
@@ -780,6 +790,9 @@ TEST(EconomyGenesis, RejectsInvalidScheduledParticipants) {
     config.participants = {{1, 1, 0, 50, 10}, {1, 1, 0, 50, 10}};
     EXPECT_FALSE(World::create(config));
     config.participants = {{99, 1, 0, 50, 10}};
+    EXPECT_FALSE(World::create(config));
+    config.participant_model_version = 8;
+    config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::Noise, 99}};
     EXPECT_FALSE(World::create(config));
 }
 

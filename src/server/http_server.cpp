@@ -345,6 +345,7 @@ void HttpServer::register_routes() {
             case economy::ParticipantStrategy::LiquidityTaker: strategy = "LIQUIDITY_TAKER"; break;
             }
             participants.push_back({{"participant_id", participant.participant_id}, {"strategy", strategy},
+                {"instrument_id", participant.instrument_id == 0 ? snapshot.genesis.instrument_id : participant.instrument_id},
                 {"interval_steps", participant.interval_steps}, {"phase", participant.phase},
                 {"reference_ticks", participant.reference_ticks}, {"inventory_limit", participant.inventory_limit}});
         }

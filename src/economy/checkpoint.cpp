@@ -31,7 +31,11 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         instruments.push_back({{"instrument_id", instrument.instrument_id}, {"symbol", instrument.symbol},
             {"tick_size", instrument.tick_size}, {"issued_assets", instrument.issued_assets}, {"allocations", std::move(holdings)}});
     }
-    for (const auto& p : g.participants) participants.push_back({p.participant_id, p.interval_steps, p.phase, p.reference_ticks, p.inventory_limit, static_cast<unsigned>(p.strategy)});
+    for (const auto& p : g.participants) {
+        Json participant = {p.participant_id, p.interval_steps, p.phase, p.reference_ticks, p.inventory_limit, static_cast<unsigned>(p.strategy)};
+        if (p.instrument_id != 0) participant.push_back(p.instrument_id);
+        participants.push_back(std::move(participant));
+    }
     for (const auto& a : g.allocations) allocations.push_back({a.participant_id, a.cash, a.asset_quantity});
     for (const auto& c : journal.commands) {
         Json command = {static_cast<int>(c.kind), c.participant, c.id, static_cast<int>(c.side), c.price, c.quantity};
@@ -77,15 +81,15 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
             const auto& participants = j.at("participants");
             if (!participants.is_array() || participants.size() > 10000) throw std::invalid_argument("participants");
             for (const auto& p : participants) {
-                if (!p.is_array() || (p.size() != 5 && p.size() != 6)) throw std::invalid_argument("participant");
+                if (!p.is_array() || (p.size() != 5 && p.size() != 6 && p.size() != 7)) throw std::invalid_argument("participant");
                 const auto interval = u64(p[1]), phase = u64(p[2]), reference = u64(p[3]);
                 if (interval > UINT32_MAX || phase > UINT32_MAX || reference > UINT32_MAX)
                     throw std::invalid_argument("participant overflow");
-                const auto strategy = p.size() == 6 ? u64(p[5]) : 0;
+                const auto strategy = p.size() >= 6 ? u64(p[5]) : 0;
                 if (strategy > 5) throw std::invalid_argument("participant strategy");
                 g.participants.push_back({u64(p[0]), static_cast<std::uint32_t>(interval),
                     static_cast<std::uint32_t>(phase), static_cast<std::uint32_t>(reference), u64(p[4]),
-                    static_cast<ParticipantStrategy>(strategy)});
+                    static_cast<ParticipantStrategy>(strategy), p.size() == 7 ? u64(p[6]) : 0});
             }
         }
         if (j.contains("additional_instruments")) {

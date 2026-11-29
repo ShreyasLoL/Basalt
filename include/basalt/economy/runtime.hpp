@@ -118,11 +118,19 @@ public:
                         !staged.cancel(participant.participant_id, order.id))
                         return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order replacement failed"});
                 }
+                const auto instrument = participant.instrument_id == 0 ? genesis.instrument_id : participant.instrument_id;
+                const bool primary = instrument == genesis.instrument_id;
+                Price tick = genesis.tick_size;
+                if (!primary) for (const auto& item : genesis.additional_instruments)
+                    if (item.instrument_id == instrument) { tick = item.tick_size; break; }
                 const auto& account = staged.ownership().accounts().at(participant.participant_id);
-                const auto trades = staged.recent_trades();
-                const auto book = staged.book();
+                const auto available_assets = primary ? account.available_assets() :
+                    account.additional_assets.at(instrument).quantity - account.additional_assets.at(instrument).reserved;
+                const auto total_assets = primary ? account.asset_quantity : account.additional_assets.at(instrument).quantity;
+                const auto trades = staged.recent_trades(instrument);
+                const auto book = staged.book(instrument);
                 const ParticipantObservation observation{participant.participant_id, genesis.seed, step_number,
-                    account.available_cash(), account.available_assets(), account.asset_quantity, genesis.tick_size,
+                    account.available_cash(), available_assets, total_assets, tick,
                     trades.empty() ? std::nullopt : std::optional<Price>{trades.back().trade.price},
                     book.bids.empty() ? std::nullopt : std::optional<Price>{book.bids.front().price},
                     book.asks.empty() ? std::nullopt : std::optional<Price>{book.asks.front().price},
@@ -145,7 +153,7 @@ public:
                     while (candidate > 1 && staged.receipt(candidate)) --candidate;
                     if (candidate <= 1) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});
                     const auto id = candidate--;
-                    if (!staged.submit(participant.participant_id, id, decision->side, decision->limit, decision->quantity, static_cast<TimestampNs>(next.value())))
+                    if (!staged.submit_instrument(instrument, participant.participant_id, id, decision->side, decision->limit, decision->quantity, static_cast<TimestampNs>(next.value())))
                         return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order could not commit"});
                     revisions.emplace(id, revision_ + 1);
                 }
@@ -230,7 +238,8 @@ public:
         const auto* receipt = exchange_.receipt(id);
         if (revision != participant_order_revisions_.end() && receipt && receipt->participant == participant)
             return AcceptedOrder{{WorldCommandKind::Submit, participant, id, receipt->side,
-                                   receipt->price, receipt->quantity}, revision->second, true};
+                                   receipt->price, receipt->quantity,
+                                   receipt->instrument_id == exchange_.ownership().genesis().instrument_id ? 0 : receipt->instrument_id}, revision->second, true};
         return std::nullopt;
     }
     // A coherent independent copy for transactional staging; replay remains the

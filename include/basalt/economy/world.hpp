@@ -49,6 +49,7 @@ struct ParticipantConfig {
     std::uint32_t reference_ticks{50};
     std::uint64_t inventory_limit{};
     ParticipantStrategy strategy{ParticipantStrategy::Noise};
+    std::uint64_t instrument_id{};
 };
 
 struct AssetAllocation {
