@@ -470,3 +470,9 @@ td small { font-size: 10px; }
 }
 .primary-button.danger-button { background: var(--warning-surface); border-color: var(--warning-border); color: var(--amber); }
 .primary-button.danger-button:hover:not(:disabled) { background: var(--warning-surface); border-color: var(--amber); }
+
+.run-inputs { min-width: 0; grid-column: 1 / -1; }
+.run-inputs summary { cursor: pointer; color: var(--muted); }
+.run-inputs[open] .facts { margin-block: 10px; }
+[aria-label="Strategy lifecycle"] th small { display: block; color: var(--muted); font-weight: 400; }
+[aria-label="Strategy lifecycle"] td:nth-child(5) { white-space: normal; overflow-wrap: anywhere; max-width: 32ch; }

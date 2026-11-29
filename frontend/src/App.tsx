@@ -695,18 +695,19 @@ const StrategyLab = memo(function StrategyLab() {
   return (
     <>
       <PageHeader title="Strategy Lab" subtitle="Inspect strategy lifecycle state; order intents remain subject to server risk controls." />
-      {status === "unavailable" && <EndpointNotice endpoint="/api/v1/strategies" />}
+      {status === "unavailable" && <section className="panel"><EndpointNotice endpoint="/api/v1/strategies" />
+        {mode === "v1" && <button className="subtle-button" onClick={() => void useWorkstation.getState().refresh({ forceV1Probe: true })}>Retry strategy catalog</button>}</section>}
       {mode === "connecting" || (mode === "v1" && !status && !strategies.length) ? <LoadingState label="Loading strategies…" /> : status === "unavailable" ? null : strategies.length === 0 ? (
         <EmptyState title="No strategies reported" detail="Strategy controls appear when the server reports a strategy definition." />
       ) : (
         <div className="panel table-panel"><div className="table-scroll" role="region" aria-label="Strategy lifecycle" tabIndex={0}><table><thead><tr><th>Strategy</th><th>Version</th><th>Lifecycle</th><th>Last signal</th><th>Last error</th><th>Controls</th></tr></thead><tbody>
-          {strategies.map((strategy) => <tr key={strategy.id}><td>{strategy.name}</td><td>{strategy.version}</td><td>{strategy.state}</td><td>{strategy.lastSignal ?? "—"}</td><td>{strategy.error ?? "—"}</td><td><StrategyControls id={strategy.id} state={strategy.state} /></td></tr>)}
+          {strategies.map((strategy) => <tr key={strategy.id}><th scope="row">{strategy.name}<small>{strategy.id}</small></th><td>{strategy.version}</td><td>{strategy.state}</td><td>{strategy.lastSignal ?? "—"}</td><td>{strategy.error ?? "—"}</td><td><StrategyControls id={strategy.id} state={strategy.state} /></td></tr>)}
         </tbody></table></div></div>
       )}
       <section className="panel info-panel">
-        <div className="eyebrow">AVAILABLE BUILT-INS</div>
+        <div className="eyebrow">Strategy model reference</div>
         <p>SMA crossover · RSI mean reversion · Bollinger bands · Intraday VWAP reversion · Momentum breakout · Order-book imbalance</p>
-        <small>Signal generation remains disabled until a strategy API, fresh data, and risk engine are available.</small>
+        <small>The catalog above reports which definitions the connected service can run.</small>
       </section>
     </>
   );
@@ -724,6 +725,7 @@ function StrategyControls({ id, state }: { id: string; state: string }) {
         body: JSON.stringify({ action }),
       });
       setMessage("Command accepted");
+      await useWorkstation.getState().refreshOptional(true);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Command unavailable");
     } finally {
@@ -910,7 +912,15 @@ const PortfolioRisk = memo(function PortfolioRisk({
   );
 });
 
-interface QueuedRun { id: string; dataset: string; strategy: string }
+interface QueuedRun {
+  id: string;
+  dataset: string;
+  strategy: string;
+  datasetId: string;
+  datasetHash: string;
+  strategyId: string;
+  strategyVersion?: string;
+}
 
 const Backtesting = memo(function Backtesting({
   onMessage, runs, onQueued, onInspect,
@@ -948,7 +958,9 @@ const Backtesting = memo(function Backtesting({
         }),
       });
       if (!result.run_id) throw new Error("The server did not return a run identifier.");
-      onQueued({ id: result.run_id, dataset: selectedDataset.label, strategy: strategies.find(item => item.id === strategy)?.name ?? strategy });
+      const definition = strategies.find(item => item.id === strategy);
+      onQueued({ id: result.run_id, dataset: selectedDataset.label, strategy: definition?.name ?? strategy,
+        datasetId: selectedDataset.id, datasetHash: selectedDataset.hash, strategyId: strategy, strategyVersion: definition?.version });
       onMessage("Backtest queued: " + result.run_id);
     } catch (error) {
       onMessage(error instanceof Error ? error.message : "Backtest endpoint unavailable.", true);
@@ -986,6 +998,10 @@ const Backtesting = memo(function Backtesting({
           <div className="section-heading"><div><div className="eyebrow">RUN HISTORY</div><h2>Results and manifests</h2></div></div>
           {runs.length ? <ul className="queued-runs">{runs.map(run => <li key={run.id}>
             <strong>{run.id}</strong><span>{run.dataset} · {run.strategy}</span>
+            <details className="run-inputs"><summary>Submitted inputs</summary>
+              <dl className="facts"><dt>Dataset ID</dt><dd>{run.datasetId}</dd><dt>Dataset hash</dt><dd>{run.datasetHash || "Unavailable"}</dd>
+                <dt>Strategy ID</dt><dd>{run.strategyId}</dd><dt>Strategy version</dt><dd>{run.strategyVersion || "Unavailable"}</dd></dl>
+            </details>
             <button className="text-button" aria-label={"Inspect run " + run.id} onClick={() => onInspect(run.id)}>Inspect results →</button>
           </li>)}</ul>
             : <EmptyState title="No run queued in this session" detail="Queue a run here or inspect a stored run by ID in Analytics." />}
