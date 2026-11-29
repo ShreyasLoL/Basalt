@@ -1,11 +1,15 @@
 #include "basalt/server/http_server.hpp"
 #include "basalt/server/mcp_server.hpp"
 #include "basalt/platform/platform_runner.hpp"
+#include "basalt/economy/durable_world.hpp"
 
 #include "basalt/common/config.hpp"
 
 #include <charconv>
 #include <iostream>
+#include <filesystem>
+#include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -49,15 +53,25 @@ int main(int argc, char** argv) {
     }
     basalt::common::AppConfig config = std::move(loaded_config).value();
     int port = static_cast<int>(config.port);
+    std::optional<std::filesystem::path> sandbox_checkpoint;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--help" || argument == "-h") {
-            std::cout << "Usage: basalt_server [--port 1-65535] | basalt_server --mcp-stdio\n";
+            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH] | basalt_server --mcp-stdio\n"
+                         "Use an existing private directory; its permissions are not verified. Without a checkpoint Sandbox is volatile.\n";
             return 0;
         }
         if (argument == "--port" && i + 1 < argc) {
             if (!parse_port(argv[++i], port)) {
                 std::cerr << "Invalid port number\n";
+                return 2;
+            }
+        } else if (argument == "--sandbox-checkpoint" && i + 1 < argc && !sandbox_checkpoint) {
+            sandbox_checkpoint = std::filesystem::path(argv[++i]);
+            std::error_code ec;
+            if (sandbox_checkpoint->empty() || sandbox_checkpoint->parent_path().empty() ||
+                !std::filesystem::is_directory(sandbox_checkpoint->parent_path(), ec) || ec) {
+                std::cerr << "Sandbox checkpoint requires an existing private parent directory\n";
                 return 2;
             }
         } else {
@@ -76,13 +90,21 @@ int main(int argc, char** argv) {
     }
     basalt::economy::GenesisConfig genesis{1, "sandbox-default", 42, 1, "BSC", 2,
         1000000, 9001, "BASALT", 1, 1000, {{1, 1000000, 0}, {2, 0, 1000}}};
-    auto created = basalt::economy::World::create(std::move(genesis));
-    if (!created) {
-        std::cerr << "Failed to initialize Sandbox genesis\n";
-        return 1;
+    std::unique_ptr<basalt::economy::SandboxRuntime> sandbox;
+    if (sandbox_checkpoint) {
+        auto opened = basalt::economy::DurableWorld::open(*sandbox_checkpoint, std::move(genesis));
+        if (!opened) {
+            std::cerr << "Sandbox checkpoint could not be opened or recovered: " << opened.error().code << '\n';
+            return 1;
+        }
+        sandbox = std::move(opened.value());
+    } else {
+        auto created = basalt::economy::World::create(std::move(genesis));
+        if (!created) { std::cerr << "Failed to initialize Sandbox genesis\n"; return 1; }
+        sandbox = std::make_unique<basalt::economy::WorldRuntime>(std::move(created.value()));
     }
-    basalt::economy::WorldRuntime sandbox(std::move(created.value()));
-    basalt::server::HttpServer server(config, &platform, &sandbox);
+    basalt::server::HttpServer server(config, &platform, sandbox.get());
+    std::cout << "Sandbox storage: " << (sandbox->durable() ? "checkpoint" : "volatile") << '\n';
     std::cout << "BASALT serving http://" << config.bind_address << ':' << port << "\n";
     std::cout << "Synthetic paper session: " << session.value().ticks_processed
               << " ticks, " << session.value().orders << " orders, "
