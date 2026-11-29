@@ -12,7 +12,7 @@ import {
   type TradeRecord,
 } from "./types";
 
-const STREAM_EVENT_CAPACITY = 512;
+export const STREAM_EVENT_CAPACITY = 512;
 const TRADE_CAPACITY = 200;
 const ACTIVITY_CAPACITY = 200;
 const SOURCE_TYPES = new Set<DataSourceType>([

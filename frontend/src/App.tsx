@@ -14,7 +14,7 @@ import {
   submitOrder,
   type OrderCommand,
 } from "./api";
-import { useWorkstation } from "./store";
+import { STREAM_EVENT_CAPACITY, useWorkstation } from "./store";
 import type {
   ActivityRecord,
   ApiMode,
@@ -283,10 +283,12 @@ const OrderTicket = memo(function OrderTicket({
   const [quantity, setQuantity] = useState("1");
   const [busy, setBusy] = useState(false);
   const legacy = mode !== "v1";
+  const canSubmit = !busy && (mode === "legacy" || (mode === "v1" && Boolean(instrumentId)));
   const [fieldError, setFieldError] = useState<{ field: string; message: string } | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canSubmit) return;
     const form = event.currentTarget;
     function reject(field: string, message: string) {
       setFieldError({ field, message });
@@ -398,7 +400,7 @@ const OrderTicket = memo(function OrderTicket({
           </select>
         </label>
         {fieldError && <p id="order-field-error" role="alert">{fieldError.message}</p>}
-        <button className="primary-button" type="submit" disabled={busy || (mode === "v1" ? !instrumentId : mode !== "legacy")}>
+        <button className="primary-button" type="submit" disabled={!canSubmit}>
           {busy ? "Submitting…" : "Submit paper order"}
         </button>
       </form>
@@ -1161,7 +1163,7 @@ const SystemMonitor = memo(function SystemMonitor() {
         <div><StatusDot state={streamDotState} /><strong role="status">{streamLabel}</strong></div>
         <span className="mono">Last event sequence: {lastEventSeq || "—"}</span>
         {replayGapDetected && <span className="warning-copy">Sequence recovery requested; REST snapshot reconciliation is in progress.</span>}
-        <span className="quiet-label">Bounded event buffer · {streamEventCount}/512</span>
+        <span className="quiet-label">Bounded event buffer · {streamEventCount}/{STREAM_EVENT_CAPACITY}</span>
       </section>
       {status === "unavailable" && <EndpointNotice endpoint="/api/v1/system/metrics" />}
       {metrics ? (
@@ -1188,9 +1190,9 @@ const Settings = memo(function Settings() {
   return (
     <>
       <PageHeader title="Settings" subtitle="Runtime posture and credential handling for this local workstation." />
-      <section className="panel settings-grid">
+      <section className="panel settings-grid" aria-label="Runtime configuration">
         <div><div className="eyebrow">API MODE</div><strong>{mode.toUpperCase()}</strong><small>Schema-versioned REST with legacy CLOB compatibility fallback.</small></div>
-        <div><div className="eyebrow">BIND DEFAULT</div><strong>127.0.0.1:8080</strong><small>Remote binding requires explicit configuration.</small></div>
+        <div><div className="eyebrow">Workstation origin</div><strong>{window.location.origin}</strong><small>API requests use this origin. The default gateway bind is 127.0.0.1:8080.</small></div>
         <div><div className="eyebrow">SIMULATION</div><strong>Paper only</strong><small>No brokerage order placement is implemented.</small></div>
         <div><div className="eyebrow">HEALTH</div><strong>{health?.state ?? "UNKNOWN"}</strong><small>{health?.message ?? "No health response"}</small></div>
       </section>

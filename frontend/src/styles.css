@@ -480,3 +480,5 @@ td small { font-size: 10px; }
 .reference-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: var(--layout-gap); align-items: start; margin-top: 12px; }
 .reference-grid dl > div { padding-block: 8px; border-top: 1px solid var(--line-soft); }
 .reference-grid dd { margin: 4px 0 0; color: var(--muted); }
+
+.settings-grid strong { overflow-wrap: anywhere; }

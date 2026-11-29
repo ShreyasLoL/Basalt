@@ -200,6 +200,8 @@ describe("BASALT workstation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run benchmark" }));
     expect(await screen.findByText("731")).toBeInTheDocument();
     expect(screen.getByText("0.037")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Order count"), { target: { value: "100" } });
+    expect(screen.getByText(/37 requested orders/)).toBeInTheDocument();
     const call = fetch.mock.calls.find(([url]) => url === "/api/benchmark");
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ profile: "BALANCED", order_count: 37, compare_baseline: true });
   });
