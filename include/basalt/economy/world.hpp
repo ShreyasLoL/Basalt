@@ -58,6 +58,9 @@ public:
     [[nodiscard]] common::Result<void> transfer_assets(std::uint64_t from, std::uint64_t to, std::uint64_t amount);
     [[nodiscard]] common::Result<void> reserve(std::uint64_t id, Reservation reservation);
     [[nodiscard]] common::Result<void> release(std::uint64_t id, std::int64_t cash, std::uint64_t assets);
+    // Settles one fill using existing reservations; price is currency minor units per asset.
+    [[nodiscard]] common::Result<void> settle(std::uint64_t buy_reservation, std::uint64_t sell_reservation,
+                                              std::int64_t price, std::uint64_t quantity);
     [[nodiscard]] common::Result<void> verify_invariants() const;
 private:
     GenesisConfig genesis_;

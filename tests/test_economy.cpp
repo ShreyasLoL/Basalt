@@ -68,3 +68,38 @@ TEST(EconomyOwnership, InvalidTransfersLeaveStateUnchanged) {
     EXPECT_EQ(world.accounts().at(2).asset_quantity, 10U);
     EXPECT_TRUE(world.verify_invariants());
 }
+
+TEST(EconomySettlement, PartialFillsTransferBothSidesAndRetainReservations) {
+    auto result = World::create(valid_genesis());
+    ASSERT_TRUE(result);
+    auto& world = result.value();
+    ASSERT_TRUE(world.reserve(1, {1, 800, 0}));
+    ASSERT_TRUE(world.reserve(2, {2, 0, 8}));
+    ASSERT_TRUE(world.settle(1, 2, 80, 3));
+    EXPECT_EQ(world.accounts().at(1).cash, 760);
+    EXPECT_EQ(world.accounts().at(1).asset_quantity, 3U);
+    EXPECT_EQ(world.accounts().at(2).cash, 240);
+    EXPECT_EQ(world.accounts().at(2).asset_quantity, 7U);
+    EXPECT_EQ(world.reservations().at(1).cash, 560);
+    EXPECT_EQ(world.reservations().at(2).assets, 5U);
+    EXPECT_TRUE(world.verify_invariants());
+    ASSERT_TRUE(world.settle(1, 2, 100, 5));
+    ASSERT_TRUE(world.release(1, 60, 0));
+    EXPECT_TRUE(world.reservations().empty());
+    EXPECT_TRUE(world.verify_invariants());
+}
+
+TEST(EconomySettlement, RejectionCannotPartiallyMoveOwnership) {
+    auto result = World::create(valid_genesis());
+    ASSERT_TRUE(result);
+    auto& world = result.value();
+    ASSERT_TRUE(world.reserve(1, {1, 100, 0}));
+    ASSERT_TRUE(world.reserve(2, {2, 0, 2}));
+    EXPECT_FALSE(world.settle(1, 2, 101, 1));
+    EXPECT_FALSE(world.settle(1, 2, std::numeric_limits<std::int64_t>::max(), 2));
+    EXPECT_FALSE(world.settle(1, 2, 1, 3));
+    EXPECT_EQ(world.accounts().at(1).cash, 1000);
+    EXPECT_EQ(world.accounts().at(2).asset_quantity, 10U);
+    EXPECT_EQ(world.reservations().at(1).cash, 100);
+    EXPECT_TRUE(world.verify_invariants());
+}

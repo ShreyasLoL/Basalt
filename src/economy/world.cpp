@@ -85,6 +85,36 @@ common::Result<void> World::release(std::uint64_t id, std::int64_t cash, std::ui
     return common::Result<void>::success();
 }
 
+common::Result<void> World::settle(std::uint64_t buy_id, std::uint64_t sell_id,
+                                   std::int64_t price, std::uint64_t quantity) {
+    auto buy = reservations_.find(buy_id), sell = reservations_.find(sell_id);
+    if (buy == reservations_.end() || sell == reservations_.end() || buy_id == sell_id ||
+        buy->second.participant_id == sell->second.participant_id || price <= 0 || quantity == 0 ||
+        quantity > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
+        buy->second.assets != 0 || sell->second.cash != 0 || quantity > sell->second.assets)
+        return invalid("Invalid settlement reservations or quantity");
+    const auto cost = common::checked_multiply(price, static_cast<std::int64_t>(quantity));
+    if (!cost || cost.value() > buy->second.cash) return invalid("Insufficient reserved cash");
+    auto& buyer = accounts_.at(buy->second.participant_id);
+    auto& seller = accounts_.at(sell->second.participant_id);
+    const auto seller_cash = common::checked_add(seller.cash, cost.value());
+    if (!seller_cash || quantity > std::numeric_limits<std::uint64_t>::max() - buyer.asset_quantity)
+        return invalid("Settlement overflow");
+
+    // All fallible validation precedes mutation. No external calls occur during this commit.
+    buyer.cash -= cost.value();
+    buyer.reserved_cash -= cost.value();
+    buyer.asset_quantity += quantity;
+    seller.cash = seller_cash.value();
+    seller.asset_quantity -= quantity;
+    seller.reserved_assets -= quantity;
+    buy->second.cash -= cost.value();
+    sell->second.assets -= quantity;
+    if (buy->second.cash == 0) reservations_.erase(buy);
+    if (sell->second.assets == 0) reservations_.erase(sell);
+    return common::Result<void>::success();
+}
+
 common::Result<void> World::verify_invariants() const {
     std::int64_t cash = 0;
     std::uint64_t assets = 0;
