@@ -64,6 +64,8 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert len(initial_default['accounts']) == 100
             assert len(initial_default['additional_markets']) == 11
             assert len(initial_default['companies']) == 12
+            assert len(initial_default['indices']) == 3
+            assert all(i['status'] == 'MISSING_PRICES' for i in initial_default['indices'])
             assert initial_default['additional_markets'][0]['asset_symbol'] == 'SLATE'
             assert sum(a['additional_assets'][0]['assets'] for a in initial_default['accounts']) == 10000
             assert len(initial_default['participants']) == 100
@@ -92,6 +94,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert restored_default['accounts'] == before_restart['accounts']
             assert restored_default['trades'] == before_restart['trades']
             assert restored_default['additional_markets'] == before_restart['additional_markets']
+            assert restored_default['indices'] == before_restart['indices']
         finally:
             proc.terminate(); proc.wait(timeout=10)
         print('PASS: default private Sandbox survives actual server restart')

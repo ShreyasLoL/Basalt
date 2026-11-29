@@ -370,9 +370,10 @@ protected:
             1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
         genesis.autonomous_demo = autonomous_demo();
         if (multi_asset()) {
-            genesis.version = 3;
+            genesis.version = 4;
             genesis.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
             genesis.companies = {{1, "Ore Works", "Materials", 1, 50}, {2, "Copper Labs", "Technology", 2, 25}};
+            genesis.indices = {{1, "Broad", 10000, {1, 2}}};
         }
         auto world = basalt::economy::World::create(std::move(genesis));
         ASSERT_TRUE(world);
@@ -416,6 +417,7 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     auto before = cli.Get(base);
     ASSERT_TRUE(before); ASSERT_EQ(before->status, 200);
     EXPECT_EQ(Json::parse(before->body).at("companies").at(1).at("market_cap_status"), "NO_TRADE");
+    EXPECT_EQ(Json::parse(before->body).at("indices").at(0).at("status"), "MISSING_PRICES");
     EXPECT_EQ(Json::parse(before->body).at("sectors").at(1).at("market_cap_status"), "MISSING_PRICES");
     auto sell = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"instrument_id":2,"side":"SELL","type":"LIMIT","price":40,"quantity":4})", "application/json");
     ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200);
@@ -433,6 +435,8 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     EXPECT_EQ(body.at("companies").at(1).at("market_cap_minor"), "800");
     EXPECT_EQ(body.at("companies").at(1).at("fundamental_reference"), 50);
     EXPECT_EQ(body.at("sectors").at(1).at("market_cap_minor"), "800");
+    EXPECT_EQ(body.at("indices").at(0).at("priced_companies"), 1);
+    EXPECT_EQ(body.at("indices").at(0).at("status"), "MISSING_PRICES");
     EXPECT_EQ(market.at("working_orders").at(0).at("remaining_quantity"), 2);
     EXPECT_EQ(body.at("accounts").at(0).at("additional_assets").at(0).at("assets"), 7);
     auto lookup = cli.Get(base + "/orders/2?participant_id=1");

@@ -24,7 +24,8 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
     const auto& g = journal.genesis;
     if (g.allocations.size() > 10000)
         return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
-    Json allocations = Json::array(), commands = Json::array(), participants = Json::array(), instruments = Json::array(), companies = Json::array();
+    Json allocations = Json::array(), commands = Json::array(), participants = Json::array(), instruments = Json::array(), companies = Json::array(), indices = Json::array();
+    for (const auto& index : g.indices) indices.push_back({index.index_id, index.name, index.base_value, index.company_ids});
     for (const auto& company : g.companies) companies.push_back({company.company_id, company.name, company.sector, company.instrument_id, company.fundamental_ticks});
     for (const auto& instrument : g.additional_instruments) {
         Json holdings = Json::array();
@@ -48,7 +49,7 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
         {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
         {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version},
-        {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}};
+        {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}, {"indices", std::move(indices)}};
     return persistence::CheckpointStore(path).save({journal.commands.size(), format,
         Json{{"schema_version", 1}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
 }
@@ -123,6 +124,17 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
                 if (fundamental > UINT32_MAX) throw std::invalid_argument("company fundamental");
                 g.companies.push_back({u64(company[0]), company[1].get<std::string>(), company[2].get<std::string>(),
                                        u64(company[3]), static_cast<std::uint32_t>(fundamental)});
+            }
+        }
+        if (j.contains("indices")) {
+            const auto& indices = j.at("indices");
+            if (!indices.is_array() || indices.size() > 256) throw std::invalid_argument("indices");
+            for (const auto& index : indices) {
+                if (!index.is_array() || index.size() != 4 || !index[3].is_array() || index[3].size() > 257)
+                    throw std::invalid_argument("index");
+                IndexGenesis item{u64(index[0]), index[1].get<std::string>(), u64(index[2]), {}};
+                for (const auto& company : index[3]) item.company_ids.push_back(u64(company));
+                g.indices.push_back(std::move(item));
             }
         }
         const auto& allocations = j.at("allocations");

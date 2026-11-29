@@ -11,7 +11,7 @@ common::Result<World> World::create(GenesisConfig config) {
     const auto fail = [](const char* message) {
         return common::Result<World>::failure({"INVALID_GENESIS", message});
     };
-    if ((config.version != 1 && config.version != 2 && config.version != 3) || config.world_id.empty() || config.start_time_ns < 0 ||
+    if ((config.version != 1 && config.version != 2 && config.version != 3 && config.version != 4) || config.world_id.empty() || config.start_time_ns < 0 ||
         config.currency.empty() || config.currency_decimals > 9 || config.issued_cash < 0 ||
         config.instrument_id == 0 || config.asset_symbol.empty() || config.tick_size <= 0 ||
         config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 8)
@@ -65,6 +65,18 @@ common::Result<World> World::create(GenesisConfig config) {
             company.fundamental_ticks == 0 || !fundamental || fundamental.value() > MAX_ORDER_PRICE ||
             !company_ids.insert(company.company_id).second || !company_instruments.insert(company.instrument_id).second)
             return fail("Invalid company configuration");
+    }
+    if (config.version < 4 && !config.indices.empty()) return fail("Indices require genesis version 4");
+    if (config.indices.size() > 256) return fail("Too many indices");
+    std::set<std::uint64_t> index_ids;
+    std::set<std::string> index_names;
+    for (const auto& index : config.indices) {
+        if (index.index_id == 0 || index.name.empty() || index.base_value == 0 || index.company_ids.empty() ||
+            index.company_ids.size() > company_ids.size() || !index_ids.insert(index.index_id).second ||
+            !index_names.insert(index.name).second) return fail("Invalid index configuration");
+        std::set<std::uint64_t> members;
+        for (const auto id : index.company_ids)
+            if (!company_ids.contains(id) || !members.insert(id).second) return fail("Invalid index constituent");
     }
     std::sort(config.participants.begin(), config.participants.end(), [](const auto& a, const auto& b) {
         return a.participant_id < b.participant_id;

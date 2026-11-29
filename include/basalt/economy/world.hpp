@@ -73,6 +73,13 @@ struct CompanyGenesis {
     std::uint32_t fundamental_ticks{};
 };
 
+struct IndexGenesis {
+    std::uint64_t index_id{};
+    std::string name;
+    std::uint64_t base_value{};
+    std::vector<std::uint64_t> company_ids;
+};
+
 struct GenesisConfig {
     std::uint32_t version{1};
     std::string world_id;
@@ -93,6 +100,7 @@ struct GenesisConfig {
     // Version 2 adds explicitly allocated secondary instruments.
     std::vector<InstrumentGenesis> additional_instruments{};
     std::vector<CompanyGenesis> companies{};
+    std::vector<IndexGenesis> indices{};
 };
 
 class World {

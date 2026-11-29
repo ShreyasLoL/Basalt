@@ -3,6 +3,7 @@
 #include "basalt/economy/runtime.hpp"
 #include <limits>
 #include <optional>
+#include <numeric>
 
 namespace basalt::economy {
 
@@ -77,6 +78,56 @@ struct SectorObservation {
     std::vector<SectorObservation> result;
     result.reserve(sectors.size());
     for (auto& [name, sector] : sectors) result.push_back(std::move(sector));
+    return result;
+}
+
+struct IndexObservation {
+    IndexGenesis index;
+    std::size_t priced_companies{};
+    std::optional<std::uint64_t> value;
+    std::string status{"MISSING_PRICES"};
+};
+
+// Fixed constituents and share counts: sum(last trade * issued shares), divided by
+// sum(genesis fundamental reference * issued shares), times the configured base.
+// All constituents must have traded. Integer division rounds down; no rebalancing.
+[[nodiscard]] inline std::vector<IndexObservation> observe_indices(
+    const std::vector<IndexGenesis>& definitions, const std::vector<CompanyObservation>& companies) {
+    std::map<std::uint64_t, const CompanyObservation*> by_id;
+    for (const auto& company : companies) by_id.emplace(company.company.company_id, &company);
+    std::vector<IndexObservation> result;
+    result.reserve(definitions.size());
+    constexpr auto max = std::numeric_limits<std::uint64_t>::max();
+    for (const auto& definition : definitions) {
+        IndexObservation item{definition, 0, {}, "MISSING_PRICES"};
+        std::uint64_t current = 0, reference = 0;
+        bool overflow = false, missing = false, invalid = false;
+        for (const auto id : definition.company_ids) {
+            const auto found = by_id.find(id);
+            if (found == by_id.end()) { invalid = true; continue; }
+            const auto& company = *found->second;
+            const auto price = static_cast<std::uint64_t>(company.fundamental_reference);
+            if (price == 0 || company.outstanding_shares > max / price) { overflow = true; continue; }
+            const auto base_cap = company.outstanding_shares * price;
+            if (base_cap > max - reference) overflow = true; else reference += base_cap;
+            if (company.last_trade_price) ++item.priced_companies;
+            if (company.market_cap_overflow) overflow = true;
+            if (!company.market_cap) missing = true;
+            else if (*company.market_cap > max - current) overflow = true;
+            else current += *company.market_cap;
+        }
+        if (invalid || reference == 0) item.status = overflow ? "OVERFLOW" : "INVALID_BASE";
+        else if (overflow) item.status = "OVERFLOW";
+        else if (missing) item.status = "MISSING_PRICES";
+        else {
+            auto numerator = current, denominator = reference, scale = definition.base_value;
+            const auto first = std::gcd(numerator, denominator); numerator /= first; denominator /= first;
+            const auto second = std::gcd(scale, denominator); scale /= second; denominator /= second;
+            if (scale != 0 && numerator > max / scale) item.status = "OVERFLOW";
+            else { item.value = numerator * scale / denominator; item.status = "AVAILABLE"; }
+        }
+        result.push_back(std::move(item));
+    }
     return result;
 }
 

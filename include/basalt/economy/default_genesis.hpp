@@ -9,7 +9,7 @@ namespace basalt::economy {
 [[nodiscard]] inline GenesisConfig default_genesis() {
     GenesisConfig genesis{1, "sandbox-default", 42, 1, "BSC", 2,
         1'980'000, 9001, "BASALT", 1, 1'980, {{1, 1'000'000, 0}, {2, 0, 1'000}}};
-    genesis.version = 3;
+    genesis.version = 4;
     // Provisional fictional issuers; these are initial conditions, not fixed limits.
     struct Issuer { const char* symbol; const char* name; const char* sector; };
     constexpr Issuer issuers[] = {
@@ -25,6 +25,9 @@ namespace basalt::economy {
         genesis.additional_instruments.push_back({instrument, issuers[i].symbol, 1, 10'000, {}});
         genesis.companies.push_back({static_cast<std::uint64_t>(i + 2), issuers[i].name, issuers[i].sector, instrument, 50});
     }
+    genesis.indices = {{1, "Basalt Broad", 10000, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
+                       {2, "Innovation and Health", 10000, {2, 3, 9, 10}},
+                       {3, "Real Economy", 10000, {1, 4, 5, 6, 11, 12}}};
     genesis.autonomous_demo = true;
     genesis.participant_model_version = 8;
     genesis.participants = {{1, 1, 0, 50, 1000, ParticipantStrategy::Noise},

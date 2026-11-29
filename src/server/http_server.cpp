@@ -355,6 +355,16 @@ void HttpServer::register_routes() {
                 {"priced_companies", item.priced_companies}, {"market_cap_minor", std::move(market_cap)},
                 {"market_cap_status", item.market_cap ? "AVAILABLE" : (item.market_cap_overflow ? "OVERFLOW" : "MISSING_PRICES")}});
         }
+        json indices = json::array();
+        for (const auto& item : economy::observe_indices(snapshot.genesis.indices, company_observations)) {
+            json value = nullptr;
+            if (item.value) value = std::to_string(*item.value);
+            indices.push_back({{"index_id", item.index.index_id}, {"name", item.index.name},
+                {"base_value", std::to_string(item.index.base_value)}, {"company_ids", item.index.company_ids},
+                {"priced_companies", item.priced_companies}, {"value", std::move(value)}, {"status", item.status},
+                {"weighting", "ISSUED_SHARE_CAPITALIZATION"}, {"base", "GENESIS_FUNDAMENTAL_REFERENCES"},
+                {"missing_price_policy", "REQUIRE_ALL"}, {"rebalancing", "NONE"}, {"rounding", "FLOOR"}});
+        }
         json participants = json::array();
         for (const auto& participant : snapshot.genesis.participants) {
             const char* strategy = "UNKNOWN";
@@ -420,7 +430,7 @@ void HttpServer::register_routes() {
             {"speed", snapshot.speed}, {"pacing_error", snapshot.pacing_error},
             {"autonomous_demo", snapshot.genesis.autonomous_demo},
             {"participant_model_version", snapshot.genesis.participant_model_version},
-            {"participants", std::move(participants)}, {"companies", std::move(companies)}, {"sectors", std::move(sectors)},
+            {"participants", std::move(participants)}, {"companies", std::move(companies)}, {"sectors", std::move(sectors)}, {"indices", std::move(indices)},
             {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
             {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"tick_size", snapshot.genesis.tick_size},

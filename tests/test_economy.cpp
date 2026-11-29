@@ -87,6 +87,47 @@ TEST(EconomyParticipants, DefaultPopulationTradesAndReplaysOverMultipleSchedules
         EXPECT_EQ(actual_secondary[i].trade, replayed_secondary[i].trade);
 }
 
+TEST(EconomyGenesis, IndicesRequireKnownDistinctConstituents) {
+    auto config = default_genesis();
+    ASSERT_EQ(config.indices.size(), 3U);
+    ASSERT_TRUE(World::create(config));
+    config.indices[0].company_ids.push_back(config.indices[0].company_ids[0]);
+    EXPECT_FALSE(World::create(config));
+    config = default_genesis();
+    config.indices[0].company_ids[0] = 99999;
+    EXPECT_FALSE(World::create(config));
+    config = default_genesis();
+    config.version = 3;
+    EXPECT_FALSE(World::create(config));
+}
+
+TEST(EconomyCompanies, IndexUsesCommittedCapitalizationAndRequiresAllPrices) {
+    auto config = valid_genesis();
+    config.version = 4;
+    config.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
+    config.companies = {{1, "Ore Works", "Materials", 1, 75}, {2, "Copper Labs", "Technology", 2, 25}};
+    config.indices = {{1, "Test", 10000, {1, 2}}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    auto observe = [&] { const auto state = runtime.snapshot(); return observe_indices(state.genesis.indices, observe_companies(state)); };
+    ASSERT_EQ(observe()[0].status, "MISSING_PRICES");
+    ASSERT_TRUE(runtime.submit_instrument(2, 2, 1, basalt::Side::Sell, 40, 1));
+    ASSERT_TRUE(runtime.submit_instrument(2, 1, 2, basalt::Side::Buy, 40, 1));
+    EXPECT_EQ(observe()[0].priced_companies, 1U);
+    EXPECT_FALSE(observe()[0].value);
+    ASSERT_TRUE(runtime.submit(2, 3, basalt::Side::Sell, 60, 1));
+    ASSERT_TRUE(runtime.submit(1, 4, basalt::Side::Buy, 60, 1));
+    const auto observation = observe()[0];
+    ASSERT_TRUE(observation.value);
+    EXPECT_EQ(*observation.value, 8000U);
+    EXPECT_EQ(observation.status, "AVAILABLE");
+    auto replayed = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replayed);
+    const auto recovered = replayed.value()->snapshot();
+    EXPECT_EQ(observe_indices(recovered.genesis.indices, observe_companies(recovered))[0].value, observation.value);
+}
+
 TEST(EconomyGenesis, CompaniesReferenceUniqueIssuedInstruments) {
     auto config = default_genesis();
     ASSERT_EQ(config.companies.size(), 12U);
@@ -105,6 +146,18 @@ TEST(EconomyGenesis, CompaniesReferenceUniqueIssuedInstruments) {
     config = default_genesis();
     config.version = 2;
     EXPECT_FALSE(World::create(config));
+}
+
+TEST(EconomyCompanies, IndexRoundsDownAndReportsOverflow) {
+    const std::vector<IndexGenesis> indices{{1, "Test", 100, {1}}};
+    std::vector<CompanyObservation> companies{{{1, "Issuer", "Sector", 1, 3}, 1, 3, 1, 1, false}};
+    auto result = observe_indices(indices, companies);
+    ASSERT_TRUE(result[0].value);
+    EXPECT_EQ(*result[0].value, 33U);
+    companies[0].market_cap = std::numeric_limits<std::uint64_t>::max();
+    result = observe_indices(indices, companies);
+    EXPECT_FALSE(result[0].value);
+    EXPECT_EQ(result[0].status, "OVERFLOW");
 }
 
 TEST(EconomyCompanies, SectorTotalsRequireAllConstituentPricesAndCheckOverflow) {
@@ -217,7 +270,7 @@ TEST(EconomyGenesis, RejectsUnallocatedSupplyDuplicateIdsAndOverflow) {
     config.allocations[1].cash = 1;
     EXPECT_FALSE(World::create(config));
     config = valid_genesis();
-    config.version = 4;
+    config.version = 5;
     EXPECT_FALSE(World::create(config));
 }
 
@@ -1012,6 +1065,15 @@ TEST(EconomyCheckpoint, RestoresAdditionalAssetGenesis) {
     ASSERT_TRUE(loaded_companies);
     EXPECT_EQ(loaded_companies.value()->snapshot().genesis.companies.at(1).name, "Copper Labs");
     EXPECT_EQ(loaded_companies.value()->snapshot().genesis.companies.at(1).fundamental_ticks, 25U);
+    config.version = 4;
+    config.indices = {{1, "Both", 10000, {1, 2}}};
+    auto indexed = World::create(config);
+    ASSERT_TRUE(indexed);
+    WorldRuntime indexed_runtime(std::move(indexed.value()));
+    ASSERT_TRUE(save_checkpoint(indexed_runtime, path));
+    auto indexed_restored = load_checkpoint(path);
+    ASSERT_TRUE(indexed_restored);
+    EXPECT_EQ(indexed_restored.value()->snapshot().genesis.indices.at(0).company_ids.size(), 2U);
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
