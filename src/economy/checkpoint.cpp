@@ -24,7 +24,8 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
     const auto& g = journal.genesis;
     if (g.allocations.size() > 10000)
         return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
-    Json allocations = Json::array(), commands = Json::array();
+    Json allocations = Json::array(), commands = Json::array(), participants = Json::array();
+    for (const auto& p : g.participants) participants.push_back({p.participant_id, p.interval_steps, p.phase, p.reference_ticks, p.inventory_limit});
     for (const auto& a : g.allocations) allocations.push_back({a.participant_id, a.cash, a.asset_quantity});
     for (const auto& c : journal.commands) commands.push_back({static_cast<int>(c.kind), c.participant, c.id,
         static_cast<int>(c.side), c.price, c.quantity});
@@ -32,7 +33,8 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         {"start_time_ns", g.start_time_ns}, {"currency", g.currency}, {"currency_decimals", g.currency_decimals},
         {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
         {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
-        {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version}};
+        {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version},
+        {"participants", std::move(participants)}};
     return persistence::CheckpointStore(path).save({journal.commands.size(), format,
         Json{{"schema_version", 1}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
 }
@@ -61,6 +63,18 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
             const auto model = u64(j.at("participant_model_version"));
             if (model > UINT32_MAX) throw std::invalid_argument("participant model overflow");
             g.participant_model_version = static_cast<std::uint32_t>(model);
+        }
+        if (j.contains("participants")) {
+            const auto& participants = j.at("participants");
+            if (!participants.is_array() || participants.size() > 10000) throw std::invalid_argument("participants");
+            for (const auto& p : participants) {
+                if (!p.is_array() || p.size() != 5) throw std::invalid_argument("participant");
+                const auto interval = u64(p[1]), phase = u64(p[2]), reference = u64(p[3]);
+                if (interval > UINT32_MAX || phase > UINT32_MAX || reference > UINT32_MAX)
+                    throw std::invalid_argument("participant overflow");
+                g.participants.push_back({u64(p[0]), static_cast<std::uint32_t>(interval),
+                    static_cast<std::uint32_t>(phase), static_cast<std::uint32_t>(reference), u64(p[4])});
+            }
         }
         const auto& allocations = j.at("allocations");
         const auto& commands = document.at("commands");

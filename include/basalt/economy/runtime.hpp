@@ -85,9 +85,43 @@ public:
             return common::Result<void>::failure({"JOURNAL_FULL", "World command journal is full"});
         const auto next = common::checked_add(virtual_time_ns_, 1'000'000'000LL);
         if (!next) return common::Result<void>::failure(next.error());
-        if (exchange_.ownership().genesis().autonomous_demo) {
+        if (exchange_.ownership().genesis().autonomous_demo && exchange_.ownership().genesis().participant_model_version == 3) {
             ExchangeWorld staged(exchange_);
-            const auto& genesis = staged.ownership().genesis();
+            auto revisions = participant_order_revisions_;
+            // Order admission replaces staged state, so retain an independent configuration copy.
+            const auto genesis = staged.ownership().genesis();
+            const auto step_number = static_cast<std::uint64_t>((next.value() - genesis.start_time_ns) / 1'000'000'000LL);
+            OrderId candidate = 9'000'000'000'000'000ULL - revision_ * 10001;
+            for (const auto& participant : genesis.participants) {
+                if (step_number % participant.interval_steps != participant.phase) continue;
+                // Only replace orders created by the scheduler, never manually submitted orders.
+                for (const auto& order : staged.working_orders()) {
+                    if (order.participant == participant.participant_id && revisions.contains(order.id) &&
+                        !staged.cancel(participant.participant_id, order.id))
+                        return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order replacement failed"});
+                }
+                // A participant's stream depends on its own identity and simulated step, not counterparty state.
+                std::uint64_t z = genesis.seed ^ (step_number * 0x9e3779b97f4a7c15ULL) ^ participant.participant_id;
+                z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+                z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+                z ^= z >> 31;
+                const auto side = (z & 1) ? Side::Buy : Side::Sell;
+                const auto price = genesis.tick_size * static_cast<Price>(participant.reference_ticks - 2 + ((z >> 1) % 5));
+                const auto& account = staged.ownership().accounts().at(participant.participant_id);
+                if ((side == Side::Buy && (account.available_cash() < price || account.asset_quantity >= participant.inventory_limit)) ||
+                    (side == Side::Sell && account.available_assets() == 0)) continue;
+                while (candidate > 1 && staged.receipt(candidate)) --candidate;
+                if (candidate <= 1) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});
+                const auto id = candidate--;
+                if (!staged.submit(participant.participant_id, id, side, price, 1, static_cast<TimestampNs>(next.value())))
+                    return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order could not commit"});
+                revisions.emplace(id, revision_ + 1);
+            }
+            exchange_.swap(staged);
+            participant_order_revisions_.swap(revisions);
+        } else if (exchange_.ownership().genesis().autonomous_demo) {
+            ExchangeWorld staged(exchange_);
+            const auto genesis = staged.ownership().genesis();
             const auto tick = genesis.tick_size;
             const auto max_limit = common::checked_multiply(tick, genesis.participant_model_version == 1 ? 50 : 54);
             if (!max_limit || max_limit.value() > MAX_ORDER_PRICE)

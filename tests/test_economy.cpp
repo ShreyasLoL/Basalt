@@ -7,6 +7,7 @@
 #include "basalt/economy/paced_world.hpp"
 #include <gtest/gtest.h>
 #include <filesystem>
+#include <algorithm>
 #include <fstream>
 #include <chrono>
 #ifdef _WIN32
@@ -367,7 +368,84 @@ TEST(EconomyRuntime, VersionedParticipantsProduceRepeatableVariedOrderFlow) {
     ASSERT_TRUE(restored);
     EXPECT_EQ(restored.value()->snapshot().genesis.participant_model_version, 2U);
     EXPECT_EQ(restored.value()->snapshot().trades.size(), a.trades.size());
+    config.participant_model_version = 4;
+    EXPECT_FALSE(World::create(config));
+}
+
+TEST(EconomyRuntime, ScheduledIndependentParticipantsReplayAndConserveOwnership) {
+    auto config = valid_genesis();
+    config.issued_cash = 3000;
+    config.issued_assets = 30;
+    config.allocations = {{1, 1000, 10}, {2, 1000, 10}, {3, 1000, 10}};
+    config.autonomous_demo = true;
     config.participant_model_version = 3;
+    // Input order does not dictate scheduling order.
+    config.participants = {{3, 2, 0, 50, 20}, {1, 1, 0, 50, 20}, {2, 3, 1, 50, 20}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    for (int i = 0; i < 100; ++i) ASSERT_TRUE(runtime.step());
+    const auto snapshot = runtime.snapshot();
+    ASSERT_FALSE(snapshot.trades.empty());
+    std::int64_t total_cash = 0;
+    std::uint64_t total_assets = 0;
+    for (const auto& [id, account] : snapshot.accounts) {
+        total_cash += account.cash;
+        total_assets += account.asset_quantity;
+        EXPECT_LE(account.reserved_cash, account.cash);
+        EXPECT_LE(account.reserved_assets, account.asset_quantity);
+        EXPECT_LE(account.asset_quantity, 20U);
+    }
+    EXPECT_EQ(total_cash, config.issued_cash);
+    EXPECT_EQ(total_assets, config.issued_assets);
+    auto replay = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replay);
+    const auto restored = replay.value()->snapshot();
+    ASSERT_EQ(restored.trades.size(), snapshot.trades.size());
+    for (std::size_t i = 0; i < snapshot.trades.size(); ++i)
+        EXPECT_EQ(snapshot.trades[i].trade, restored.trades[i].trade);
+    for (const auto& [id, account] : snapshot.accounts) {
+        EXPECT_EQ(account.cash, restored.accounts.at(id).cash);
+        EXPECT_EQ(account.asset_quantity, restored.accounts.at(id).asset_quantity);
+        EXPECT_EQ(account.reserved_cash, restored.accounts.at(id).reserved_cash);
+        EXPECT_EQ(account.reserved_assets, restored.accounts.at(id).reserved_assets);
+    }
+    ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(replay.value()->step());
+    EXPECT_EQ(runtime.snapshot().accounts.at(1).cash, replay.value()->snapshot().accounts.at(1).cash);
+}
+
+TEST(EconomyRuntime, ParticipantScheduleDoesNotReplaceManualOrders) {
+    auto config = valid_genesis();
+    config.allocations = {{1, 500, 5}, {2, 500, 5}};
+    config.autonomous_demo = true;
+    config.participant_model_version = 3;
+    config.participants = {{1, 3, 2, 50, 10}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(1, 7, basalt::Side::Sell, 80, 1));
+    ASSERT_TRUE(runtime.step());
+    EXPECT_EQ(runtime.snapshot().working_orders.size(), 1U);
+    ASSERT_TRUE(runtime.step());
+    const auto generated = runtime.accepted_order(1, 9'000'000'000'000'000ULL - 2 * 10001);
+    ASSERT_TRUE(generated);
+    EXPECT_TRUE(generated->autonomous);
+    for (int i = 0; i < 3; ++i) ASSERT_TRUE(runtime.step());
+    const auto orders = runtime.snapshot().working_orders;
+    EXPECT_TRUE(std::any_of(orders.begin(), orders.end(), [](const auto& order) { return order.id == 7; }));
+}
+
+TEST(EconomyGenesis, RejectsInvalidScheduledParticipants) {
+    auto config = valid_genesis();
+    config.participant_model_version = 3;
+    config.participants = {{1, 0, 0, 50, 10}};
+    EXPECT_FALSE(World::create(config));
+    config.participants = {{1, 2, 2, 50, 10}};
+    EXPECT_FALSE(World::create(config));
+    config.participants = {{1, 1, 0, 50, 10}, {1, 1, 0, 50, 10}};
+    EXPECT_FALSE(World::create(config));
+    config.participants = {{99, 1, 0, 50, 10}};
     EXPECT_FALSE(World::create(config));
 }
 
@@ -515,6 +593,20 @@ TEST(EconomyCheckpoint, RestoresConfiguredParticipantCycle) {
     EXPECT_EQ(varied_restored.value()->snapshot().genesis.participant_model_version, 2U);
     EXPECT_EQ(varied_restored.value()->snapshot().trades.size(), varied.snapshot().trades.size());
     EXPECT_EQ(varied_restored.value()->snapshot().accounts.at(1).cash, varied.snapshot().accounts.at(1).cash);
+    config.participant_model_version = 3;
+    config.participants = {{1, 1, 0, 50, 10}, {2, 2, 1, 50, 10}};
+    auto scheduled_world = World::create(config);
+    ASSERT_TRUE(scheduled_world);
+    WorldRuntime scheduled(std::move(scheduled_world.value()));
+    for (int i = 0; i < 20; ++i) ASSERT_TRUE(scheduled.step());
+    ASSERT_TRUE(save_checkpoint(scheduled, path));
+    auto scheduled_restored = load_checkpoint(path);
+    ASSERT_TRUE(scheduled_restored);
+    EXPECT_EQ(scheduled_restored.value()->snapshot().genesis.participants.size(), 2U);
+    ASSERT_TRUE(scheduled.step());
+    ASSERT_TRUE(scheduled_restored.value()->step());
+    EXPECT_EQ(scheduled_restored.value()->snapshot().accounts.at(1).cash, scheduled.snapshot().accounts.at(1).cash);
+    EXPECT_EQ(scheduled_restored.value()->snapshot().trades.size(), scheduled.snapshot().trades.size());
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }

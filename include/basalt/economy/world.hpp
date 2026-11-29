@@ -32,6 +32,14 @@ struct Reservation {
     std::uint64_t assets{};
 };
 
+struct ParticipantConfig {
+    std::uint64_t participant_id{};
+    std::uint32_t interval_steps{1};
+    std::uint32_t phase{};
+    std::uint32_t reference_ticks{50};
+    std::uint64_t inventory_limit{};
+};
+
 struct GenesisConfig {
     std::uint32_t version{1};
     std::string world_id;
@@ -48,6 +56,7 @@ struct GenesisConfig {
     // Version-1 optional demonstration participant cycle; disabled for existing worlds.
     bool autonomous_demo{};
     std::uint32_t participant_model_version{1};
+    std::vector<ParticipantConfig> participants{};
 };
 
 class World {

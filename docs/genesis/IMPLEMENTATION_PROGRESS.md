@@ -1,6 +1,6 @@
 # Genesis implementation progress
 
-**NEXT ACTION:** Expand independent participant strategies and deterministic scheduling, then continue environment-specific workstation and recovery verification.
+**NEXT ACTION:** Expand participant archetypes and information boundaries, then continue environment-specific workstation and recovery verification.
 
 | Milestones | Status | Evidence and limitations |
 |---|---|---|
@@ -65,3 +65,6 @@ E03/E08 IN PROGRESS: default HTTP startup now opens `sandbox-default.bcp` in a d
 
 
 C04/C06 IN PROGRESS: Sandbox playback now advances the real world on a worker at a target 1×, 10× or 100× pace. Guarded play and pause commands serialize with orders and steps; pause waits for an in-flight step and manual stepping is restricted to paused worlds. Playback errors stop the clock and are exposed in the snapshot. The interface offers controls and refreshes while running. Playback restarts paused; actual throughput is limited by command and checkpoint costs and speeds are targets. Native pacing, HTTP and economy tests passed 50/50; frontend typecheck, 36 tests and production build passed; startup/recovery integration passed. An isolated browser preview could not connect in this execution, so the new controls have not been visually verified here. NEXT ACTION: expand independent strategies and deterministic scheduling, then continue workstation and recovery verification.
+
+
+F01�F03 IN PROGRESS: participant model 3 adds persisted per-account decision intervals, phases, reference ticks and inventory limits. Each due participant independently selects a bounded one-unit noise order from a deterministic participant/step stream, replaces only its own prior autonomous orders, and uses normal reservation, matching and settlement. Participants run in stable ID order; the cycle and clock commit atomically, with no direct price or ownership mutation. New default worlds use model 3; existing checkpoints preserve models 1 and 2. Copying genesis before admissions avoids dangling references when staged exchange state is replaced, including in the legacy cycle. Economy tests passed 30/30, HTTP tests 23/23, and isolated real-server startup/recovery verified 20 steps, actual trades and supply conservation across restart. This is one bounded noise strategy, not the required full archetype population; limits are decision-time controls, not restrictions on separately submitted manual orders. The bounded journal and full checkpoint replay remain throughput and lifetime limits. NEXT ACTION: implement additional participant archetypes with participant-observable market data and independent risk controls.

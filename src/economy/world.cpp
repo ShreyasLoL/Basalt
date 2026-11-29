@@ -1,5 +1,7 @@
 #include "basalt/economy/world.hpp"
 #include <limits>
+#include <algorithm>
+#include "basalt/core/types.hpp"
 #include <utility>
 
 namespace basalt::economy {
@@ -11,7 +13,7 @@ common::Result<World> World::create(GenesisConfig config) {
     if (config.version != 1 || config.world_id.empty() || config.start_time_ns < 0 ||
         config.currency.empty() || config.currency_decimals > 9 || config.issued_cash < 0 ||
         config.instrument_id == 0 || config.asset_symbol.empty() || config.tick_size <= 0 ||
-        config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 2)
+        config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 3)
         return fail("Invalid genesis metadata");
     World world;
     std::int64_t cash = 0;
@@ -26,6 +28,23 @@ common::Result<World> World::create(GenesisConfig config) {
             return fail("Allocation overflow");
         cash = sum.value();
         assets += allocation.asset_quantity;
+    }
+    std::sort(config.participants.begin(), config.participants.end(), [](const auto& a, const auto& b) {
+        return a.participant_id < b.participant_id;
+    });
+    if (config.participant_model_version != 3 && !config.participants.empty())
+        return fail("Participant configuration requires model 3");
+    if (config.participants.size() > 10000 || (config.participant_model_version == 3 && config.participants.empty()))
+        return fail("Invalid participant configuration count");
+    std::uint64_t previous_id = 0;
+    for (const auto& participant : config.participants) {
+        const auto maximum_price = common::checked_multiply(config.tick_size, static_cast<std::int64_t>(participant.reference_ticks) + 2);
+        if (!world.accounts_.contains(participant.participant_id) || participant.participant_id == previous_id ||
+            participant.interval_steps == 0 || participant.phase >= participant.interval_steps ||
+            participant.reference_ticks < 3 || participant.inventory_limit == 0 ||
+            !maximum_price || maximum_price.value() > MAX_ORDER_PRICE)
+            return fail("Invalid participant configuration");
+        previous_id = participant.participant_id;
     }
     if (cash != config.issued_cash || assets != config.issued_assets)
         return fail("Allocations must equal issued supply");
