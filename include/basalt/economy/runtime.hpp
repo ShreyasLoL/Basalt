@@ -6,6 +6,20 @@
 
 namespace basalt::economy {
 
+enum class WorldCommandKind { Submit, Cancel, Step };
+struct WorldCommand {
+    WorldCommandKind kind{};
+    std::uint64_t participant{};
+    OrderId id{};
+    Side side{Side::Buy};
+    Price price{};
+    Quantity quantity{};
+};
+struct WorldJournal {
+    GenesisConfig genesis;
+    std::vector<WorldCommand> commands;
+};
+
 struct RuntimeSnapshot {
     GenesisConfig genesis;
     std::uint64_t revision{};
@@ -20,36 +34,39 @@ struct RuntimeSnapshot {
 // Owns one world; commands and value snapshots share a single serialization boundary.
 class WorldRuntime {
 public:
-    explicit WorldRuntime(World world) : exchange_(std::move(world)), virtual_time_ns_(exchange_.ownership().genesis().start_time_ns) {}
+    explicit WorldRuntime(World world) : exchange_(std::move(world)), virtual_time_ns_(exchange_.ownership().genesis().start_time_ns) {
+        journal_.reserve(max_commands);
+    }
     WorldRuntime(const WorldRuntime&) = delete;
     WorldRuntime& operator=(const WorldRuntime&) = delete;
 
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
         OrderId id, Side side, Price limit, Quantity quantity) {
         std::lock_guard lock(mutex_);
-        if (revision_ == std::numeric_limits<std::uint64_t>::max())
-            return common::Result<AdvancedOrderResult>::failure({"REVISION_EXHAUSTED", "World revision exhausted"});
+        if (journal_.size() == max_commands)
+            return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World command journal is full"});
         auto result = exchange_.submit(participant, id, side, limit, quantity, static_cast<TimestampNs>(virtual_time_ns_));
-        if (result) ++revision_;
+        if (result) { journal_.push_back({WorldCommandKind::Submit, participant, id, side, limit, quantity}); ++revision_; }
         return result;
     }
     // One manual step advances exactly one virtual second. No autonomous scheduler is active yet.
     [[nodiscard]] common::Result<void> step() {
         std::lock_guard lock(mutex_);
-        if (revision_ == std::numeric_limits<std::uint64_t>::max())
-            return common::Result<void>::failure({"REVISION_EXHAUSTED", "World revision exhausted"});
+        if (journal_.size() == max_commands)
+            return common::Result<void>::failure({"JOURNAL_FULL", "World command journal is full"});
         const auto next = common::checked_add(virtual_time_ns_, 1'000'000'000LL);
         if (!next) return common::Result<void>::failure(next.error());
         virtual_time_ns_ = next.value();
+        journal_.push_back({WorldCommandKind::Step});
         ++revision_;
         return common::Result<void>::success();
     }
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id) {
         std::lock_guard lock(mutex_);
-        if (revision_ == std::numeric_limits<std::uint64_t>::max())
-            return common::Result<void>::failure({"REVISION_EXHAUSTED", "World revision exhausted"});
+        if (journal_.size() == max_commands)
+            return common::Result<void>::failure({"JOURNAL_FULL", "World command journal is full"});
         auto result = exchange_.cancel(participant, id);
-        if (result) ++revision_;
+        if (result) { journal_.push_back({WorldCommandKind::Cancel, participant, id}); ++revision_; }
         return result;
     }
     [[nodiscard]] RuntimeSnapshot snapshot() const {
@@ -57,11 +74,42 @@ public:
         return {exchange_.ownership().genesis(), revision_, virtual_time_ns_, exchange_.ownership().accounts(),
                 exchange_.book(), exchange_.recent_trades(), exchange_.bars(), exchange_.bars_truncated()};
     }
+    [[nodiscard]] WorldJournal journal() const {
+        std::lock_guard lock(mutex_);
+        return {exchange_.ownership().genesis(), journal_};
+    }
+    [[nodiscard]] static common::Result<std::unique_ptr<WorldRuntime>> replay(const WorldJournal& journal) {
+        using Result = common::Result<std::unique_ptr<WorldRuntime>>;
+        if (journal.commands.size() > max_commands)
+            return Result::failure({"INVALID_JOURNAL", "World command journal exceeds its bound"});
+        auto world = World::create(journal.genesis);
+        if (!world) return Result::failure(world.error());
+        auto runtime = std::make_unique<WorldRuntime>(std::move(world.value()));
+        for (const auto& command : journal.commands) {
+            bool accepted = false;
+            switch (command.kind) {
+            case WorldCommandKind::Submit:
+                accepted = static_cast<bool>(runtime->submit(command.participant, command.id, command.side, command.price, command.quantity));
+                break;
+            case WorldCommandKind::Cancel:
+                accepted = static_cast<bool>(runtime->cancel(command.participant, command.id));
+                break;
+            case WorldCommandKind::Step:
+                accepted = static_cast<bool>(runtime->step());
+                break;
+            default: break;
+            }
+            if (!accepted) return Result::failure({"INVALID_JOURNAL", "World command could not be replayed"});
+        }
+        return Result::success(std::move(runtime));
+    }
 private:
+    static constexpr std::size_t max_commands = 20000;
     mutable std::mutex mutex_;
     ExchangeWorld exchange_;
     std::uint64_t revision_{};
     std::int64_t virtual_time_ns_{};
+    std::vector<WorldCommand> journal_;
 };
 
 } // namespace basalt::economy

@@ -244,3 +244,32 @@ TEST(EconomyRuntime, BarsAggregateOnlyCommittedTradesByVirtualMinute) {
     EXPECT_FALSE(runtime.submit(1, 6, basalt::Side::Buy, 50, 1));
     EXPECT_EQ(runtime.snapshot().bars.size(), 2U);
 }
+
+TEST(EconomyRuntime, JournalReplaysOwnershipBookTimeAndHistory) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 8));
+    ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 60, 4));
+    ASSERT_TRUE(runtime.submit(1, 3, basalt::Side::Buy, 40, 1));
+    ASSERT_TRUE(runtime.cancel(1, 3));
+    EXPECT_FALSE(runtime.submit(1, 2, basalt::Side::Buy, 1, 1));
+    auto journal = runtime.journal();
+    EXPECT_EQ(journal.commands.size(), 5U);
+    auto restored = WorldRuntime::replay(journal);
+    ASSERT_TRUE(restored);
+    const auto expected = runtime.snapshot();
+    const auto actual = restored.value()->snapshot();
+    EXPECT_EQ(actual.revision, expected.revision);
+    EXPECT_EQ(actual.virtual_time_ns, expected.virtual_time_ns);
+    EXPECT_EQ(actual.accounts.at(1).cash, expected.accounts.at(1).cash);
+    EXPECT_EQ(actual.accounts.at(2).reserved_assets, expected.accounts.at(2).reserved_assets);
+    EXPECT_EQ(actual.book.asks.front().total_volume, expected.book.asks.front().total_volume);
+    ASSERT_EQ(actual.trades.size(), 1U);
+    EXPECT_EQ(actual.trades[0].trade, expected.trades[0].trade);
+    ASSERT_EQ(actual.bars.size(), 1U);
+    EXPECT_EQ(actual.bars[0].volume, expected.bars[0].volume);
+    journal.commands.push_back({WorldCommandKind::Cancel, 1, 999});
+    EXPECT_FALSE(WorldRuntime::replay(journal));
+}
