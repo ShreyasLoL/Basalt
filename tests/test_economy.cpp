@@ -1,7 +1,11 @@
 #include "basalt/economy/world.hpp"
 #include "basalt/economy/exchange_world.hpp"
 #include "basalt/economy/runtime.hpp"
+#include "basalt/economy/checkpoint.hpp"
 #include <gtest/gtest.h>
+#include <filesystem>
+#include <fstream>
+#include <chrono>
 #include <limits>
 #include <thread>
 
@@ -272,4 +276,36 @@ TEST(EconomyRuntime, JournalReplaysOwnershipBookTimeAndHistory) {
     EXPECT_EQ(actual.bars[0].volume, expected.bars[0].volume);
     journal.commands.push_back({WorldCommandKind::Cancel, 1, 999});
     EXPECT_FALSE(WorldRuntime::replay(journal));
+}
+
+TEST(EconomyCheckpoint, RestoresAndDetectsCorruption) {
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("basalt-economy-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(directory));
+    const auto path = directory / "world.bcp";
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 5));
+    ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 50, 3));
+    ASSERT_TRUE(save_checkpoint(runtime, path));
+    auto restored = load_checkpoint(path);
+    ASSERT_TRUE(restored);
+    const auto state = restored.value()->snapshot();
+    EXPECT_EQ(state.revision, 3U);
+    EXPECT_EQ(state.virtual_time_ns, 1'000'000'100LL);
+    EXPECT_EQ(state.accounts.at(1).cash, 850);
+    EXPECT_EQ(state.accounts.at(2).reserved_assets, 2U);
+    ASSERT_EQ(state.trades.size(), 1U);
+    ASSERT_EQ(state.bars.size(), 1U);
+    EXPECT_EQ(state.book.asks.front().total_volume, 2U);
+    std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+    ASSERT_TRUE(file);
+    file.seekp(-1, std::ios::end);
+    file.put('!');
+    file.close();
+    EXPECT_FALSE(load_checkpoint(path));
+    std::filesystem::remove(path);
+    std::filesystem::remove(directory);
 }

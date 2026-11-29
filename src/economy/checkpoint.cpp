@@ -1,0 +1,79 @@
+#include "basalt/economy/checkpoint.hpp"
+#include "basalt/persistence/checkpoint.hpp"
+#include <nlohmann/json.hpp>
+#include <limits>
+
+namespace basalt::economy {
+namespace {
+using Json = nlohmann::json;
+constexpr const char* format = "basalt-world-journal-v1";
+std::uint64_t u64(const Json& value) {
+    if (!value.is_number_unsigned() && (!value.is_number_integer() || value.get<std::int64_t>() < 0))
+        throw std::invalid_argument("unsigned integer required");
+    return value.get<std::uint64_t>();
+}
+std::int64_t i64(const Json& value) {
+    if (!value.is_number_integer()) throw std::invalid_argument("integer required");
+    if (value.is_number_unsigned() && value.get<std::uint64_t>() > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+        throw std::invalid_argument("integer overflow");
+    return value.get<std::int64_t>();
+}
+}
+common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path) {
+    const auto journal = world.journal();
+    const auto& g = journal.genesis;
+    if (g.allocations.size() > 10000)
+        return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
+    Json allocations = Json::array(), commands = Json::array();
+    for (const auto& a : g.allocations) allocations.push_back({a.participant_id, a.cash, a.asset_quantity});
+    for (const auto& c : journal.commands) commands.push_back({static_cast<int>(c.kind), c.participant, c.id,
+        static_cast<int>(c.side), c.price, c.quantity});
+    Json genesis{{"version", g.version}, {"world_id", g.world_id}, {"seed", g.seed},
+        {"start_time_ns", g.start_time_ns}, {"currency", g.currency}, {"currency_decimals", g.currency_decimals},
+        {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
+        {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)}};
+    return persistence::CheckpointStore(path).save({journal.commands.size(), format,
+        Json{{"schema_version", 1}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
+}
+common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesystem::path& path) {
+    using Result = common::Result<std::unique_ptr<WorldRuntime>>;
+    const auto stored = persistence::CheckpointStore(path).load();
+    if (!stored) return Result::failure(stored.error());
+    if (stored.value().state_hash != format) return Result::failure({"WORLD_CHECKPOINT_VERSION", "Unsupported world checkpoint format"});
+    try {
+        const auto document = Json::parse(stored.value().state_blob);
+        if (u64(document.at("schema_version")) != 1) throw std::invalid_argument("schema");
+        const auto& j = document.at("genesis");
+        GenesisConfig g;
+        const auto version = u64(j.at("version"));
+        const auto decimals = u64(j.at("currency_decimals"));
+        if (version > UINT32_MAX || decimals > UINT32_MAX) throw std::invalid_argument("metadata overflow");
+        g.version = static_cast<std::uint32_t>(version);
+        g.world_id = j.at("world_id").get<std::string>();
+        g.seed = u64(j.at("seed")); g.start_time_ns = i64(j.at("start_time_ns"));
+        g.currency = j.at("currency").get<std::string>(); g.currency_decimals = static_cast<std::uint32_t>(decimals);
+        g.issued_cash = i64(j.at("issued_cash")); g.instrument_id = u64(j.at("instrument_id"));
+        g.asset_symbol = j.at("asset_symbol").get<std::string>(); g.tick_size = i64(j.at("tick_size"));
+        g.issued_assets = u64(j.at("issued_assets"));
+        const auto& allocations = j.at("allocations");
+        const auto& commands = document.at("commands");
+        if (!allocations.is_array() || allocations.size() > 10000 || !commands.is_array() || commands.size() > 20000 ||
+            stored.value().event_sequence != commands.size()) throw std::invalid_argument("invalid bounds");
+        for (const auto& a : allocations) {
+            if (!a.is_array() || a.size() != 3) throw std::invalid_argument("allocation");
+            g.allocations.push_back({u64(a[0]), i64(a[1]), u64(a[2])});
+        }
+        WorldJournal journal{std::move(g), {}};
+        for (const auto& c : commands) {
+            if (!c.is_array() || c.size() != 6) throw std::invalid_argument("command");
+            const auto kind = u64(c[0]), side = u64(c[3]);
+            if (kind > 2 || side > 1) throw std::invalid_argument("enum");
+            journal.commands.push_back({static_cast<WorldCommandKind>(kind), u64(c[1]), u64(c[2]),
+                static_cast<Side>(side), i64(c[4]), u64(c[5])});
+        }
+        return WorldRuntime::replay(journal);
+    } catch (const std::exception&) {
+        return Result::failure({"WORLD_CHECKPOINT_INVALID", "World checkpoint contents are invalid"});
+    }
+}
+}
