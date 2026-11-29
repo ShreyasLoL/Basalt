@@ -1,0 +1,63 @@
+#include "basalt/economy/durable_world.hpp"
+
+namespace basalt::economy {
+common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::filesystem::path& path, GenesisConfig initial) {
+    using Result = common::Result<std::unique_ptr<DurableWorld>>;
+    if (path.empty()) return Result::failure({"INVALID_PATH", "Checkpoint path is empty"});
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(path, ec);
+    if (ec) return Result::failure({"STORAGE_PATH", "Could not inspect checkpoint path"});
+    std::unique_ptr<WorldRuntime> runtime;
+    if (exists) {
+        auto loaded = load_checkpoint(path);
+        if (!loaded) return Result::failure(loaded.error());
+        if (loaded.value()->snapshot().genesis.world_id != initial.world_id)
+            return Result::failure({"WORLD_MISMATCH", "Checkpoint belongs to another world"});
+        runtime = std::move(loaded.value());
+    } else {
+        auto world = World::create(std::move(initial));
+        if (!world) return Result::failure(world.error());
+        runtime = std::make_unique<WorldRuntime>(std::move(world.value()));
+        auto saved = save_checkpoint(*runtime, path);
+        if (!saved) return Result::failure(saved.error());
+    }
+    return Result::success(std::unique_ptr<DurableWorld>(new DurableWorld(path, std::move(runtime))));
+}
+common::Result<AdvancedOrderResult> DurableWorld::submit(std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity) {
+    std::lock_guard lock(mutex_);
+    auto staged = WorldRuntime::replay(world_->journal());
+    if (!staged) return common::Result<AdvancedOrderResult>::failure(staged.error());
+    auto result = staged.value()->submit(participant, id, side, limit, quantity);
+    if (!result) return result;
+    auto saved = save_checkpoint(*staged.value(), path_);
+    if (!saved) return common::Result<AdvancedOrderResult>::failure(saved.error());
+    world_.swap(staged.value());
+    return result;
+}
+common::Result<void> DurableWorld::cancel(std::uint64_t participant, OrderId id) {
+    std::lock_guard lock(mutex_);
+    auto staged = WorldRuntime::replay(world_->journal());
+    if (!staged) return common::Result<void>::failure(staged.error());
+    auto result = staged.value()->cancel(participant, id);
+    if (!result) return result;
+    auto saved = save_checkpoint(*staged.value(), path_);
+    if (!saved) return saved;
+    world_.swap(staged.value());
+    return common::Result<void>::success();
+}
+common::Result<void> DurableWorld::step() {
+    std::lock_guard lock(mutex_);
+    auto staged = WorldRuntime::replay(world_->journal());
+    if (!staged) return common::Result<void>::failure(staged.error());
+    auto result = staged.value()->step();
+    if (!result) return result;
+    auto saved = save_checkpoint(*staged.value(), path_);
+    if (!saved) return saved;
+    world_.swap(staged.value());
+    return common::Result<void>::success();
+}
+RuntimeSnapshot DurableWorld::snapshot() const {
+    std::lock_guard lock(mutex_);
+    return world_->snapshot();
+}
+}

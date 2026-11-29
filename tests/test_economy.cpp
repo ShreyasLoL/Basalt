@@ -2,6 +2,7 @@
 #include "basalt/economy/exchange_world.hpp"
 #include "basalt/economy/runtime.hpp"
 #include "basalt/economy/checkpoint.hpp"
+#include "basalt/economy/durable_world.hpp"
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <fstream>
@@ -308,4 +309,33 @@ TEST(EconomyCheckpoint, RestoresAndDetectsCorruption) {
     EXPECT_FALSE(load_checkpoint(path));
     std::filesystem::remove(path);
     std::filesystem::remove(directory);
+}
+
+TEST(EconomyDurableWorld, PersistsAcceptedCommandsAndDoesNotPublishFailedWrite) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-durable-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto opened = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(opened);
+    ASSERT_TRUE(opened.value()->submit(2, 1, basalt::Side::Sell, 50, 5));
+    ASSERT_TRUE(opened.value()->step());
+    ASSERT_TRUE(opened.value()->submit(1, 2, basalt::Side::Buy, 50, 3));
+    EXPECT_EQ(opened.value()->snapshot().revision, 3U);
+    auto temp = path; temp += ".tmp";
+    ASSERT_TRUE(std::filesystem::create_directory(temp));
+    EXPECT_FALSE(opened.value()->cancel(2, 1));
+    EXPECT_EQ(opened.value()->snapshot().revision, 3U);
+    EXPECT_EQ(opened.value()->snapshot().accounts.at(2).reserved_assets, 2U);
+    ASSERT_TRUE(std::filesystem::remove(temp));
+    opened.value().reset();
+    auto restored = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().revision, 3U);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).cash, 850);
+    ASSERT_TRUE(restored.value()->cancel(2, 1));
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(2).reserved_assets, 0U);
+    restored.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
 }
