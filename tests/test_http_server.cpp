@@ -423,6 +423,12 @@ TEST_F(HttpServerTest, SandboxSnapshotUsesItsOwnWorldAndCommittedState) {
     EXPECT_EQ(body.at("revision"), 2);
     EXPECT_EQ(body.at("accounts").at(0).at("cash"), 800);
     EXPECT_EQ(body.at("trades").size(), 1U);
+    EXPECT_EQ(body.at("trades").at(0).at("buy_order_id"), 2);
+    EXPECT_EQ(body.at("trades").at(0).at("sell_order_id"), 1);
+    EXPECT_EQ(body.at("trades").at(0).at("buyer_account_id"), "1");
+    EXPECT_EQ(body.at("trades").at(0).at("seller_account_id"), "2");
+    EXPECT_EQ(body.at("trades").at(0).at("aggressor_side"), "BUY");
+    EXPECT_EQ(body.at("trades_truncated"), false);
     ASSERT_EQ(body.at("bars").size(), 1U);
     EXPECT_EQ(body.at("bars").at(0).at("close"), 50);
     EXPECT_EQ(body.at("bars").at(0).at("volume"), 4);

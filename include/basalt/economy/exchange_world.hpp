@@ -42,6 +42,7 @@ public:
     [[nodiscard]] BookSnapshot book() const;
     // Most recent committed executions, oldest first; capped at 1000.
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades() const;
+    [[nodiscard]] bool trades_truncated() const noexcept;
     [[nodiscard]] std::vector<TradeBar> bars() const;
     [[nodiscard]] bool bars_truncated() const noexcept;
     [[nodiscard]] const OrderReceipt* receipt(OrderId id) const noexcept;
@@ -57,6 +58,7 @@ private:
         std::set<OrderId> used_ids;
         std::map<OrderId, OrderReceipt> receipts;
         std::deque<InstrumentTrade> trades;
+        bool trades_truncated{};
         std::deque<TradeBar> bars;
         bool bars_truncated{};
     };

@@ -333,6 +333,10 @@ void HttpServer::register_routes() {
         for (const auto& level : snapshot.book.asks) asks.push_back({{"price", level.price}, {"quantity", level.total_volume}});
         for (const auto& execution : snapshot.trades) trades.push_back({{"trade_id", execution.trade.trade_id},
             {"price", execution.trade.price}, {"quantity", execution.trade.quantity},
+            {"buy_order_id", execution.trade.buy_order_id}, {"sell_order_id", execution.trade.sell_order_id},
+            {"buyer_account_id", execution.buyer_account_id}, {"seller_account_id", execution.seller_account_id},
+            {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"},
+            {"sequence", execution.trade.sequence},
             {"virtual_time_ns", execution.trade.timestamp_ns}});
         for (const auto& bar : snapshot.bars) bars.push_back({{"start_ns", bar.start_ns},
             {"open", bar.open}, {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume}});
@@ -348,7 +352,8 @@ void HttpServer::register_routes() {
             {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"issued_assets", snapshot.genesis.issued_assets},
             {"accounts", std::move(accounts)}, {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"working_orders", std::move(orders)},
-            {"trades", std::move(trades)}, {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
+            {"trades", std::move(trades)}, {"trades_truncated", snapshot.trades_truncated},
+            {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
             {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+))", [this](const httplib::Request& request, httplib::Response& response) {

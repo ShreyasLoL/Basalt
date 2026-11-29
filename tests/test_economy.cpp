@@ -185,6 +185,25 @@ TEST(EconomyExchange, SweepsMultipleCounterpartiesAndConservesSupply) {
     EXPECT_TRUE(exchange.ownership().verify_invariants());
 }
 
+TEST(EconomyExchange, ReportsTruncatedTradeHistoryWithoutTruncatingCandles) {
+    auto config = valid_genesis();
+    config.issued_assets = 1001;
+    config.issued_cash = 2000;
+    config.allocations = {{1, 2000, 0}, {2, 0, 1001}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    ExchangeWorld exchange(std::move(initial.value()));
+    for (std::uint64_t id = 1; id <= 1001; ++id)
+        ASSERT_TRUE(exchange.submit(2, id, basalt::Side::Sell, 1, 1));
+    ASSERT_TRUE(exchange.submit(1, 1002, basalt::Side::Buy, 1, 1001));
+    EXPECT_EQ(exchange.recent_trades().size(), 1000U);
+    EXPECT_TRUE(exchange.trades_truncated());
+    ASSERT_EQ(exchange.bars().size(), 1U);
+    EXPECT_EQ(exchange.bars()[0].volume, 1001U);
+    EXPECT_FALSE(exchange.bars_truncated());
+    EXPECT_TRUE(exchange.ownership().verify_invariants());
+}
+
 TEST(EconomyRuntime, ConcurrentAdmissionsSerializeAndSnapshotsAreValues) {
     auto initial = World::create(valid_genesis());
     ASSERT_TRUE(initial);

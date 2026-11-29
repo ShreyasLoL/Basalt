@@ -13,6 +13,7 @@ BookSnapshot ExchangeWorld::book() const { return state_->engine.get_snapshot(st
 std::vector<InstrumentTrade> ExchangeWorld::recent_trades() const {
     return {state_->trades.begin(), state_->trades.end()};
 }
+bool ExchangeWorld::trades_truncated() const noexcept { return state_->trades_truncated; }
 std::vector<TradeBar> ExchangeWorld::bars() const { return {state_->bars.begin(), state_->bars.end()}; }
 bool ExchangeWorld::bars_truncated() const noexcept { return state_->bars_truncated; }
 const OrderReceipt* ExchangeWorld::receipt(OrderId id) const noexcept {
@@ -102,7 +103,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t particip
         if (buy->second.remaining == 0) staged->working.erase(buy);
         if (sell->second.remaining == 0) staged->working.erase(sell);
         staged->trades.push_back(execution);
-        if (staged->trades.size() > 1000) staged->trades.pop_front();
+        if (staged->trades.size() > 1000) { staged->trades.pop_front(); staged->trades_truncated = true; }
         constexpr TimestampNs minute = 60'000'000'000ULL;
         const auto bucket = (trade.timestamp_ns / minute) * minute;
         if (staged->bars.empty() || staged->bars.back().start_ns != bucket) {
