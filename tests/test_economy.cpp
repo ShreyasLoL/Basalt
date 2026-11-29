@@ -248,6 +248,50 @@ TEST(EconomyRuntime, ManualClockStepsAndExecutionUsesVirtualTime) {
     EXPECT_EQ(overflow.snapshot().revision, 0U);
 }
 
+TEST(EconomyRuntime, ConfiguredParticipantsTradeOnStepAndReplayDeterministically) {
+    auto config = valid_genesis();
+    config.autonomous_demo = true;
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.step());
+    auto snapshot = runtime.snapshot();
+    EXPECT_EQ(snapshot.revision, 1U);
+    EXPECT_EQ(snapshot.virtual_time_ns, 1'000'000'100LL);
+    ASSERT_EQ(snapshot.trades.size(), 1U);
+    EXPECT_EQ(snapshot.trades[0].trade.price, 50);
+    EXPECT_EQ(snapshot.trades[0].trade.timestamp_ns, 1'000'000'100ULL);
+    EXPECT_EQ(snapshot.accounts.at(1).cash, 950);
+    EXPECT_EQ(snapshot.accounts.at(1).asset_quantity, 1U);
+    EXPECT_EQ(snapshot.accounts.at(2).cash, 50);
+    EXPECT_EQ(snapshot.accounts.at(2).asset_quantity, 9U);
+    auto restored = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(restored);
+    ASSERT_TRUE(restored.value()->step());
+    ASSERT_TRUE(runtime.step());
+    const auto repeated = runtime.snapshot();
+    const auto replayed = restored.value()->snapshot();
+    EXPECT_EQ(repeated.accounts.at(1).cash, replayed.accounts.at(1).cash);
+    ASSERT_EQ(repeated.trades.size(), 2U);
+    ASSERT_EQ(replayed.trades.size(), 2U);
+    EXPECT_EQ(repeated.trades[1].trade, replayed.trades[1].trade);
+}
+
+TEST(EconomyRuntime, InvalidParticipantPriceDoesNotAdvanceWorld) {
+    auto config = valid_genesis();
+    config.autonomous_demo = true;
+    config.tick_size = basalt::MAX_ORDER_PRICE;
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    EXPECT_FALSE(runtime.step());
+    const auto state = runtime.snapshot();
+    EXPECT_EQ(state.virtual_time_ns, 100);
+    EXPECT_EQ(state.revision, 0U);
+    EXPECT_TRUE(state.trades.empty());
+    EXPECT_EQ(state.accounts.at(1).cash, 1000);
+}
+
 TEST(EconomyRuntime, BarsAggregateOnlyCommittedTradesByVirtualMinute) {
     auto config = valid_genesis();
     config.allocations = {{1, 1000, 0}, {2, 0, 10}};
@@ -358,6 +402,28 @@ TEST(EconomyCheckpoint, RestoresAndDetectsCorruption) {
     EXPECT_FALSE(load_checkpoint(path));
     std::filesystem::remove(path);
     std::filesystem::remove(directory);
+}
+
+TEST(EconomyCheckpoint, RestoresConfiguredParticipantCycle) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-cycle-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto config = valid_genesis();
+    config.autonomous_demo = true;
+    auto world = World::create(config);
+    ASSERT_TRUE(world);
+    WorldRuntime runtime(std::move(world.value()));
+    ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(save_checkpoint(runtime, path));
+    auto restored = load_checkpoint(path);
+    ASSERT_TRUE(restored);
+    EXPECT_TRUE(restored.value()->snapshot().genesis.autonomous_demo);
+    ASSERT_EQ(restored.value()->snapshot().trades.size(), 1U);
+    ASSERT_TRUE(restored.value()->step());
+    EXPECT_EQ(restored.value()->snapshot().trades.size(), 2U);
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
 TEST(EconomyDurableWorld, PersistsAcceptedCommandsAndDoesNotPublishFailedWrite) {

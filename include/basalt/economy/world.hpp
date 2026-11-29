@@ -45,6 +45,8 @@ struct GenesisConfig {
     std::int64_t tick_size{};
     std::uint64_t issued_assets{};
     std::vector<Allocation> allocations;
+    // Version-1 optional demonstration participant cycle; disabled for existing worlds.
+    bool autonomous_demo{};
 };
 
 class World {

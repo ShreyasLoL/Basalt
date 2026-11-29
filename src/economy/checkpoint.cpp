@@ -31,7 +31,8 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
     Json genesis{{"version", g.version}, {"world_id", g.world_id}, {"seed", g.seed},
         {"start_time_ns", g.start_time_ns}, {"currency", g.currency}, {"currency_decimals", g.currency_decimals},
         {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
-        {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)}};
+        {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
+        {"autonomous_demo", g.autonomous_demo}};
     return persistence::CheckpointStore(path).save({journal.commands.size(), format,
         Json{{"schema_version", 1}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
 }
@@ -55,6 +56,7 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
         g.issued_cash = i64(j.at("issued_cash")); g.instrument_id = u64(j.at("instrument_id"));
         g.asset_symbol = j.at("asset_symbol").get<std::string>(); g.tick_size = i64(j.at("tick_size"));
         g.issued_assets = u64(j.at("issued_assets"));
+        if (j.contains("autonomous_demo")) g.autonomous_demo = j.at("autonomous_demo").get<bool>();
         const auto& allocations = j.at("allocations");
         const auto& commands = document.at("commands");
         if (!allocations.is_array() || allocations.size() > 10000 || !commands.is_array() || commands.size() > 20000 ||

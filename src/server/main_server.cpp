@@ -90,6 +90,7 @@ int main(int argc, char** argv) {
     }
     basalt::economy::GenesisConfig genesis{1, "sandbox-default", 42, 1, "BSC", 2,
         1000000, 9001, "BASALT", 1, 1000, {{1, 1000000, 0}, {2, 0, 1000}}};
+    genesis.autonomous_demo = true;
     std::unique_ptr<basalt::economy::SandboxRuntime> sandbox;
     if (sandbox_checkpoint) {
         auto opened = basalt::economy::DurableWorld::open(*sandbox_checkpoint, std::move(genesis));

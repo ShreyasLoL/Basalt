@@ -72,13 +72,40 @@ public:
         if (result) { journal_.push_back({WorldCommandKind::Submit, participant, id, side, limit, quantity}); ++revision_; }
         return result;
     }
-    // One manual step advances exactly one virtual second. No autonomous scheduler is active yet.
+    // One step is one virtual second and, if configured, one deterministic participant cycle.
     [[nodiscard]] common::Result<void> step() override {
         std::lock_guard lock(mutex_);
         if (journal_.size() == max_commands)
             return common::Result<void>::failure({"JOURNAL_FULL", "World command journal is full"});
         const auto next = common::checked_add(virtual_time_ns_, 1'000'000'000LL);
         if (!next) return common::Result<void>::failure(next.error());
+        if (exchange_.ownership().genesis().autonomous_demo) {
+            ExchangeWorld staged(exchange_);
+            const auto tick = staged.ownership().genesis().tick_size;
+            const auto anchor = common::checked_multiply(tick, 50);
+            if (!anchor || anchor.value() > MAX_ORDER_PRICE)
+                return common::Result<void>::failure({"PARTICIPANT_CONFIG", "Participant limit price is outside exchange bounds"});
+            std::uint64_t buyer = 0, seller = 0;
+            for (const auto& [id, account] : staged.ownership().accounts()) {
+                if (account.available_cash() >= anchor.value()) {
+                    for (const auto& [other, candidate] : staged.ownership().accounts()) {
+                        if (id != other && candidate.available_assets() > 0) { buyer = id; seller = other; break; }
+                    }
+                }
+                if (buyer != 0) break;
+            }
+            if (buyer != 0) {
+                // Reserve a deterministic, JavaScript-safe ID range, skipping IDs already used by users.
+                OrderId id = 9'000'000'000'000'000ULL - revision_ * 2;
+                while (id > 2 && (staged.receipt(id) || staged.receipt(id - 1))) id -= 2;
+                if (id <= 2) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});
+                const auto sell = staged.submit(seller, id, Side::Sell, anchor.value(), 1, static_cast<TimestampNs>(next.value()));
+                const auto buy = sell ? staged.submit(buyer, id - 1, Side::Buy, anchor.value(), 1, static_cast<TimestampNs>(next.value()))
+                                      : common::Result<AdvancedOrderResult>::failure(sell.error());
+                if (!sell || !buy) return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant cycle could not commit"});
+                exchange_.swap(staged);
+            }
+        }
         virtual_time_ns_ = next.value();
         journal_.push_back({WorldCommandKind::Step});
         ++revision_;

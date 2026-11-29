@@ -8,6 +8,7 @@ namespace {
 common::Error error(const char* message) { return {"ORDER_REJECTED", message}; }
 }
 ExchangeWorld::ExchangeWorld(World world) : state_(std::make_unique<State>(std::move(world))) {}
+ExchangeWorld::ExchangeWorld(const ExchangeWorld& other) : state_(std::make_unique<State>(*other.state_)) {}
 const World& ExchangeWorld::ownership() const noexcept { return state_->world; }
 BookSnapshot ExchangeWorld::book() const { return state_->engine.get_snapshot(state_->world.genesis().instrument_id); }
 std::vector<InstrumentTrade> ExchangeWorld::recent_trades() const {

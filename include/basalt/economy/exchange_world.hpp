@@ -35,6 +35,8 @@ struct WorkingOrderView {
 class ExchangeWorld {
 public:
     explicit ExchangeWorld(World world);
+    ExchangeWorld(const ExchangeWorld& other);
+    void swap(ExchangeWorld& other) noexcept { state_.swap(other.state_); }
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
         OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns = 0);
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id);

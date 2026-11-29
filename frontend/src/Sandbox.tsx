@@ -7,7 +7,7 @@ type Level = { price: number; quantity: number };
 type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number };
 type Trade = { trade_id: number; price: number; quantity: number; buyer_account_id: string; seller_account_id: string };
 type SandboxSnapshot = { world_id: string; environment: string; revision: number; virtual_time_ns: number; currency: string;
-  asset_symbol: string; durable: boolean; trades_truncated: boolean; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
+  asset_symbol: string; durable: boolean; autonomous_demo?: boolean; trades_truncated: boolean; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const path = "/api/v1/sandbox/worlds/sandbox-default";
 const numberFormat = new Intl.NumberFormat();
 
@@ -57,7 +57,7 @@ export function Sandbox() {
     {!world && !error && <p role="status">Loading Sandbox world…</p>}
     {world && <>
       <section className="panel"><h2>{world.world_id} · {world.asset_symbol}</h2><p>Revision {numberFormat.format(world.revision)} · Virtual time {numberFormat.format(world.virtual_time_ns)} ns · {world.durable ? "Checkpoint-backed" : "Volatile: resets on restart"}</p>
-        <p>Prices and cash use the smallest {world.currency} unit. Manual clock; one step advances one second.</p>
+        <p>Prices and cash use the smallest {world.currency} unit. Manual clock; one step advances one second{world.autonomous_demo ? " and runs the demonstration participant cycle" : ""}.</p>
         <button className="subtle-button" disabled={busy} onClick={() => void command(path + "/step", {})}>Advance one second</button>
       </section>
       <section className="panel"><h2>Participant ownership</h2><div className="table-scroll" tabIndex={0} role="region" aria-label="Participant ownership"><table><thead><tr><th>Participant</th><th>Cash</th><th>Cash reserved</th><th>Assets</th><th>Assets reserved</th></tr></thead><tbody>{world.accounts.map(a => <tr key={a.participant_id}><td>{a.participant_id}</td><td>{numberFormat.format(a.cash)}</td><td>{numberFormat.format(a.reserved_cash)}</td><td>{numberFormat.format(a.assets)}</td><td>{numberFormat.format(a.reserved_assets)}</td></tr>)}</tbody></table></div></section>
