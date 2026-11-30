@@ -10,7 +10,7 @@ namespace basalt::persistence::detail {
 
 // Internal, one-shot failpoints keep storage failure and recovery tests
 // deterministic without depending on platform-specific permission behavior.
-enum class StorageFailurePoint : std::uint8_t { None, Write, Flush, Resize, Rename, PartialEventAppend };
+enum class StorageFailurePoint : std::uint8_t { None, Write, Flush, Close, Resize, Rename, PartialEventAppend };
 
 void set_storage_failure_for_testing(StorageFailurePoint point) noexcept;
 void clear_storage_failure_for_testing() noexcept;

@@ -70,6 +70,8 @@ common::Result<void> durable_write(const std::filesystem::path& path, const std:
         return common::Result<void>::failure({"STORAGE_WRITE", "File write failed"});
     }
     output.close();
+    if (!output || consume_storage_failure_for_testing(StorageFailurePoint::Close))
+        return common::Result<void>::failure({"STORAGE_CLOSE", "File close failed"});
     return flush_path(path);
 }
 

@@ -357,6 +357,16 @@ TEST(CheckpointTest, FailedWriteAndRenameKeepPreviousCheckpointAuthoritative) {
     EXPECT_EQ(after_write_failure.value(), original);
 
     {
+        detail::ScopedStorageFailure failure(detail::StorageFailurePoint::Close);
+        const auto failed = store.save(replacement);
+        ASSERT_FALSE(failed);
+        EXPECT_EQ(failed.error().code, "STORAGE_CLOSE");
+    }
+    const auto after_close_failure = store.load();
+    ASSERT_TRUE(after_close_failure);
+    EXPECT_EQ(after_close_failure.value(), original);
+
+    {
         detail::ScopedStorageFailure failure(detail::StorageFailurePoint::Rename);
         const auto failed = store.save(replacement);
         ASSERT_FALSE(failed);
