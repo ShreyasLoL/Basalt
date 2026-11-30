@@ -60,11 +60,12 @@ int main(int argc, char** argv) {
     std::optional<std::filesystem::path> sandbox_checkpoint;
     bool sandbox_volatile = false;
     std::optional<std::string> scenario;
+    std::optional<std::uint64_t> sandbox_seed;
     std::optional<unsigned> warmup;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--help" || argument == "-h") {
-            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] [--sandbox-scenario NAME] [--sandbox-warmup 0-200] | basalt_server --mcp-stdio\n"
+            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] [--sandbox-scenario NAME] [--sandbox-seed UINT64] [--sandbox-warmup 0-200] | basalt_server --mcp-stdio\n"
                          "By default Sandbox uses a verified private directory. An explicit checkpoint requires a trusted private directory.\n";
             return 0;
         }
@@ -82,6 +83,15 @@ int main(int argc, char** argv) {
                 return 2;
             }
             warmup = steps;
+        } else if (argument == "--sandbox-seed" && i + 1 < argc && !sandbox_seed) {
+            const std::string_view text(argv[++i]);
+            std::uint64_t value = 0;
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+            if (text.empty() || error != std::errc{} || end != text.data() + text.size()) {
+                std::cerr << "Sandbox seed must be an unsigned 64-bit integer\n";
+                return 2;
+            }
+            sandbox_seed = value;
         } else if (argument == "--sandbox-scenario" && i + 1 < argc && !scenario) {
             scenario = argv[++i];
         } else if (argument == "--sandbox-volatile" && !sandbox_volatile && !sandbox_checkpoint) {
@@ -114,6 +124,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     auto genesis = std::move(*selected_genesis);
+    if (sandbox_seed) genesis.seed = *sandbox_seed;
     std::unique_ptr<basalt::economy::SandboxRuntime> sandbox;
     basalt::economy::WarmupReport warmup_report;
     if (!sandbox_checkpoint && !sandbox_volatile) {
@@ -129,6 +140,10 @@ int main(int argc, char** argv) {
         }
         if (scenario && opened.value()->snapshot().genesis.scenario_name != *scenario) {
             std::cerr << "Existing Sandbox belongs to a different scenario; use a new checkpoint or volatile mode\n";
+            return 1;
+        }
+        if (sandbox_seed && opened.value()->status().seed != *sandbox_seed) {
+            std::cerr << "Existing Sandbox belongs to a different seed; use a new checkpoint or volatile mode\n";
             return 1;
         }
         sandbox = std::move(opened.value());

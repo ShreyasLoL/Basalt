@@ -25,3 +25,7 @@ World checkpoints use a checksummed command journal. Schema version 2 encodes co
 ### Candle intervals
 
 One-minute OHLCV bars contain committed executions only, including `trade_count`. A bar is `finalized` once virtual time enters a later minute; the current-minute bar is active. Intervals without executions are omitted rather than carried forward. Counts and bars are reconstructed during journal replay and remain subject to the documented retention limit.
+
+### Seed selection
+
+For a newly created world, `--sandbox-seed UINT64` selects its deterministic seed (including zero); omitting it uses the scenario default. A checkpoint retains its original seed. If an explicit seed differs from a recovered checkpoint, startup fails without replacing that checkpoint. The status endpoint returns the seed as an exact decimal string.

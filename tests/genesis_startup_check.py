@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     print('PASS: restart recovery, exclusive process ownership and corrupt checkpoint rejection')
     scenario_path = pathlib.Path(directory) / 'scenario.bcp'
     scenario_proc = subprocess.Popen([str(exe), '--port', str(port), '--sandbox-checkpoint', str(scenario_path),
-        '--sandbox-scenario', 'positive-sentiment', '--sandbox-warmup', '0'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        '--sandbox-scenario', 'positive-sentiment', '--sandbox-seed', '18446744073709551615', '--sandbox-warmup', '0'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     try:
         for _ in range(100):
@@ -58,6 +58,8 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         else: raise RuntimeError('scenario startup timeout')
         assert scenario_state['scenario_name'] == 'positive-sentiment'
         assert len(scenario_state['events']) == 12
+        with urllib.request.urlopen(url + '/status', timeout=1) as response:
+            assert json.load(response)['seed'] == '18446744073709551615'
     finally:
         scenario_proc.terminate(); scenario_proc.wait(timeout=10)
     before_mismatch = scenario_path.read_bytes()
@@ -66,7 +68,17 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     assert mismatch.returncode != 0 and b'different scenario' in mismatch.stderr
     assert scenario_path.read_bytes() == before_mismatch
-    print('PASS: scenario startup and mismatch preserve checkpoint')
+    seed_mismatch = subprocess.run([str(exe), '--port', str(port), '--sandbox-checkpoint', str(scenario_path),
+        '--sandbox-seed', '42'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    assert seed_mismatch.returncode != 0 and b'different seed' in seed_mismatch.stderr
+    assert scenario_path.read_bytes() == before_mismatch
+    for bad_seed in ('-1', '18446744073709551616', '1x'):
+        rejected = subprocess.run([str(exe), '--sandbox-volatile', '--sandbox-seed', bad_seed],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        assert rejected.returncode == 2
+    print('PASS: scenario and seed startup and mismatches preserve checkpoint')
 
     if os.name == 'nt':
         private_parent = pathlib.Path(directory) / 'private-parent'

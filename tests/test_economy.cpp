@@ -475,6 +475,56 @@ TEST(EconomyParticipants, DefaultPopulationRunsTwoThousandStepsWithConservation)
     }
 }
 
+TEST(EconomyParticipants, MultipleSeedsAndScenariosConserveAndReplay) {
+    const std::array<std::pair<std::uint64_t, const char*>, 3> cases{{
+        {0, "normal"}, {42, "sector-shock"}, {std::numeric_limits<std::uint64_t>::max(), "high-volatility"}}};
+    for (const auto& [seed, scenario] : cases) {
+        auto config = scenario_genesis(scenario);
+        ASSERT_TRUE(config);
+        config->seed = seed;
+        auto initial = World::create(std::move(*config));
+        ASSERT_TRUE(initial);
+        WorldRuntime runtime(std::move(initial.value()));
+        for (int step = 1; step <= 240; ++step) {
+            ASSERT_TRUE(runtime.step()) << scenario << " step " << step;
+            if (step % 24 == 0) {
+                const auto check = runtime.integrity();
+                ASSERT_TRUE(check.ledger_ok) << scenario << " step " << step;
+                ASSERT_TRUE(check.exchange_ok) << scenario << " step " << step;
+            }
+        }
+        auto replayed = WorldRuntime::replay(runtime.journal());
+        ASSERT_TRUE(replayed);
+        for (int i = 0; i < 5; ++i) { ASSERT_TRUE(runtime.step()); ASSERT_TRUE(replayed.value()->step()); }
+        const auto original = runtime.snapshot(), restored = replayed.value()->snapshot();
+        ASSERT_EQ(original.revision, restored.revision);
+        ASSERT_EQ(original.virtual_time_ns, restored.virtual_time_ns);
+        ASSERT_EQ(original.accounts.size(), restored.accounts.size());
+        for (const auto& [id, account] : original.accounts) {
+            const auto& other = restored.accounts.at(id);
+            EXPECT_EQ(account.cash, other.cash); EXPECT_EQ(account.reserved_cash, other.reserved_cash);
+            EXPECT_EQ(account.asset_quantity, other.asset_quantity); EXPECT_EQ(account.reserved_assets, other.reserved_assets);
+            for (const auto& [instrument, position] : account.additional_assets) {
+                EXPECT_EQ(position.quantity, other.additional_assets.at(instrument).quantity);
+                EXPECT_EQ(position.reserved, other.additional_assets.at(instrument).reserved);
+            }
+        }
+        ASSERT_EQ(original.working_orders.size(), restored.working_orders.size());
+        for (std::size_t i = 0; i < original.working_orders.size(); ++i) {
+            EXPECT_EQ(original.working_orders[i].id, restored.working_orders[i].id);
+            EXPECT_EQ(original.working_orders[i].remaining_quantity, restored.working_orders[i].remaining_quantity);
+        }
+        ASSERT_EQ(original.trades.size(), restored.trades.size());
+        for (std::size_t i = 0; i < original.trades.size(); ++i) EXPECT_EQ(original.trades[i].trade, restored.trades[i].trade);
+        for (const auto& [instrument, market] : original.additional_markets) {
+            const auto& other = restored.additional_markets.at(instrument);
+            ASSERT_EQ(market.trades.size(), other.trades.size());
+            for (std::size_t i = 0; i < market.trades.size(); ++i) EXPECT_EQ(market.trades[i].trade, other.trades[i].trade);
+        }
+        EXPECT_TRUE(replayed.value()->integrity().exchange_ok);
+    }
+}
+
 TEST(EconomyGenesis, CreatesFullyAllocatedIndependentAccounts) {
     auto result = World::create(valid_genesis());
     ASSERT_TRUE(result);
