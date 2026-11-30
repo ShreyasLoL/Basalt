@@ -138,10 +138,9 @@ public:
             for (const auto& participant : genesis.participants) {
                 if (step_number % participant.interval_steps != participant.phase) continue;
                 // Only replace orders created by the scheduler, never manually submitted orders.
-                for (const auto& order : staged.working_orders()) {
-                    if (order.participant == participant.participant_id &&
-                        (participant_order_revisions_.contains(order.id) || revisions.contains(order.id)) &&
-                        !staged.cancel(participant.participant_id, order.id))
+                for (const auto id : staged.working_order_ids(participant.participant_id)) {
+                    if ((participant_order_revisions_.contains(id) || revisions.contains(id)) &&
+                        !staged.cancel(participant.participant_id, id))
                         return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order replacement failed"});
                 }
                 const auto instrument = participant.instrument_id == 0 ? genesis.instrument_id : participant.instrument_id;

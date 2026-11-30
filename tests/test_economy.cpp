@@ -1150,6 +1150,22 @@ TEST(EconomyRuntime, CloneStagesAnIndependentWorldWithEquivalentFuture) {
     for (std::size_t i = 0; i < a.trades.size(); ++i) EXPECT_EQ(a.trades[i].trade, b.trades[i].trade);
 }
 
+TEST(EconomyExchange, ParticipantWorkingIdsIncludeAllMarketsOnlyForOwner) {
+    auto config = valid_genesis();
+    config.version = 2;
+    config.additional_instruments = {{2, "COPPER", 1, 20, {{1, 10}, {2, 10}}}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    ExchangeWorld exchange(std::move(initial.value()));
+    ASSERT_TRUE(exchange.submit(1, 10, basalt::Side::Buy, 10, 1));
+    ASSERT_TRUE(exchange.submit_instrument(2, 1, 11, basalt::Side::Sell, 30, 1));
+    ASSERT_TRUE(exchange.submit_instrument(2, 2, 12, basalt::Side::Sell, 31, 1));
+    EXPECT_EQ(exchange.working_order_ids(1), (std::vector<basalt::OrderId>{10, 11}));
+    EXPECT_EQ(exchange.working_order_ids(2), (std::vector<basalt::OrderId>{12}));
+    ASSERT_TRUE(exchange.cancel(1, 11));
+    EXPECT_EQ(exchange.working_order_ids(1), (std::vector<basalt::OrderId>{10}));
+}
+
 TEST(EconomyRuntime, ParticipantScheduleDoesNotReplaceManualOrders) {
     auto config = valid_genesis();
     config.allocations = {{1, 500, 5}, {2, 500, 5}};

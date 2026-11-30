@@ -68,6 +68,13 @@ std::vector<WorkingOrderView> ExchangeWorld::working_orders() const {
     return orders;
 }
 
+std::vector<OrderId> ExchangeWorld::working_order_ids(std::uint64_t participant) const {
+    std::vector<OrderId> ids;
+    for (const auto& [id, order] : state_->working)
+        if (order.participant == participant) ids.push_back(id);
+    return ids;
+}
+
 bool ExchangeWorld::consistent(const State& state) {
     if (!state.world.verify_invariants() || !state.engine.verify_invariants() ||
         state.working.size() != state.world.reservations().size()) return false;

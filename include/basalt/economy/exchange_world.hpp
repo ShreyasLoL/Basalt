@@ -65,6 +65,7 @@ public:
     [[nodiscard]] const OrderReceipt* receipt(OrderId id) const noexcept;
     [[nodiscard]] std::size_t accepted_order_count() const noexcept;
     [[nodiscard]] std::vector<WorkingOrderView> working_orders() const;
+    [[nodiscard]] std::vector<OrderId> working_order_ids(std::uint64_t participant) const;
 private:
     struct WorkingOrder { std::uint64_t participant; Side side; Price limit; Quantity remaining; std::uint64_t instrument; };
     struct State {
