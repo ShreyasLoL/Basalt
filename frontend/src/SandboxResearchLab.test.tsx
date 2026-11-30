@@ -5,7 +5,7 @@ import { SandboxResearchLab } from "./SandboxResearchLab";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("runs the chosen synthetic market and identifies the snapshot", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {
-    environment: "SANDBOX", world_id: "sandbox-default", instrument_id: 2, world_revision: 31, currency: "BSC", bar_count: 10, test_bar_count: 2,
+    environment: "SANDBOX", world_id: "sandbox-default", instrument_id: 2, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 10, test_bar_count: 2,
     execution_count: 1, valid: true, invalid_reason: "", history_truncated: true, dataset_sha256: "dataset", output_sha256: "output", final_equity_research_units: "10001", warnings: []
   } : { environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instrument_id: 1, asset_symbol: "AAA", additional_markets: [{ instrument_id: 2, asset_symbol: "BBB" }] }));
   vi.stubGlobal("fetch", fetcher);
@@ -14,6 +14,7 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   expect(screen.getByText(/synthetic candles for BBB/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Run Sandbox baseline" }));
   expect(await screen.findByText(/Instrument 2.*world revision 31/)).toHaveTextContent("Earlier history omitted");
+  expect(screen.getByText(/Seed 42.*SMA periods 1, 2.*Test virtual time/)).toHaveTextContent("[120, 300)");
   expect(screen.getByText(/Dataset SHA-256: dataset/)).toBeInTheDocument();
   await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/markets/2/research/baseline") && init?.method === "POST")).toBe(true));
 });

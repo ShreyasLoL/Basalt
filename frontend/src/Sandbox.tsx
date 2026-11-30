@@ -155,7 +155,7 @@ export function Sandbox() {
           })}
         </tbody></table></div>
       </section>
-      <SandboxResearch worldId={world.world_id} instrumentId={selectedMarket?.instrument_id ?? world.instrument_id} symbol={market.asset_symbol} currency={world.currency} />
+      <SandboxResearch key={`${world.world_id}:${selectedMarket?.instrument_id ?? world.instrument_id}`} worldId={world.world_id} instrumentId={selectedMarket?.instrument_id ?? world.instrument_id} symbol={market.asset_symbol} currency={world.currency} />
       <section className="panel sandbox-supply" aria-labelledby="sandbox-supply-title">
         <h2 id="sandbox-supply-title">Supply and ownership</h2>
         <p>Account totals at revision {numberFormat.format(world.revision)} include reserved balances. These checks compare ownership with genesis issuance; they do not verify individual order reservations.</p>
