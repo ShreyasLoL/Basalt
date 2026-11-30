@@ -2,12 +2,9 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { fetchOptional } from "./api";
 import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
+import { SandboxResearch } from "./SandboxResearch";
 import { SANDBOX_CHANGED } from "./sandboxSignals";
 
-type ResearchResult = { environment: string; world_id: string; world_revision: number; instrument_id: number; currency: string;
-  source: string; strategy: string; fast_period: number; slow_period: number; bar_count: number; test_bar_count: number; history_truncated: boolean;
-  dataset_sha256: string; output_sha256: string; valid: boolean; invalid_reason: string; execution_count: number;
-  final_equity_research_units: string | null; initial_cash_research_units: string; warnings: string[] };
 type IntegrityReport = { world_id: string; revision: number; ledger_ok: boolean; exchange_ok: boolean };
 type Holding = { instrument_id: number; assets: number; reserved_assets: number };
 type Account = { participant_id: number; cash: number; reserved_cash: number; assets: number; reserved_assets: number; additional_assets?: Holding[]; available_cash?: number; total_value_minor?: string | null; valuation_status?: string; stale_instruments?: number[]; unknown_age_instruments?: number[] };
@@ -45,9 +42,6 @@ export function Sandbox() {
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [integrityError, setIntegrityError] = useState("");
   const [checkingIntegrity, setCheckingIntegrity] = useState(false);
-  const [researchResult, setResearchResult] = useState<ResearchResult | null>(null);
-  const [researchError, setResearchError] = useState("");
-  const [researchBusy, setResearchBusy] = useState(false);
   const [accountPage, setAccountPage] = useState(0);
   const [inspectedParticipant, setInspectedParticipant] = useState<number | null>(null);
   const [selectedInstrument, setSelectedInstrument] = useState("primary");
@@ -86,21 +80,6 @@ export function Sandbox() {
       setIntegrity(result);
     } catch (cause) { setIntegrityError(cause instanceof Error ? cause.message : "Integrity check unavailable."); }
     finally { setCheckingIntegrity(false); }
-  }
-  async function runResearch(instrument: number) {
-    setResearchBusy(true); setResearchError(""); setResearchResult(null);
-    try {
-      const result = await fetchOptional<ResearchResult>(`${path}/markets/${instrument}/research/baseline`, { method: "POST", body: "{}" });
-      if (!safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== world?.world_id || result.instrument_id !== instrument ||
-          ![result.world_revision, result.bar_count, result.test_bar_count, result.execution_count].every(value => Number.isSafeInteger(value) && value >= 0) ||
-          typeof result.valid !== "boolean" || typeof result.history_truncated !== "boolean" || typeof result.dataset_sha256 !== "string" ||
-          typeof result.output_sha256 !== "string" || typeof result.currency !== "string" || typeof result.invalid_reason !== "string" ||
-          (result.final_equity_research_units !== null && typeof result.final_equity_research_units !== "string") ||
-          !Array.isArray(result.warnings) || !result.warnings.every(warning => typeof warning === "string"))
-        throw new Error("Research result cannot be displayed safely.");
-      setResearchResult(result);
-    } catch (cause) { setResearchError(cause instanceof Error ? cause.message : "Research run unavailable."); }
-    finally { setResearchBusy(false); }
   }
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -176,17 +155,7 @@ export function Sandbox() {
           })}
         </tbody></table></div>
       </section>
-      <section className="panel sandbox-research" aria-labelledby="sandbox-research-title">
-        <h2 id="sandbox-research-title">Sandbox research baseline</h2>
-        <p>Run a separate SMA(1,2) backtest on finalized one-minute synthetic candles for {market.asset_symbol}. Only the final portion is used as the test split; the strategy is not trained. It starts with 1,000 {world.currency}, uses one-unit orders and next-bar-open fills, and assumes zero fees and slippage. This is an illustrative simulation, not a forecast.</p>
-        <button className="subtle-button" disabled={researchBusy || !(selectedMarket?.instrument_id ?? world.instrument_id)} onClick={() => void runResearch((selectedMarket?.instrument_id ?? world.instrument_id)!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
-        {researchError && <p role="alert">{researchError}</p>}
-        {researchResult && <div role="status"><p>Instrument {researchResult.instrument_id} · world revision {numberFormat.format(researchResult.world_revision)} · {researchResult.bar_count} finalized bars · {researchResult.test_bar_count} test bars · {researchResult.history_truncated ? "Earlier history omitted" : "Retained history complete"}</p>
-          <p>{researchResult.valid ? "Run valid" : `Run invalid: ${researchResult.invalid_reason}`} · Test executions {numberFormat.format(researchResult.execution_count)} · Final test equity {researchResult.final_equity_research_units ?? "unavailable"} research units (10,000 per {researchResult.currency}).</p>
-          <p>Dataset SHA-256: {researchResult.dataset_sha256} · Output SHA-256: {researchResult.output_sha256 || "unavailable"}</p>
-          {researchResult.warnings.length > 0 && <p>Warnings: {researchResult.warnings.join("; ")}</p>}
-        </div>}
-      </section>
+      <SandboxResearch worldId={world.world_id} instrumentId={selectedMarket?.instrument_id ?? world.instrument_id} symbol={market.asset_symbol} currency={world.currency} />
       <section className="panel sandbox-supply" aria-labelledby="sandbox-supply-title">
         <h2 id="sandbox-supply-title">Supply and ownership</h2>
         <p>Account totals at revision {numberFormat.format(world.revision)} include reserved balances. These checks compare ownership with genesis issuance; they do not verify individual order reservations.</p>

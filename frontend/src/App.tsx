@@ -1,3 +1,4 @@
+import { SandboxResearchLab } from "./SandboxResearchLab";
 import { MetricReference } from "./MetricReference";
 import { EmptyState, Metric, MetricBand, PageHeader } from "./WorkspaceUI";
 import { formatEventTime, formatMeasurement, formatNumber, formatPrice, formatMoney } from "./format";
@@ -1001,6 +1002,7 @@ const Backtesting = memo(function Backtesting({
   return (
     <>
       <PageHeader title="Backtesting" subtitle="Chronological runs enforce next-bar execution and preserve a reproducibility manifest." />
+      <SandboxResearchLab />
       <div className="bento">
         <section className="panel">
           <div className="section-heading"><div><div className="eyebrow">NEW RUN</div><h2>Backtest configuration</h2></div></div>
@@ -1427,7 +1429,7 @@ export default function App() {
 
         {environment === "Economy Sandbox" && isSystemWorkspace(workspace) && <p className="environment-note">System diagnostics describe the local gateway, separate from the active Sandbox world.</p>}
         {environment === "Real Markets" && <p className="environment-note">Legacy and paper-market interfaces; external provider availability is shown in Data Sources.</p>}
-        {environment === "Research Laboratory" && <p className="environment-note">Research interfaces are separate from the active Sandbox. Some gateway capabilities may be unavailable.</p>}
+        {environment === "Research Laboratory" && <p className="environment-note">Sandbox research uses explicitly selected synthetic world data. Other research gateway capabilities may be unavailable.</p>}
 
         {workspace === "Economy Sandbox" ? null : error ? (
           <div className="connection-banner" role="alert">
