@@ -130,7 +130,7 @@ public:
         if (!next) return common::Result<void>::failure(next.error());
         if (exchange_.ownership().genesis().autonomous_demo && exchange_.ownership().genesis().participant_model_version >= 3) {
             ExchangeWorld staged(exchange_);
-            auto revisions = participant_order_revisions_;
+            std::map<OrderId, std::uint64_t> revisions;
             // Order admission replaces staged state, so retain an independent configuration copy.
             const auto genesis = staged.ownership().genesis();
             const auto step_number = static_cast<std::uint64_t>((next.value() - genesis.start_time_ns) / 1'000'000'000LL);
@@ -139,7 +139,8 @@ public:
                 if (step_number % participant.interval_steps != participant.phase) continue;
                 // Only replace orders created by the scheduler, never manually submitted orders.
                 for (const auto& order : staged.working_orders()) {
-                    if (order.participant == participant.participant_id && revisions.contains(order.id) &&
+                    if (order.participant == participant.participant_id &&
+                        (participant_order_revisions_.contains(order.id) || revisions.contains(order.id)) &&
                         !staged.cancel(participant.participant_id, order.id))
                         return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order replacement failed"});
                 }
@@ -209,8 +210,8 @@ public:
                     revisions.emplace(id, revision_ + 1);
                 }
             }
+            participant_order_revisions_.merge(revisions);
             exchange_.swap(staged);
-            participant_order_revisions_.swap(revisions);
         } else if (exchange_.ownership().genesis().autonomous_demo) {
             ExchangeWorld staged(exchange_);
             const auto genesis = staged.ownership().genesis();
@@ -246,11 +247,11 @@ public:
                 const auto buy = sell ? staged.submit(buyer, id - 1, Side::Buy, valuation(buyer, true), 1, static_cast<TimestampNs>(next.value()))
                                       : common::Result<AdvancedOrderResult>::failure(sell.error());
                 if (!sell || !buy) return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant cycle could not commit"});
-                auto revisions = participant_order_revisions_;
+                std::map<OrderId, std::uint64_t> revisions;
                 revisions.emplace(id, revision_ + 1);
                 revisions.emplace(id - 1, revision_ + 1);
+                participant_order_revisions_.merge(revisions);
                 exchange_.swap(staged);
-                participant_order_revisions_.swap(revisions);
             }
         }
         virtual_time_ns_ = next.value();
