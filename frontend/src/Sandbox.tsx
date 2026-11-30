@@ -77,6 +77,12 @@ export function Sandbox() {
   const market = selectedMarket ?? world;
   const selectedCompany = world?.companies?.find(c => c.instrument_id === (selectedMarket?.instrument_id ?? world.instrument_id));
   const selectedSector = world?.sectors?.find(s => s.sector === selectedCompany?.sector);
+  const ticketAccount = world?.accounts.find(account => String(account.participant_id) === participant);
+  const ticketHolding = selectedMarket ? ticketAccount?.additional_assets?.find(holding => holding.instrument_id === selectedMarket.instrument_id) : undefined;
+  const availableCash = ticketAccount ? (ticketAccount.available_cash ?? ticketAccount.cash - ticketAccount.reserved_cash) : undefined;
+  const availableAssets = ticketAccount ? (selectedMarket ? (ticketHolding ? ticketHolding.assets - ticketHolding.reserved_assets : undefined) : ticketAccount.assets - ticketAccount.reserved_assets) : undefined;
+  const ticketNumbers = [price, quantity].map(value => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? BigInt(value) : null);
+  const orderBound = ticketNumbers[0] !== null && ticketNumbers[1] !== null ? ticketNumbers[0] * ticketNumbers[1] : null;
   const pageCount = Math.max(1, Math.ceil((world?.accounts.length ?? 0) / 20));
   const visiblePage = Math.min(accountPage, pageCount - 1);
   return <>
@@ -109,7 +115,12 @@ export function Sandbox() {
         <label>Price in {world.currency} minor units<input inputMode="numeric" value={price} onChange={e => setPrice(e.target.value)} required /></label>
         <label>Quantity<input inputMode="numeric" value={quantity} onChange={e => setQuantity(e.target.value)} required /></label>
         <button className="primary-button" disabled={busy}>Submit limit order</button>
-      </form>{message && <p role="status">{message}</p>}</section>
+      </form><div className="sandbox-ticket-context" aria-live="polite">
+        <span>Available cash: {availableCash === undefined ? "unavailable" : `${numberFormat.format(availableCash)} ${world.currency} minor units`}</span>
+        <span>Available {market.asset_symbol}: {availableAssets === undefined ? "unavailable" : numberFormat.format(availableAssets)}</span>
+        {orderBound !== null && <span>{side === "BUY" ? "Maximum limit expenditure" : "Limit value"}: {numberFormat.format(orderBound)} {world.currency} minor units</span>}
+        <span>Balances reflect the last snapshot; the exchange validates reservations when an order is submitted.</span>
+      </div>{message && <p role="status">{message}</p>}</section>
       <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {market.bids[0]?.price ?? "—"} · Best ask: {market.asks[0]?.price ?? "—"}</p>
         {market.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{market.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id })}>Cancel</button></td></tr>)}</tbody></table></div>}</section>
       <section className="panel sandbox-executions"><h2>Committed executions</h2>{market.trades_truncated && <p>Older executions are not shown.</p>}{market.trades.length === 0 ? <p>No executions yet. Crossing participant orders create trades.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox executions"><table><thead><tr><th>Trade</th><th>Buyer</th><th>Seller</th><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.trades.slice(-100).reverse().map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.buyer_account_id}</td><td>{trade.seller_account_id}</td><td>{trade.price}</td><td>{trade.quantity}</td></tr>)}</tbody></table></div>}</section>

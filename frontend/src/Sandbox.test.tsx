@@ -20,6 +20,9 @@ it("shows Sandbox state and submits an order", async () => {
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
+  expect(screen.getByText("Available cash: 700 BSC minor units")).toBeInTheDocument();
+  expect(screen.getByText("Available BASALT: 4")).toBeInTheDocument();
+  expect(screen.getByText("Maximum limit expenditure: 100 BSC minor units")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
   await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/orders") && init?.method === "POST")).toBe(true));
   const call = fetcher.mock.calls.find(([url, init]) => String(url).endsWith("/orders") && init?.method === "POST");
@@ -79,6 +82,7 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   fireEvent.change(screen.getByLabelText("Market"), { target: { value: "9002" } });
   expect(screen.getByText(/sandbox-default.*SLATE/)).toBeInTheDocument();
   expect(screen.getByText("75")).toBeInTheDocument();
+  expect(screen.getByText("Available SLATE: 75")).toBeInTheDocument();
   expect(screen.getByText(/Slate Systems.*unavailable until first trade/)).toBeInTheDocument();
   expect(screen.getByText(/Technology sector.*unavailable until all constituents trade/)).toBeInTheDocument();
   expect(screen.getByText("Broad")).toBeInTheDocument();

@@ -524,3 +524,6 @@ td small { font-size: 10px; }
   .sandbox-chart { order: -1; }
   .sandbox-overview { order: -2; }
 }
+
+.sandbox-ticket-context { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 16px; color: var(--muted); line-height: 1.5; }
+.sandbox-ticket-context span:last-child { flex-basis: 100%; }
