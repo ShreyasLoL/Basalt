@@ -17,6 +17,8 @@ it("shows Sandbox state and submits an order", async () => {
   expect(screen.getByText("1000")).toBeInTheDocument();
   expect(screen.getByText("market maker (BASALT)")).toBeInTheDocument();
   expect(screen.getByText("Every 20 steps, phase 3")).toBeInTheDocument();
+  expect(screen.getByText(/Last execution: 50.*Execution volume: 4/)).toBeInTheDocument();
+  expect(screen.getByText(/Spread: unavailable/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });

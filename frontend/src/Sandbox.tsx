@@ -75,6 +75,10 @@ export function Sandbox() {
   }
   const selectedMarket = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
   const market = selectedMarket ?? world;
+  const bestBid = market?.bids[0]?.price;
+  const bestAsk = market?.asks[0]?.price;
+  const latestTrade = market?.trades.at(-1);
+  const displayedVolume = market?.trades.reduce((total, trade) => total + BigInt(trade.quantity), 0n);
   const selectedCompany = world?.companies?.find(c => c.instrument_id === (selectedMarket?.instrument_id ?? world.instrument_id));
   const selectedSector = world?.sectors?.find(s => s.sector === selectedCompany?.sector);
   const ticketAccount = world?.accounts.find(account => String(account.participant_id) === participant);
@@ -121,7 +125,7 @@ export function Sandbox() {
         {orderBound !== null && <span>{side === "BUY" ? "Maximum limit expenditure" : "Limit value"}: {numberFormat.format(orderBound)} {world.currency} minor units</span>}
         <span>Balances reflect the last snapshot; the exchange validates reservations when an order is submitted.</span>
       </div>{message && <p role="status">{message}</p>}</section>
-      <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {market.bids[0]?.price ?? "—"} · Best ask: {market.asks[0]?.price ?? "—"}</p>
+      <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · {market.trades_truncated ? "Displayed execution volume" : "Execution volume"}: {displayedVolume === undefined ? "unavailable" : numberFormat.format(displayedVolume)}</p>
         {market.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{market.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id })}>Cancel</button></td></tr>)}</tbody></table></div>}</section>
       <section className="panel sandbox-executions"><h2>Committed executions</h2>{market.trades_truncated && <p>Older executions are not shown.</p>}{market.trades.length === 0 ? <p>No executions yet. Crossing participant orders create trades.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox executions"><table><thead><tr><th>Trade</th><th>Buyer</th><th>Seller</th><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.trades.slice(-100).reverse().map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.buyer_account_id}</td><td>{trade.seller_account_id}</td><td>{trade.price}</td><td>{trade.quantity}</td></tr>)}</tbody></table></div>}</section>
       <div className="sandbox-chart"><SandboxChart bars={market.bars} truncated={market.bars_truncated} currency={world.currency} /></div>
