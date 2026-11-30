@@ -19,7 +19,7 @@ it("shows Sandbox state and submits an order", async () => {
   expect(screen.getByText("Every 20 steps, phase 3")).toBeInTheDocument();
   expect(screen.getByText("800 / 800 minor units")).toBeInTheDocument();
   expect(screen.getByText("4 / 4 units")).toBeInTheDocument();
-  expect(screen.getByText(/Last execution: 50.*Execution volume: 4/)).toBeInTheDocument();
+  expect(screen.getByText(/Last execution: 50.*Retained execution volume: 4.*Retained notional: 200 BSC minor units/)).toBeInTheDocument();
   expect(screen.getByText(/Spread: unavailable/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
@@ -198,4 +198,14 @@ it("switches chart intervals and warns when the first aggregate may be incomplet
   fireEvent.change(screen.getByLabelText("Interval"), { target: { value: "5" } });
   expect(screen.getByText(/first aggregated interval may be incomplete/)).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Sandbox candle values", hidden: true })).toHaveTextContent("Finalized");
+});
+
+it("distinguishes retained market totals from the limited execution table", async () => {
+  const trades = Array.from({ length: 101 }, (_, i) => ({ trade_id: i + 1, price: 10, quantity: 2, buyer_account_id: "1", seller_account_id: "2" }));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, trades, trades_truncated: true })));
+  render(<Sandbox />);
+  expect(await screen.findByText(/Retained execution volume: 202.*Retained notional: 2,020/)).toBeInTheDocument();
+  expect(screen.getByText(/earlier executions are excluded/)).toBeInTheDocument();
+  expect(screen.getByText("Showing the latest 100 retained executions; older executions are not shown.")).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Sandbox executions" }).querySelectorAll("tbody tr")).toHaveLength(100);
 });
