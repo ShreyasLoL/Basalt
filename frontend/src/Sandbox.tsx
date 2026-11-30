@@ -94,6 +94,12 @@ export function Sandbox() {
   const market = selectedMarket ?? world;
   const bestBid = market?.bids[0]?.price;
   const bestAsk = market?.asks[0]?.price;
+  const bidDepth = market?.bids.reduce((total, level) => total + BigInt(level.quantity), 0n);
+  const askDepth = market?.asks.reduce((total, level) => total + BigInt(level.quantity), 0n);
+  const totalDepth = (bidDepth ?? 0n) + (askDepth ?? 0n);
+  // Signed bid-minus-ask imbalance in tenths of a percent, rounded toward zero.
+  const imbalanceTenths = totalDepth > 0n ? ((bidDepth! - askDepth!) * 1000n / totalDepth) : null;
+  const imbalance = imbalanceTenths === null ? "unavailable" : `${imbalanceTenths < 0n ? "−" : imbalanceTenths > 0n ? "+" : ""}${numberFormat.format((imbalanceTenths < 0n ? -imbalanceTenths : imbalanceTenths) / 10n)}.${(imbalanceTenths < 0n ? -imbalanceTenths : imbalanceTenths) % 10n}%`;
   const latestTrade = market?.trades.at(-1);
   const displayedVolume = market?.trades.reduce((total, trade) => total + BigInt(trade.quantity), 0n);
   const selectedCompany = world?.companies?.find(c => c.instrument_id === (selectedMarket?.instrument_id ?? world.instrument_id));
@@ -184,7 +190,7 @@ export function Sandbox() {
         <span>Balances reflect the last snapshot; the exchange validates reservations when an order is submitted.</span>
       </div>{message && <p role="status">{message}</p>}</section>
       <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · {market.trades_truncated ? "Displayed execution volume" : "Execution volume"}: {displayedVolume === undefined ? "unavailable" : numberFormat.format(displayedVolume)}</p>
-        <h3>Price levels</h3><p>Aggregated quantity at each price{world.book_depth_limit === undefined ? "; depth limit unavailable" : ` · up to ${numberFormat.format(world.book_depth_limit)} levels per side`}.</p>
+        <h3>Price levels</h3><p>Displayed-depth imbalance: {imbalance} (bid quantity minus ask quantity, divided by total displayed quantity).</p><p>Aggregated quantity at each price{world.book_depth_limit === undefined ? "; depth limit unavailable" : ` · up to ${numberFormat.format(world.book_depth_limit)} levels per side`}.</p>
         <div className="sandbox-depth"><div><h4>Bids</h4>{market.bids.length === 0 ? <p>No bids.</p> : <div className="table-scroll" role="region" aria-label="Bid depth" tabIndex={0}><table><thead><tr><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.bids.map(level => <tr key={level.price}><td>{numberFormat.format(level.price)}</td><td>{numberFormat.format(level.quantity)}</td></tr>)}</tbody></table></div>}</div>
         <div><h4>Asks</h4>{market.asks.length === 0 ? <p>No asks.</p> : <div className="table-scroll" role="region" aria-label="Ask depth" tabIndex={0}><table><thead><tr><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.asks.map(level => <tr key={level.price}><td>{numberFormat.format(level.price)}</td><td>{numberFormat.format(level.quantity)}</td></tr>)}</tbody></table></div>}</div></div>
         <h3>Working orders</h3>{market.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{market.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id })}>Cancel</button></td></tr>)}</tbody></table></div>}</section>

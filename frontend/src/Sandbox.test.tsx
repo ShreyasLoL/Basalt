@@ -98,6 +98,7 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   expect(screen.getByText("+5 ticks")).toBeInTheDocument();
   expect(screen.getByText(/Best bid: 37/)).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Bid depth" })).toHaveTextContent("372");
+  expect(screen.getByText(/Displayed-depth imbalance: \+100\.0%/)).toBeInTheDocument();
   expect(screen.getByText("No asks.")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "40" } });
@@ -166,4 +167,14 @@ it("shows the revision of an authoritative integrity check", async () => {
   render(<Sandbox />);
   fireEvent.click(await screen.findByRole("button", { name: "Check ledger and exchange integrity" }));
   expect(await screen.findByText(/Integrity at revision 1: ledger passed; exchange and reservations passed/)).toHaveTextContent("World revision has since changed.");
+});
+
+it("computes displayed depth imbalance and handles an empty book", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, bids: [{ price: 49, quantity: 1 }], asks: [{ price: 51, quantity: 3 }] })));
+  const view = render(<Sandbox />);
+  expect(await screen.findByText(/Displayed-depth imbalance: −50\.0%/)).toBeInTheDocument();
+  view.unmount();
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(snapshot)));
+  render(<Sandbox />);
+  expect(await screen.findByText(/Displayed-depth imbalance: unavailable/)).toBeInTheDocument();
 });
