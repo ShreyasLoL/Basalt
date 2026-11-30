@@ -141,6 +141,16 @@ export function Sandbox() {
         {((world.accepted_order_capacity && world.accepted_order_count !== undefined && world.accepted_order_count >= world.accepted_order_capacity * 0.9) ||
           (world.command_capacity && world.revision >= world.command_capacity * 0.9)) ? <p role="status">World history is nearing its storage limit. Orders: {numberFormat.format(world.accepted_order_count ?? 0)} / {numberFormat.format(world.accepted_order_capacity ?? 0)}; commands: {numberFormat.format(world.revision)} / {numberFormat.format(world.command_capacity ?? 0)}.</p> : null}
       </section>
+      <section className="panel sandbox-market-watch" aria-labelledby="sandbox-market-watch-title">
+        <h2 id="sandbox-market-watch-title">Market watch</h2>
+        <p>Best prices and the latest committed execution at revision {numberFormat.format(world.revision)}. Empty books and untraded markets remain unavailable.</p>
+        <div className="table-scroll" role="region" aria-label="Sandbox market watch" tabIndex={0}><table><thead><tr><th>Market</th><th>Best bid</th><th>Best ask</th><th>Spread</th><th>Last trade</th><th>Inspect</th></tr></thead><tbody>
+          {[{ ...world, key: "primary" }, ...(world.additional_markets ?? []).map(item => ({ ...item, key: String(item.instrument_id) }))].map(item => {
+            const bid = item.bids[0]?.price, ask = item.asks[0]?.price, last = item.trades.at(-1)?.price;
+            return <tr key={item.key}><th scope="row">{item.asset_symbol}</th><td>{bid === undefined ? "—" : numberFormat.format(bid)}</td><td>{ask === undefined ? "—" : numberFormat.format(ask)}</td><td>{bid === undefined || ask === undefined ? "—" : numberFormat.format(ask - bid)}</td><td>{last === undefined ? "—" : numberFormat.format(last)}</td><td><button aria-label={`View ${item.asset_symbol} market`} aria-pressed={(selectedMarket ? selectedInstrument : "primary") === item.key} onClick={() => setSelectedInstrument(item.key)}>View</button></td></tr>;
+          })}
+        </tbody></table></div>
+      </section>
       <section className="panel sandbox-supply" aria-labelledby="sandbox-supply-title">
         <h2 id="sandbox-supply-title">Supply and ownership</h2>
         <p>Account totals at revision {numberFormat.format(world.revision)} include reserved balances. These checks compare ownership with genesis issuance; they do not verify individual order reservations.</p>

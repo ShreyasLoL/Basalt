@@ -85,7 +85,9 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   vi.stubGlobal("fetch", fetcher);
   render(<Sandbox />);
   await screen.findByText(/sandbox-default/);
-  fireEvent.change(screen.getByLabelText("Market"), { target: { value: "9002" } });
+  expect(screen.getByRole("region", { name: "Sandbox market watch" })).toHaveTextContent("SLATE37");
+  fireEvent.click(screen.getByRole("button", { name: "View SLATE market" }));
+  expect(screen.getByRole("button", { name: "View SLATE market" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByText(/sandbox-default.*SLATE/)).toBeInTheDocument();
   expect(screen.getByText("75")).toBeInTheDocument();
   expect(screen.getByText("Available SLATE: 75")).toBeInTheDocument();
