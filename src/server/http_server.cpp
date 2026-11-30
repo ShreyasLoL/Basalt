@@ -372,7 +372,8 @@ void HttpServer::register_routes() {
                 (step_number - event.start_step < event.duration_steps ? "ACTIVE" : "COMPLETED");
             events.push_back({{"event_id", event.event_id}, {"name", event.name}, {"instrument_id", event.instrument_id},
                 {"start_step", event.start_step}, {"duration_steps", event.duration_steps},
-                {"reference_delta_ticks", event.reference_delta_ticks}, {"status", status}});
+                {"reference_delta_ticks", event.reference_delta_ticks}, {"cadence_multiplier", event.cadence_multiplier},
+                {"jitter_ticks", event.jitter_ticks}, {"status", status}});
         }
         json participants = json::array();
         for (const auto& participant : snapshot.genesis.participants) {

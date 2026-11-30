@@ -128,3 +128,6 @@ G07 IN PROGRESS: genesis version 4 defines three fixed-constituent default indic
 
 
 G08 IN PROGRESS: version-5 genesis and participant model 9 support bounded scheduled events scoped to an instrument. Active events add a tick offset to participant reference inputs, clamped to valid exchange bounds; they never write prices or transfer ownership. Event timing is derived from virtual steps, survives journal replay and checkpoint recovery, and is exposed as scheduled/active/completed in the API and Sandbox table. Native economy and loopback event tests passed 55/55; isolated default-world recovery passed; frontend typecheck, 38 tests and production build passed. Events are currently specified in genesis only; scenario presets and a creation workflow remain outstanding.
+
+
+G08 EXTENDED: scenario events can additionally reduce autonomous decision cadence and apply bounded, independently seeded reference jitter. Skipped decisions cancel prior autonomous quotes for that participant; manual orders are not touched. Event fields and timing persist, are exposed in the Sandbox, and default to unchanged behavior when loading older event records. Five targeted native/HTTP event tests passed, covering deterministic jitter, cadence, no fabricated trades and checkpoint recovery; frontend typecheck and 38 tests passed. These controls do not directly set market prices.

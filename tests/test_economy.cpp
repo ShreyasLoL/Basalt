@@ -123,6 +123,36 @@ TEST(EconomyEvents, ScheduledReferenceShiftChangesOrdersWithoutCreatingTrades) {
     EXPECT_FALSE(World::create(config));
 }
 
+TEST(EconomyEvents, CadenceAndJitterAffectDecisionsDeterministically) {
+    auto config = valid_genesis();
+    config.version = 5;
+    config.allocations = {{1, 500, 5}, {2, 500, 5}};
+    config.autonomous_demo = true;
+    config.participant_model_version = 9;
+    config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::MarketMaker}};
+    config.events = {{1, "Contraction and volatility", 1, 1, 3, 0, 2, 5}};
+    auto first = World::create(config), second = World::create(config);
+    ASSERT_TRUE(first); ASSERT_TRUE(second);
+    WorldRuntime left(std::move(first.value())), right(std::move(second.value()));
+    ASSERT_TRUE(left.step()); ASSERT_TRUE(right.step());
+    EXPECT_TRUE(left.snapshot().book.bids.empty());
+    ASSERT_TRUE(left.step()); ASSERT_TRUE(right.step());
+    const auto quote = left.snapshot().book.bids.at(0).price;
+    EXPECT_GE(quote, 44);
+    EXPECT_LE(quote, 54);
+    EXPECT_EQ(quote, right.snapshot().book.bids.at(0).price);
+    ASSERT_TRUE(left.step()); ASSERT_TRUE(right.step());
+    EXPECT_TRUE(left.snapshot().book.bids.empty());
+    ASSERT_TRUE(left.step()); ASSERT_TRUE(right.step());
+    EXPECT_EQ(left.snapshot().book.bids.at(0).price, 49);
+    EXPECT_TRUE(left.snapshot().trades.empty());
+    auto replayed = WorldRuntime::replay(left.journal());
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(replayed.value()->snapshot().book.bids.at(0).price, 49);
+    config.events[0].cadence_multiplier = 0;
+    EXPECT_FALSE(World::create(config));
+}
+
 TEST(EconomyEvents, EventsAffectOnlyTheirTargetMarket) {
     auto config = valid_genesis();
     config.version = 5;
@@ -155,7 +185,7 @@ TEST(EconomyEvents, EventConfigurationSurvivesCheckpointAndContinues) {
     config.autonomous_demo = true;
     config.participant_model_version = 9;
     config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::MarketMaker}};
-    config.events = {{1, "Demand shift", 1, 2, 2, -5}};
+    config.events = {{1, "Demand shift", 1, 2, 2, -5, 1, 3}};
     auto initial = World::create(config);
     ASSERT_TRUE(initial);
     WorldRuntime runtime(std::move(initial.value()));
@@ -164,8 +194,10 @@ TEST(EconomyEvents, EventConfigurationSurvivesCheckpointAndContinues) {
     auto restored = load_checkpoint(path);
     ASSERT_TRUE(restored);
     ASSERT_EQ(restored.value()->snapshot().genesis.events.size(), 1U);
+    EXPECT_EQ(restored.value()->snapshot().genesis.events[0].jitter_ticks, 3U);
+    ASSERT_TRUE(runtime.step());
     ASSERT_TRUE(restored.value()->step());
-    EXPECT_EQ(restored.value()->snapshot().book.bids.at(0).price, 44);
+    EXPECT_EQ(restored.value()->snapshot().book.bids.at(0).price, runtime.snapshot().book.bids.at(0).price);
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }

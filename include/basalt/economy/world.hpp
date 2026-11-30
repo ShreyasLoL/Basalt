@@ -87,6 +87,8 @@ struct ScenarioEvent {
     std::uint64_t start_step{};
     std::uint64_t duration_steps{};
     std::int32_t reference_delta_ticks{};
+    std::uint32_t cadence_multiplier{1};
+    std::uint32_t jitter_ticks{};
 };
 
 struct GenesisConfig {

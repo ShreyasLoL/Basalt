@@ -85,7 +85,8 @@ common::Result<World> World::create(GenesisConfig config) {
     for (const auto& event : config.events)
         if (event.event_id == 0 || event.name.empty() || !instrument_ids.contains(event.instrument_id) ||
             event.start_step == 0 || event.duration_steps == 0 || event.reference_delta_ticks < -1000 ||
-            event.reference_delta_ticks > 1000 || !event_ids.insert(event.event_id).second)
+            event.reference_delta_ticks > 1000 || event.cadence_multiplier < 1 || event.cadence_multiplier > 16 ||
+            event.jitter_ticks > 100 || !event_ids.insert(event.event_id).second)
             return fail("Invalid scenario event");
     std::sort(config.participants.begin(), config.participants.end(), [](const auto& a, const auto& b) {
         return a.participant_id < b.participant_id;

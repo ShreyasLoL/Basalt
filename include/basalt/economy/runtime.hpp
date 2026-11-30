@@ -127,9 +127,25 @@ public:
                 auto effective = participant;
                 if (genesis.participant_model_version >= 9) {
                     std::int64_t reference = participant.reference_ticks;
-                    for (const auto& event : genesis.events)
-                        if (event.instrument_id == instrument && step_number >= event.start_step &&
-                            step_number - event.start_step < event.duration_steps) reference += event.reference_delta_ticks;
+                    std::uint32_t cadence = 1;
+                    for (const auto& event : genesis.events) {
+                        if (event.instrument_id != instrument || step_number < event.start_step ||
+                            step_number - event.start_step >= event.duration_steps) continue;
+                        reference += event.reference_delta_ticks;
+                        cadence = std::max(cadence, event.cadence_multiplier);
+                        if (event.jitter_ticks != 0) {
+                            std::uint64_t z = genesis.seed ^ participant.participant_id ^ event.event_id ^
+                                (step_number * 0x9e3779b97f4a7c15ULL);
+                            z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+                            z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+                            z ^= z >> 31;
+                            reference += static_cast<std::int64_t>(z % (2 * event.jitter_ticks + 1)) - event.jitter_ticks;
+                        }
+                    }
+                    // On skipped scheduled decisions, existing autonomous quotes were
+                    // cancelled above; manual orders remain untouched.
+                    const auto slot = (step_number - participant.phase) / participant.interval_steps;
+                    if (slot % cadence != 0) continue;
                     const auto max_ticks = std::min<std::int64_t>(UINT32_MAX, MAX_ORDER_PRICE / tick - 2);
                     effective.reference_ticks = static_cast<std::uint32_t>(std::clamp(reference, std::int64_t{3}, max_ticks));
                 }

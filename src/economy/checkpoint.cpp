@@ -25,7 +25,7 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
     if (g.allocations.size() > 10000)
         return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
     Json allocations = Json::array(), commands = Json::array(), participants = Json::array(), instruments = Json::array(), companies = Json::array(), indices = Json::array(), events = Json::array();
-    for (const auto& event : g.events) events.push_back({event.event_id, event.name, event.instrument_id, event.start_step, event.duration_steps, event.reference_delta_ticks});
+    for (const auto& event : g.events) events.push_back({event.event_id, event.name, event.instrument_id, event.start_step, event.duration_steps, event.reference_delta_ticks, event.cadence_multiplier, event.jitter_ticks});
     for (const auto& index : g.indices) indices.push_back({index.index_id, index.name, index.base_value, index.company_ids});
     for (const auto& company : g.companies) companies.push_back({company.company_id, company.name, company.sector, company.instrument_id, company.fundamental_ticks});
     for (const auto& instrument : g.additional_instruments) {
@@ -142,11 +142,15 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
             const auto& events = j.at("events");
             if (!events.is_array() || events.size() > 1024) throw std::invalid_argument("events");
             for (const auto& event : events) {
-                if (!event.is_array() || event.size() != 6) throw std::invalid_argument("event");
+                if (!event.is_array() || (event.size() != 6 && event.size() != 8)) throw std::invalid_argument("event");
                 const auto delta = i64(event[5]);
                 if (delta < -1000 || delta > 1000) throw std::invalid_argument("event delta");
+                const auto cadence = event.size() == 8 ? u64(event[6]) : 1;
+                const auto jitter = event.size() == 8 ? u64(event[7]) : 0;
+                if (cadence < 1 || cadence > 16 || jitter > 100) throw std::invalid_argument("event parameters");
                 g.events.push_back({u64(event[0]), event[1].get<std::string>(), u64(event[2]),
-                    u64(event[3]), u64(event[4]), static_cast<std::int32_t>(delta)});
+                    u64(event[3]), u64(event[4]), static_cast<std::int32_t>(delta),
+                    static_cast<std::uint32_t>(cadence), static_cast<std::uint32_t>(jitter)});
             }
         }
         const auto& allocations = j.at("allocations");
