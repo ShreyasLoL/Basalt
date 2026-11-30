@@ -2,7 +2,7 @@
 
 The local Sandbox API is scoped under `/api/v1/sandbox/worlds/{world_id}`. The active server currently hosts one world; unknown IDs return `WORLD_NOT_FOUND`. This interface is separate from the MCP process-local legacy simulation and from external market providers.
 
-`GET /status` returns schema version 1, environment, world and scenario identity, primary instrument ID, revision, virtual time in nanoseconds, participant and instrument counts, order and command capacity, durability, clock mode, speed, pacing error, and supported controls. A manual runtime advertises `STEP`; a paced runtime also advertises `PLAY` and `PAUSE`. This status is read from the serialized runtime without copying market history.
+`GET /status` returns schema version 1, environment, world and scenario identity, seed as an exact decimal string, primary instrument ID, revision, virtual time in nanoseconds, participant and instrument counts, order and command capacity, durability, clock mode, speed, pacing error, and supported controls. A manual runtime advertises `STEP`; a paced runtime also advertises `PLAY` and `PAUSE`. This status is read from the serialized runtime without copying market history.
 
 `GET /` at the world path returns the full coherent snapshot: genesis-derived catalog and participant metadata, ownership, primary and additional market books, committed executions and bars, company and sector observations, indices, events and clock state. Prices and cash are currency minor units; assets and quantities are whole units. Valuations are marks at the latest committed trade, not guaranteed proceeds. Missing prices and bounded history are explicitly indicated. Large derived values are decimal strings to avoid loss of integer precision.
 

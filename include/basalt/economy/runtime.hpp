@@ -60,6 +60,7 @@ struct RuntimeSnapshot {
 struct RuntimeStatus {
     std::string world_id;
     std::string scenario_name;
+    std::uint64_t seed{};
     std::uint64_t primary_instrument_id{};
     std::uint64_t revision{};
     std::int64_t virtual_time_ns{};
@@ -267,7 +268,7 @@ public:
     [[nodiscard]] RuntimeStatus status() const override {
         std::lock_guard lock(mutex_);
         const auto& genesis = exchange_.ownership().genesis();
-        return {genesis.world_id, genesis.scenario_name, genesis.instrument_id, revision_, virtual_time_ns_,
+        return {genesis.world_id, genesis.scenario_name, genesis.seed, genesis.instrument_id, revision_, virtual_time_ns_,
             exchange_.ownership().accounts().size(), genesis.additional_instruments.size() + 1,
             exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, max_commands,
             false, false, 1, {}, false};

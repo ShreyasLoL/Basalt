@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { fetchOptional } from "./api";
 import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
+import { SANDBOX_CHANGED } from "./sandboxSignals";
 
 type Holding = { instrument_id: number; assets: number; reserved_assets: number };
 type Account = { participant_id: number; cash: number; reserved_cash: number; assets: number; reserved_assets: number; additional_assets?: Holding[]; available_cash?: number; total_value_minor?: string | null; valuation_status?: string };
@@ -35,7 +36,6 @@ export function Sandbox() {
   const [price, setPrice] = useState("");
   const [quantity, setQuantity] = useState("");
   const [side, setSide] = useState("BUY");
-  const [speed, setSpeed] = useState("1");
   const [message, setMessage] = useState("");
   const [accountPage, setAccountPage] = useState(0);
   const [selectedInstrument, setSelectedInstrument] = useState("primary");
@@ -51,13 +51,18 @@ export function Sandbox() {
   }, []);
   useEffect(() => { void refresh(); return () => { ++requestSequence.current; }; }, [refresh]);
   useEffect(() => {
+    const changed = () => void refresh();
+    window.addEventListener(SANDBOX_CHANGED, changed);
+    return () => window.removeEventListener(SANDBOX_CHANGED, changed);
+  }, [refresh]);
+  useEffect(() => {
     if (world?.clock_mode !== "RUNNING") return;
     const interval = window.setInterval(() => void refresh(), 1000);
     return () => window.clearInterval(interval);
   }, [world?.clock_mode, refresh]);
   async function command(url: string, body: object) {
     setBusy(true); setMessage("");
-    try { await fetchOptional(url, { method: "POST", body: JSON.stringify(body) }); setMessage("Command accepted."); await refresh(); }
+    try { await fetchOptional(url, { method: "POST", body: JSON.stringify(body) }); setMessage("Command accepted."); window.dispatchEvent(new Event(SANDBOX_CHANGED)); }
     catch (cause) { setMessage(cause instanceof Error ? cause.message : "Command failed."); }
     finally { setBusy(false); }
   }
@@ -86,11 +91,6 @@ export function Sandbox() {
         {world.pacing_error && <p role="alert">Automatic pacing stopped: {world.pacing_error}</p>}
         {((world.accepted_order_capacity && world.accepted_order_count !== undefined && world.accepted_order_count >= world.accepted_order_capacity * 0.9) ||
           (world.command_capacity && world.revision >= world.command_capacity * 0.9)) ? <p role="status">World history is nearing its storage limit. Orders: {numberFormat.format(world.accepted_order_count ?? 0)} / {numberFormat.format(world.accepted_order_capacity ?? 0)}; commands: {numberFormat.format(world.revision)} / {numberFormat.format(world.command_capacity ?? 0)}.</p> : null}
-        <div className="button-row"><label>Speed <select value={speed} onChange={event => setSpeed(event.target.value)} disabled={busy}><option value="1">1×</option><option value="10">10×</option><option value="100">100×</option></select></label>
-          <button className="subtle-button" disabled={busy} onClick={() => void command(path + "/play", { speed: Number(speed) })}>Play</button>
-          <button className="subtle-button" disabled={busy || world.clock_mode !== "RUNNING"} onClick={() => void command(path + "/pause", {})}>Pause</button>
-          <button className="subtle-button" disabled={busy || world.clock_mode === "RUNNING"} onClick={() => void command(path + "/step", {})}>Advance one second</button>
-        </div>
       </section>
       {(world.indices?.length ?? 0) > 0 && <section className="panel"><h2>Market indices</h2><p>Issued-share capitalization weighted against genesis fundamental references; all constituents must trade. Values are rounded down and membership is fixed.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox market indices"><table><thead><tr><th>Index</th><th>Value</th><th>Base</th><th>Priced</th><th>Company IDs</th></tr></thead><tbody>{world.indices?.map(index => <tr key={index.index_id}><td>{index.name}</td><td>{index.value ?? (index.status === "OVERFLOW" ? "Overflow" : index.status === "INVALID_BASE" ? "Invalid base" : "Awaiting prices")}</td><td>{index.base_value}</td><td>{index.priced_companies} / {index.company_ids.length}</td><td>{index.company_ids.join(", ")}</td></tr>)}</tbody></table></div></section>}
       {(world.events?.length ?? 0) > 0 && <section className="panel"><h2>Scheduled events</h2><p>Events adjust participant references and decision cadence; exchange executions determine prices.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox events"><table><thead><tr><th>Event</th><th>Market</th><th>Start step</th><th>Duration</th><th>Reference shift</th><th>Cadence divisor</th><th>Jitter</th><th>Status</th></tr></thead><tbody>{world.events?.map(event => <tr key={event.event_id}><td>{event.name}</td><td>{event.instrument_id === world.instrument_id ? world.asset_symbol : world.additional_markets?.find(m => m.instrument_id === event.instrument_id)?.asset_symbol ?? String(event.instrument_id)}</td><td>{numberFormat.format(event.start_step)}</td><td>{numberFormat.format(event.duration_steps)} steps</td><td>{event.reference_delta_ticks > 0 ? "+" : ""}{numberFormat.format(event.reference_delta_ticks)} ticks</td><td>{event.cadence_multiplier ?? 1}</td><td>{event.jitter_ticks ?? 0} ticks</td><td>{event.status.toLowerCase()}</td></tr>)}</tbody></table></div></section>}

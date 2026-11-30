@@ -7,6 +7,7 @@ import { RunResults } from "./RunResults";
 import { Benchmarks } from "./Benchmarks";
 import { ChartPanel } from "./ChartPanel";
 import { Sandbox } from "./Sandbox";
+import { SandboxControlBar } from "./SandboxControlBar";
 import {
   cancelOrder,
   connectWebSocket,
@@ -1421,6 +1422,8 @@ export default function App() {
             {environment !== "Economy Sandbox" && <button className="icon-button" onClick={() => void refresh({ forceV1Probe: true })} aria-label="Refresh market and system state" title="Refresh">↻</button>}
           </div>
         </header>
+
+        {environment === "Economy Sandbox" && <SandboxControlBar />}
 
         {environment === "Economy Sandbox" && isSystemWorkspace(workspace) && <p className="environment-note">System diagnostics describe the local gateway, separate from the active Sandbox world.</p>}
         {environment === "Real Markets" && <p className="environment-note">Legacy and paper-market interfaces; external provider availability is shown in Data Sources.</p>}

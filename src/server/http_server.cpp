@@ -325,7 +325,8 @@ void HttpServer::register_routes() {
         json controls = json::array({"STEP"});
         if (status.playback_supported) { controls.push_back("PLAY"); controls.push_back("PAUSE"); }
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", status.world_id},
-            {"scenario_name", status.scenario_name}, {"primary_instrument_id", status.primary_instrument_id},
+            {"scenario_name", status.scenario_name}, {"seed", std::to_string(status.seed)},
+            {"primary_instrument_id", status.primary_instrument_id},
             {"revision", status.revision}, {"virtual_time_ns", status.virtual_time_ns},
             {"participant_count", status.participant_count}, {"instrument_count", status.instrument_count},
             {"accepted_order_count", status.accepted_order_count}, {"accepted_order_capacity", status.accepted_order_capacity},

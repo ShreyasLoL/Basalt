@@ -526,6 +526,7 @@ TEST_F(HttpServerTest, LightweightStatusMatchesCommittedWorldAndRejectsOtherWorl
     const auto state = sandbox->snapshot();
     EXPECT_EQ(body.at("environment"), "SANDBOX");
     EXPECT_EQ(body.at("world_id"), "test-world");
+    EXPECT_EQ(body.at("seed"), "42");
     EXPECT_EQ(body.at("revision"), state.revision);
     EXPECT_EQ(body.at("virtual_time_ns"), state.virtual_time_ns);
     EXPECT_EQ(body.at("accepted_order_count"), state.accepted_order_count);

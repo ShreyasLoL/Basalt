@@ -103,11 +103,14 @@ describe("BASALT workstation", () => {
         currency: "BSC", asset_symbol: "ORE", durable: false, bars_truncated: false, trades_truncated: false,
         accounts: [], bids: [], asks: [], working_orders: [], trades: [], bars: [],
       });
+      if (String(input).endsWith("/status")) return jsonResponse({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP", "PLAY", "PAUSE"] });
       return jsonResponse({ error: "not_found" }, 404);
     }));
     render(<App />);
     await screen.findByText(/sandbox-default · ORE/);
+    await screen.findByText("Seed 42");
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByRole("region", { name: "Sandbox world controls" })).toHaveTextContent("Seed 42");
     expect(screen.getByLabelText("Operating environment")).toHaveValue("Economy Sandbox");
     expect(screen.getByText(/System diagnostics describe the local gateway/)).toBeInTheDocument();
     expect(window.location.search).toContain("environment=sandbox");

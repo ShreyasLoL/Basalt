@@ -1,0 +1,65 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchOptional } from "./api";
+import { SANDBOX_CHANGED } from "./sandboxSignals";
+
+type WorldStatus = { environment: string; world_id: string; scenario_name: string; seed: string;
+  virtual_time_ns: number; revision: number; durable: boolean; clock_mode: "RUNNING" | "PAUSED";
+  speed: number; pacing_error: string; controls: string[] };
+const path = "/api/v1/sandbox/worlds/sandbox-default";
+
+function virtualTime(nanoseconds: number): string {
+  const seconds = Math.floor(nanoseconds / 1_000_000_000);
+  const day = Math.floor(seconds / 86_400) + 1;
+  const clock = [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(value => String(value).padStart(2, "0")).join(":");
+  return `Day ${day} ${clock}`;
+}
+
+export function SandboxControlBar() {
+  const [status, setStatus] = useState<WorldStatus | null>(null);
+  const [speed, setSpeed] = useState("1");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [commandError, setCommandError] = useState("");
+  const sequence = useRef(0);
+  const refresh = useCallback(async () => {
+    const request = ++sequence.current;
+    try {
+      const next = await fetchOptional<WorldStatus>(path + "/status");
+      if (next.environment !== "SANDBOX" || typeof next.world_id !== "string" || typeof next.seed !== "string" ||
+          typeof next.scenario_name !== "string" || !Number.isSafeInteger(next.revision) || !Number.isSafeInteger(next.speed) ||
+          !Number.isSafeInteger(next.virtual_time_ns) || next.virtual_time_ns < 0 ||
+          !Array.isArray(next.controls) || (next.clock_mode !== "RUNNING" && next.clock_mode !== "PAUSED"))
+        throw new Error("Sandbox status cannot be displayed safely.");
+      if (request === sequence.current) { setStatus(next); setError(""); }
+    } catch (cause) {
+      if (request === sequence.current) { setStatus(null); setError(cause instanceof Error ? cause.message : "Sandbox status unavailable."); }
+    }
+  }, []);
+  useEffect(() => {
+    const changed = () => void refresh();
+    void refresh();
+    const timer = window.setInterval(changed, 1000);
+    window.addEventListener(SANDBOX_CHANGED, changed);
+    return () => { ++sequence.current; window.clearInterval(timer); window.removeEventListener(SANDBOX_CHANGED, changed); };
+  }, [refresh]);
+  async function command(action: "play" | "pause" | "step") {
+    setBusy(true); setCommandError("");
+    try {
+      await fetchOptional(path + "/" + action, { method: "POST", body: JSON.stringify(action === "play" ? { speed: Number(speed) } : {}) });
+      window.dispatchEvent(new Event(SANDBOX_CHANGED));
+    } catch (cause) { setCommandError(cause instanceof Error ? cause.message : "Sandbox command failed."); }
+    finally { setBusy(false); }
+  }
+  return <section className="sandbox-control-bar" aria-label="Sandbox world controls">
+    {!status ? <div role="status">{error || "Loading Sandbox status…"} {error && <button className="text-button" onClick={() => void refresh()}>Retry</button>}</div> : <>
+      <div className="sandbox-control-meta"><strong>{status.world_id}</strong><span>{virtualTime(status.virtual_time_ns)}</span><span>{status.clock_mode === "RUNNING" ? `Running at target ${status.speed}×` : "Paused"}</span><span>Seed {status.seed}</span><span>Scenario {status.scenario_name}</span><span>{status.durable ? "Checkpoint-backed" : "Volatile"}</span></div>
+      <div className="sandbox-control-actions">
+        {status.controls.includes("PLAY") && <><label>Speed <select value={speed} onChange={event => setSpeed(event.target.value)} disabled={busy}><option value="1">1×</option><option value="10">10×</option><option value="100">100×</option></select></label><button className="subtle-button" disabled={busy} onClick={() => void command("play")}>Play</button></>}
+        {status.controls.includes("PAUSE") && <button className="subtle-button" disabled={busy || status.clock_mode !== "RUNNING"} onClick={() => void command("pause")}>Pause</button>}
+        {status.controls.includes("STEP") && <button className="subtle-button" disabled={busy || status.clock_mode === "RUNNING"} onClick={() => void command("step")}>Advance one second</button>}
+      </div>
+      {(commandError || status.pacing_error) && <div role="alert">{commandError || `Automatic pacing stopped: ${status.pacing_error}`}</div>}
+    </>}
+  </section>;
+}

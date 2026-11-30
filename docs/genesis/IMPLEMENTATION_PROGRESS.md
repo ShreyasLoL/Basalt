@@ -155,3 +155,6 @@ H01/H02 IN PROGRESS: `GET /api/v1/sandbox/worlds/{id}/status` returns a coherent
 
 
 H08/J01 IN PROGRESS: shared system workspaces now retain the selected Sandbox, Real Markets or Laboratory environment instead of silently switching it. The environment is preserved in system-workspace URLs and restored on navigation; Sandbox system screens explicitly label gateway diagnostics as separate from world data. Frontend typecheck, 40 tests and production build passed. The existing global system pages are not yet world-specific diagnostics.
+
+
+J02 IN PROGRESS: a persistent Sandbox control bar uses the lightweight world-status API to show identity, virtual day/time, running state, target speed, exact seed, scenario and storage mode. It provides only supported play/pause/step controls and synchronizes the active Sandbox workspace after commands; it remains present on shared system pages while Sandbox is selected. Frontend typecheck, 40 tests and production build passed; targeted status/pacing HTTP tests passed 2/2. Browser verification against a task-owned volatile world confirmed step synchronization and play/pause from Settings. World selection and scenario creation remain outstanding; virtual times outside JavaScript safe-integer range are rejected rather than displayed imprecisely.
