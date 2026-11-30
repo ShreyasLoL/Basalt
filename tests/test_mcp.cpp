@@ -61,6 +61,7 @@ protected:
                          {"clientInfo", {{"name", "mcp-tests"}, {"version", "1"}}}}}});
         ASSERT_TRUE(response.contains("result"));
         ASSERT_EQ(response["result"]["protocolVersion"], "2025-11-25");
+        EXPECT_NE(response["result"]["instructions"].get<std::string>().find("not connected to the active Sandbox"), std::string::npos);
         EXPECT_EQ(send({{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}}), Json());
     }
 
@@ -103,10 +104,13 @@ TEST_F(McpTest, ReadToolsReturnRealSimulationStateAndTruthfulUnavailableServices
     ASSERT_FALSE(is_tool_error(health));
     EXPECT_EQ(health["result"]["structuredContent"]["mode"], "simulation_only");
     EXPECT_FALSE(health["result"]["structuredContent"]["live_execution_enabled"].get<bool>());
+    EXPECT_EQ(health["result"]["structuredContent"]["environment"], "MCP_ISOLATED_SIMULATION");
+    EXPECT_FALSE(health["result"]["structuredContent"]["active_sandbox_connected"].get<bool>());
 
     auto book = call("book", "get_order_book", {{"source", "internal_simulated"}, {"depth", 10}});
     ASSERT_FALSE(is_tool_error(book));
     EXPECT_EQ(book["result"]["structuredContent"]["available"], true);
+    EXPECT_FALSE(book["result"]["structuredContent"]["active_sandbox_connected"].get<bool>());
     EXPECT_FALSE(book["result"]["structuredContent"]["book"]["bids"].empty());
 
     auto watch = call("watch", "get_market_watch", {{"limit", 5}});

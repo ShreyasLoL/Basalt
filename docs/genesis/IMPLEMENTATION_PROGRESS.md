@@ -143,3 +143,6 @@ G10 VERIFICATION: the full native suite passed 248/248 after the multi-market an
 
 
 H07 IN PROGRESS: account snapshots now include available cash and portfolio values calculated from cash plus all held assets at their latest committed execution prices. Reserved cash and assets are included once in total ownership; unpriced holdings and arithmetic overflow make the total explicitly unavailable, with missing instrument IDs in the API. The Sandbox ownership table shows available cash and total value. Targeted native/HTTP tests passed 4/4, including reservations, missing prices and overflow; isolated server recovery passed, and frontend typecheck, 38 tests and production build passed. Values are last-trade marks, not guaranteed liquidation proceeds; stale-price policies and broader risk metrics remain outstanding.
+
+
+H09 IN PROGRESS: MCP initialization, health and internal book/trade responses explicitly identify the process-local legacy simulation and state that it is not connected to the active Sandbox. The isolated mode remains in place; existing closed schemas, access restrictions, audit and kill-switch protections are unchanged. MCP-related tests passed 14/14 with loopback enabled; the first sandboxed run could not connect to its included HTTP test. Explicit active-world MCP selection remains unimplemented.

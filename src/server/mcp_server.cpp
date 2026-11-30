@@ -116,10 +116,10 @@ std::vector<ToolDefinition> tool_definitions() {
             object_schema({{"limit", optional_limit}, {"segment", string_enum({"SIM", "NSE", "BSE"})}}), true},
         {"get_instrument_snapshot", "Read a provider-backed instrument snapshot by numeric instrument ID.",
             object_schema({{"instrument_id", integer_schema(1)}}, {"instrument_id"}), true},
-        {"get_order_book", "Read either the internal simulated book or an external observed book.",
+        {"get_order_book", "Read the MCP process's isolated legacy simulated book or an external observed book; it is not the active Sandbox book.",
             object_schema({{"source", string_enum({"internal_simulated", "external_observed"})},
                            {"depth", integer_schema(1, 100)}, {"instrument_id", integer_schema(1)}}, {"source"}), true},
-        {"get_recent_trades", "Read recent executions from the internal simulated matching engine.",
+        {"get_recent_trades", "Read recent executions from the MCP process's isolated legacy engine, not the active Sandbox world.",
             object_schema({{"limit", order_limit}}), true},
         {"get_paper_positions", "Read paper positions for a numeric account ID.",
             object_schema({{"account_id", integer_schema(1)}}, {"account_id"}), true},
@@ -560,7 +560,7 @@ struct McpServer::Impl {
         return Json{{"jsonrpc", "2.0"}, {"id", id}, {"result", {
             {"protocolVersion", negotiated_protocol}, {"capabilities", {{"tools", {{"listChanged", false}}}}},
             {"serverInfo", {{"name", "basalt-local"}, {"version", "1.0.0"}}},
-            {"instructions", "Local BASALT simulation and inspection tools. No live trading, shell, arbitrary file or credential access."}}}};
+            {"instructions", "MCP tools use an isolated legacy simulation; they are not connected to the active Sandbox world. No live trading, shell, arbitrary file or credential access."}}}};
     }
 
     Json invalid_tool_result(const Json& id, const std::string& code, const std::string& message) {
@@ -846,7 +846,8 @@ McpServer::Impl::ToolOutcome McpServer::Impl::run_replay(const Json& args) {
 McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& name, const Json& args) {
     if (name == "get_system_health") {
         const auto stats = simulation.stats();
-        return {Json{{"status", "online"}, {"mode", "simulation_only"},
+        return {Json{{"status", "online"}, {"mode", "simulation_only"}, {"environment", "MCP_ISOLATED_SIMULATION"},
+            {"active_sandbox_connected", false},
             {"build", {{"revision", BASALT_GIT_REVISION}, {"dirty", BASALT_GIT_WORKTREE_DIRTY}}},
             {"services", {{"matching_engine", "available"}, {"mcp_stdio", "available"},
                 {"market_data_provider", "unavailable"}, {"portfolio_ledger", "unavailable"},
@@ -871,10 +872,12 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
                 {"asks", Json::array()}, {"reason", "External observed depth is not connected."}}, false, {}};
         if (args.contains("instrument_id") && args["instrument_id"] != 1U)
             return {Json{{"available", false}, {"source", "internal_simulated"},
+                {"environment", "MCP_ISOLATED_SIMULATION"}, {"active_sandbox_connected", false},
                 {"instrument_id", args["instrument_id"]}, {"reason", "The legacy demo book has no instrument mapping."}}, false, {}};
         const std::size_t depth = args.value("depth", std::uint64_t{20});
         return {Json{{"available", true}, {"source", "internal_simulated"},
-            {"scope", "LEGACY_SINGLE_BOOK"}, {"instrument_id", nullptr},
+            {"scope", "LEGACY_SINGLE_BOOK"}, {"environment", "MCP_ISOLATED_SIMULATION"},
+            {"active_sandbox_connected", false}, {"instrument_id", nullptr},
             {"book", snapshot_json(simulation.book(depth), depth)}}, false, {}};
     }
     if (name == "get_recent_trades") {
@@ -882,7 +885,8 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
         Json items = Json::array();
         for (const auto& trade : trades) items.push_back(trade_json(trade));
         return {Json{{"available", true}, {"source", "internal_simulated"},
-            {"execution_model", "legacy matching engine"}, {"items", std::move(items)}}, false, {}};
+            {"execution_model", "legacy matching engine"}, {"environment", "MCP_ISOLATED_SIMULATION"},
+            {"active_sandbox_connected", false}, {"items", std::move(items)}}, false, {}};
     }
     if (name == "get_paper_positions")
         return {Json{{"available", false}, {"account_id", args["account_id"]},
