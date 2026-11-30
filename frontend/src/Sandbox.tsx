@@ -144,10 +144,12 @@ export function Sandbox() {
       <section className="panel sandbox-market-watch" aria-labelledby="sandbox-market-watch-title">
         <h2 id="sandbox-market-watch-title">Market watch</h2>
         <p>Best prices and the latest committed execution at revision {numberFormat.format(world.revision)}. Empty books and untraded markets remain unavailable.</p>
-        <div className="table-scroll" role="region" aria-label="Sandbox market watch" tabIndex={0}><table><thead><tr><th>Market</th><th>Best bid</th><th>Best ask</th><th>Spread</th><th>Last trade</th><th>Inspect</th></tr></thead><tbody>
+        <div className="table-scroll" role="region" aria-label="Sandbox market watch" tabIndex={0}><table><thead><tr><th>Market</th><th>Best bid</th><th>Best ask</th><th>Spread</th><th>Last trade</th><th>Trade freshness</th><th>Inspect</th></tr></thead><tbody>
           {[{ ...world, key: "primary" }, ...(world.additional_markets ?? []).map(item => ({ ...item, key: String(item.instrument_id) }))].map(item => {
             const bid = item.bids[0]?.price, ask = item.asks[0]?.price, last = item.trades.at(-1)?.price;
-            return <tr key={item.key}><th scope="row">{item.asset_symbol}</th><td>{bid === undefined ? "—" : numberFormat.format(bid)}</td><td>{ask === undefined ? "—" : numberFormat.format(ask)}</td><td>{bid === undefined || ask === undefined ? "—" : numberFormat.format(ask - bid)}</td><td>{last === undefined ? "—" : numberFormat.format(last)}</td><td><button aria-label={`View ${item.asset_symbol} market`} aria-pressed={(selectedMarket ? selectedInstrument : "primary") === item.key} onClick={() => setSelectedInstrument(item.key)}>View</button></td></tr>;
+            const instrumentId = item.key === "primary" ? world.instrument_id : Number(item.key);
+            const freshness = world.companies?.find(company => company.instrument_id === instrumentId)?.price_freshness;
+            return <tr key={item.key}><th scope="row">{item.asset_symbol}</th><td>{bid === undefined ? "—" : numberFormat.format(bid)}</td><td>{ask === undefined ? "—" : numberFormat.format(ask)}</td><td>{bid === undefined || ask === undefined ? "—" : numberFormat.format(ask - bid)}</td><td>{last === undefined ? "—" : numberFormat.format(last)}</td><td>{last === undefined ? "No trade" : freshness ? freshness.toLowerCase().replaceAll("_", " ") : "Unavailable"}</td><td><button aria-label={`View ${item.asset_symbol} market`} aria-pressed={(selectedMarket ? selectedInstrument : "primary") === item.key} onClick={() => setSelectedInstrument(item.key)}>View</button></td></tr>;
           })}
         </tbody></table></div>
       </section>

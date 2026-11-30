@@ -80,12 +80,13 @@ it("paginates the participant table", async () => {
 
 it("switches market data and routes the ticket to the selected instrument", async () => {
   const market = { instrument_id: 9002, asset_symbol: "SLATE", issued_assets: 75, bids: [{ price: 37, quantity: 2 }], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
-  const multi = { ...snapshot, instrument_id: 9001, events: [{ event_id: 1, name: "Demand shift", instrument_id: 9002, start_step: 20, duration_steps: 10, reference_delta_ticks: 5, status: "SCHEDULED" }], indices: [{ index_id: 1, name: "Broad", base_value: "10000", company_ids: [1, 2], priced_companies: 1, value: null, status: "MISSING_PRICES" }], sectors: [{ sector: "Technology", company_count: 2, priced_companies: 1, market_cap_minor: null, market_cap_status: "MISSING_PRICES" }], companies: [{ name: "Slate Systems", sector: "Technology", instrument_id: 9002, outstanding_shares: "10000", fundamental_reference: 50, last_trade_price: null, market_cap_minor: null, market_cap_status: "NO_TRADE" }], accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: 9002, assets: 75, reserved_assets: 0 }] }], additional_markets: [market] };
+  const multi = { ...snapshot, instrument_id: 9001, events: [{ event_id: 1, name: "Demand shift", instrument_id: 9002, start_step: 20, duration_steps: 10, reference_delta_ticks: 5, status: "SCHEDULED" }], indices: [{ index_id: 1, name: "Broad", base_value: "10000", company_ids: [1, 2], priced_companies: 1, value: null, status: "MISSING_PRICES" }], sectors: [{ sector: "Technology", company_count: 2, priced_companies: 1, market_cap_minor: null, market_cap_status: "MISSING_PRICES" }], companies: [{ name: "Slate Systems", sector: "Technology", instrument_id: 9002, outstanding_shares: "10000", fundamental_reference: 50, last_trade_price: null, price_freshness: "NO_TRADE", market_cap_minor: null, market_cap_status: "NO_TRADE" }], accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: 9002, assets: 75, reserved_assets: 0 }] }], additional_markets: [market] };
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {} : multi));
   vi.stubGlobal("fetch", fetcher);
   render(<Sandbox />);
   await screen.findByText(/sandbox-default/);
   expect(screen.getByRole("region", { name: "Sandbox market watch" })).toHaveTextContent("SLATE37");
+  expect(screen.getByRole("region", { name: "Sandbox market watch" })).toHaveTextContent("No trade");
   fireEvent.click(screen.getByRole("button", { name: "View SLATE market" }));
   expect(screen.getByRole("button", { name: "View SLATE market" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByText(/sandbox-default.*SLATE/)).toBeInTheDocument();
@@ -219,4 +220,11 @@ it("shows population and initializes speed from the connected world", async () =
   await waitFor(() => expect(screen.getByLabelText("Speed")).toHaveValue("10"));
   fireEvent.change(screen.getByLabelText("Speed"), { target: { value: "100" } });
   expect(screen.getByLabelText("Speed")).toHaveValue("100");
+});
+
+it("qualifies market-watch last prices with the reported freshness", async () => {
+  const company = { name: "Basalt", sector: "Materials", instrument_id: 1, outstanding_shares: "4", fundamental_reference: 50, last_trade_price: 50, market_cap_minor: "200", market_cap_status: "AVAILABLE", price_freshness: "STALE" };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, companies: [company] })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("region", { name: "Sandbox market watch" })).toHaveTextContent("50stale");
 });
