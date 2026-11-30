@@ -1529,6 +1529,10 @@ TEST(EconomyDurableWorld, PersistsAcceptedCommandsAndDoesNotPublishFailedWrite) 
     EXPECT_EQ(opened.value()->snapshot().revision, 3U);
     auto temp = path; temp += ".tmp";
     ASSERT_TRUE(std::filesystem::create_directory(temp));
+    const auto retry = opened.value()->submit(1, 2, basalt::Side::Buy, 50, 3);
+    ASSERT_TRUE(retry);
+    EXPECT_EQ(retry.value().filled_quantity, 3U);
+    EXPECT_FALSE(opened.value()->submit(1, 2, basalt::Side::Buy, 51, 3));
     EXPECT_FALSE(opened.value()->cancel(2, 1));
     EXPECT_EQ(opened.value()->snapshot().revision, 3U);
     EXPECT_EQ(opened.value()->snapshot().accounts.at(2).reserved_assets, 2U);
