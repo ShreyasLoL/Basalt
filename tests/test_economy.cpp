@@ -1,6 +1,7 @@
 #include "basalt/economy/world.hpp"
 #include "basalt/economy/default_genesis.hpp"
 #include "basalt/economy/company_observation.hpp"
+#include "basalt/economy/portfolio_observation.hpp"
 #include "basalt/economy/exchange_world.hpp"
 #include "basalt/economy/runtime.hpp"
 #include "basalt/economy/checkpoint.hpp"
@@ -284,6 +285,33 @@ TEST(EconomyGenesis, CompaniesReferenceUniqueIssuedInstruments) {
     config = default_genesis();
     config.version = 2;
     EXPECT_FALSE(World::create(config));
+}
+
+TEST(EconomyPortfolios, MarksHoldingsAtExecutionsAndReportsMissingPrices) {
+    auto config = valid_genesis();
+    config.version = 2;
+    config.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit_instrument(2, 2, 1, basalt::Side::Sell, 40, 4));
+    ASSERT_TRUE(runtime.submit_instrument(2, 1, 2, basalt::Side::Buy, 40, 2));
+    ASSERT_TRUE(runtime.submit(1, 3, basalt::Side::Buy, 10, 10));
+    auto portfolios = observe_portfolios(runtime.snapshot());
+    ASSERT_EQ(portfolios.size(), 2U);
+    EXPECT_EQ(portfolios[0].available_cash, 820);
+    ASSERT_TRUE(portfolios[0].asset_value);
+    EXPECT_EQ(*portfolios[0].asset_value, 280U);
+    ASSERT_TRUE(portfolios[0].total_value);
+    EXPECT_EQ(*portfolios[0].total_value, 1200U);
+    EXPECT_FALSE(portfolios[1].total_value);
+    ASSERT_EQ(portfolios[1].unpriced_instruments.size(), 1U);
+    EXPECT_EQ(portfolios[1].unpriced_instruments[0], 1U);
+    auto overflow = runtime.snapshot();
+    overflow.accounts.at(1).additional_assets.at(2).quantity = std::numeric_limits<std::uint64_t>::max();
+    portfolios = observe_portfolios(overflow);
+    EXPECT_TRUE(portfolios[0].overflow);
+    EXPECT_FALSE(portfolios[0].total_value);
 }
 
 TEST(EconomyCompanies, IndexRoundsDownAndReportsOverflow) {

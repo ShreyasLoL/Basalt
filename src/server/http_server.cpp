@@ -1,5 +1,6 @@
 #include "basalt/server/http_server.hpp"
 #include "basalt/economy/company_observation.hpp"
+#include "basalt/economy/portfolio_observation.hpp"
 #include "basalt/common/logger.hpp"
 #include "basalt/server/http_errors.hpp"
 #include "basalt/server/request_guard.hpp"
@@ -326,13 +327,24 @@ void HttpServer::register_routes() {
             return;
         }
         json accounts = json::array();
+        std::map<std::uint64_t, economy::PortfolioObservation> portfolio_observations;
+        for (auto& portfolio : economy::observe_portfolios(snapshot))
+            portfolio_observations.emplace(portfolio.participant_id, std::move(portfolio));
         for (const auto& [id, account] : snapshot.accounts) {
+            const auto& portfolio = portfolio_observations.at(id);
+            json asset_value = nullptr, total_value = nullptr;
+            if (portfolio.asset_value) asset_value = std::to_string(*portfolio.asset_value);
+            if (portfolio.total_value) total_value = std::to_string(*portfolio.total_value);
             json holdings = json::array();
             for (const auto& [instrument, position] : account.additional_assets)
                 holdings.push_back({{"instrument_id", instrument}, {"assets", position.quantity}, {"reserved_assets", position.reserved}});
             accounts.push_back({{"participant_id", id}, {"cash", account.cash},
                 {"reserved_cash", account.reserved_cash}, {"assets", account.asset_quantity},
-                {"reserved_assets", account.reserved_assets}, {"additional_assets", std::move(holdings)}});
+                {"reserved_assets", account.reserved_assets}, {"additional_assets", std::move(holdings)},
+                {"available_cash", portfolio.available_cash}, {"asset_value_minor", std::move(asset_value)},
+                {"total_value_minor", std::move(total_value)}, {"unpriced_instruments", portfolio.unpriced_instruments},
+                {"valuation_status", portfolio.overflow ? "OVERFLOW" : (portfolio.unpriced_instruments.empty() ? "COMPLETE" : "UNPRICED")},
+                {"valuation_basis", "LATEST_COMMITTED_EXECUTION"}});
         }
         const auto company_observations = economy::observe_companies(snapshot);
         json companies = json::array();
