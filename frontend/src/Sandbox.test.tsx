@@ -140,3 +140,21 @@ it("inspects one participant across markets and discloses truncated research his
   fireEvent.click(screen.getByRole("button", { name: "Close participant inspection" }));
   expect(screen.queryByRole("heading", { name: "Participant 1 · researcher inspection" })).not.toBeInTheDocument();
 });
+
+it("validates the selected market tick and exchange bounds before submitting", async () => {
+  const market = { instrument_id: 2, asset_symbol: "SLATE", tick_size: 5, bids: [], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({ ...snapshot, max_order_price: 100, max_order_quantity: 10, additional_markets: [market] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Market"), { target: { value: "2" } });
+  expect(screen.getByText(/Price increment: 5 BSC minor units/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "41" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  expect(screen.getByText("Price must be a multiple of 5 minor units.")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "105" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  expect(screen.getByText("Price or quantity exceeds the exchange limit.")).toBeInTheDocument();
+  expect(fetcher.mock.calls.every(([, init]) => !init || init.method !== "POST")).toBe(true);
+});

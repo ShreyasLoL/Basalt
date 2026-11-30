@@ -10,13 +10,13 @@ type Participant = { participant_id: number; strategy: string; interval_steps: n
 type Level = { price: number; quantity: number };
 type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number };
 type Trade = { trade_id: number; price: number; quantity: number; buyer_account_id: string; seller_account_id: string };
-type Market = { instrument_id: number; asset_symbol: string; issued_assets?: number; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[]; trades_truncated: boolean; bars: SandboxBar[]; bars_truncated: boolean };
+type Market = { instrument_id: number; asset_symbol: string; tick_size?: number; issued_assets?: number; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[]; trades_truncated: boolean; bars: SandboxBar[]; bars_truncated: boolean };
 type Company = { name: string; sector: string; instrument_id: number; outstanding_shares: string; fundamental_reference: number; last_trade_price: number | null; market_cap_minor: string | null; market_cap_status: string; price_freshness?: string };
 type Sector = { sector: string; company_count: number; priced_companies: number; stale_companies?: number; unknown_age_companies?: number; market_cap_minor: string | null; market_cap_status: string };
 type WorldIndex = { index_id: number; name: string; base_value: string; company_ids: number[]; priced_companies: number; stale_companies?: number; unknown_age_companies?: number; value: string | null; status: string };
 type WorldEvent = { event_id: number; name: string; instrument_id: number; start_step: number; duration_steps: number; reference_delta_ticks: number; cadence_multiplier?: number; jitter_ticks?: number; status: string };
 type SandboxSnapshot = { world_id: string; environment: string; revision: number; virtual_time_ns: number; currency: string;
-  asset_symbol: string; book_depth_limit?: number; issued_cash?: number; issued_assets?: number; accepted_order_count?: number; accepted_order_capacity?: number; command_capacity?: number; scenario_name?: string; instrument_id?: number; additional_markets?: Market[]; companies?: Company[]; sectors?: Sector[]; indices?: WorldIndex[]; events?: WorldEvent[]; durable: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
+  asset_symbol: string; tick_size?: number; max_order_price?: number; max_order_quantity?: number; book_depth_limit?: number; issued_cash?: number; issued_assets?: number; accepted_order_count?: number; accepted_order_capacity?: number; command_capacity?: number; scenario_name?: string; instrument_id?: number; additional_markets?: Market[]; companies?: Company[]; sectors?: Sector[]; indices?: WorldIndex[]; events?: WorldEvent[]; durable: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const path = "/api/v1/sandbox/worlds/sandbox-default";
 const numberFormat = new Intl.NumberFormat();
 
@@ -70,8 +70,11 @@ export function Sandbox() {
   function submit(event: FormEvent) {
     event.preventDefault();
     const values = [participant, id, price, quantity].map(Number);
-    if (values.some(value => !Number.isSafeInteger(value) || value <= 0)) { setMessage("Enter positive whole numbers within the safe integer range."); return; }
+    if ([participant, id, price, quantity].some(value => !/^[1-9]\d*$/.test(value)) || values.some(value => !Number.isSafeInteger(value) || value <= 0)) { setMessage("Enter positive whole numbers within the safe integer range."); return; }
     const selected = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
+    const tick = selected ? selected.tick_size : world?.tick_size;
+    if (tick !== undefined && values[2] % tick !== 0) { setMessage(`Price must be a multiple of ${numberFormat.format(tick)} minor units.`); return; }
+    if ((world?.max_order_price !== undefined && values[2] > world.max_order_price) || (world?.max_order_quantity !== undefined && values[3] > world.max_order_quantity)) { setMessage("Price or quantity exceeds the exchange limit."); return; }
     void command(path + "/orders", { participant_id: values[0], id: values[1], side, type: "LIMIT", price: values[2], quantity: values[3], ...(selected ? { instrument_id: selected.instrument_id } : {}) });
   }
   const selectedMarket = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
@@ -161,6 +164,7 @@ export function Sandbox() {
         <span>Available cash: {availableCash === undefined ? "unavailable" : `${numberFormat.format(availableCash)} ${world.currency} minor units`}</span>
         <span>Available {market.asset_symbol}: {availableAssets === undefined ? "unavailable" : numberFormat.format(availableAssets)}</span>
         {orderBound !== null && <span>{side === "BUY" ? "Maximum limit expenditure" : "Limit value"}: {numberFormat.format(orderBound)} {world.currency} minor units</span>}
+        <span>Price increment: {market.tick_size === undefined ? "unavailable" : `${numberFormat.format(market.tick_size)} ${world.currency} minor units`} · Maximum price: {world.max_order_price === undefined ? "unavailable" : numberFormat.format(world.max_order_price)} · Maximum quantity: {world.max_order_quantity === undefined ? "unavailable" : numberFormat.format(world.max_order_quantity)}</span>
         <span>Balances reflect the last snapshot; the exchange validates reservations when an order is submitted.</span>
       </div>{message && <p role="status">{message}</p>}</section>
       <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · {market.trades_truncated ? "Displayed execution volume" : "Execution volume"}: {displayedVolume === undefined ? "unavailable" : numberFormat.format(displayedVolume)}</p>
