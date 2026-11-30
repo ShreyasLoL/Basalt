@@ -10,13 +10,13 @@ type Participant = { participant_id: number; strategy: string; interval_steps: n
 type Level = { price: number; quantity: number };
 type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number };
 type Trade = { trade_id: number; price: number; quantity: number; buyer_account_id: string; seller_account_id: string };
-type Market = { instrument_id: number; asset_symbol: string; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[]; trades_truncated: boolean; bars: SandboxBar[]; bars_truncated: boolean };
+type Market = { instrument_id: number; asset_symbol: string; issued_assets?: number; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[]; trades_truncated: boolean; bars: SandboxBar[]; bars_truncated: boolean };
 type Company = { name: string; sector: string; instrument_id: number; outstanding_shares: string; fundamental_reference: number; last_trade_price: number | null; market_cap_minor: string | null; market_cap_status: string };
 type Sector = { sector: string; company_count: number; priced_companies: number; market_cap_minor: string | null; market_cap_status: string };
 type WorldIndex = { index_id: number; name: string; base_value: string; company_ids: number[]; priced_companies: number; value: string | null; status: string };
 type WorldEvent = { event_id: number; name: string; instrument_id: number; start_step: number; duration_steps: number; reference_delta_ticks: number; cadence_multiplier?: number; jitter_ticks?: number; status: string };
 type SandboxSnapshot = { world_id: string; environment: string; revision: number; virtual_time_ns: number; currency: string;
-  asset_symbol: string; accepted_order_count?: number; accepted_order_capacity?: number; command_capacity?: number; scenario_name?: string; instrument_id?: number; additional_markets?: Market[]; companies?: Company[]; sectors?: Sector[]; indices?: WorldIndex[]; events?: WorldEvent[]; durable: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
+  asset_symbol: string; issued_cash?: number; issued_assets?: number; accepted_order_count?: number; accepted_order_capacity?: number; command_capacity?: number; scenario_name?: string; instrument_id?: number; additional_markets?: Market[]; companies?: Company[]; sectors?: Sector[]; indices?: WorldIndex[]; events?: WorldEvent[]; durable: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const path = "/api/v1/sandbox/worlds/sandbox-default";
 const numberFormat = new Intl.NumberFormat();
 
@@ -81,6 +81,16 @@ export function Sandbox() {
   const displayedVolume = market?.trades.reduce((total, trade) => total + BigInt(trade.quantity), 0n);
   const selectedCompany = world?.companies?.find(c => c.instrument_id === (selectedMarket?.instrument_id ?? world.instrument_id));
   const selectedSector = world?.sectors?.find(s => s.sector === selectedCompany?.sector);
+  // Sum exact integer ownership from this single revision; never infer an absent holding as zero.
+  const cashOwned = world?.accounts.reduce((total, account) => total + BigInt(account.cash), 0n);
+  const selectedSupply = selectedMarket ? selectedMarket.issued_assets : world?.issued_assets;
+  const positions = world?.accounts.map(account => selectedMarket
+    ? account.additional_assets?.find(holding => holding.instrument_id === selectedMarket.instrument_id)?.assets
+    : account.assets);
+  const assetsOwned = positions?.every(position => position !== undefined)
+    ? positions.reduce<bigint>((total, position) => total + BigInt(position!), 0n) : undefined;
+  const cashConserved = world?.issued_cash !== undefined && cashOwned !== undefined ? cashOwned === BigInt(world.issued_cash) : undefined;
+  const assetsConserved = selectedSupply !== undefined && assetsOwned !== undefined ? assetsOwned === BigInt(selectedSupply) : undefined;
   const ticketAccount = world?.accounts.find(account => String(account.participant_id) === participant);
   const ticketHolding = selectedMarket ? ticketAccount?.additional_assets?.find(holding => holding.instrument_id === selectedMarket.instrument_id) : undefined;
   const availableCash = ticketAccount ? (ticketAccount.available_cash ?? ticketAccount.cash - ticketAccount.reserved_cash) : undefined;
@@ -101,6 +111,15 @@ export function Sandbox() {
         {world.pacing_error && <p role="alert">Automatic pacing stopped: {world.pacing_error}</p>}
         {((world.accepted_order_capacity && world.accepted_order_count !== undefined && world.accepted_order_count >= world.accepted_order_capacity * 0.9) ||
           (world.command_capacity && world.revision >= world.command_capacity * 0.9)) ? <p role="status">World history is nearing its storage limit. Orders: {numberFormat.format(world.accepted_order_count ?? 0)} / {numberFormat.format(world.accepted_order_capacity ?? 0)}; commands: {numberFormat.format(world.revision)} / {numberFormat.format(world.command_capacity ?? 0)}.</p> : null}
+      </section>
+      <section className="panel sandbox-supply" aria-labelledby="sandbox-supply-title">
+        <h2 id="sandbox-supply-title">Supply and ownership</h2>
+        <p>Account totals at revision {numberFormat.format(world.revision)} include reserved balances. These checks compare ownership with genesis issuance; they do not verify individual order reservations.</p>
+        <dl className="sandbox-supply-grid">
+          <div><dt>{world.currency} issued / owned</dt><dd>{world.issued_cash === undefined || cashOwned === undefined ? "Unavailable" : `${numberFormat.format(world.issued_cash)} / ${numberFormat.format(cashOwned)} minor units`}</dd><dd>{cashConserved === undefined ? "Check unavailable" : cashConserved ? "Supply matches" : "Supply mismatch"}</dd></div>
+          <div><dt>{market.asset_symbol} issued / owned</dt><dd>{selectedSupply === undefined || assetsOwned === undefined ? "Unavailable" : `${numberFormat.format(selectedSupply)} / ${numberFormat.format(assetsOwned)} units`}</dd><dd>{assetsConserved === undefined ? "Check unavailable" : assetsConserved ? "Supply matches" : "Supply mismatch"}</dd></div>
+        </dl>
+        {(cashConserved === false || assetsConserved === false) && <p role="alert">Ownership does not match issued supply in this snapshot.</p>}
       </section>
       {(world.indices?.length ?? 0) > 0 && <section className="panel sandbox-indices"><h2>Market indices</h2><p>Issued-share capitalization weighted against genesis fundamental references; all constituents must trade. Values are rounded down and membership is fixed.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox market indices"><table><thead><tr><th>Index</th><th>Value</th><th>Base</th><th>Priced</th><th>Company IDs</th></tr></thead><tbody>{world.indices?.map(index => <tr key={index.index_id}><td>{index.name}</td><td>{index.value ?? (index.status === "OVERFLOW" ? "Overflow" : index.status === "INVALID_BASE" ? "Invalid base" : "Awaiting prices")}</td><td>{index.base_value}</td><td>{index.priced_companies} / {index.company_ids.length}</td><td>{index.company_ids.join(", ")}</td></tr>)}</tbody></table></div></section>}
       {(world.events?.length ?? 0) > 0 && <section className="panel sandbox-events"><h2>Scheduled events</h2><p>Events adjust participant references and decision cadence; exchange executions determine prices.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox events"><table><thead><tr><th>Event</th><th>Market</th><th>Start step</th><th>Duration</th><th>Reference shift</th><th>Cadence divisor</th><th>Jitter</th><th>Status</th></tr></thead><tbody>{world.events?.map(event => <tr key={event.event_id}><td>{event.name}</td><td>{event.instrument_id === world.instrument_id ? world.asset_symbol : world.additional_markets?.find(m => m.instrument_id === event.instrument_id)?.asset_symbol ?? String(event.instrument_id)}</td><td>{numberFormat.format(event.start_step)}</td><td>{numberFormat.format(event.duration_steps)} steps</td><td>{event.reference_delta_ticks > 0 ? "+" : ""}{numberFormat.format(event.reference_delta_ticks)} ticks</td><td>{event.cadence_multiplier ?? 1}</td><td>{event.jitter_ticks ?? 0} ticks</td><td>{event.status.toLowerCase()}</td></tr>)}</tbody></table></div></section>}

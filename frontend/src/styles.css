@@ -527,3 +527,9 @@ td small { font-size: 10px; }
 
 .sandbox-ticket-context { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 16px; color: var(--muted); line-height: 1.5; }
 .sandbox-ticket-context span:last-child { flex-basis: 100%; }
+
+.sandbox-supply { grid-column: 1 / -1; }
+.sandbox-supply-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin: 16px 0 0; }
+.sandbox-supply-grid div { padding: 12px; background: var(--panel-raised); border: 1px solid var(--line); }
+.sandbox-supply-grid dt { color: var(--muted); }
+.sandbox-supply-grid dd { margin: 8px 0 0; overflow-wrap: anywhere; }

@@ -5,7 +5,7 @@ import { SandboxControlBar } from "./SandboxControlBar";
 import { SandboxChart } from "./SandboxChart";
 vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, CandlestickSeries: {},
   createChart: () => ({ addSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() }) }));
-const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 0, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
+const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", issued_cash: 800, issued_assets: 4, durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 0, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("shows Sandbox state and submits an order", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { status: "NEW" } : snapshot));
@@ -17,6 +17,8 @@ it("shows Sandbox state and submits an order", async () => {
   expect(screen.getByText("1000")).toBeInTheDocument();
   expect(screen.getByText("market maker (BASALT)")).toBeInTheDocument();
   expect(screen.getByText("Every 20 steps, phase 3")).toBeInTheDocument();
+  expect(screen.getByText("800 / 800 minor units")).toBeInTheDocument();
+  expect(screen.getByText("4 / 4 units")).toBeInTheDocument();
   expect(screen.getByText(/Last execution: 50.*Execution volume: 4/)).toBeInTheDocument();
   expect(screen.getByText(/Spread: unavailable/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
@@ -75,7 +77,7 @@ it("paginates the participant table", async () => {
 });
 
 it("switches market data and routes the ticket to the selected instrument", async () => {
-  const market = { instrument_id: 9002, asset_symbol: "SLATE", bids: [{ price: 37, quantity: 2 }], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
+  const market = { instrument_id: 9002, asset_symbol: "SLATE", issued_assets: 75, bids: [{ price: 37, quantity: 2 }], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
   const multi = { ...snapshot, instrument_id: 9001, events: [{ event_id: 1, name: "Demand shift", instrument_id: 9002, start_step: 20, duration_steps: 10, reference_delta_ticks: 5, status: "SCHEDULED" }], indices: [{ index_id: 1, name: "Broad", base_value: "10000", company_ids: [1, 2], priced_companies: 1, value: null, status: "MISSING_PRICES" }], sectors: [{ sector: "Technology", company_count: 2, priced_companies: 1, market_cap_minor: null, market_cap_status: "MISSING_PRICES" }], companies: [{ name: "Slate Systems", sector: "Technology", instrument_id: 9002, outstanding_shares: "10000", fundamental_reference: 50, last_trade_price: null, market_cap_minor: null, market_cap_status: "NO_TRADE" }], accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: 9002, assets: 75, reserved_assets: 0 }] }], additional_markets: [market] };
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {} : multi));
   vi.stubGlobal("fetch", fetcher);
@@ -85,6 +87,7 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   expect(screen.getByText(/sandbox-default.*SLATE/)).toBeInTheDocument();
   expect(screen.getByText("75")).toBeInTheDocument();
   expect(screen.getByText("Available SLATE: 75")).toBeInTheDocument();
+  expect(screen.getByText("75 / 75 units")).toBeInTheDocument();
   expect(screen.getByText(/Slate Systems.*unavailable until first trade/)).toBeInTheDocument();
   expect(screen.getByText(/Technology sector.*unavailable until all constituents trade/)).toBeInTheDocument();
   expect(screen.getByText("Broad")).toBeInTheDocument();
@@ -105,4 +108,13 @@ it("warns when world history approaches capacity", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accepted_order_count: 91000, accepted_order_capacity: 100000, command_capacity: 20000 })));
   render(<Sandbox />);
   expect(await screen.findByText(/World history is nearing its storage limit/)).toHaveTextContent(`${new Intl.NumberFormat().format(91000)} / ${new Intl.NumberFormat().format(100000)}`);
+});
+
+it("reports a supply mismatch without treating missing positions as zero", async () => {
+  const market = { instrument_id: 9002, asset_symbol: "SLATE", issued_assets: 10, bids: [], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, issued_cash: 801, additional_markets: [market] })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Ownership does not match issued supply");
+  fireEvent.change(screen.getByLabelText("Market"), { target: { value: "9002" } });
+  expect(screen.getByText("Check unavailable")).toBeInTheDocument();
 });
