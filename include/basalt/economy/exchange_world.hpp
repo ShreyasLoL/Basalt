@@ -3,6 +3,7 @@
 #include "basalt/economy/world.hpp"
 #include "basalt/core/multi_instrument_engine.hpp"
 #include <memory>
+#include <optional>
 #include <array>
 #include <deque>
 #include <set>
@@ -53,6 +54,8 @@ public:
     // Most recent committed executions, oldest first; capped at 1000.
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades() const;
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades(std::uint64_t instrument) const;
+    // Latest and previous committed trade prices, without copying retained history.
+    [[nodiscard]] std::array<std::optional<Price>, 2> recent_trade_prices(std::uint64_t instrument) const noexcept;
     [[nodiscard]] bool trades_truncated() const noexcept;
     [[nodiscard]] bool trades_truncated(std::uint64_t instrument) const noexcept;
     [[nodiscard]] std::vector<TradeBar> bars() const;

@@ -178,14 +178,14 @@ public:
                 const auto available_assets = primary ? account.available_assets() :
                     account.additional_assets.at(instrument).quantity - account.additional_assets.at(instrument).reserved;
                 const auto total_assets = primary ? account.asset_quantity : account.additional_assets.at(instrument).quantity;
-                const auto trades = staged.recent_trades(instrument);
+                const auto trade_prices = staged.recent_trade_prices(instrument);
                 const auto book = staged.book(instrument);
                 const ParticipantObservation observation{participant.participant_id, genesis.seed, step_number,
                     account.available_cash(), available_assets, total_assets, tick,
-                    trades.empty() ? std::nullopt : std::optional<Price>{trades.back().trade.price},
+                    trade_prices[0],
                     book.bids.empty() ? std::nullopt : std::optional<Price>{book.bids.front().price},
                     book.asks.empty() ? std::nullopt : std::optional<Price>{book.asks.front().price},
-                    trades.size() < 2 ? std::nullopt : std::optional<Price>{trades[trades.size() - 2].trade.price}};
+                    trade_prices[1]};
                 std::array<std::optional<ParticipantDecision>, 2> decisions{};
                 if (participant.strategy == ParticipantStrategy::MarketMaker)
                     decisions = decide_market_maker(effective, observation);

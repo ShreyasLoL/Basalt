@@ -37,6 +37,14 @@ std::vector<InstrumentTrade> ExchangeWorld::recent_trades(std::uint64_t instrume
     return found == state_->trades.end() ? std::vector<InstrumentTrade>{} :
         std::vector<InstrumentTrade>{found->second.begin(), found->second.end()};
 }
+std::array<std::optional<Price>, 2> ExchangeWorld::recent_trade_prices(std::uint64_t instrument) const noexcept {
+    std::array<std::optional<Price>, 2> prices{};
+    const auto found = state_->trades.find(instrument);
+    if (found == state_->trades.end() || found->second.empty()) return prices;
+    prices[0] = found->second.back().trade.price;
+    if (found->second.size() > 1) prices[1] = found->second[found->second.size() - 2].trade.price;
+    return prices;
+}
 bool ExchangeWorld::trades_truncated() const noexcept { return trades_truncated(state_->world.genesis().instrument_id); }
 bool ExchangeWorld::trades_truncated(std::uint64_t instrument) const noexcept { return state_->trades_truncated.contains(instrument); }
 std::vector<TradeBar> ExchangeWorld::bars() const { return bars(state_->world.genesis().instrument_id); }

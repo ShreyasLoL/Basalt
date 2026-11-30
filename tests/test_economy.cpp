@@ -706,6 +706,10 @@ TEST(EconomyExchange, ReportsTruncatedTradeHistoryWithoutTruncatingCandles) {
         ASSERT_TRUE(exchange.submit(2, id, basalt::Side::Sell, 1, 1));
     ASSERT_TRUE(exchange.submit(1, 1002, basalt::Side::Buy, 1, 1001));
     EXPECT_EQ(exchange.recent_trades().size(), 1000U);
+    const auto prices = exchange.recent_trade_prices(config.instrument_id);
+    ASSERT_TRUE(prices[0]); ASSERT_TRUE(prices[1]);
+    EXPECT_EQ(*prices[0], 1); EXPECT_EQ(*prices[1], 1);
+    EXPECT_FALSE(exchange.recent_trade_prices(999)[0]);
     EXPECT_TRUE(exchange.trades_truncated());
     ASSERT_EQ(exchange.bars().size(), 1U);
     EXPECT_EQ(exchange.bars()[0].volume, 1001U);
