@@ -43,6 +43,7 @@ private:
     unsigned speed_{1};
     std::uint64_t generation_{};
     std::string error_;
+    std::string error_message_;
     std::chrono::steady_clock::time_point measurement_start_{};
     std::uint64_t measured_steps_{};
     std::thread worker_;

@@ -8,7 +8,7 @@ The local Sandbox API is scoped under `/api/v1/sandbox/worlds/{world_id}`. The a
 
 `POST /orders` accepts `participant_id`, globally unique `id`, `side`, `type` (`LIMIT`), integer `price`, `quantity`, and optional `instrument_id`; omission selects the primary instrument. The same ID can be retried only with identical parameters and instrument. `GET /orders/{id}?participant_id=...` returns the accepted command. `POST /orders/{id}/cancel` accepts `participant_id`. `POST /step` advances one virtual second while paused. `POST /play` accepts speed 1, 10 or 100; `POST /pause` accepts an empty object. Speeds are targets; pacing accounts for step processing time and yields after overruns instead of executing a catch-up burst. Playback restarts paused after recovery. `observed_speed_milli` is the average number of virtual seconds advanced per wall-clock second since the latest play command, scaled by 1,000; it is null while paused or during the first second of measurement.
 
-Mutations use the server's existing host, origin and schema guards. A full command or order history returns a capacity error; storage failures do not publish staged state. Current retention and durability limits are documented in `IMPLEMENTATION_PROGRESS.md`.
+Mutations use the server's existing host, origin and schema guards. A full command or order history returns a capacity error; playback exposes both `pacing_error` and a human-readable `pacing_error_message` when a step fails; storage failures do not publish staged state. Current retention and durability limits are documented in `IMPLEMENTATION_PROGRESS.md`.
 
 ### Valuation freshness
 

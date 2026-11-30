@@ -58,6 +58,7 @@ struct RuntimeSnapshot {
     std::size_t command_capacity{};
     std::size_t journal_entry_count{};
     std::size_t journal_entry_capacity{};
+    std::string pacing_error_message{};
 };
 
 struct RuntimeStatus {
@@ -80,6 +81,7 @@ struct RuntimeStatus {
     std::optional<std::uint64_t> observed_speed_milli;
     std::size_t journal_entry_count{};
     std::size_t journal_entry_capacity{};
+    std::string pacing_error_message{};
 };
 
 struct RuntimeIntegrity {
@@ -129,8 +131,10 @@ public:
                 return common::Result<AdvancedOrderResult>::failure({"ORDER_REJECTED", "Order ID was already used with different parameters"});
             return common::Result<AdvancedOrderResult>::success(receipt->result);
         }
-        if (revision_ >= max_commands || journal_.size() >= max_journal_entries)
-            return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World command journal is full"});
+        if (revision_ >= max_commands)
+            return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World transition limit reached"});
+        if (journal_.size() >= max_journal_entries)
+            return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
         auto result = exchange_.submit_instrument(instrument, participant, id, side, limit, quantity, static_cast<TimestampNs>(virtual_time_ns_));
         if (result) { journal_.push_back({WorldCommandKind::Submit, participant, id, side, limit, quantity,
             instrument == exchange_.ownership().genesis().instrument_id ? 0 : instrument}); ++revision_; }
@@ -139,9 +143,11 @@ public:
     // One step is one virtual second and, if configured, one deterministic participant cycle.
     [[nodiscard]] common::Result<void> step() override {
         std::lock_guard lock(mutex_);
-        if (revision_ >= max_commands || (journal_.size() >= max_journal_entries &&
-            (journal_.empty() || journal_.back().kind != WorldCommandKind::Step)))
-            return common::Result<void>::failure({"JOURNAL_FULL", "World command journal is full"});
+        if (revision_ >= max_commands)
+            return common::Result<void>::failure({"JOURNAL_FULL", "World transition limit reached"});
+        if (journal_.size() >= max_journal_entries &&
+            (journal_.empty() || journal_.back().kind != WorldCommandKind::Step))
+            return common::Result<void>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
         const auto next = common::checked_add(virtual_time_ns_, 1'000'000'000LL);
         if (!next) return common::Result<void>::failure(next.error());
         if (exchange_.ownership().genesis().autonomous_demo && exchange_.ownership().genesis().participant_model_version >= 3) {
@@ -277,8 +283,10 @@ public:
     }
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id) override {
         std::lock_guard lock(mutex_);
-        if (revision_ >= max_commands || journal_.size() >= max_journal_entries)
-            return common::Result<void>::failure({"JOURNAL_FULL", "World command journal is full"});
+        if (revision_ >= max_commands)
+            return common::Result<void>::failure({"JOURNAL_FULL", "World transition limit reached"});
+        if (journal_.size() >= max_journal_entries)
+            return common::Result<void>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
         auto result = exchange_.cancel(participant, id);
         if (result) { journal_.push_back({WorldCommandKind::Cancel, participant, id}); ++revision_; }
         return result;
@@ -289,14 +297,14 @@ public:
         return {genesis.world_id, genesis.scenario_name, genesis.seed, genesis.instrument_id, revision_, virtual_time_ns_,
             exchange_.ownership().accounts().size(), genesis.additional_instruments.size() + 1,
             exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, max_commands,
-            false, false, 1, {}, false, {}, journal_.size(), max_journal_entries};
+            false, false, 1, {}, false, {}, journal_.size(), max_journal_entries, {}};
     }
     [[nodiscard]] RuntimeSnapshot snapshot() const override {
         std::lock_guard lock(mutex_);
         RuntimeSnapshot result{exchange_.ownership().genesis(), revision_, virtual_time_ns_, exchange_.ownership().accounts(),
                 exchange_.book(), exchange_.working_orders(), exchange_.recent_trades(), exchange_.trades_truncated(),
                 exchange_.bars(), exchange_.bars_truncated(), false, 1, {}, {},
-                exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, max_commands, journal_.size(), max_journal_entries};
+                exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, max_commands, journal_.size(), max_journal_entries, {}};
         for (const auto& instrument : result.genesis.additional_instruments)
             result.additional_markets.emplace(instrument.instrument_id, InstrumentSnapshot{exchange_.book(instrument.instrument_id),
                 exchange_.recent_trades(instrument.instrument_id), exchange_.trades_truncated(instrument.instrument_id),

@@ -234,3 +234,9 @@ it("warns when encoded journal entries near capacity", async () => {
   render(<Sandbox />);
   expect(await screen.findByText(/World history is nearing its storage limit/)).toHaveTextContent("journal entries: 18,000 / 20,000");
 });
+
+it("shows the runtime explanation when playback stops", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "JOURNAL_FULL", pacing_error_message: "World journal entry limit reached", controls: ["STEP", "PLAY", "PAUSE"] })));
+  render(<SandboxControlBar />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("World journal entry limit reached");
+});

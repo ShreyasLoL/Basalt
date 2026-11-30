@@ -837,6 +837,8 @@ TEST(EconomyPacing, FailedParticipantStepStopsPacing) {
     const auto snapshot = runtime.snapshot();
     EXPECT_FALSE(snapshot.running);
     EXPECT_EQ(snapshot.pacing_error, "PARTICIPANT_CONFIG");
+    EXPECT_EQ(snapshot.pacing_error_message, "Participant limit price is outside exchange bounds");
+    EXPECT_EQ(runtime.status().pacing_error_message, snapshot.pacing_error_message);
     EXPECT_EQ(snapshot.revision, 0U);
 }
 
@@ -1374,7 +1376,9 @@ TEST(EconomyRuntime, ConsecutiveStepsUseBoundedJournalAndRetainOrderRevisions) {
     invalid.commands[1].repeat = 0;
     EXPECT_FALSE(WorldRuntime::replay(invalid));
     for (std::size_t i = 20003; i < WorldRuntime::max_commands; ++i) ASSERT_TRUE(runtime.step());
-    EXPECT_FALSE(runtime.step());
+    const auto full = runtime.step();
+    ASSERT_FALSE(full);
+    EXPECT_EQ(full.error().message, "World transition limit reached");
     EXPECT_EQ(runtime.status().revision, WorldRuntime::max_commands);
     EXPECT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 50, 1));
     EXPECT_TRUE(std::filesystem::remove(path));
@@ -1390,7 +1394,9 @@ TEST(EconomyRuntime, AlternatingCommandsRespectJournalEntryLimit) {
     }
     EXPECT_EQ(runtime.status().journal_entry_count, WorldRuntime::max_journal_entries);
     EXPECT_EQ(runtime.status().revision, WorldRuntime::max_journal_entries);
-    EXPECT_FALSE(runtime.step());
+    const auto full = runtime.step();
+    ASSERT_FALSE(full);
+    EXPECT_EQ(full.error().message, "World journal entry limit reached");
     EXPECT_TRUE(runtime.submit(1, 1, basalt::Side::Buy, 1, 1));
     EXPECT_EQ(runtime.status().revision, WorldRuntime::max_journal_entries);
 }

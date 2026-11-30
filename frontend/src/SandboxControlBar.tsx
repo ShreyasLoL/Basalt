@@ -4,7 +4,7 @@ import { SANDBOX_CHANGED } from "./sandboxSignals";
 
 type WorldStatus = { environment: string; world_id: string; scenario_name: string; seed: string;
   virtual_time_ns: number; revision: number; durable: boolean; clock_mode: "RUNNING" | "PAUSED";
-  speed: number; participant_count?: number; pacing_error: string; observed_speed_milli?: number | null; controls: string[] };
+  speed: number; participant_count?: number; pacing_error: string; pacing_error_message?: string; observed_speed_milli?: number | null; controls: string[] };
 const path = "/api/v1/sandbox/worlds/sandbox-default";
 
 function virtualTime(nanoseconds: number): string {
@@ -62,7 +62,7 @@ export function SandboxControlBar() {
         {status.controls.includes("PAUSE") && <button className="subtle-button" disabled={busy || status.clock_mode !== "RUNNING"} onClick={() => void command("pause")}>Pause</button>}
         {status.controls.includes("STEP") && <button className="subtle-button" disabled={busy || status.clock_mode === "RUNNING"} onClick={() => void command("step")}>Advance one second</button>}
       </div>
-      {(commandError || status.pacing_error) && <div role="alert">{commandError || `Automatic pacing stopped: ${status.pacing_error}`}</div>}
+      {(commandError || status.pacing_error) && <div role="alert">{commandError || `Automatic pacing stopped: ${status.pacing_error_message || status.pacing_error}`}</div>}
     </>}
   </section>;
 }
