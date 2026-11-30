@@ -3,6 +3,7 @@
 #include "basalt/economy/exchange_world.hpp"
 #include "basalt/economy/participant_strategy.hpp"
 #include <limits>
+#include <algorithm>
 #include <mutex>
 #include <optional>
 
@@ -123,6 +124,15 @@ public:
                 Price tick = genesis.tick_size;
                 if (!primary) for (const auto& item : genesis.additional_instruments)
                     if (item.instrument_id == instrument) { tick = item.tick_size; break; }
+                auto effective = participant;
+                if (genesis.participant_model_version >= 9) {
+                    std::int64_t reference = participant.reference_ticks;
+                    for (const auto& event : genesis.events)
+                        if (event.instrument_id == instrument && step_number >= event.start_step &&
+                            step_number - event.start_step < event.duration_steps) reference += event.reference_delta_ticks;
+                    const auto max_ticks = std::min<std::int64_t>(UINT32_MAX, MAX_ORDER_PRICE / tick - 2);
+                    effective.reference_ticks = static_cast<std::uint32_t>(std::clamp(reference, std::int64_t{3}, max_ticks));
+                }
                 const auto& account = staged.ownership().accounts().at(participant.participant_id);
                 const auto available_assets = primary ? account.available_assets() :
                     account.additional_assets.at(instrument).quantity - account.additional_assets.at(instrument).reserved;
@@ -137,17 +147,17 @@ public:
                     trades.size() < 2 ? std::nullopt : std::optional<Price>{trades[trades.size() - 2].trade.price}};
                 std::array<std::optional<ParticipantDecision>, 2> decisions{};
                 if (participant.strategy == ParticipantStrategy::MarketMaker)
-                    decisions = decide_market_maker(participant, observation);
+                    decisions = decide_market_maker(effective, observation);
                 else if (participant.strategy == ParticipantStrategy::Value)
-                    decisions[0] = decide_value(participant, observation);
+                    decisions[0] = decide_value(effective, observation);
                 else if (participant.strategy == ParticipantStrategy::Momentum)
-                    decisions[0] = decide_momentum(participant, observation);
+                    decisions[0] = decide_momentum(effective, observation);
                 else if (participant.strategy == ParticipantStrategy::MeanReversion)
-                    decisions[0] = decide_mean_reversion(participant, observation);
+                    decisions[0] = decide_mean_reversion(effective, observation);
                 else if (participant.strategy == ParticipantStrategy::LiquidityTaker)
-                    decisions[0] = decide_liquidity_taker(participant, observation);
+                    decisions[0] = decide_liquidity_taker(effective, observation);
                 else
-                    decisions[0] = decide_noise(participant, observation);
+                    decisions[0] = decide_noise(effective, observation);
                 for (const auto& decision : decisions) {
                     if (!decision) continue;
                     while (candidate > 1 && staged.receipt(candidate)) --candidate;

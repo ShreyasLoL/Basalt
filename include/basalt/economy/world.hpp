@@ -80,6 +80,15 @@ struct IndexGenesis {
     std::vector<std::uint64_t> company_ids;
 };
 
+struct ScenarioEvent {
+    std::uint64_t event_id{};
+    std::string name;
+    std::uint64_t instrument_id{};
+    std::uint64_t start_step{};
+    std::uint64_t duration_steps{};
+    std::int32_t reference_delta_ticks{};
+};
+
 struct GenesisConfig {
     std::uint32_t version{1};
     std::string world_id;
@@ -101,6 +110,7 @@ struct GenesisConfig {
     std::vector<InstrumentGenesis> additional_instruments{};
     std::vector<CompanyGenesis> companies{};
     std::vector<IndexGenesis> indices{};
+    std::vector<ScenarioEvent> events{};
 };
 
 class World {

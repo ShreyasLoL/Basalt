@@ -360,6 +360,7 @@ protected:
     [[nodiscard]] virtual std::vector<std::string> configured_origins() const { return {}; }
     [[nodiscard]] virtual bool autonomous_demo() const { return false; }
     [[nodiscard]] virtual bool multi_asset() const { return false; }
+    [[nodiscard]] virtual bool scenario_event() const { return false; }
 
     void SetUp() override {
         platform = std::make_unique<basalt::platform::PlatformRunner>();
@@ -374,6 +375,12 @@ protected:
             genesis.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
             genesis.companies = {{1, "Ore Works", "Materials", 1, 50}, {2, "Copper Labs", "Technology", 2, 25}};
             genesis.indices = {{1, "Broad", 10000, {1, 2}}};
+        }
+        if (scenario_event()) {
+            genesis.version = 5;
+            genesis.participant_model_version = 9;
+            genesis.participants = {{1, 1, 0, 50, 10, basalt::economy::ParticipantStrategy::MarketMaker}};
+            genesis.events = {{1, "Demand shift", 1, 2, 1, 10}};
         }
         auto world = basalt::economy::World::create(std::move(genesis));
         ASSERT_TRUE(world);
@@ -444,6 +451,32 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     EXPECT_EQ(Json::parse(lookup->body).at("instrument_id"), 2);
     auto invalid = cli.Post(base + "/orders", R"({"participant_id":1,"id":3,"instrument_id":0,"side":"BUY","type":"LIMIT","price":40,"quantity":1})", "application/json");
     ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+}
+
+class ScenarioSandboxHttpTest : public HttpServerTest {
+protected:
+    [[nodiscard]] bool autonomous_demo() const override { return true; }
+    [[nodiscard]] bool scenario_event() const override { return true; }
+};
+
+TEST_F(ScenarioSandboxHttpTest, EventStatusFollowsWorldTime) {
+    auto cli = client();
+    const std::string path = "/api/v1/sandbox/worlds/test-world";
+    auto before = cli.Get(path);
+    ASSERT_TRUE(before); ASSERT_EQ(before->status, 200);
+    EXPECT_EQ(Json::parse(before->body).at("events").at(0).at("status"), "SCHEDULED");
+    for (int i = 0; i < 2; ++i) {
+        auto step = cli.Post(path + "/step", "{}", "application/json");
+        ASSERT_TRUE(step); ASSERT_EQ(step->status, 200);
+    }
+    auto active = cli.Get(path);
+    ASSERT_TRUE(active); ASSERT_EQ(active->status, 200);
+    EXPECT_EQ(Json::parse(active->body).at("events").at(0).at("status"), "ACTIVE");
+    auto step = cli.Post(path + "/step", "{}", "application/json");
+    ASSERT_TRUE(step); ASSERT_EQ(step->status, 200);
+    auto after = cli.Get(path);
+    ASSERT_TRUE(after); ASSERT_EQ(after->status, 200);
+    EXPECT_EQ(Json::parse(after->body).at("events").at(0).at("status"), "COMPLETED");
 }
 
 class AutonomousSandboxHttpTest : public HttpServerTest {

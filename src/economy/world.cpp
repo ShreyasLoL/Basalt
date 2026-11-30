@@ -11,10 +11,10 @@ common::Result<World> World::create(GenesisConfig config) {
     const auto fail = [](const char* message) {
         return common::Result<World>::failure({"INVALID_GENESIS", message});
     };
-    if ((config.version != 1 && config.version != 2 && config.version != 3 && config.version != 4) || config.world_id.empty() || config.start_time_ns < 0 ||
+    if ((config.version != 1 && config.version != 2 && config.version != 3 && config.version != 4 && config.version != 5) || config.world_id.empty() || config.start_time_ns < 0 ||
         config.currency.empty() || config.currency_decimals > 9 || config.issued_cash < 0 ||
         config.instrument_id == 0 || config.asset_symbol.empty() || config.tick_size <= 0 ||
-        config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 8)
+        config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 9)
         return fail("Invalid genesis metadata");
     World world;
     std::int64_t cash = 0;
@@ -78,6 +78,15 @@ common::Result<World> World::create(GenesisConfig config) {
         for (const auto id : index.company_ids)
             if (!company_ids.contains(id) || !members.insert(id).second) return fail("Invalid index constituent");
     }
+    if (!config.events.empty() && (config.version < 5 || config.participant_model_version < 9))
+        return fail("Scenario events require genesis version 5 and participant model 9");
+    if (config.events.size() > 1024) return fail("Too many scenario events");
+    std::set<std::uint64_t> event_ids;
+    for (const auto& event : config.events)
+        if (event.event_id == 0 || event.name.empty() || !instrument_ids.contains(event.instrument_id) ||
+            event.start_step == 0 || event.duration_steps == 0 || event.reference_delta_ticks < -1000 ||
+            event.reference_delta_ticks > 1000 || !event_ids.insert(event.event_id).second)
+            return fail("Invalid scenario event");
     std::sort(config.participants.begin(), config.participants.end(), [](const auto& a, const auto& b) {
         return a.participant_id < b.participant_id;
     });

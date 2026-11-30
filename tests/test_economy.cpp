@@ -87,6 +87,89 @@ TEST(EconomyParticipants, DefaultPopulationTradesAndReplaysOverMultipleSchedules
         EXPECT_EQ(actual_secondary[i].trade, replayed_secondary[i].trade);
 }
 
+TEST(EconomyEvents, ScheduledReferenceShiftChangesOrdersWithoutCreatingTrades) {
+    auto config = valid_genesis();
+    config.version = 5;
+    config.allocations = {{1, 500, 5}, {2, 500, 5}};
+    config.autonomous_demo = true;
+    config.participant_model_version = 9;
+    config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::MarketMaker}};
+    config.events = {{1, "Demand shift", 1, 2, 2, 10}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.step());
+    EXPECT_EQ(runtime.snapshot().book.bids.at(0).price, 49);
+    ASSERT_TRUE(runtime.step());
+    auto state = runtime.snapshot();
+    EXPECT_EQ(state.book.bids.at(0).price, 59);
+    EXPECT_EQ(state.book.asks.at(0).price, 61);
+    EXPECT_TRUE(state.trades.empty());
+    EXPECT_EQ(state.accounts.at(1).cash, 500);
+    ASSERT_TRUE(runtime.step());
+    EXPECT_EQ(runtime.snapshot().book.bids.at(0).price, 59);
+    ASSERT_TRUE(runtime.step());
+    EXPECT_EQ(runtime.snapshot().book.bids.at(0).price, 49);
+    auto replayed = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(replayed.value()->snapshot().book.bids.at(0).price, 49);
+    config.participant_model_version = 8;
+    EXPECT_FALSE(World::create(config));
+    config.participant_model_version = 9;
+    config.events[0].instrument_id = 999;
+    EXPECT_FALSE(World::create(config));
+    config.events[0].instrument_id = 1;
+    config.events[0].duration_steps = 0;
+    EXPECT_FALSE(World::create(config));
+}
+
+TEST(EconomyEvents, EventsAffectOnlyTheirTargetMarket) {
+    auto config = valid_genesis();
+    config.version = 5;
+    config.allocations = {{1, 500, 5}, {2, 500, 5}};
+    config.additional_instruments = {{2, "COPPER", 2, 20, {{1, 10}, {2, 10}}}};
+    config.autonomous_demo = true;
+    config.participant_model_version = 9;
+    config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::MarketMaker},
+                           {2, 1, 0, 50, 20, ParticipantStrategy::MarketMaker, 2}};
+    config.events = {{1, "Copper shift", 2, 1, 1, 5}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.step());
+    const auto state = runtime.snapshot();
+    EXPECT_EQ(state.book.bids.at(0).price, 49);
+    EXPECT_EQ(state.additional_markets.at(2).book.bids.at(0).price, 108);
+    EXPECT_TRUE(state.trades.empty());
+    EXPECT_TRUE(state.additional_markets.at(2).trades.empty());
+}
+
+TEST(EconomyEvents, EventConfigurationSurvivesCheckpointAndContinues) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-events-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto config = valid_genesis();
+    config.version = 5;
+    config.allocations = {{1, 500, 5}, {2, 500, 5}};
+    config.autonomous_demo = true;
+    config.participant_model_version = 9;
+    config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::MarketMaker}};
+    config.events = {{1, "Demand shift", 1, 2, 2, -5}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(save_checkpoint(runtime, path));
+    auto restored = load_checkpoint(path);
+    ASSERT_TRUE(restored);
+    ASSERT_EQ(restored.value()->snapshot().genesis.events.size(), 1U);
+    ASSERT_TRUE(restored.value()->step());
+    EXPECT_EQ(restored.value()->snapshot().book.bids.at(0).price, 44);
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyGenesis, IndicesRequireKnownDistinctConstituents) {
     auto config = default_genesis();
     ASSERT_EQ(config.indices.size(), 3U);
@@ -270,7 +353,7 @@ TEST(EconomyGenesis, RejectsUnallocatedSupplyDuplicateIdsAndOverflow) {
     config.allocations[1].cash = 1;
     EXPECT_FALSE(World::create(config));
     config = valid_genesis();
-    config.version = 5;
+    config.version = 6;
     EXPECT_FALSE(World::create(config));
 }
 
@@ -624,7 +707,7 @@ TEST(EconomyRuntime, VersionedParticipantsProduceRepeatableVariedOrderFlow) {
     ASSERT_TRUE(restored);
     EXPECT_EQ(restored.value()->snapshot().genesis.participant_model_version, 2U);
     EXPECT_EQ(restored.value()->snapshot().trades.size(), a.trades.size());
-    config.participant_model_version = 9;
+    config.participant_model_version = 10;
     EXPECT_FALSE(World::create(config));
 }
 

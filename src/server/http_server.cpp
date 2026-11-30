@@ -365,6 +365,15 @@ void HttpServer::register_routes() {
                 {"weighting", "ISSUED_SHARE_CAPITALIZATION"}, {"base", "GENESIS_FUNDAMENTAL_REFERENCES"},
                 {"missing_price_policy", "REQUIRE_ALL"}, {"rebalancing", "NONE"}, {"rounding", "FLOOR"}});
         }
+        json events = json::array();
+        const auto step_number = static_cast<std::uint64_t>((snapshot.virtual_time_ns - snapshot.genesis.start_time_ns) / 1'000'000'000LL);
+        for (const auto& event : snapshot.genesis.events) {
+            const char* status = step_number < event.start_step ? "SCHEDULED" :
+                (step_number - event.start_step < event.duration_steps ? "ACTIVE" : "COMPLETED");
+            events.push_back({{"event_id", event.event_id}, {"name", event.name}, {"instrument_id", event.instrument_id},
+                {"start_step", event.start_step}, {"duration_steps", event.duration_steps},
+                {"reference_delta_ticks", event.reference_delta_ticks}, {"status", status}});
+        }
         json participants = json::array();
         for (const auto& participant : snapshot.genesis.participants) {
             const char* strategy = "UNKNOWN";
@@ -430,7 +439,7 @@ void HttpServer::register_routes() {
             {"speed", snapshot.speed}, {"pacing_error", snapshot.pacing_error},
             {"autonomous_demo", snapshot.genesis.autonomous_demo},
             {"participant_model_version", snapshot.genesis.participant_model_version},
-            {"participants", std::move(participants)}, {"companies", std::move(companies)}, {"sectors", std::move(sectors)}, {"indices", std::move(indices)},
+            {"participants", std::move(participants)}, {"companies", std::move(companies)}, {"sectors", std::move(sectors)}, {"indices", std::move(indices)}, {"events", std::move(events)},
             {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
             {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"tick_size", snapshot.genesis.tick_size},

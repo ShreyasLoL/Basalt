@@ -24,7 +24,8 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
     const auto& g = journal.genesis;
     if (g.allocations.size() > 10000)
         return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
-    Json allocations = Json::array(), commands = Json::array(), participants = Json::array(), instruments = Json::array(), companies = Json::array(), indices = Json::array();
+    Json allocations = Json::array(), commands = Json::array(), participants = Json::array(), instruments = Json::array(), companies = Json::array(), indices = Json::array(), events = Json::array();
+    for (const auto& event : g.events) events.push_back({event.event_id, event.name, event.instrument_id, event.start_step, event.duration_steps, event.reference_delta_ticks});
     for (const auto& index : g.indices) indices.push_back({index.index_id, index.name, index.base_value, index.company_ids});
     for (const auto& company : g.companies) companies.push_back({company.company_id, company.name, company.sector, company.instrument_id, company.fundamental_ticks});
     for (const auto& instrument : g.additional_instruments) {
@@ -49,7 +50,7 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
         {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
         {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version},
-        {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}, {"indices", std::move(indices)}};
+        {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}, {"indices", std::move(indices)}, {"events", std::move(events)}};
     return persistence::CheckpointStore(path).save({journal.commands.size(), format,
         Json{{"schema_version", 1}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
 }
@@ -135,6 +136,17 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
                 IndexGenesis item{u64(index[0]), index[1].get<std::string>(), u64(index[2]), {}};
                 for (const auto& company : index[3]) item.company_ids.push_back(u64(company));
                 g.indices.push_back(std::move(item));
+            }
+        }
+        if (j.contains("events")) {
+            const auto& events = j.at("events");
+            if (!events.is_array() || events.size() > 1024) throw std::invalid_argument("events");
+            for (const auto& event : events) {
+                if (!event.is_array() || event.size() != 6) throw std::invalid_argument("event");
+                const auto delta = i64(event[5]);
+                if (delta < -1000 || delta > 1000) throw std::invalid_argument("event delta");
+                g.events.push_back({u64(event[0]), event[1].get<std::string>(), u64(event[2]),
+                    u64(event[3]), u64(event[4]), static_cast<std::int32_t>(delta)});
             }
         }
         const auto& allocations = j.at("allocations");
