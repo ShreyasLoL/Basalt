@@ -90,7 +90,8 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert len(initial_default['additional_markets']) == 11
             assert len(initial_default['companies']) == 12
             assert len(initial_default['indices']) == 3
-            assert any(m['trades'] for m in initial_default['additional_markets'])
+            assert initial_default['trades'] and all(m['trades'] and m['bars'] for m in initial_default['additional_markets'])
+            assert all(i['status'] == 'AVAILABLE' for i in initial_default['indices'])
             assert initial_default['additional_markets'][0]['asset_symbol'] == 'SLATE'
             assert sum(a['additional_assets'][0]['assets'] for a in initial_default['accounts']) == 10000
             assert len(initial_default['participants']) == 100

@@ -1331,6 +1331,13 @@ TEST(EconomyWarmup, NewWorldWarmsOnceAndRecoveryDoesNotRepeatIt) {
         EXPECT_EQ(first.revision, 20U);
         EXPECT_FALSE(first.trades.empty());
         EXPECT_FALSE(first.additional_markets.at(9002).trades.empty());
+        for (const auto& [instrument, market] : first.additional_markets) {
+            EXPECT_FALSE(market.trades.empty()) << "instrument " << instrument;
+            EXPECT_FALSE(market.bars.empty()) << "instrument " << instrument;
+        }
+        const auto indices = observe_indices(first.genesis.indices, observe_companies(first));
+        ASSERT_EQ(indices.size(), 3U);
+        for (const auto& index : indices) EXPECT_EQ(index.status, "AVAILABLE");
     }
     {
         auto world = DurableWorld::open(path, config, 20, &report);
