@@ -439,6 +439,8 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     const auto& market = body.at("additional_markets").at(0);
     EXPECT_EQ(market.at("asset_symbol"), "COPPER");
     EXPECT_EQ(market.at("trades").at(0).at("price"), 40);
+    const auto early_csv = cli.Get(base + "/markets/2/history.csv");
+    ASSERT_TRUE(early_csv); EXPECT_EQ(early_csv->status, 422);
     EXPECT_EQ(market.at("bars").at(0).at("trade_count"), 1);
     EXPECT_FALSE(market.at("bars").at(0).at("finalized").get<bool>());
     auto integrity = cli.Get(base + "/integrity");
@@ -471,6 +473,16 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     const auto after_minute = cli.Get(base);
     ASSERT_TRUE(after_minute); ASSERT_EQ(after_minute->status, 200);
     EXPECT_TRUE(Json::parse(after_minute->body).at("additional_markets").at(0).at("bars").at(0).at("finalized").get<bool>());
+    const auto csv = cli.Get(base + "/markets/2/history.csv");
+    ASSERT_TRUE(csv); ASSERT_EQ(csv->status, 200);
+    EXPECT_EQ(csv->get_header_value("X-Basalt-Time-Basis"), "virtual-nanoseconds");
+    EXPECT_EQ(csv->get_header_value("X-Basalt-Price-Scale"), "10000");
+    EXPECT_EQ(csv->get_header_value("X-Basalt-Virtual-Time-Offset-Ns"), "2");
+    EXPECT_EQ(csv->body, "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n2,4000,4000,4000,4000,2\n");
+    const auto wrong_world = cli.Get("/api/v1/sandbox/worlds/other/markets/2/history.csv");
+    ASSERT_TRUE(wrong_world); EXPECT_EQ(wrong_world->status, 404);
+    const auto missing = cli.Get(base + "/markets/999/history.csv");
+    ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
     auto invalid = cli.Post(base + "/orders", R"({"participant_id":1,"id":3,"instrument_id":0,"side":"BUY","type":"LIMIT","price":40,"quantity":1})", "application/json");
     ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
 }

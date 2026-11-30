@@ -1,5 +1,6 @@
 #include "basalt/server/http_server.hpp"
 #include "basalt/economy/company_observation.hpp"
+#include "basalt/economy/history_export.hpp"
 #include "basalt/economy/portfolio_observation.hpp"
 #include "basalt/common/logger.hpp"
 #include "basalt/server/http_errors.hpp"
@@ -316,6 +317,31 @@ void HttpServer::register_routes() {
     server_.set_write_timeout(5, 0);
     server_.set_keep_alive_timeout(2);
     server_.set_keep_alive_max_count(5);
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.csv)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        std::uint64_t instrument = 0;
+        if (!parse_unsigned_path(request.matches[2], instrument) || instrument == 0) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive instrument ID is required"); return;
+        }
+        const auto snapshot = sandbox_->snapshot();
+        if (request.matches[1].str() != snapshot.genesis.world_id) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        auto exported = economy::export_history(snapshot, instrument);
+        if (!exported) {
+            send_v1_error(response, request, exported.error().code == "INSTRUMENT_NOT_FOUND" ? 404 : 422,
+                exported.error().code, exported.error().message); return;
+        }
+        response.set_header("Cache-Control", "no-store");
+        response.set_header("Content-Disposition", "attachment; filename=\"sandbox-virtual-history.csv\"");
+        response.set_header("X-Basalt-Time-Basis", "virtual-nanoseconds");
+        response.set_header("X-Basalt-Virtual-Time-Offset-Ns", "2");
+        response.set_header("X-Basalt-World-Revision", std::to_string(snapshot.revision));
+        response.set_header("X-Basalt-Instrument-Id", std::to_string(instrument));
+        response.set_header("X-Basalt-Price-Scale", std::to_string(common::PRICE_SCALE));
+        response.set_header("X-Basalt-History-Truncated", exported.value().history_truncated ? "true" : "false");
+        response.set_content(exported.value().csv, "text/csv; charset=utf-8");
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/integrity)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         if (request.matches[1].str() != sandbox_->status().world_id) {

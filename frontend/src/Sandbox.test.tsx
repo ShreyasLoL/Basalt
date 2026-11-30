@@ -240,3 +240,11 @@ it("shows the runtime explanation when playback stops", async () => {
   render(<SandboxControlBar />);
   expect(await screen.findByRole("alert")).toHaveTextContent("World journal entry limit reached");
 });
+
+it("offers a labeled research export only after a candle is finalized", async () => {
+  const bar = { start_ns: 0, open: 50, high: 50, low: 50, close: 50, volume: 1, trade_count: 1, finalized: true };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 9001, virtual_time_ns: 60_000_000_000, bars: [bar] })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("link", { name: "Download Sandbox history CSV" })).toHaveAttribute("href", "/api/v1/sandbox/worlds/sandbox-default/markets/9001/history.csv");
+  expect(screen.getByText(/virtual timestamps/)).toBeInTheDocument();
+});

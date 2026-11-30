@@ -5,6 +5,8 @@
 #include "basalt/economy/exchange_world.hpp"
 #include "basalt/economy/runtime.hpp"
 #include "basalt/economy/checkpoint.hpp"
+#include "basalt/economy/history_export.hpp"
+#include "basalt/persistence/history.hpp"
 #include "basalt/persistence/checkpoint.hpp"
 #include <nlohmann/json.hpp>
 #include "basalt/economy/durable_world.hpp"
@@ -1255,6 +1257,37 @@ TEST(EconomyGenesis, RejectsInvalidScheduledParticipants) {
     config.participant_model_version = 8;
     config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::Noise, 99}};
     EXPECT_FALSE(World::create(config));
+}
+
+TEST(EconomyHistory, ExportsFinalizedExecutionsAtExactResearchScale) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 2));
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 50, 2));
+    EXPECT_FALSE(export_history(runtime.snapshot(), 1));
+    for (int i = 0; i < 60; ++i) ASSERT_TRUE(runtime.step());
+    auto snapshot = runtime.snapshot();
+    auto exported = export_history(snapshot, 1);
+    ASSERT_TRUE(exported);
+    EXPECT_EQ(exported.value().bar_count, 1U);
+    auto parsed = basalt::persistence::HistoryStore::parse_csv(exported.value().csv);
+    ASSERT_TRUE(parsed);
+    ASSERT_EQ(parsed.value().size(), 1U);
+    EXPECT_EQ(parsed.value()[0].open_time_ns, 2);
+    EXPECT_EQ(parsed.value()[0].open_micro, 5000);
+    EXPECT_EQ(parsed.value()[0].volume, 2U);
+    EXPECT_FALSE(export_history(snapshot, 999));
+    snapshot.genesis.currency_decimals = 9;
+    const auto imprecise = export_history(snapshot, 1);
+    ASSERT_FALSE(imprecise);
+    EXPECT_EQ(imprecise.error().code, "HISTORY_PRECISION");
+    snapshot.genesis.currency_decimals = 0;
+    const auto whole = export_history(snapshot, 1);
+    ASSERT_TRUE(whole);
+    const auto whole_bars = basalt::persistence::HistoryStore::parse_csv(whole.value().csv);
+    ASSERT_TRUE(whole_bars);
+    EXPECT_EQ(whole_bars.value()[0].open_micro, 500000);
 }
 
 TEST(EconomyRuntime, BarsAggregateOnlyCommittedTradesByVirtualMinute) {

@@ -29,3 +29,7 @@ One-minute OHLCV bars contain committed executions only, including `trade_count`
 ### Seed selection
 
 For a newly created world, `--sandbox-seed UINT64` selects its deterministic seed (including zero); omitting it uses the scenario default. A checkpoint retains its original seed. If an explicit seed differs from a recovered checkpoint, startup fails without replacing that checkpoint. The status endpoint returns the seed as an exact decimal string.
+
+### Research history export
+
+`GET /markets/{instrument_id}/history.csv` exports retained, finalized one-minute Sandbox execution bars in the HistoryStore integer OHLCV schema. `open_time_ns` is **virtual**, not an exchange or wall-clock timestamp, and has a constant 2 ns offset to satisfy the research runner’s positive-time requirement. Prices are converted exactly from the world's currency minor units to the research scale of 10,000 units per currency unit; nonrepresentable values are rejected. The response includes world revision, instrument, scale, virtual-time basis and a truncation indicator in `X-Basalt-*` headers. Active candles and empty intervals are omitted; if no finalized bars exist the endpoint returns `HISTORY_EMPTY`. The endpoint downloads a file; it does not automatically register a dataset or launch a backtest. Importing this file does not turn Sandbox data into real-market data.
