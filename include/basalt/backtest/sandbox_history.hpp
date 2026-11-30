@@ -1,0 +1,21 @@
+#pragma once
+#include "basalt/backtest/backtest.hpp"
+#include "basalt/economy/runtime.hpp"
+
+namespace basalt::backtest {
+struct SandboxDataset {
+    std::string world_id;
+    std::uint64_t world_revision{};
+    std::uint64_t seed{};
+    std::uint64_t instrument_id{};
+    std::string currency;
+    bool history_truncated{};
+    std::string csv_sha256;
+    std::vector<BacktestEvent> events;
+};
+
+// Uses finalized committed Sandbox bars only. Times remain virtual (+2 ns for
+// compatibility); callers must configure their own splits, fees and risk policy.
+[[nodiscard]] common::Result<SandboxDataset> sandbox_dataset(const economy::RuntimeSnapshot& snapshot,
+                                                             std::uint64_t instrument_id);
+}

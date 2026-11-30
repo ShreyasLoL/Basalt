@@ -1,4 +1,5 @@
 #include "basalt/backtest/backtest.hpp"
+#include "basalt/backtest/sandbox_history.hpp"
 #include "basalt/strategy/builtins.hpp"
 
 #include <gtest/gtest.h>
@@ -234,6 +235,50 @@ TEST(AnalyticsTest, ReportsEighteenMetricsAndPreservesUndefinedStatuses) {
     const auto no_losses_metric = find_metric(wins_report, "Average Win/Loss");
     EXPECT_FALSE(no_losses_metric.value.has_value());
     EXPECT_EQ(no_losses_metric.status, "NO_AVERAGE_LOSS");
+}
+
+TEST(BacktestEngineTest, RunsOnFinalizedSandboxExecutionsWithSyntheticProvenance) {
+    economy::GenesisConfig genesis{1, "sandbox-research", 42, 100, "BSC", 2, 1000, 1, "ORE", 1, 10,
+        {{1, 1000, 0}, {2, 0, 10}}};
+    auto initial = economy::World::create(genesis);
+    ASSERT_TRUE(initial);
+    economy::WorldRuntime world(std::move(initial.value()));
+    for (std::uint64_t i = 0; i < 5; ++i) {
+        ASSERT_TRUE(world.submit(2, i * 2 + 1, Side::Sell, 50, 1));
+        ASSERT_TRUE(world.submit(1, i * 2 + 2, Side::Buy, 50, 1));
+        for (int step = 0; step < 60; ++step) ASSERT_TRUE(world.step());
+    }
+    const auto dataset = backtest::sandbox_dataset(world.snapshot(), 1);
+    ASSERT_TRUE(dataset) << dataset.error().message;
+    ASSERT_EQ(dataset.value().events.size(), 5U);
+    EXPECT_EQ(dataset.value().events[0].open_time_ns, 2);
+    EXPECT_EQ(dataset.value().events[0].event.source, common::DataSourceType::Synthetic);
+    EXPECT_EQ(dataset.value().events[0].event.bar->open_micro, 5000);
+    EXPECT_EQ(dataset.value().world_id, "sandbox-research");
+    EXPECT_FALSE(dataset.value().history_truncated);
+    auto settings = config();
+    settings.dataset_id = "sandbox-virtual";
+    settings.dataset_sha256 = dataset.value().csv_sha256;
+    settings.data_source = "SANDBOX_SYNTHETIC_VIRTUAL_TIME";
+    settings.license_tag = "SANDBOX";
+    settings.instrument.id = 1;
+    settings.instrument.tick_size_micro = 100;
+    settings.execution.tick_size_micro = 100;
+    settings.execution.slippage_ticks = 0;
+    settings.half_spread_micro = 0;
+    constexpr std::int64_t minute = 60'000'000'000LL;
+    settings.bar_interval_ns = minute;
+    settings.splits = {{1, minute + 2}, {minute + 2, 2 * minute + 2}, {2 * minute + 2, 6 * minute + 2}, 0};
+    strategy::StrategyConfig strategy_config{};
+    strategy_config.order_quantity = 1;
+    backtest::BacktestEngine engine;
+    auto result = engine.run(std::make_unique<BuyOnceStrategy>(), strategy_config, dataset.value().events, settings);
+    ASSERT_TRUE(result) << result.error().code << ": " << result.error().message;
+    ASSERT_TRUE(result.value().valid);
+    ASSERT_EQ(result.value().fills.size(), 1U);
+    EXPECT_EQ(result.value().fills[0].source, common::DataSourceType::Synthetic);
+    EXPECT_EQ(result.value().fills[0].time_ns, 3 * minute + 2);
+    EXPECT_NE(result.value().manifest_json.find("SANDBOX_SYNTHETIC_VIRTUAL_TIME"), std::string::npos);
 }
 
 TEST(BacktestEngineTest, FillsOnlyAtTheNextBarOpenAndReplaysDeterministically) {

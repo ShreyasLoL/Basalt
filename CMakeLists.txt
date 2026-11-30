@@ -214,6 +214,7 @@ add_library(basalt_backtest STATIC
     src/backtest/backtest.cpp
     src/backtest/analytics.cpp
     src/backtest/replay.cpp
+    src/backtest/sandbox_history.cpp
 )
 target_include_directories(basalt_backtest PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(basalt_backtest PUBLIC basalt_common basalt_strategy basalt_trading basalt_persistence
@@ -504,6 +505,7 @@ endif()
 add_library(basalt_economy STATIC src/economy/world.cpp src/economy/exchange_world.cpp src/economy/checkpoint.cpp src/economy/durable_world.cpp src/economy/private_storage.cpp src/economy/paced_world.cpp)
 target_link_libraries(basalt_economy PUBLIC basalt_common basalt_core basalt_persistence PRIVATE nlohmann_json::nlohmann_json)
 target_link_libraries(basalt_http PUBLIC basalt_economy)
+target_link_libraries(basalt_backtest_tests PRIVATE basalt_economy)
 if(WIN32)
     target_link_libraries(basalt_economy PRIVATE advapi32)
 endif()
