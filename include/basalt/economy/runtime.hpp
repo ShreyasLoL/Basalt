@@ -334,6 +334,7 @@ public:
         if (!world) return Result::failure(world.error());
         auto runtime = std::make_unique<WorldRuntime>(std::move(world.value()));
         for (const auto& command : journal.commands) {
+            const auto previous_revision = runtime->revision_;
             bool accepted = false;
             switch (command.kind) {
             case WorldCommandKind::Submit:
@@ -347,7 +348,8 @@ public:
                 break;
             default: break;
             }
-            if (!accepted) return Result::failure({"INVALID_JOURNAL", "World command could not be replayed"});
+            if (!accepted || runtime->revision_ != previous_revision + 1)
+                return Result::failure({"INVALID_JOURNAL", "World command did not produce exactly one committed transition"});
         }
         return Result::success(std::move(runtime));
     }

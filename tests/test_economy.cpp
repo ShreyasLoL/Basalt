@@ -1263,6 +1263,9 @@ TEST(EconomyRuntime, JournalReplaysOwnershipBookTimeAndHistory) {
     ASSERT_EQ(actual.bars.size(), 1U);
     EXPECT_EQ(actual.bars[0].volume, expected.bars[0].volume);
     EXPECT_EQ(actual.bars[0].trade_count, expected.bars[0].trade_count);
+    auto duplicated = journal;
+    duplicated.commands.push_back(journal.commands.front());
+    EXPECT_FALSE(WorldRuntime::replay(duplicated));
     journal.commands.push_back({WorldCommandKind::Cancel, 1, 999});
     EXPECT_FALSE(WorldRuntime::replay(journal));
 }
@@ -1356,6 +1359,13 @@ TEST(EconomyCheckpoint, CompactStepRunsPreserveSequenceAndReadVersionOne) {
     record.state_blob = legacy.dump();
     ASSERT_TRUE(store.save(record));
     ASSERT_TRUE(load_checkpoint(path));
+    auto duplicated = document;
+    duplicated["commands"].push_back(document["commands"][2]);
+    record.event_sequence = 103;
+    record.state_blob = duplicated.dump();
+    ASSERT_TRUE(store.save(record));
+    EXPECT_FALSE(load_checkpoint(path));
+    record.event_sequence = 102;
     document["commands"][1][1] = 0;
     record.state_blob = document.dump();
     ASSERT_TRUE(store.save(record));
