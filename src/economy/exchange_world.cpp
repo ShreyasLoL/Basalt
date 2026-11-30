@@ -167,16 +167,19 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
         if (bars.empty() || bars.back().start_ns != bucket) {
             if (!bars.empty() && bucket < bars.back().start_ns)
                 return Result::failure(error("Virtual time cannot move backwards"));
-            bars.push_back({bucket, trade.price, trade.price, trade.price, trade.price, trade.quantity});
+            bars.push_back({bucket, trade.price, trade.price, trade.price, trade.price, trade.quantity, 1});
             if (bars.size() > 1000) { bars.pop_front(); staged->bars_truncated.insert(instrument); }
         } else {
             auto& bar = bars.back();
+            if (bar.trade_count == std::numeric_limits<std::uint64_t>::max())
+                return Result::failure(error("Bar trade count overflow"));
             if (trade.quantity > std::numeric_limits<Quantity>::max() - bar.volume)
                 return Result::failure(error("Bar volume overflow"));
             bar.high = std::max(bar.high, trade.price);
             bar.low = std::min(bar.low, trade.price);
             bar.close = trade.price;
             bar.volume += trade.quantity;
+            ++bar.trade_count;
         }
     }
     // Cancel-newest is the only permitted STP policy: release the incoming remainder.

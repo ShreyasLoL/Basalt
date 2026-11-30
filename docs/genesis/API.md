@@ -21,3 +21,7 @@ World checkpoints use a checksummed command journal. Schema version 2 encodes co
 ### Integrity check
 
 `GET /integrity` runs a coherent, revision-stamped check of issued supply, account and reservation totals, order-book invariants, and correspondence between resting orders and reservations. `ledger_ok` reports ledger checks; `exchange_ok` covers both ledger and exchange consistency. The report describes that revision and may become stale immediately after it is returned.
+
+### Candle intervals
+
+One-minute OHLCV bars contain committed executions only, including `trade_count`. A bar is `finalized` once virtual time enters a later minute; the current-minute bar is active. Intervals without executions are omitted rather than carried forward. Counts and bars are reconstructed during journal replay and remain subject to the documented retention limit.

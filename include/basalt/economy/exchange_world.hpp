@@ -14,6 +14,7 @@ struct TradeBar {
     TimestampNs start_ns{};
     Price open{}, high{}, low{}, close{};
     Quantity volume{};
+    std::uint64_t trade_count{};
 };
 struct OrderReceipt {
     std::uint64_t participant{};

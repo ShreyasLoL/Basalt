@@ -39,10 +39,11 @@ it("does not show values when Sandbox is unavailable", async () => {
   expect(screen.queryByText("Participant ownership")).not.toBeInTheDocument();
 });
 it("labels virtual candle data and exposes the source values", () => {
-  render(<SandboxChart currency="BSC" truncated bars={[{ start_ns: 60_000_000_000, open: 50, high: 60, low: 40, close: 55, volume: 3 }]} />);
+  render(<SandboxChart currency="BSC" truncated bars={[{ start_ns: 60_000_000_000, open: 50, high: 60, low: 40, close: 55, volume: 3, trade_count: 2, finalized: true }]} />);
   expect(screen.getByRole("img", { name: /latest close 55 BSC minor units/ })).toBeInTheDocument();
   expect(screen.getByText("Older candles are not shown.")).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Sandbox candle values", hidden: true })).toHaveTextContent("60");
+  expect(screen.getByRole("region", { name: "Sandbox candle values", hidden: true })).toHaveTextContent("Finalized");
 });
 it("sends pacing commands and disables single-step while running", async () => {
   let running = false;

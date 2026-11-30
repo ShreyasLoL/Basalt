@@ -1225,8 +1225,10 @@ TEST(EconomyRuntime, BarsAggregateOnlyCommittedTradesByVirtualMinute) {
     EXPECT_EQ(snapshot.bars[0].low, 40);
     EXPECT_EQ(snapshot.bars[0].close, 60);
     EXPECT_EQ(snapshot.bars[0].volume, 5U);
+    EXPECT_EQ(snapshot.bars[0].trade_count, 2U);
     EXPECT_EQ(snapshot.bars[1].start_ns, 60'000'000'000ULL);
     EXPECT_EQ(snapshot.bars[1].volume, 1U);
+    EXPECT_EQ(snapshot.bars[1].trade_count, 1U);
     EXPECT_FALSE(snapshot.bars_truncated);
     EXPECT_TRUE(runtime.submit(1, 6, basalt::Side::Buy, 50, 1));
     EXPECT_EQ(runtime.snapshot().bars.size(), 2U);
@@ -1260,6 +1262,7 @@ TEST(EconomyRuntime, JournalReplaysOwnershipBookTimeAndHistory) {
     EXPECT_EQ(actual.trades[0].trade, expected.trades[0].trade);
     ASSERT_EQ(actual.bars.size(), 1U);
     EXPECT_EQ(actual.bars[0].volume, expected.bars[0].volume);
+    EXPECT_EQ(actual.bars[0].trade_count, expected.bars[0].trade_count);
     journal.commands.push_back({WorldCommandKind::Cancel, 1, 999});
     EXPECT_FALSE(WorldRuntime::replay(journal));
 }

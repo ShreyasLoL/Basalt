@@ -453,7 +453,8 @@ void HttpServer::register_routes() {
             {"sequence", execution.trade.sequence},
             {"virtual_time_ns", execution.trade.timestamp_ns}});
         for (const auto& bar : snapshot.bars) bars.push_back({{"start_ns", bar.start_ns},
-            {"open", bar.open}, {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume}});
+            {"open", bar.open}, {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume},
+            {"trade_count", bar.trade_count}, {"finalized", bar.start_ns / 60000000000ULL < static_cast<std::uint64_t>(snapshot.virtual_time_ns) / 60000000000ULL}});
         auto encode_order = [](const auto& order) { return json{{"order_id", order.id}, {"instrument_id", order.instrument_id},
             {"participant_id", order.participant}, {"side", order.side == Side::Buy ? "BUY" : "SELL"},
             {"price", order.price}, {"initial_quantity", order.initial_quantity},
@@ -475,7 +476,8 @@ void HttpServer::register_routes() {
                 {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"},
                 {"sequence", execution.trade.sequence}, {"virtual_time_ns", execution.trade.timestamp_ns}});
             for (const auto& bar : market.bars) market_bars.push_back({{"start_ns", bar.start_ns}, {"open", bar.open},
-                {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume}});
+                {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume},
+                {"trade_count", bar.trade_count}, {"finalized", bar.start_ns / 60000000000ULL < static_cast<std::uint64_t>(snapshot.virtual_time_ns) / 60000000000ULL}});
             for (const auto& order : snapshot.working_orders)
                 if (order.instrument_id == instrument.instrument_id) market_orders.push_back(encode_order(order));
             additional_markets.push_back({{"instrument_id", instrument.instrument_id}, {"asset_symbol", instrument.symbol},

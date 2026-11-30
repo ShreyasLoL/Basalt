@@ -439,6 +439,8 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     const auto& market = body.at("additional_markets").at(0);
     EXPECT_EQ(market.at("asset_symbol"), "COPPER");
     EXPECT_EQ(market.at("trades").at(0).at("price"), 40);
+    EXPECT_EQ(market.at("bars").at(0).at("trade_count"), 1);
+    EXPECT_FALSE(market.at("bars").at(0).at("finalized").get<bool>());
     auto integrity = cli.Get(base + "/integrity");
     ASSERT_TRUE(integrity); ASSERT_EQ(integrity->status, 200);
     const auto report = Json::parse(integrity->body);
@@ -465,6 +467,10 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     auto lookup = cli.Get(base + "/orders/2?participant_id=1");
     ASSERT_TRUE(lookup); ASSERT_EQ(lookup->status, 200);
     EXPECT_EQ(Json::parse(lookup->body).at("instrument_id"), 2);
+    for (int i = 0; i < 60; ++i) ASSERT_TRUE(sandbox->step());
+    const auto after_minute = cli.Get(base);
+    ASSERT_TRUE(after_minute); ASSERT_EQ(after_minute->status, 200);
+    EXPECT_TRUE(Json::parse(after_minute->body).at("additional_markets").at(0).at("bars").at(0).at("finalized").get<bool>());
     auto invalid = cli.Post(base + "/orders", R"({"participant_id":1,"id":3,"instrument_id":0,"side":"BUY","type":"LIMIT","price":40,"quantity":1})", "application/json");
     ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
 }
