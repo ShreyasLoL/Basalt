@@ -1,0 +1,11 @@
+# Sandbox HTTP API
+
+The local Sandbox API is scoped under `/api/v1/sandbox/worlds/{world_id}`. The active server currently hosts one world; unknown IDs return `WORLD_NOT_FOUND`. This interface is separate from the MCP process-local legacy simulation and from external market providers.
+
+`GET /status` returns schema version 1, environment, world and scenario identity, primary instrument ID, revision, virtual time in nanoseconds, participant and instrument counts, order and command capacity, durability, clock mode, speed, pacing error, and supported controls. A manual runtime advertises `STEP`; a paced runtime also advertises `PLAY` and `PAUSE`. This status is read from the serialized runtime without copying market history.
+
+`GET /` at the world path returns the full coherent snapshot: genesis-derived catalog and participant metadata, ownership, primary and additional market books, committed executions and bars, company and sector observations, indices, events and clock state. Prices and cash are currency minor units; assets and quantities are whole units. Valuations are marks at the latest committed trade, not guaranteed proceeds. Missing prices and bounded history are explicitly indicated. Large derived values are decimal strings to avoid loss of integer precision.
+
+`POST /orders` accepts `participant_id`, globally unique `id`, `side`, `type` (`LIMIT`), integer `price`, `quantity`, and optional `instrument_id`; omission selects the primary instrument. The same ID can be retried only with identical parameters and instrument. `GET /orders/{id}?participant_id=...` returns the accepted command. `POST /orders/{id}/cancel` accepts `participant_id`. `POST /step` advances one virtual second while paused. `POST /play` accepts speed 1, 10 or 100; `POST /pause` accepts an empty object. Speeds are targets, and playback restarts paused after recovery.
+
+Mutations use the server's existing host, origin and schema guards. A full command or order history returns a capacity error; storage failures do not publish staged state. Current retention and durability limits are documented in `IMPLEMENTATION_PROGRESS.md`.

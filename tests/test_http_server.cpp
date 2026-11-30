@@ -516,6 +516,29 @@ TEST_F(HttpServerTest, SameOriginGetSucceedsWithoutWildcardCors) {
     EXPECT_NE(with_origin->get_header_value("Access-Control-Allow-Origin"), "*");
 }
 
+TEST_F(HttpServerTest, LightweightStatusMatchesCommittedWorldAndRejectsOtherWorlds) {
+    ASSERT_TRUE(sandbox->submit(2, 1, basalt::Side::Sell, 50, 4));
+    ASSERT_TRUE(sandbox->step());
+    auto cli = client();
+    const auto response = cli.Get("/api/v1/sandbox/worlds/test-world/status");
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    const auto body = Json::parse(response->body);
+    const auto state = sandbox->snapshot();
+    EXPECT_EQ(body.at("environment"), "SANDBOX");
+    EXPECT_EQ(body.at("world_id"), "test-world");
+    EXPECT_EQ(body.at("revision"), state.revision);
+    EXPECT_EQ(body.at("virtual_time_ns"), state.virtual_time_ns);
+    EXPECT_EQ(body.at("accepted_order_count"), state.accepted_order_count);
+    EXPECT_EQ(body.at("participant_count"), 2);
+    EXPECT_EQ(body.at("instrument_count"), 1);
+    EXPECT_EQ(body.at("durable"), false);
+    EXPECT_EQ(body.at("clock_mode"), "PAUSED");
+    ASSERT_EQ(body.at("controls").size(), 1U);
+    EXPECT_EQ(body.at("controls").at(0), "STEP");
+    const auto missing = cli.Get("/api/v1/sandbox/worlds/other/status");
+    ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
+}
+
 TEST_F(HttpServerTest, SandboxSnapshotUsesItsOwnWorldAndCommittedState) {
     ASSERT_TRUE(sandbox->submit(2, 1, basalt::Side::Sell, 50, 4));
     ASSERT_TRUE(sandbox->submit(1, 2, basalt::Side::Buy, 60, 4));
@@ -673,6 +696,13 @@ TEST(PacedSandboxHttp, PlayAndPauseControlActualWorldTime) {
     const auto base = std::string("/api/v1/sandbox/worlds/paced/");
     auto play = cli.Post(base + "play", R"({"speed":100})", "application/json");
     EXPECT_TRUE(play); if (play) EXPECT_EQ(play->status, 200);
+    auto running_status = cli.Get(base + "status");
+    EXPECT_TRUE(running_status);
+    if (running_status) {
+        EXPECT_EQ(Json::parse(running_status->body).at("clock_mode"), "RUNNING");
+        EXPECT_EQ(Json::parse(running_status->body).at("speed"), 100);
+        EXPECT_EQ(Json::parse(running_status->body).at("controls").size(), 3U);
+    }
     for (int i = 0; i < 200 && world.snapshot().revision == 0; ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     EXPECT_GT(world.snapshot().revision, 0U);
@@ -681,6 +711,9 @@ TEST(PacedSandboxHttp, PlayAndPauseControlActualWorldTime) {
     const auto revision = world.snapshot().revision;
     std::this_thread::sleep_for(std::chrono::milliseconds(40));
     EXPECT_EQ(world.snapshot().revision, revision);
+    auto paused_status = cli.Get(base + "status");
+    EXPECT_TRUE(paused_status);
+    if (paused_status) EXPECT_EQ(Json::parse(paused_status->body).at("clock_mode"), "PAUSED");
     auto snapshot = cli.Get("/api/v1/sandbox/worlds/paced");
     EXPECT_TRUE(snapshot); if (snapshot) EXPECT_EQ(Json::parse(snapshot->body).at("clock_mode"), "PAUSED");
     server.stop(); worker.join();

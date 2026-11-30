@@ -18,6 +18,7 @@ public:
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id) override;
     [[nodiscard]] common::Result<void> step() override;
     [[nodiscard]] RuntimeSnapshot snapshot() const override;
+    [[nodiscard]] RuntimeStatus status() const override;
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override;
     [[nodiscard]] bool durable() const noexcept override { return true; }
 private:

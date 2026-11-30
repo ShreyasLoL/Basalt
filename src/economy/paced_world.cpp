@@ -38,6 +38,12 @@ common::Result<void> PacedWorld::pause() {
     wake_.notify_all();
     return common::Result<void>::success();
 }
+RuntimeStatus PacedWorld::status() const {
+    std::lock_guard lock(mutex_);
+    auto result = world_->status();
+    result.running = running_; result.speed = speed_; result.pacing_error = error_; result.playback_supported = true;
+    return result;
+}
 RuntimeSnapshot PacedWorld::snapshot() const {
     std::lock_guard lock(mutex_);
     auto snapshot = world_->snapshot();

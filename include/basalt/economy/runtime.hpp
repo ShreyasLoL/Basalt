@@ -57,6 +57,24 @@ struct RuntimeSnapshot {
     std::size_t command_capacity{};
 };
 
+struct RuntimeStatus {
+    std::string world_id;
+    std::string scenario_name;
+    std::uint64_t primary_instrument_id{};
+    std::uint64_t revision{};
+    std::int64_t virtual_time_ns{};
+    std::size_t participant_count{};
+    std::size_t instrument_count{};
+    std::size_t accepted_order_count{};
+    std::size_t accepted_order_capacity{};
+    std::size_t command_capacity{};
+    bool durable{};
+    bool running{};
+    unsigned speed{1};
+    std::string pacing_error;
+    bool playback_supported{};
+};
+
 class SandboxRuntime {
 public:
     virtual ~SandboxRuntime() = default;
@@ -65,6 +83,7 @@ public:
     [[nodiscard]] virtual common::Result<void> cancel(std::uint64_t, OrderId) = 0;
     [[nodiscard]] virtual common::Result<void> step() = 0;
     [[nodiscard]] virtual RuntimeSnapshot snapshot() const = 0;
+    [[nodiscard]] virtual RuntimeStatus status() const = 0;
     [[nodiscard]] virtual std::optional<AcceptedOrder> accepted_order(std::uint64_t, OrderId) const = 0;
     [[nodiscard]] virtual bool durable() const noexcept = 0;
     [[nodiscard]] virtual common::Result<void> play(unsigned) { return common::Result<void>::failure({"PACING_UNAVAILABLE", "Automatic pacing is unavailable"}); }
@@ -244,6 +263,14 @@ public:
         auto result = exchange_.cancel(participant, id);
         if (result) { journal_.push_back({WorldCommandKind::Cancel, participant, id}); ++revision_; }
         return result;
+    }
+    [[nodiscard]] RuntimeStatus status() const override {
+        std::lock_guard lock(mutex_);
+        const auto& genesis = exchange_.ownership().genesis();
+        return {genesis.world_id, genesis.scenario_name, genesis.instrument_id, revision_, virtual_time_ns_,
+            exchange_.ownership().accounts().size(), genesis.additional_instruments.size() + 1,
+            exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, max_commands,
+            false, false, 1, {}, false};
     }
     [[nodiscard]] RuntimeSnapshot snapshot() const override {
         std::lock_guard lock(mutex_);

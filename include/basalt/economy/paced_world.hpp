@@ -19,6 +19,7 @@ public:
     [[nodiscard]] common::Result<void> play(unsigned speed) override;
     [[nodiscard]] common::Result<void> pause() override;
     [[nodiscard]] RuntimeSnapshot snapshot() const override;
+    [[nodiscard]] RuntimeStatus status() const override;
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t, OrderId) const override;
     [[nodiscard]] bool durable() const noexcept override;
 private:

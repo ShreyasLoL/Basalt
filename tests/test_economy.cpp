@@ -1406,6 +1406,8 @@ TEST(EconomyWarmup, NewWorldWarmsOnceAndRecoveryDoesNotRepeatIt) {
         auto world = DurableWorld::open(path, config, 20, &report);
         ASSERT_TRUE(world);
         EXPECT_EQ(report.steps, 20U);
+        EXPECT_TRUE(world.value()->status().durable);
+        EXPECT_EQ(world.value()->status().revision, 20U);
         first = world.value()->snapshot();
         EXPECT_EQ(first.revision, 20U);
         EXPECT_FALSE(first.trades.empty());

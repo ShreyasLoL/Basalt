@@ -100,6 +100,12 @@ common::Result<void> DurableWorld::step() {
     world_.swap(staged);
     return common::Result<void>::success();
 }
+RuntimeStatus DurableWorld::status() const {
+    std::lock_guard lock(mutex_);
+    auto result = world_->status();
+    result.durable = true;
+    return result;
+}
 RuntimeSnapshot DurableWorld::snapshot() const {
     std::lock_guard lock(mutex_);
     return world_->snapshot();
