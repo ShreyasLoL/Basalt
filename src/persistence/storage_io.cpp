@@ -26,15 +26,15 @@ common::Result<void> flush_path(const std::filesystem::path& path) {
                                     FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
         return common::Result<void>::failure({"STORAGE_FLUSH", "Could not open file for durable flush"});
-    const auto result = FlushFileBuffers(handle);
+    const bool succeeded = FlushFileBuffers(handle) != 0;
     CloseHandle(handle);
 #else
     const auto descriptor = ::open(path.c_str(), O_RDONLY);
     if (descriptor < 0) return common::Result<void>::failure({"STORAGE_FLUSH", "Could not open file for durable flush"});
-    const auto result = ::fsync(descriptor);
+    const bool succeeded = ::fsync(descriptor) == 0;
     ::close(descriptor);
 #endif
-    if (!result) return common::Result<void>::failure({"STORAGE_FLUSH", "Durable file flush failed"});
+    if (!succeeded) return common::Result<void>::failure({"STORAGE_FLUSH", "Durable file flush failed"});
     return common::Result<void>::success();
 }
 
