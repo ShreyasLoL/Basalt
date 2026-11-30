@@ -248,3 +248,15 @@ it("offers a labeled research export only after a candle is finalized", async ()
   expect(await screen.findByRole("link", { name: "Download Sandbox history CSV" })).toHaveAttribute("href", "/api/v1/sandbox/worlds/sandbox-default/markets/9001/history.csv");
   expect(screen.getByText(/virtual timestamps/)).toBeInTheDocument();
 });
+
+it("runs a labeled Sandbox research baseline for the selected market", async () => {
+  const result = { environment: "SANDBOX", world_id: "sandbox-default", world_revision: 2, instrument_id: 9001, currency: "BSC", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, bar_count: 5, test_bar_count: 3, history_truncated: false, dataset_sha256: "dataset-hash", output_sha256: "output-hash", valid: true, invalid_reason: "", execution_count: 0, final_equity_research_units: "10000000", initial_cash_research_units: "10000000", warnings: ["fees: none (cost-free)"] };
+  const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" && String(url).endsWith("/research/baseline") ? result : { ...snapshot, instrument_id: 9001 }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run Sandbox baseline" }));
+  expect(await screen.findByText(/Run valid.*Test executions 0/)).toBeInTheDocument();
+  expect(screen.getByText(/Dataset SHA-256: dataset-hash/)).toBeInTheDocument();
+  expect(screen.getByText(/fees: none/)).toBeInTheDocument();
+  expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/markets/9001/research/baseline") && init?.method === "POST")).toBe(true);
+});

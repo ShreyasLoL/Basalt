@@ -51,6 +51,7 @@ private:
     mutable std::mutex simulation_rng_mutex_{};
     std::mt19937_64 simulation_rng_{42};
     std::mutex benchmark_rate_mutex_{};
+    std::mutex sandbox_research_mutex_{};
     std::deque<std::chrono::steady_clock::time_point> benchmark_request_times_{};
 
     void register_routes();

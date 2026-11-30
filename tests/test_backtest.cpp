@@ -279,6 +279,15 @@ TEST(BacktestEngineTest, RunsOnFinalizedSandboxExecutionsWithSyntheticProvenance
     EXPECT_EQ(result.value().fills[0].source, common::DataSourceType::Synthetic);
     EXPECT_EQ(result.value().fills[0].time_ns, 3 * minute + 2);
     EXPECT_NE(result.value().manifest_json.find("SANDBOX_SYNTHETIC_VIRTUAL_TIME"), std::string::npos);
+    const auto before = world.snapshot();
+    auto baseline = backtest::run_sandbox_baseline(before, 1);
+    ASSERT_TRUE(baseline) << baseline.error().code << ": " << baseline.error().message;
+    EXPECT_TRUE(baseline.value().result.valid);
+    EXPECT_EQ(baseline.value().dataset.csv_sha256, dataset.value().csv_sha256);
+    EXPECT_EQ(world.snapshot().revision, before.revision);
+    auto too_short = before;
+    too_short.bars.resize(4);
+    EXPECT_EQ(backtest::run_sandbox_baseline(too_short, 1).error().code, "RESEARCH_INSUFFICIENT_BARS");
 }
 
 TEST(BacktestEngineTest, FillsOnlyAtTheNextBarOpenAndReplaysDeterministically) {

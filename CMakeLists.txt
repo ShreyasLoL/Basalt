@@ -504,7 +504,7 @@ endif()
 
 add_library(basalt_economy STATIC src/economy/world.cpp src/economy/exchange_world.cpp src/economy/checkpoint.cpp src/economy/durable_world.cpp src/economy/private_storage.cpp src/economy/paced_world.cpp)
 target_link_libraries(basalt_economy PUBLIC basalt_common basalt_core basalt_persistence PRIVATE nlohmann_json::nlohmann_json)
-target_link_libraries(basalt_http PUBLIC basalt_economy)
+target_link_libraries(basalt_http PUBLIC basalt_economy PRIVATE basalt_backtest)
 target_link_libraries(basalt_backtest_tests PRIVATE basalt_economy)
 if(WIN32)
     target_link_libraries(basalt_economy PRIVATE advapi32)

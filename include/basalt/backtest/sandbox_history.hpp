@@ -18,4 +18,13 @@ struct SandboxDataset {
 // compatibility); callers must configure their own splits, fees and risk policy.
 [[nodiscard]] common::Result<SandboxDataset> sandbox_dataset(const economy::RuntimeSnapshot& snapshot,
                                                              std::uint64_t instrument_id);
+
+struct SandboxBaseline {
+    SandboxDataset dataset;
+    BacktestResult result;
+    DatasetSplits splits;
+};
+// Fixed illustrative SMA(1,2) experiment; it never mutates the Sandbox world.
+[[nodiscard]] common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnapshot& snapshot,
+                                                                   std::uint64_t instrument_id);
 }

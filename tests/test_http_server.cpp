@@ -413,6 +413,35 @@ protected:
         return {"http://localhost:5173"};
     }
 };
+TEST_F(HttpServerTest, SandboxResearchUsesFinalizedTradesWithoutMutatingWorld) {
+    auto cli = client();
+    const std::string endpoint = "/api/v1/sandbox/worlds/test-world/markets/1/research/baseline";
+    const auto early = cli.Post(endpoint, "{}", "application/json");
+    ASSERT_TRUE(early); EXPECT_EQ(early->status, 422);
+    for (std::uint64_t i = 0; i < 5; ++i) {
+        ASSERT_TRUE(sandbox->submit(2, 2 * i + 1, basalt::Side::Sell, 50, 1));
+        ASSERT_TRUE(sandbox->submit(1, 2 * i + 2, basalt::Side::Buy, 50, 1));
+        for (int step = 0; step < 60; ++step) ASSERT_TRUE(sandbox->step());
+    }
+    const auto before = sandbox->snapshot();
+    const auto invalid = cli.Post(endpoint, R"({"unsupported":true})", "application/json");
+    ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+    const auto wrong_world = cli.Post("/api/v1/sandbox/worlds/other/markets/1/research/baseline", "{}", "application/json");
+    ASSERT_TRUE(wrong_world); EXPECT_EQ(wrong_world->status, 404);
+    const auto response = cli.Post(endpoint, "{}", "application/json");
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200) << response->body;
+    const auto result = Json::parse(response->body);
+    EXPECT_EQ(result.at("source"), "SYNTHETIC_VIRTUAL_TIME");
+    EXPECT_EQ(result.at("world_revision"), before.revision);
+    EXPECT_EQ(result.at("bar_count"), 5);
+    EXPECT_EQ(result.at("test_bar_count"), 3);
+    EXPECT_EQ(result.at("strategy"), "SMA_CROSSOVER");
+    EXPECT_TRUE(result.at("valid").get<bool>());
+    EXPECT_EQ(result.at("dataset_sha256").get<std::string>().size(), 64U);
+    EXPECT_EQ(sandbox->snapshot().revision, before.revision);
+    EXPECT_EQ(sandbox->snapshot().accounts.at(1).cash, before.accounts.at(1).cash);
+}
+
 class MultiAssetSandboxHttpTest : public HttpServerTest {
 protected:
     [[nodiscard]] bool multi_asset() const override { return true; }

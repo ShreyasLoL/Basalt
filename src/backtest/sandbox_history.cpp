@@ -1,5 +1,7 @@
 #include "basalt/backtest/sandbox_history.hpp"
 #include "basalt/economy/history_export.hpp"
+#include "basalt/strategy/builtins.hpp"
+#include <algorithm>
 
 namespace basalt::backtest {
 common::Result<SandboxDataset> sandbox_dataset(const economy::RuntimeSnapshot& snapshot, std::uint64_t instrument_id) {
@@ -35,4 +37,53 @@ common::Result<SandboxDataset> sandbox_dataset(const economy::RuntimeSnapshot& s
     }
     return Result::success(std::move(dataset));
 }
+common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnapshot& snapshot, std::uint64_t instrument_id) {
+    using Result = common::Result<SandboxBaseline>;
+    auto dataset = sandbox_dataset(snapshot, instrument_id);
+    if (!dataset) return Result::failure(dataset.error());
+    const auto count = dataset.value().events.size();
+    if (count < 5) return Result::failure({"RESEARCH_INSUFFICIENT_BARS", "At least five finalized one-minute candles are required"});
+    basalt::Price tick = snapshot.genesis.tick_size;
+    std::string symbol = snapshot.genesis.asset_symbol;
+    if (instrument_id != snapshot.genesis.instrument_id) {
+        tick = 0;
+        for (const auto& item : snapshot.genesis.additional_instruments)
+            if (item.instrument_id == instrument_id) { tick = item.tick_size; symbol = item.symbol; break; }
+    }
+    const auto scaled_tick = economy::research_price(tick, snapshot.genesis.currency_decimals);
+    if (!scaled_tick) return Result::failure({"RESEARCH_TICK_PRECISION", "Instrument tick cannot be represented exactly at the research price scale"});
+    const auto train = std::min(count * 3 / 5, count - 4);
+    const auto validation = std::min(std::max<std::size_t>(1, count / 5), count - train - 3);
+    const auto& events = dataset.value().events;
+    const auto end = common::checked_add(events.back().close_time_ns, 1);
+    if (!end) return Result::failure({"HISTORY_TIME", "Sandbox test range exceeds the research time range"});
+    DatasetSplits splits{{events.front().open_time_ns, events[train].open_time_ns},
+        {events[train].open_time_ns, events[train + validation].open_time_ns},
+        {events[train + validation].open_time_ns, end.value()}, 0};
+    BacktestConfig config{};
+    config.dataset_id = "sandbox-" + std::to_string(instrument_id);
+    config.dataset_sha256 = dataset.value().csv_sha256;
+    config.data_source = "SANDBOX_SYNTHETIC_VIRTUAL_TIME";
+    config.license_tag = "SANDBOX";
+    config.corporate_action_policy = "SANDBOX_NO_CORPORATE_ACTIONS";
+    config.instrument_master_version = 1;
+    config.instrument.id = instrument_id;
+    config.instrument.symbol = symbol; config.instrument.display_symbol = symbol;
+    config.instrument.segment = "SIM"; config.instrument.tick_size_micro = scaled_tick.value(); config.instrument.lot_size = 1;
+    config.account_id = 1; config.strategy_id = 1; config.initial_cash_micro = 1000 * common::PRICE_SCALE;
+    config.timezone = "VIRTUAL"; config.exchange_calendar = "SANDBOX-VIRTUAL"; config.seed = snapshot.genesis.seed;
+    config.execution.model = trading::PaperExecutionModel::BarApproximation;
+    config.execution.tick_size_micro = scaled_tick.value();
+    config.execution.slippage_ticks = 0; config.execution.participation_bps = 10'000;
+    config.half_spread_micro = 0; config.splits = splits; config.selected_split = DataSplit::Test;
+    config.bar_interval_ns = 60'000'000'000ULL;
+    strategy::StrategyConfig strategy_config{};
+    strategy_config.order_quantity = 1;
+    strategy_config.integer_parameters = {{"fast_period", 1}, {"slow_period", 2}};
+    BacktestEngine engine;
+    auto result = engine.run(strategy::make_builtin(strategy::BuiltinKind::SmaCrossover), strategy_config, events, config);
+    if (!result) return Result::failure(result.error());
+    return Result::success({std::move(dataset.value()), std::move(result.value()), splits});
+}
+
 }

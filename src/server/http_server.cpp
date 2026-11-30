@@ -1,6 +1,7 @@
 #include "basalt/server/http_server.hpp"
 #include "basalt/economy/company_observation.hpp"
 #include "basalt/economy/history_export.hpp"
+#include "basalt/backtest/sandbox_history.hpp"
 #include "basalt/economy/portfolio_observation.hpp"
 #include "basalt/common/logger.hpp"
 #include "basalt/server/http_errors.hpp"
@@ -317,6 +318,42 @@ void HttpServer::register_routes() {
     server_.set_write_timeout(5, 0);
     server_.set_keep_alive_timeout(2);
     server_.set_keep_alive_max_count(5);
+    server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/research/baseline)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxPause);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        std::uint64_t instrument = 0;
+        if (!parse_unsigned_path(request.matches[2], instrument) || instrument == 0) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive instrument ID is required"); return;
+        }
+        std::unique_lock lock(sandbox_research_mutex_, std::try_to_lock);
+        if (!lock.owns_lock()) { send_v1_error(response, request, 429, "RESEARCH_BUSY", "A Sandbox research run is already in progress"); return; }
+        const auto snapshot = sandbox_->snapshot();
+        if (request.matches[1].str() != snapshot.genesis.world_id) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        auto run = backtest::run_sandbox_baseline(snapshot, instrument);
+        if (!run) { send_v1_error(response, request, run.error().code == "INSTRUMENT_NOT_FOUND" ? 404 : 422, run.error().code, run.error().message); return; }
+        const auto& result = run.value().result;
+        json final_equity = nullptr;
+        if (!result.equity_curve.empty()) final_equity = std::to_string(result.equity_curve.back().equity_micro);
+        const auto test_count = std::count_if(run.value().dataset.events.begin(), run.value().dataset.events.end(), [&](const auto& event) {
+            return event.close_time_ns >= run.value().splits.test.start_ns && event.close_time_ns < run.value().splits.test.end_ns;
+        });
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", run.value().dataset.world_id},
+            {"world_revision", run.value().dataset.world_revision}, {"seed", std::to_string(run.value().dataset.seed)},
+            {"instrument_id", instrument}, {"currency", run.value().dataset.currency}, {"source", "SYNTHETIC_VIRTUAL_TIME"},
+            {"strategy", "SMA_CROSSOVER"}, {"fast_period", 1}, {"slow_period", 2}, {"order_quantity", 1},
+            {"initial_cash_research_units", std::to_string(1000 * common::PRICE_SCALE)}, {"price_scale", common::PRICE_SCALE},
+            {"cost_model", "ZERO_FEES_ZERO_SLIPPAGE"}, {"execution_model", "NEXT_BAR_OPEN"},
+            {"bar_count", run.value().dataset.events.size()}, {"test_bar_count", test_count}, {"history_truncated", run.value().dataset.history_truncated},
+            {"dataset_sha256", run.value().dataset.csv_sha256}, {"output_sha256", result.output_sha256},
+            {"test_start_ns", std::to_string(run.value().splits.test.start_ns)}, {"test_end_ns", std::to_string(run.value().splits.test.end_ns)},
+            {"valid", result.valid}, {"invalid_reason", result.invalid_reason}, {"execution_count", result.execution_count},
+            {"final_equity_research_units", std::move(final_equity)}, {"warnings", result.warnings}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.csv)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         std::uint64_t instrument = 0;
