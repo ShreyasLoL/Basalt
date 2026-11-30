@@ -486,6 +486,7 @@ void HttpServer::register_routes() {
             {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
             {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"tick_size", snapshot.genesis.tick_size},
+            {"book_depth_limit", economy::ExchangeWorld::book_depth_limit},
             {"issued_assets", snapshot.genesis.issued_assets},
             {"accounts", std::move(accounts)}, {"additional_markets", std::move(additional_markets)}, {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"working_orders", std::move(orders)},
             {"trades", std::move(trades)}, {"trades_truncated", snapshot.trades_truncated},

@@ -95,6 +95,8 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   expect(screen.getByText("Demand shift")).toBeInTheDocument();
   expect(screen.getByText("+5 ticks")).toBeInTheDocument();
   expect(screen.getByText(/Best bid: 37/)).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Bid depth" })).toHaveTextContent("372");
+  expect(screen.getByText("No asks.")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "40" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });

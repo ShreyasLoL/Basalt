@@ -439,6 +439,7 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     const auto& market = body.at("additional_markets").at(0);
     EXPECT_EQ(market.at("asset_symbol"), "COPPER");
     EXPECT_EQ(market.at("trades").at(0).at("price"), 40);
+    EXPECT_EQ(body.at("book_depth_limit"), 20);
     EXPECT_EQ(body.at("companies").at(1).at("market_cap_minor"), "800");
     EXPECT_EQ(body.at("companies").at(1).at("fundamental_reference"), 50);
     EXPECT_EQ(body.at("companies").at(1).at("price_freshness"), "FRESH");

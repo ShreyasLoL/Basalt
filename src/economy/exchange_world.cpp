@@ -30,7 +30,7 @@ ExchangeWorld::ExchangeWorld(World world) : state_(std::make_unique<State>(std::
 ExchangeWorld::ExchangeWorld(const ExchangeWorld& other) : state_(std::make_unique<State>(*other.state_)) {}
 const World& ExchangeWorld::ownership() const noexcept { return state_->world; }
 BookSnapshot ExchangeWorld::book() const { return book(state_->world.genesis().instrument_id); }
-BookSnapshot ExchangeWorld::book(std::uint64_t instrument) const { return state_->engine.get_snapshot(instrument); }
+BookSnapshot ExchangeWorld::book(std::uint64_t instrument) const { return state_->engine.get_snapshot(instrument, book_depth_limit); }
 std::vector<InstrumentTrade> ExchangeWorld::recent_trades() const { return recent_trades(state_->world.genesis().instrument_id); }
 std::vector<InstrumentTrade> ExchangeWorld::recent_trades(std::uint64_t instrument) const {
     const auto found = state_->trades.find(instrument);

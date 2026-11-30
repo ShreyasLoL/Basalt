@@ -38,6 +38,7 @@ struct WorkingOrderView {
 class ExchangeWorld {
 public:
     static constexpr std::size_t accepted_order_capacity = 100'000;
+    static constexpr std::size_t book_depth_limit = 20;
     explicit ExchangeWorld(World world);
     ExchangeWorld(const ExchangeWorld& other);
     void swap(ExchangeWorld& other) noexcept { state_.swap(other.state_); }
