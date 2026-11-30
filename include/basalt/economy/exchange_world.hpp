@@ -3,6 +3,7 @@
 #include "basalt/economy/world.hpp"
 #include "basalt/core/multi_instrument_engine.hpp"
 #include <memory>
+#include <array>
 #include <deque>
 #include <set>
 
@@ -36,6 +37,7 @@ struct WorkingOrderView {
 // A single-threaded command boundary. Callers must serialize access.
 class ExchangeWorld {
 public:
+    static constexpr std::size_t accepted_order_capacity = 100'000;
     explicit ExchangeWorld(World world);
     ExchangeWorld(const ExchangeWorld& other);
     void swap(ExchangeWorld& other) noexcept { state_.swap(other.state_); }
@@ -57,6 +59,7 @@ public:
     [[nodiscard]] bool bars_truncated() const noexcept;
     [[nodiscard]] bool bars_truncated(std::uint64_t instrument) const noexcept;
     [[nodiscard]] const OrderReceipt* receipt(OrderId id) const noexcept;
+    [[nodiscard]] std::size_t accepted_order_count() const noexcept;
     [[nodiscard]] std::vector<WorkingOrderView> working_orders() const;
 private:
     struct WorkingOrder { std::uint64_t participant; Side side; Price limit; Quantity remaining; std::uint64_t instrument; };
@@ -66,8 +69,13 @@ private:
         World world;
         MultiInstrumentEngine engine;
         std::map<OrderId, WorkingOrder> working;
-        std::set<OrderId> used_ids;
-        std::map<OrderId, OrderReceipt> receipts;
+        using ReceiptMap = std::map<OrderId, OrderReceipt>;
+        static constexpr std::size_t receipt_shards = 256;
+        std::array<std::shared_ptr<const ReceiptMap>, receipt_shards> receipts{};
+        std::size_t receipt_count{};
+        [[nodiscard]] static std::size_t receipt_shard(OrderId id) noexcept;
+        [[nodiscard]] const OrderReceipt* receipt(OrderId id) const noexcept;
+        void record_receipt(OrderId id, OrderReceipt receipt);
         std::map<std::uint64_t, std::deque<InstrumentTrade>> trades;
         std::set<std::uint64_t> trades_truncated;
         std::map<std::uint64_t, std::deque<TradeBar>> bars;

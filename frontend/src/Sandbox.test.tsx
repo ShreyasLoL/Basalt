@@ -92,3 +92,9 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   const call = fetcher.mock.calls.find(([url]) => String(url).endsWith("/orders"));
   expect(JSON.parse(String(call?.[1]?.body)).instrument_id).toBe(9002);
 });
+
+it("warns when world history approaches capacity", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accepted_order_count: 91000, accepted_order_capacity: 100000, command_capacity: 20000 })));
+  render(<Sandbox />);
+  expect(await screen.findByText(/World history is nearing its storage limit/)).toHaveTextContent(`${new Intl.NumberFormat().format(91000)} / ${new Intl.NumberFormat().format(100000)}`);
+});

@@ -416,6 +416,37 @@ TEST(EconomySettlement, AdditionalInstrumentUsesIndependentReservations) {
     EXPECT_TRUE(world.verify_invariants());
 }
 
+TEST(EconomyParticipants, DefaultPopulationRunsTwoThousandStepsWithConservation) {
+    auto initial = World::create(default_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    for (int i = 0; i < 2000; ++i) ASSERT_TRUE(runtime.step()) << "step " << i;
+    const auto state = runtime.snapshot();
+    EXPECT_EQ(state.revision, 2000U);
+    EXPECT_EQ(state.command_capacity, 20000U);
+    EXPECT_EQ(state.accepted_order_capacity, 100000U);
+    EXPECT_GT(state.accepted_order_count, 0U);
+    std::int64_t cash = 0;
+    std::uint64_t primary = 0;
+    for (const auto& [id, account] : state.accounts) {
+        cash += account.cash;
+        primary += account.asset_quantity;
+        EXPECT_LE(account.reserved_cash, account.cash);
+        EXPECT_LE(account.reserved_assets, account.asset_quantity);
+    }
+    EXPECT_EQ(cash, state.genesis.issued_cash);
+    EXPECT_EQ(primary, state.genesis.issued_assets);
+    for (const auto& instrument : state.genesis.additional_instruments) {
+        std::uint64_t supply = 0;
+        for (const auto& [id, account] : state.accounts) {
+            const auto& position = account.additional_assets.at(instrument.instrument_id);
+            EXPECT_LE(position.reserved, position.quantity);
+            supply += position.quantity;
+        }
+        EXPECT_EQ(supply, instrument.issued_assets);
+    }
+}
+
 TEST(EconomyGenesis, CreatesFullyAllocatedIndependentAccounts) {
     auto result = World::create(valid_genesis());
     ASSERT_TRUE(result);
@@ -509,6 +540,26 @@ TEST(EconomySettlement, RejectionCannotPartiallyMoveOwnership) {
     EXPECT_EQ(world.accounts().at(2).asset_quantity, 10U);
     EXPECT_EQ(world.reservations().at(1).cash, 100);
     EXPECT_TRUE(world.verify_invariants());
+}
+
+TEST(EconomyExchange, RetainsOrderIdentityBeyondTenThousandOrders) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    ExchangeWorld world(std::move(initial.value()));
+    for (std::uint64_t id = 1; id <= 10001; ++id) {
+        ASSERT_TRUE(world.submit(1, id, basalt::Side::Buy, 1, 1)) << id;
+        ASSERT_TRUE(world.cancel(1, id)) << id;
+    }
+    EXPECT_EQ(world.accepted_order_count(), 10001U);
+    EXPECT_FALSE(world.submit(1, 1, basalt::Side::Buy, 1, 1));
+    ASSERT_NE(world.receipt(1), nullptr);
+    ASSERT_NE(world.receipt(10001), nullptr);
+    EXPECT_EQ(world.receipt(1)->participant, 1U);
+    EXPECT_TRUE(world.ownership().verify_invariants());
+    ExchangeWorld clone(world);
+    ASSERT_TRUE(clone.submit(1, 10002, basalt::Side::Buy, 1, 1));
+    EXPECT_EQ(world.receipt(10002), nullptr);
+    ASSERT_NE(clone.receipt(10002), nullptr);
 }
 
 TEST(EconomyExchange, TradesAndReservesMultipleInstrumentsIndependently) {

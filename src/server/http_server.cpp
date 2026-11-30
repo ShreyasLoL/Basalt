@@ -175,7 +175,7 @@ void send_v1_error(httplib::Response& response, const httplib::Request& request,
 
 void send_sandbox_command_error(httplib::Response& response, const httplib::Request& request,
                                 const common::Error& error) {
-    if (error.code == "WORLD_RUNNING") {
+    if (error.code == "WORLD_RUNNING" || error.code == "ORDER_CAPACITY" || error.code == "JOURNAL_FULL") {
         send_v1_error(response, request, 409, error.code, error.message);
     } else if (error.code == "ORDER_REJECTED" || error.code == "ARITHMETIC_OVERFLOW" || error.code == "INVALID_SPEED") {
         send_v1_error(response, request, 400, error.code, error.message);
@@ -449,6 +449,8 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
             {"world_id", snapshot.genesis.world_id}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
             {"virtual_time_ns", snapshot.virtual_time_ns}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
+            {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
+            {"command_capacity", snapshot.command_capacity},
             {"speed", snapshot.speed}, {"pacing_error", snapshot.pacing_error},
             {"autonomous_demo", snapshot.genesis.autonomous_demo},
             {"participant_model_version", snapshot.genesis.participant_model_version},

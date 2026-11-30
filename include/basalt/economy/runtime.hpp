@@ -52,6 +52,9 @@ struct RuntimeSnapshot {
     unsigned speed{1};
     std::string pacing_error;
     std::map<std::uint64_t, InstrumentSnapshot> additional_markets{};
+    std::size_t accepted_order_count{};
+    std::size_t accepted_order_capacity{};
+    std::size_t command_capacity{};
 };
 
 class SandboxRuntime {
@@ -179,8 +182,9 @@ public:
                     while (candidate > 1 && staged.receipt(candidate)) --candidate;
                     if (candidate <= 1) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});
                     const auto id = candidate--;
-                    if (!staged.submit_instrument(instrument, participant.participant_id, id, decision->side, decision->limit, decision->quantity, static_cast<TimestampNs>(next.value())))
-                        return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order could not commit"});
+                    const auto submitted = staged.submit_instrument(instrument, participant.participant_id, id, decision->side,
+                        decision->limit, decision->quantity, static_cast<TimestampNs>(next.value()));
+                    if (!submitted) return common::Result<void>::failure(submitted.error());
                     revisions.emplace(id, revision_ + 1);
                 }
             }
@@ -245,7 +249,8 @@ public:
         std::lock_guard lock(mutex_);
         RuntimeSnapshot result{exchange_.ownership().genesis(), revision_, virtual_time_ns_, exchange_.ownership().accounts(),
                 exchange_.book(), exchange_.working_orders(), exchange_.recent_trades(), exchange_.trades_truncated(),
-                exchange_.bars(), exchange_.bars_truncated(), false, 1, {}, {}};
+                exchange_.bars(), exchange_.bars_truncated(), false, 1, {}, {},
+                exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, max_commands};
         for (const auto& instrument : result.genesis.additional_instruments)
             result.additional_markets.emplace(instrument.instrument_id, InstrumentSnapshot{exchange_.book(instrument.instrument_id),
                 exchange_.recent_trades(instrument.instrument_id), exchange_.trades_truncated(instrument.instrument_id),

@@ -7,6 +7,25 @@ namespace basalt::economy {
 namespace {
 common::Error error(const char* message) { return {"ORDER_REJECTED", message}; }
 }
+std::size_t ExchangeWorld::State::receipt_shard(OrderId id) noexcept {
+    // Mix IDs so normal sequential and scheduler-generated IDs spread across shards.
+    id = (id ^ (id >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    id = (id ^ (id >> 27)) * 0x94d049bb133111ebULL;
+    return static_cast<std::size_t>((id ^ (id >> 31)) % receipt_shards);
+}
+const OrderReceipt* ExchangeWorld::State::receipt(OrderId id) const noexcept {
+    const auto& shard = receipts[receipt_shard(id)];
+    if (!shard) return nullptr;
+    const auto found = shard->find(id);
+    return found == shard->end() ? nullptr : &found->second;
+}
+void ExchangeWorld::State::record_receipt(OrderId id, OrderReceipt value) {
+    auto& shard = receipts[receipt_shard(id)];
+    auto updated = shard ? std::make_shared<ReceiptMap>(*shard) : std::make_shared<ReceiptMap>();
+    updated->emplace(id, std::move(value));
+    shard = std::move(updated);
+    ++receipt_count;
+}
 ExchangeWorld::ExchangeWorld(World world) : state_(std::make_unique<State>(std::move(world))) {}
 ExchangeWorld::ExchangeWorld(const ExchangeWorld& other) : state_(std::make_unique<State>(*other.state_)) {}
 const World& ExchangeWorld::ownership() const noexcept { return state_->world; }
@@ -27,17 +46,15 @@ std::vector<TradeBar> ExchangeWorld::bars(std::uint64_t instrument) const {
 }
 bool ExchangeWorld::bars_truncated() const noexcept { return bars_truncated(state_->world.genesis().instrument_id); }
 bool ExchangeWorld::bars_truncated(std::uint64_t instrument) const noexcept { return state_->bars_truncated.contains(instrument); }
-const OrderReceipt* ExchangeWorld::receipt(OrderId id) const noexcept {
-    const auto found = state_->receipts.find(id);
-    return found == state_->receipts.end() ? nullptr : &found->second;
-}
+const OrderReceipt* ExchangeWorld::receipt(OrderId id) const noexcept { return state_->receipt(id); }
+std::size_t ExchangeWorld::accepted_order_count() const noexcept { return state_->receipt_count; }
 std::vector<WorkingOrderView> ExchangeWorld::working_orders() const {
     std::vector<WorkingOrderView> orders;
     orders.reserve(state_->working.size());
     for (const auto& [id, order] : state_->working) {
         const auto& reservation = state_->world.reservations().at(id);
-        const auto& receipt = state_->receipts.at(id);
-        orders.push_back({id, order.participant, order.side, order.limit, receipt.quantity,
+        const auto* receipt = state_->receipt(id);
+        orders.push_back({id, order.participant, order.side, order.limit, receipt->quantity,
                           order.remaining, reservation.cash, reservation.assets, order.instrument});
     }
     return orders;
@@ -81,7 +98,9 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
     Price tick = 0;
     if (instrument == genesis.instrument_id) tick = genesis.tick_size;
     else for (const auto& item : genesis.additional_instruments) if (item.instrument_id == instrument) { tick = item.tick_size; break; }
-    if (id == 0 || state_->used_ids.contains(id) || state_->used_ids.size() >= 10000 ||
+    if (state_->receipt_count >= accepted_order_capacity)
+        return Result::failure({"ORDER_CAPACITY", "World order history capacity is full"});
+    if (id == 0 || state_->receipt(id) ||
         !state_->world.accounts().contains(participant) || (side != Side::Buy && side != Side::Sell) ||
         tick <= 0 || limit <= 0 || limit > MAX_ORDER_PRICE || limit % tick != 0 ||
         quantity == 0 || quantity > MAX_ORDER_QUANTITY)
@@ -153,8 +172,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
             staged->working.erase(incoming);
         }
     }
-    staged->used_ids.insert(id);
-    staged->receipts.emplace(id, OrderReceipt{participant, side, limit, quantity, result, instrument});
+    staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument});
     if (!consistent(*staged))
         return Result::failure(error("Post-trade invariant failed"));
     state_.swap(staged);
