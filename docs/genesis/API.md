@@ -13,3 +13,7 @@ Mutations use the server's existing host, origin and schema guards. A full comma
 ### Valuation freshness
 
 Company and portfolio values continue to use latest committed executions, including older marks. A mark is `STALE` when its age exceeds 300 virtual seconds; exactly 300 seconds is fresh. Company observations include `price_freshness`, `price_age_ns` (an exact decimal string or null), and `price_stale_after_ns`. Portfolios identify held `stale_instruments` and `unknown_age_instruments`; sector and index observations count stale and unknown-age constituent marks. Untraded instruments remain unpriced. These labels describe execution age, not expected liquidity or a guarantee of realizable value.
+
+### Checkpoint encoding
+
+World checkpoints use a checksummed command journal. Schema version 2 encodes consecutive step commands as bounded runs; each step is replayed individually and retains its revision and virtual-time semantics. Schema version 1 remains readable. The limit remains 20,000 accepted commands, and recovery still replays the full journal; run encoding reduces repeated checkpoint bytes but does not provide indefinite history or constant-time recovery.

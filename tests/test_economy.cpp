@@ -5,6 +5,8 @@
 #include "basalt/economy/exchange_world.hpp"
 #include "basalt/economy/runtime.hpp"
 #include "basalt/economy/checkpoint.hpp"
+#include "basalt/persistence/checkpoint.hpp"
+#include <nlohmann/json.hpp>
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/private_storage.hpp"
 #include "basalt/economy/paced_world.hpp"
@@ -1278,6 +1280,58 @@ TEST(EconomyCheckpoint, RestoresAndDetectsCorruption) {
     EXPECT_FALSE(load_checkpoint(path));
     std::filesystem::remove(path);
     std::filesystem::remove(directory);
+}
+
+TEST(EconomyCheckpoint, CompactStepRunsPreserveSequenceAndReadVersionOne) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-compact-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 5));
+    for (int i = 0; i < 100; ++i) ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 50, 3));
+    ASSERT_TRUE(save_checkpoint(runtime, path));
+    basalt::persistence::CheckpointStore store(path);
+    auto stored = store.load();
+    ASSERT_TRUE(stored);
+    auto document = nlohmann::json::parse(stored.value().state_blob);
+    ASSERT_EQ(document.at("schema_version"), 2);
+    ASSERT_EQ(document.at("commands").size(), 3U);
+    EXPECT_EQ(document.at("commands").at(1), (nlohmann::json::array({2, 100})));
+    auto restored = load_checkpoint(path);
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().revision, 102U);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).cash, 850);
+    ASSERT_TRUE(restored.value()->accepted_order(1, 2));
+    EXPECT_EQ(restored.value()->accepted_order(1, 2)->accepted_revision, 102U);
+    auto legacy = document;
+    legacy["schema_version"] = 1;
+    auto old_steps = nlohmann::json::array();
+    old_steps.push_back(document["commands"][0]);
+    for (int i = 0; i < 100; ++i) old_steps.push_back({2, 0, 0, 0, 0, 0});
+    old_steps.push_back(document["commands"][2]);
+    legacy["commands"] = old_steps;
+    auto record = stored.value();
+    record.state_blob = legacy.dump();
+    ASSERT_TRUE(store.save(record));
+    ASSERT_TRUE(load_checkpoint(path));
+    document["commands"][1][1] = 0;
+    record.state_blob = document.dump();
+    ASSERT_TRUE(store.save(record));
+    EXPECT_FALSE(load_checkpoint(path));
+    document["commands"][1][1] = 20001;
+    record.state_blob = document.dump();
+    ASSERT_TRUE(store.save(record));
+    EXPECT_FALSE(load_checkpoint(path));
+    document["commands"][1][1] = 99;
+    record.state_blob = document.dump();
+    ASSERT_TRUE(store.save(record));
+    EXPECT_FALSE(load_checkpoint(path));
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
 TEST(EconomyCheckpoint, RestoresAdditionalAssetGenesis) {
