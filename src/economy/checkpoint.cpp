@@ -50,7 +50,7 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
         {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
         {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version},
-        {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}, {"indices", std::move(indices)}, {"events", std::move(events)}};
+        {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}, {"indices", std::move(indices)}, {"events", std::move(events)}, {"scenario_name", g.scenario_name}};
     return persistence::CheckpointStore(path).save({journal.commands.size(), format,
         Json{{"schema_version", 1}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
 }
@@ -74,6 +74,7 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
         g.issued_cash = i64(j.at("issued_cash")); g.instrument_id = u64(j.at("instrument_id"));
         g.asset_symbol = j.at("asset_symbol").get<std::string>(); g.tick_size = i64(j.at("tick_size"));
         g.issued_assets = u64(j.at("issued_assets"));
+        if (j.contains("scenario_name")) g.scenario_name = j.at("scenario_name").get<std::string>();
         if (j.contains("autonomous_demo")) g.autonomous_demo = j.at("autonomous_demo").get<bool>();
         if (j.contains("participant_model_version")) {
             const auto model = u64(j.at("participant_model_version"));

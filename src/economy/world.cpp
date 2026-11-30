@@ -78,6 +78,8 @@ common::Result<World> World::create(GenesisConfig config) {
         for (const auto id : index.company_ids)
             if (!company_ids.contains(id) || !members.insert(id).second) return fail("Invalid index constituent");
     }
+    if (config.scenario_name.empty() || config.scenario_name.size() > 64 ||
+        (config.version < 5 && config.scenario_name != "normal")) return fail("Invalid scenario name");
     if (!config.events.empty() && (config.version < 5 || config.participant_model_version < 9))
         return fail("Scenario events require genesis version 5 and participant model 9");
     if (config.events.size() > 1024) return fail("Too many scenario events");

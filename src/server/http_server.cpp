@@ -435,7 +435,7 @@ void HttpServer::register_routes() {
                 {"working_orders", std::move(market_orders)}});
         }
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
-            {"world_id", snapshot.genesis.world_id}, {"revision", snapshot.revision},
+            {"world_id", snapshot.genesis.world_id}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
             {"virtual_time_ns", snapshot.virtual_time_ns}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
             {"speed", snapshot.speed}, {"pacing_error", snapshot.pacing_error},
             {"autonomous_demo", snapshot.genesis.autonomous_demo},

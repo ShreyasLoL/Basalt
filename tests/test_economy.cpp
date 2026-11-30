@@ -87,6 +87,27 @@ TEST(EconomyParticipants, DefaultPopulationTradesAndReplaysOverMultipleSchedules
         EXPECT_EQ(actual_secondary[i].trade, replayed_secondary[i].trade);
 }
 
+TEST(EconomyEvents, PresetScenariosAreExplicitAndValid) {
+    EXPECT_FALSE(scenario_genesis("unknown"));
+    auto normal = scenario_genesis("normal");
+    ASSERT_TRUE(normal);
+    EXPECT_TRUE(normal->events.empty());
+    for (const auto name : {"positive-sentiment", "sector-shock", "liquidity-contraction", "high-volatility"}) {
+        auto scenario = scenario_genesis(name);
+        ASSERT_TRUE(scenario);
+        EXPECT_EQ(scenario->scenario_name, name);
+        ASSERT_FALSE(scenario->events.empty());
+        EXPECT_TRUE(World::create(*scenario));
+        for (const auto& event : scenario->events) {
+            EXPECT_EQ(event.start_step, 40U);
+            EXPECT_EQ(event.duration_steps, 120U);
+            if (std::string_view(name) == "liquidity-contraction") EXPECT_EQ(event.cadence_multiplier, 4U);
+            if (std::string_view(name) == "high-volatility") EXPECT_EQ(event.jitter_ticks, 8U);
+            if (std::string_view(name) == "sector-shock") EXPECT_LT(event.reference_delta_ticks, 0);
+        }
+    }
+}
+
 TEST(EconomyEvents, ScheduledReferenceShiftChangesOrdersWithoutCreatingTrades) {
     auto config = valid_genesis();
     config.version = 5;
@@ -185,6 +206,7 @@ TEST(EconomyEvents, EventConfigurationSurvivesCheckpointAndContinues) {
     config.autonomous_demo = true;
     config.participant_model_version = 9;
     config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::MarketMaker}};
+    config.scenario_name = "test-scenario";
     config.events = {{1, "Demand shift", 1, 2, 2, -5, 1, 3}};
     auto initial = World::create(config);
     ASSERT_TRUE(initial);
@@ -195,6 +217,7 @@ TEST(EconomyEvents, EventConfigurationSurvivesCheckpointAndContinues) {
     ASSERT_TRUE(restored);
     ASSERT_EQ(restored.value()->snapshot().genesis.events.size(), 1U);
     EXPECT_EQ(restored.value()->snapshot().genesis.events[0].jitter_ticks, 3U);
+    EXPECT_EQ(restored.value()->snapshot().genesis.scenario_name, "test-scenario");
     ASSERT_TRUE(runtime.step());
     ASSERT_TRUE(restored.value()->step());
     EXPECT_EQ(restored.value()->snapshot().book.bids.at(0).price, runtime.snapshot().book.bids.at(0).price);

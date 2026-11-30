@@ -43,6 +43,31 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     assert failed.returncode != 0 and b'CHECKPOINT_CRC' in failed.stderr
     assert checkpoint_path.read_bytes() == damaged
     print('PASS: restart recovery, exclusive process ownership and corrupt checkpoint rejection')
+    scenario_path = pathlib.Path(directory) / 'scenario.bcp'
+    scenario_proc = subprocess.Popen([str(exe), '--port', str(port), '--sandbox-checkpoint', str(scenario_path),
+        '--sandbox-scenario', 'positive-sentiment'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    try:
+        for _ in range(100):
+            if scenario_proc.poll() is not None: raise RuntimeError(scenario_proc.stderr.read().decode())
+            try:
+                with urllib.request.urlopen(url, timeout=1) as response:
+                    scenario_state = json.load(response)
+                    break
+            except (OSError, urllib.error.URLError): time.sleep(.05)
+        else: raise RuntimeError('scenario startup timeout')
+        assert scenario_state['scenario_name'] == 'positive-sentiment'
+        assert len(scenario_state['events']) == 12
+    finally:
+        scenario_proc.terminate(); scenario_proc.wait(timeout=10)
+    before_mismatch = scenario_path.read_bytes()
+    mismatch = subprocess.run([str(exe), '--port', str(port), '--sandbox-checkpoint', str(scenario_path),
+        '--sandbox-scenario', 'normal'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    assert mismatch.returncode != 0 and b'different scenario' in mismatch.stderr
+    assert scenario_path.read_bytes() == before_mismatch
+    print('PASS: scenario startup and mismatch preserve checkpoint')
+
     if os.name == 'nt':
         private_parent = pathlib.Path(directory) / 'private-parent'
         private_parent.mkdir()

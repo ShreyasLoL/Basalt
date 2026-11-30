@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -58,10 +59,11 @@ int main(int argc, char** argv) {
     int port = static_cast<int>(config.port);
     std::optional<std::filesystem::path> sandbox_checkpoint;
     bool sandbox_volatile = false;
+    std::optional<std::string> scenario;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--help" || argument == "-h") {
-            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] | basalt_server --mcp-stdio\n"
+            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] [--sandbox-scenario NAME] | basalt_server --mcp-stdio\n"
                          "By default Sandbox uses a verified private directory. An explicit checkpoint requires a trusted private directory.\n";
             return 0;
         }
@@ -70,6 +72,8 @@ int main(int argc, char** argv) {
                 std::cerr << "Invalid port number\n";
                 return 2;
             }
+        } else if (argument == "--sandbox-scenario" && i + 1 < argc && !scenario) {
+            scenario = argv[++i];
         } else if (argument == "--sandbox-volatile" && !sandbox_volatile && !sandbox_checkpoint) {
             sandbox_volatile = true;
         } else if (argument == "--sandbox-checkpoint" && i + 1 < argc && !sandbox_checkpoint && !sandbox_volatile) {
@@ -94,7 +98,12 @@ int main(int argc, char** argv) {
                   << session.error().code << ": " << session.error().message << '\n';
         return 1;
     }
-    auto genesis = basalt::economy::default_genesis();
+    auto selected_genesis = basalt::economy::scenario_genesis(scenario.value_or("normal"));
+    if (!selected_genesis) {
+        std::cerr << "Unknown scenario. Choose normal, positive-sentiment, sector-shock, liquidity-contraction or high-volatility\n";
+        return 2;
+    }
+    auto genesis = std::move(*selected_genesis);
     std::unique_ptr<basalt::economy::SandboxRuntime> sandbox;
     if (!sandbox_checkpoint && !sandbox_volatile) {
         const auto directory = basalt::economy::default_world_directory();
@@ -105,6 +114,10 @@ int main(int argc, char** argv) {
         auto opened = basalt::economy::DurableWorld::open(*sandbox_checkpoint, std::move(genesis));
         if (!opened) {
             std::cerr << "Sandbox checkpoint could not be opened or recovered: " << opened.error().code << '\n';
+            return 1;
+        }
+        if (scenario && opened.value()->snapshot().genesis.scenario_name != *scenario) {
+            std::cerr << "Existing Sandbox belongs to a different scenario; use a new checkpoint or volatile mode\n";
             return 1;
         }
         sandbox = std::move(opened.value());

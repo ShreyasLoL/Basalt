@@ -2,6 +2,8 @@
 
 #include "basalt/economy/world.hpp"
 #include <iterator>
+#include <optional>
+#include <string_view>
 
 namespace basalt::economy {
 
@@ -43,6 +45,27 @@ namespace basalt::economy {
         genesis.participants.push_back({id, 20, static_cast<std::uint32_t>((id - 3) % 20), 50,
                                        market == 0 ? 20U : 200U, strategies[(id - 3) % 6],
                                        market == 0 ? 0U : 9001U + market});
+    }
+    return genesis;
+}
+
+// Presets alter participant inputs during a bounded interval. They never seed
+// trades or write prices, and are recorded in the world's immutable genesis.
+[[nodiscard]] inline std::optional<GenesisConfig> scenario_genesis(std::string_view name) {
+    auto genesis = default_genesis();
+    if (name == "normal") return genesis;
+    if (name != "positive-sentiment" && name != "sector-shock" &&
+        name != "liquidity-contraction" && name != "high-volatility") return std::nullopt;
+    genesis.version = 5;
+    genesis.participant_model_version = 9;
+    genesis.scenario_name = name;
+    std::uint64_t event_id = 1;
+    for (const auto& company : genesis.companies) {
+        if (name == "sector-shock" && company.sector != "Materials") continue;
+        const auto delta = name == "positive-sentiment" ? 5 : (name == "sector-shock" ? -8 : 0);
+        const auto cadence = name == "liquidity-contraction" ? 4U : 1U;
+        const auto jitter = name == "high-volatility" ? 8U : 0U;
+        genesis.events.push_back({event_id++, std::string(name), company.instrument_id, 40, 120, delta, cadence, jitter});
     }
     return genesis;
 }

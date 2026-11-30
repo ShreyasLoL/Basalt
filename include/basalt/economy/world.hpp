@@ -113,6 +113,7 @@ struct GenesisConfig {
     std::vector<CompanyGenesis> companies{};
     std::vector<IndexGenesis> indices{};
     std::vector<ScenarioEvent> events{};
+    std::string scenario_name{"normal"};
 };
 
 class World {
