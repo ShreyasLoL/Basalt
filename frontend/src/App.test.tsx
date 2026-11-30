@@ -95,6 +95,26 @@ describe("BASALT workstation", () => {
     expect(screen.queryByText(/sandbox-default · ORE/)).not.toBeInTheDocument();
   });
 
+  it("keeps the chosen environment while navigating shared system workspaces", async () => {
+    window.history.replaceState(null, "", "/");
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/v1/sandbox/worlds/sandbox-default") return jsonResponse({
+        environment: "SANDBOX", world_id: "sandbox-default", revision: 1, virtual_time_ns: 1,
+        currency: "BSC", asset_symbol: "ORE", durable: false, bars_truncated: false, trades_truncated: false,
+        accounts: [], bids: [], asks: [], working_orders: [], trades: [], bars: [],
+      });
+      return jsonResponse({ error: "not_found" }, 404);
+    }));
+    render(<App />);
+    await screen.findByText(/sandbox-default · ORE/);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByLabelText("Operating environment")).toHaveValue("Economy Sandbox");
+    expect(screen.getByText(/System diagnostics describe the local gateway/)).toBeInTheDocument();
+    expect(window.location.search).toContain("environment=sandbox");
+    fireEvent.popState(window);
+    expect(screen.getByLabelText("Operating environment")).toHaveValue("Economy Sandbox");
+  });
+
   it("shows a real legacy simulation snapshot with its degraded provenance", async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText("BASALT-SIM")).toBeInTheDocument());

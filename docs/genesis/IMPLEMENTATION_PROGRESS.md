@@ -152,3 +152,6 @@ E08/F10 CAPACITY IN PROGRESS: accepted order receipts now use copy-on-write shar
 
 
 H01/H02 IN PROGRESS: `GET /api/v1/sandbox/worlds/{id}/status` returns a coherent lightweight world identity, clock, scenario, durability, population, capacity and actual supported controls without copying full books or histories. Command handlers now use this status for world-ID checks. Tests verify status against committed state, missing-world rejection, manual versus paced capabilities and durable status; the targeted loopback and warm-up suite passed 5/5, and isolated startup/recovery passed. Endpoint and unit conventions are documented in docs/genesis/API.md. Multi-world lifecycle creation and deletion remain unimplemented.
+
+
+H08/J01 IN PROGRESS: shared system workspaces now retain the selected Sandbox, Real Markets or Laboratory environment instead of silently switching it. The environment is preserved in system-workspace URLs and restored on navigation; Sandbox system screens explicitly label gateway diagnostics as separate from world data. Frontend typecheck, 40 tests and production build passed. The existing global system pages are not yet world-specific diagnostics.

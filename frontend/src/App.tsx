@@ -45,6 +45,23 @@ function environmentForWorkspace(workspace: WorkspaceName): EnvironmentName {
   return "Real Markets";
 }
 
+function isSystemWorkspace(workspace: WorkspaceName): boolean {
+  return NAV[4].items.some(item => item === workspace);
+}
+
+function environmentFromUrl(workspace: WorkspaceName): EnvironmentName {
+  if (!isSystemWorkspace(workspace)) return environmentForWorkspace(workspace);
+  const value = new URLSearchParams(window.location.search).get("environment");
+  if (value === "sandbox") return "Economy Sandbox";
+  if (value === "laboratory") return "Research Laboratory";
+  if (value === "markets") return "Real Markets";
+  return environmentForWorkspace(workspace);
+}
+
+function environmentSlug(environment: EnvironmentName): string {
+  return environment === "Economy Sandbox" ? "sandbox" : environment === "Research Laboratory" ? "laboratory" : "markets";
+}
+
 function workspaceSlug(name: WorkspaceName) {
   return name.toLowerCase().replaceAll(" & ", "-").replaceAll(" ", "-");
 }
@@ -1228,18 +1245,26 @@ export default function App() {
     setRuns(current => [run, ...current.filter(item => item.id !== run.id)].slice(0, 50));
   }, []);
   const [workspace, showWorkspace] = useState<WorkspaceName>(workspaceFromUrl);
-  const environment = environmentForWorkspace(workspace);
+  const [environment, showEnvironment] = useState<EnvironmentName>(() => environmentFromUrl(workspaceFromUrl()));
   const setWorkspace = useCallback((next: WorkspaceName) => {
-    if (workspaceFromUrl() !== next) {
+    const nextEnvironment = isSystemWorkspace(next) ? environment : environmentForWorkspace(next);
+    if (workspaceFromUrl() !== next || environmentFromUrl(next) !== nextEnvironment) {
       const url = new URL(window.location.href);
       url.searchParams.set("workspace", workspaceSlug(next));
+      if (isSystemWorkspace(next)) url.searchParams.set("environment", environmentSlug(nextEnvironment));
+      else url.searchParams.delete("environment");
       if (url.hash === "#main-content") url.hash = "";
       window.history.pushState(null, "", url);
     }
+    showEnvironment(nextEnvironment);
     showWorkspace(next);
-  }, []);
+  }, [environment]);
   useEffect(() => {
-    const restore = () => showWorkspace(workspaceFromUrl());
+    const restore = () => {
+      const restored = workspaceFromUrl();
+      showWorkspace(restored);
+      showEnvironment(environmentFromUrl(restored));
+    };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, []);
@@ -1256,11 +1281,11 @@ export default function App() {
   }, [workspace]);
 
   useEffect(() => {
-    if (environment === "Economy Sandbox") return;
+    if (environment === "Economy Sandbox" && !isSystemWorkspace(workspace)) return;
     void refresh();
     const interval = window.setInterval(() => void refresh(), 1_000);
     return () => window.clearInterval(interval);
-  }, [refresh, environment]);
+  }, [refresh, environment, workspace]);
 
   useEffect(() => {
     if (environment === "Economy Sandbox" || mode !== "v1" || health?.websocketAvailable === false) {
@@ -1392,11 +1417,12 @@ export default function App() {
         <header className="topbar">
           <div className="breadcrumb"><span className="session-indicator" aria-hidden="true" /><strong>Local session</strong><i>/</i><span>{environment}</span></div>
           <div className="topbar-actions">
-            {workspace !== "Economy Sandbox" && <div className="feed-indicator"><StatusDot state={quality} /><span>{sourceLabel(primarySource)}</span><QualityBadge quality={quality} /></div>}
+            {environment !== "Economy Sandbox" && <div className="feed-indicator"><StatusDot state={quality} /><span>{sourceLabel(primarySource)}</span><QualityBadge quality={quality} /></div>}
             {environment !== "Economy Sandbox" && <button className="icon-button" onClick={() => void refresh({ forceV1Probe: true })} aria-label="Refresh market and system state" title="Refresh">↻</button>}
           </div>
         </header>
 
+        {environment === "Economy Sandbox" && isSystemWorkspace(workspace) && <p className="environment-note">System diagnostics describe the local gateway, separate from the active Sandbox world.</p>}
         {environment === "Real Markets" && <p className="environment-note">Legacy and paper-market interfaces; external provider availability is shown in Data Sources.</p>}
         {environment === "Research Laboratory" && <p className="environment-note">Research interfaces are separate from the active Sandbox. Some gateway capabilities may be unavailable.</p>}
 
