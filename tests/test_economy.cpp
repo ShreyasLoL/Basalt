@@ -1315,6 +1315,52 @@ TEST(EconomyCheckpoint, RestoresConfiguredParticipantCycle) {
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyWarmup, NewWorldWarmsOnceAndRecoveryDoesNotRepeatIt) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-warmup-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto config = default_genesis();
+    WarmupReport report;
+    RuntimeSnapshot first;
+    {
+        auto world = DurableWorld::open(path, config, 20, &report);
+        ASSERT_TRUE(world);
+        EXPECT_EQ(report.steps, 20U);
+        first = world.value()->snapshot();
+        EXPECT_EQ(first.revision, 20U);
+        EXPECT_FALSE(first.trades.empty());
+        EXPECT_FALSE(first.additional_markets.at(9002).trades.empty());
+    }
+    {
+        auto world = DurableWorld::open(path, config, 20, &report);
+        ASSERT_TRUE(world);
+        EXPECT_EQ(report.steps, 0U);
+        const auto restored = world.value()->snapshot();
+        EXPECT_EQ(restored.revision, first.revision);
+        ASSERT_EQ(restored.trades.size(), first.trades.size());
+        EXPECT_EQ(restored.trades.back().trade, first.trades.back().trade);
+    }
+    EXPECT_FALSE(DurableWorld::open(path, config, 201));
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(EconomyWarmup, FailedWarmupDoesNotPublishCheckpoint) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-warmup-failure-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto config = valid_genesis();
+    config.autonomous_demo = true;
+    config.tick_size = basalt::MAX_ORDER_PRICE;
+    EXPECT_FALSE(DurableWorld::open(path, config, 1));
+    EXPECT_FALSE(std::filesystem::exists(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyDurableWorld, SecondaryInstrumentTradesSurviveRestart) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-multi-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

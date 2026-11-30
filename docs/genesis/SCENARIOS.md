@@ -11,3 +11,5 @@ All scheduled effects begin on virtual step 40 and last 120 steps. Each virtual 
 - `high-volatility`: adds a deterministic, participant-specific reference jitter of up to eight ticks in either direction. This changes inputs and does not guarantee a particular realized volatility.
 
 Reference inputs are clamped to exchange price bounds. Strategies that do not use reference inputs may respond differently or not at all. Event parameters, timing and status are included in the Sandbox snapshot; the scenario and event definitions persist in the checkpoint.
+
+New server-created worlds run 20 simulated warm-up steps by default before they are published. Use `--sandbox-warmup N` to choose 0–200 steps for a new world. Recovery does not run warm-up again. Startup reports the number of applied steps and their elapsed time; a failed warm-up does not publish a checkpoint. With the default 20 steps, scheduled scenario effects beginning at step 40 remain in the future.

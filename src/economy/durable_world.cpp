@@ -22,8 +22,10 @@ DurableWorld::DurableWorld(std::filesystem::path path, std::unique_ptr<WorldRunt
     : path_(std::move(path)), world_(std::move(world)), path_lock_(std::move(lock)) {}
 DurableWorld::~DurableWorld() = default;
 
-common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::filesystem::path& path, GenesisConfig initial) {
+common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::filesystem::path& path, GenesisConfig initial, unsigned warmup_steps, WarmupReport* report) {
     using Result = common::Result<std::unique_ptr<DurableWorld>>;
+    if (report) *report = {};
+    if (warmup_steps > 200) return Result::failure({"WARMUP_LIMIT", "Warm-up exceeds 200 steps"});
     if (path.empty()) return Result::failure({"INVALID_PATH", "Checkpoint path is empty"});
     auto lock_path = path;
     lock_path += ".lock";
@@ -56,8 +58,11 @@ common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::file
         auto world = World::create(std::move(initial));
         if (!world) return Result::failure(world.error());
         runtime = std::make_unique<WorldRuntime>(std::move(world.value()));
+        auto warmed = warm_up(*runtime, warmup_steps);
+        if (!warmed) return Result::failure(warmed.error());
         auto saved = save_checkpoint(*runtime, path);
         if (!saved) return Result::failure(saved.error());
+        if (report) *report = warmed.value();
     }
     return Result::success(std::unique_ptr<DurableWorld>(new DurableWorld(path, std::move(runtime), std::move(lock))));
 }

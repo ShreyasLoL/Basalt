@@ -1,5 +1,6 @@
 #pragma once
 #include "basalt/economy/checkpoint.hpp"
+#include "basalt/economy/warmup.hpp"
 #include <filesystem>
 #include <mutex>
 
@@ -10,7 +11,7 @@ class DurableWorld : public SandboxRuntime {
 public:
     ~DurableWorld() override;
     [[nodiscard]] static common::Result<std::unique_ptr<DurableWorld>> open(
-        const std::filesystem::path& path, GenesisConfig initial);
+        const std::filesystem::path& path, GenesisConfig initial, unsigned warmup_steps = 0, WarmupReport* report = nullptr);
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
         OrderId id, Side side, Price limit, Quantity quantity) override;
     [[nodiscard]] common::Result<AdvancedOrderResult> submit_instrument(std::uint64_t, std::uint64_t, OrderId, Side, Price, Quantity) override;

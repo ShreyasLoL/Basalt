@@ -60,10 +60,11 @@ int main(int argc, char** argv) {
     std::optional<std::filesystem::path> sandbox_checkpoint;
     bool sandbox_volatile = false;
     std::optional<std::string> scenario;
+    std::optional<unsigned> warmup;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--help" || argument == "-h") {
-            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] [--sandbox-scenario NAME] | basalt_server --mcp-stdio\n"
+            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] [--sandbox-scenario NAME] [--sandbox-warmup 0-200] | basalt_server --mcp-stdio\n"
                          "By default Sandbox uses a verified private directory. An explicit checkpoint requires a trusted private directory.\n";
             return 0;
         }
@@ -72,6 +73,15 @@ int main(int argc, char** argv) {
                 std::cerr << "Invalid port number\n";
                 return 2;
             }
+        } else if (argument == "--sandbox-warmup" && i + 1 < argc && !warmup) {
+            const std::string_view text(argv[++i]);
+            unsigned steps = 0;
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), steps);
+            if (error != std::errc{} || end != text.data() + text.size() || steps > 200) {
+                std::cerr << "Sandbox warm-up must be between 0 and 200 steps\n";
+                return 2;
+            }
+            warmup = steps;
         } else if (argument == "--sandbox-scenario" && i + 1 < argc && !scenario) {
             scenario = argv[++i];
         } else if (argument == "--sandbox-volatile" && !sandbox_volatile && !sandbox_checkpoint) {
@@ -105,13 +115,14 @@ int main(int argc, char** argv) {
     }
     auto genesis = std::move(*selected_genesis);
     std::unique_ptr<basalt::economy::SandboxRuntime> sandbox;
+    basalt::economy::WarmupReport warmup_report;
     if (!sandbox_checkpoint && !sandbox_volatile) {
         const auto directory = basalt::economy::default_world_directory();
         if (!directory) { std::cerr << "Sandbox private storage could not be verified; refusing to start\n"; return 1; }
         sandbox_checkpoint = directory.value() / "sandbox-default.bcp";
     }
     if (sandbox_checkpoint) {
-        auto opened = basalt::economy::DurableWorld::open(*sandbox_checkpoint, std::move(genesis));
+        auto opened = basalt::economy::DurableWorld::open(*sandbox_checkpoint, std::move(genesis), warmup.value_or(20), &warmup_report);
         if (!opened) {
             std::cerr << "Sandbox checkpoint could not be opened or recovered: " << opened.error().code << '\n';
             return 1;
@@ -124,10 +135,15 @@ int main(int argc, char** argv) {
     } else {
         auto created = basalt::economy::World::create(std::move(genesis));
         if (!created) { std::cerr << "Failed to initialize Sandbox genesis\n"; return 1; }
-        sandbox = std::make_unique<basalt::economy::WorldRuntime>(std::move(created.value()));
+        auto world = std::make_unique<basalt::economy::WorldRuntime>(std::move(created.value()));
+        const auto warmed = basalt::economy::warm_up(*world, warmup.value_or(20));
+        if (!warmed) { std::cerr << "Sandbox warm-up failed: " << warmed.error().code << '\n'; return 1; }
+        warmup_report = warmed.value();
+        sandbox = std::move(world);
     }
     basalt::economy::PacedWorld paced(std::move(sandbox));
     basalt::server::HttpServer server(config, &platform, &paced);
+    std::cout << "Sandbox warm-up: " << warmup_report.steps << " steps in " << warmup_report.elapsed_ms << " ms\n";
     std::cout << "Sandbox storage: " << (paced.durable() ? "checkpoint" : "volatile") << '\n';
     std::cout << "BASALT serving http://" << config.bind_address << ':' << port << "\n";
     std::cout << "Synthetic paper session: " << session.value().ticks_processed

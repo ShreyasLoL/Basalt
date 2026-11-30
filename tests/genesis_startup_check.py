@@ -6,7 +6,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         probe.bind(('127.0.0.1', 0)); port = probe.getsockname()[1]
     url = f'http://127.0.0.1:{port}/api/v1/sandbox/worlds/sandbox-default'
     def run():
-        proc = subprocess.Popen([str(exe), '--port', str(port), '--sandbox-checkpoint', checkpoint], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        proc = subprocess.Popen([str(exe), '--port', str(port), '--sandbox-checkpoint', checkpoint, '--sandbox-warmup', '0'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         for _ in range(100):
             if proc.poll() is not None: raise RuntimeError(proc.stderr.read().decode())
             try:
@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     print('PASS: restart recovery, exclusive process ownership and corrupt checkpoint rejection')
     scenario_path = pathlib.Path(directory) / 'scenario.bcp'
     scenario_proc = subprocess.Popen([str(exe), '--port', str(port), '--sandbox-checkpoint', str(scenario_path),
-        '--sandbox-scenario', 'positive-sentiment'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        '--sandbox-scenario', 'positive-sentiment', '--sandbox-warmup', '0'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     try:
         for _ in range(100):
@@ -84,13 +84,13 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             process.terminate(); process.wait(); raise RuntimeError('default startup timeout')
         proc, initial_default = run_default()
         try:
-            assert initial_default['durable'] is True and initial_default['revision'] == 0
+            assert initial_default['durable'] is True and initial_default['revision'] == 20
             assert initial_default['participant_model_version'] == 8
             assert len(initial_default['accounts']) == 100
             assert len(initial_default['additional_markets']) == 11
             assert len(initial_default['companies']) == 12
             assert len(initial_default['indices']) == 3
-            assert all(i['status'] == 'MISSING_PRICES' for i in initial_default['indices'])
+            assert any(m['trades'] for m in initial_default['additional_markets'])
             assert initial_default['additional_markets'][0]['asset_symbol'] == 'SLATE'
             assert sum(a['additional_assets'][0]['assets'] for a in initial_default['accounts']) == 10000
             assert len(initial_default['participants']) == 100
@@ -114,8 +114,8 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             proc.terminate(); proc.wait(timeout=10)
         proc, restored_default = run_default()
         try:
-            assert restored_default['durable'] is True and restored_default['revision'] == 22
-            assert restored_default['virtual_time_ns'] == 20000000001
+            assert restored_default['durable'] is True and restored_default['revision'] == 42
+            assert restored_default['virtual_time_ns'] == 40000000001
             assert restored_default['accounts'] == before_restart['accounts']
             assert restored_default['trades'] == before_restart['trades']
             assert restored_default['additional_markets'] == before_restart['additional_markets']
