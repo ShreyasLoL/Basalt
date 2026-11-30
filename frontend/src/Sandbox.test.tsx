@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 import { Sandbox } from "./Sandbox";
 import { SandboxControlBar } from "./SandboxControlBar";
-import { SandboxChart } from "./SandboxChart";
+import { SandboxChart, aggregateBars } from "./SandboxChart";
 vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, CandlestickSeries: {},
   createChart: () => ({ addSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() }) }));
 const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", issued_cash: 800, issued_assets: 4, durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 0, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
@@ -177,4 +177,25 @@ it("computes displayed depth imbalance and handles an empty book", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(snapshot)));
   render(<Sandbox />);
   expect(await screen.findByText(/Displayed-depth imbalance: unavailable/)).toBeInTheDocument();
+});
+
+it("aggregates execution candles without inventing empty intervals", () => {
+  const bars = [
+    { start_ns: 0, open: 50, high: 55, low: 48, close: 53, volume: 4, trade_count: 2 },
+    { start_ns: 120_000_000_000, open: 53, high: 60, low: 51, close: 58, volume: 3, trade_count: 1 },
+    { start_ns: 600_000_000_000, open: 58, high: 59, low: 56, close: 57, volume: 1, trade_count: 1 },
+  ];
+  const result = aggregateBars(bars, 5, 660_000_000_000);
+  expect(result).toEqual([
+    { start_ns: 0, open: 50, high: 60, low: 48, close: 58, volume: 7, trade_count: 3, finalized: true },
+    { start_ns: 600_000_000_000, open: 58, high: 59, low: 56, close: 57, volume: 1, trade_count: 1, finalized: false },
+  ]);
+  expect(aggregateBars([{ ...bars[0], volume: Number.MAX_SAFE_INTEGER }, bars[1]], 5)).toBeNull();
+});
+
+it("switches chart intervals and warns when the first aggregate may be incomplete", () => {
+  render(<SandboxChart currency="BSC" truncated virtualTimeNs={360_000_000_000} bars={[{ start_ns: 60_000_000_000, open: 50, high: 60, low: 40, close: 55, volume: 3, trade_count: 2, finalized: true }]} />);
+  fireEvent.change(screen.getByLabelText("Interval"), { target: { value: "5" } });
+  expect(screen.getByText(/first aggregated interval may be incomplete/)).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Sandbox candle values", hidden: true })).toHaveTextContent("Finalized");
 });

@@ -1,9 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Time, UTCTimestamp } from "lightweight-charts";
 
 export interface SandboxBar { start_ns: number; open: number; high: number; low: number; close: number; volume: number; trade_count?: number; finalized?: boolean }
 
-export function SandboxChart({ bars, truncated, currency }: { bars: SandboxBar[]; truncated: boolean; currency: string }) {
+const minuteNs = 60_000_000_000;
+
+export function aggregateBars(source: SandboxBar[], minutes: number, virtualTimeNs?: number): SandboxBar[] | null {
+  if (minutes === 1) return source;
+  const interval = minutes * minuteNs;
+  const result: SandboxBar[] = [];
+  for (const bar of source) {
+    const start = Math.floor(bar.start_ns / interval) * interval;
+    let current = result.at(-1);
+    if (!current || current.start_ns !== start) {
+      current = { ...bar, start_ns: start, finalized: virtualTimeNs === undefined ? undefined : Math.floor(virtualTimeNs / interval) > Math.floor(start / interval) };
+      result.push(current);
+      continue;
+    }
+    const volume = current.volume + bar.volume;
+    const count = current.trade_count === undefined || bar.trade_count === undefined ? undefined : current.trade_count + bar.trade_count;
+    if (!Number.isSafeInteger(volume) || (count !== undefined && !Number.isSafeInteger(count))) return null;
+    current.high = Math.max(current.high, bar.high); current.low = Math.min(current.low, bar.low);
+    current.close = bar.close; current.volume = volume; current.trade_count = count;
+  }
+  return result;
+}
+
+export function SandboxChart({ bars: source, truncated, currency, virtualTimeNs }: { bars: SandboxBar[]; truncated: boolean; currency: string; virtualTimeNs?: number }) {
+  const [minutes, setMinutes] = useState(1);
+  const aggregated = useMemo(() => aggregateBars(source, minutes, virtualTimeNs), [source, minutes, virtualTimeNs]);
+  const bars = aggregated ?? [];
   const container = useRef<HTMLDivElement>(null);
   const [chartError, setChartError] = useState(false);
   useEffect(() => {
@@ -35,10 +61,11 @@ export function SandboxChart({ bars, truncated, currency }: { bars: SandboxBar[]
   }, [bars]);
   const format = new Intl.NumberFormat();
   return <section className="panel chart-panel" data-populated={bars.length > 0 && !chartError} aria-labelledby="sandbox-chart-title">
-    <div className="section-heading"><div><div className="eyebrow">Committed executions</div><h2 id="sandbox-chart-title">Sandbox price history</h2></div><span className="quiet-label">1 minute · {bars.length} bars</span></div>
+    <div className="section-heading"><div><div className="eyebrow">Committed executions</div><h2 id="sandbox-chart-title">Sandbox price history</h2></div><label>Interval <select value={minutes} onChange={event => setMinutes(Number(event.target.value))}><option value={1}>1 minute</option><option value={5}>5 minutes</option><option value={15}>15 minutes</option></select></label></div>
     <p>Trade-derived candles in {currency} minor units. Time labels represent virtual minutes from zero. Empty intervals are omitted; the current interval remains active.</p>
-    {truncated && <p>Older candles are not shown.</p>}
-    {bars.length === 0 ? <p>No candles yet. Executions create price history.</p> : <>
+    {truncated && <p>Older candles are not shown.{minutes > 1 ? " The first aggregated interval may be incomplete." : ""}</p>}
+    {aggregated === null && <p role="alert">Aggregated volume or trade count exceeds the safe display range.</p>}
+    {bars.length === 0 ? (aggregated !== null && <p>No candles yet. Executions create price history.</p>) : <>
       <div className="chart-wrap"><div className="chart-canvas" ref={container} role="img" aria-label={`Sandbox candle chart, ${bars.length} bars, latest close ${format.format(bars[bars.length - 1].close)} ${currency} minor units`} /></div>
       {chartError && <p role="status">Chart rendering is unavailable; candle values are listed below.</p>}
       <details className="metric-reference"><summary>View candle values</summary><div className="table-scroll candle-history" role="region" tabIndex={0} aria-label="Sandbox candle values"><table><thead><tr><th>Virtual minute</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>Trades</th><th>Interval</th></tr></thead><tbody>{bars.map(bar => <tr key={bar.start_ns}><th scope="row">{format.format(Math.floor(bar.start_ns / 60_000_000_000))}</th><td>{format.format(bar.open)}</td><td>{format.format(bar.high)}</td><td>{format.format(bar.low)}</td><td>{format.format(bar.close)}</td><td>{format.format(bar.volume)}</td><td>{bar.trade_count === undefined ? "Unavailable" : format.format(bar.trade_count)}</td><td>{bar.finalized === undefined ? "Unavailable" : bar.finalized ? "Finalized" : "Active"}</td></tr>)}</tbody></table></div></details>
