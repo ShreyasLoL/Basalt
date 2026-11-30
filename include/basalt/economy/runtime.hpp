@@ -74,6 +74,7 @@ struct RuntimeStatus {
     unsigned speed{1};
     std::string pacing_error;
     bool playback_supported{};
+    std::optional<std::uint64_t> observed_speed_milli;
 };
 
 class SandboxRuntime {
@@ -271,7 +272,7 @@ public:
         return {genesis.world_id, genesis.scenario_name, genesis.seed, genesis.instrument_id, revision_, virtual_time_ns_,
             exchange_.ownership().accounts().size(), genesis.additional_instruments.size() + 1,
             exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, max_commands,
-            false, false, 1, {}, false};
+            false, false, 1, {}, false, {}};
     }
     [[nodiscard]] RuntimeSnapshot snapshot() const override {
         std::lock_guard lock(mutex_);

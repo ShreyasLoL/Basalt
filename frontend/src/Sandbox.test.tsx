@@ -49,7 +49,7 @@ it("sends pacing commands and disables single-step while running", async () => {
   const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     if (String(url).endsWith("/play") && init?.method === "POST") { running = true; return Response.json({ clock_mode: "RUNNING" }); }
     if (String(url).endsWith("/pause") && init?.method === "POST") { running = false; return Response.json({ clock_mode: "PAUSED" }); }
-    if (String(url).endsWith("/status")) return Response.json({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: running ? "RUNNING" : "PAUSED", speed: 10, pacing_error: "", controls: ["STEP", "PLAY", "PAUSE"] });
+    if (String(url).endsWith("/status")) return Response.json({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: running ? "RUNNING" : "PAUSED", speed: 10, pacing_error: "", observed_speed_milli: running ? 7500 : null, controls: ["STEP", "PLAY", "PAUSE"] });
     return Response.json({ ...snapshot, clock_mode: running ? "RUNNING" : "PAUSED", speed: 10 });
   });
   vi.stubGlobal("fetch", fetcher);
@@ -59,6 +59,7 @@ it("sends pacing commands and disables single-step while running", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Play" }));
   await waitFor(() => expect(screen.getByText(/running · target 10×/)).toBeInTheDocument());
   expect(screen.getByRole("button", { name: "Advance one second" })).toBeDisabled();
+  expect(screen.getByText("Observed 7.50× since play")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Pause" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Advance one second" })).toBeEnabled());
   const play = fetcher.mock.calls.find(([url]) => String(url).endsWith("/play"));

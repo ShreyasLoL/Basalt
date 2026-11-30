@@ -29,7 +29,7 @@ common::Result<void> PacedWorld::step() {
 common::Result<void> PacedWorld::play(unsigned speed) {
     if (speed != 1 && speed != 10 && speed != 100)
         return common::Result<void>::failure({"INVALID_SPEED", "Speed must be 1, 10 or 100"});
-    { std::lock_guard lock(mutex_); speed_ = speed; running_ = true; error_.clear(); ++generation_; }
+    { std::lock_guard lock(mutex_); speed_ = speed; running_ = true; error_.clear(); measured_steps_ = 0; measurement_start_ = std::chrono::steady_clock::now(); ++generation_; }
     wake_.notify_all();
     return common::Result<void>::success();
 }
@@ -42,6 +42,10 @@ RuntimeStatus PacedWorld::status() const {
     std::lock_guard lock(mutex_);
     auto result = world_->status();
     result.running = running_; result.speed = speed_; result.pacing_error = error_; result.playback_supported = true;
+    if (running_) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - measurement_start_).count();
+        if (elapsed >= 1000) result.observed_speed_milli = measured_steps_ * 1'000'000ULL / static_cast<std::uint64_t>(elapsed);
+    }
     return result;
 }
 RuntimeSnapshot PacedWorld::snapshot() const {
@@ -65,6 +69,7 @@ void PacedWorld::run() {
         try {
             const auto result = world_->step();
             if (!result) { running_ = false; error_ = result.error().code; ++generation_; }
+            else ++measured_steps_;
         } catch (...) {
             running_ = false; error_ = "PACING_FAILURE"; ++generation_;
         }

@@ -744,10 +744,15 @@ TEST(EconomyPacing, PausingStopsStepsAndManualStepAdvancesOnce) {
     for (int i = 0; i < 200 && runtime.snapshot().revision == 0; ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     EXPECT_GT(runtime.snapshot().revision, 0U);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    const auto measured = runtime.status();
+    ASSERT_TRUE(measured.observed_speed_milli);
+    EXPECT_GT(*measured.observed_speed_milli, 0U);
     EXPECT_FALSE(runtime.step());
     ASSERT_TRUE(runtime.pause());
     const auto paused = runtime.snapshot();
     EXPECT_FALSE(paused.running);
+    EXPECT_FALSE(runtime.status().observed_speed_milli);
     std::this_thread::sleep_for(std::chrono::milliseconds(40));
     EXPECT_EQ(runtime.snapshot().revision, paused.revision);
     ASSERT_TRUE(runtime.step());

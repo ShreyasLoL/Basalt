@@ -540,6 +540,7 @@ TEST_F(HttpServerTest, LightweightStatusMatchesCommittedWorldAndRejectsOtherWorl
     EXPECT_EQ(body.at("instrument_count"), 1);
     EXPECT_EQ(body.at("durable"), false);
     EXPECT_EQ(body.at("clock_mode"), "PAUSED");
+    EXPECT_TRUE(body.at("observed_speed_milli").is_null());
     ASSERT_EQ(body.at("controls").size(), 1U);
     EXPECT_EQ(body.at("controls").at(0), "STEP");
     const auto missing = cli.Get("/api/v1/sandbox/worlds/other/status");

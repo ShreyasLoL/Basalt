@@ -322,6 +322,8 @@ void HttpServer::register_routes() {
         if (request.matches[1].str() != status.world_id) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
+        json observed_speed = nullptr;
+        if (status.observed_speed_milli) observed_speed = *status.observed_speed_milli;
         json controls = json::array({"STEP"});
         if (status.playback_supported) { controls.push_back("PLAY"); controls.push_back("PAUSE"); }
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", status.world_id},
@@ -332,7 +334,7 @@ void HttpServer::register_routes() {
             {"accepted_order_count", status.accepted_order_count}, {"accepted_order_capacity", status.accepted_order_capacity},
             {"command_capacity", status.command_capacity}, {"durable", status.durable},
             {"clock_mode", status.running ? "RUNNING" : "PAUSED"}, {"speed", status.speed},
-            {"pacing_error", status.pacing_error}, {"controls", std::move(controls)}});
+            {"pacing_error", status.pacing_error}, {"observed_speed_milli", std::move(observed_speed)}, {"controls", std::move(controls)}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+))", [this](const httplib::Request& request, httplib::Response& response) {
         if (sandbox_ == nullptr) {
