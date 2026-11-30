@@ -75,6 +75,8 @@ std::vector<OrderId> ExchangeWorld::working_order_ids(std::uint64_t participant)
     return ids;
 }
 
+bool ExchangeWorld::verify_invariants() const { return consistent(*state_); }
+
 bool ExchangeWorld::consistent(const State& state) {
     if (!state.world.verify_invariants() || !state.engine.verify_invariants() ||
         state.working.size() != state.world.reservations().size()) return false;

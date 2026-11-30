@@ -4,6 +4,7 @@ import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
 import { SANDBOX_CHANGED } from "./sandboxSignals";
 
+type IntegrityReport = { world_id: string; revision: number; ledger_ok: boolean; exchange_ok: boolean };
 type Holding = { instrument_id: number; assets: number; reserved_assets: number };
 type Account = { participant_id: number; cash: number; reserved_cash: number; assets: number; reserved_assets: number; additional_assets?: Holding[]; available_cash?: number; total_value_minor?: string | null; valuation_status?: string; stale_instruments?: number[]; unknown_age_instruments?: number[] };
 type Participant = { participant_id: number; strategy: string; interval_steps: number; phase: number; instrument_id?: number; reference_ticks?: number; inventory_limit?: number };
@@ -37,6 +38,9 @@ export function Sandbox() {
   const [quantity, setQuantity] = useState("");
   const [side, setSide] = useState("BUY");
   const [message, setMessage] = useState("");
+  const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
+  const [integrityError, setIntegrityError] = useState("");
+  const [checkingIntegrity, setCheckingIntegrity] = useState(false);
   const [accountPage, setAccountPage] = useState(0);
   const [inspectedParticipant, setInspectedParticipant] = useState<number | null>(null);
   const [selectedInstrument, setSelectedInstrument] = useState("primary");
@@ -66,6 +70,15 @@ export function Sandbox() {
     try { await fetchOptional(url, { method: "POST", body: JSON.stringify(body) }); setMessage("Command accepted."); window.dispatchEvent(new Event(SANDBOX_CHANGED)); }
     catch (cause) { setMessage(cause instanceof Error ? cause.message : "Command failed."); }
     finally { setBusy(false); }
+  }
+  async function checkIntegrity() {
+    setCheckingIntegrity(true); setIntegrityError(""); setIntegrity(null);
+    try {
+      const result = await fetchOptional<IntegrityReport>(path + "/integrity");
+      if (result.world_id !== world?.world_id || !Number.isSafeInteger(result.revision) || result.revision < 0 || typeof result.ledger_ok !== "boolean" || typeof result.exchange_ok !== "boolean") throw new Error("Integrity result cannot be displayed safely.");
+      setIntegrity(result);
+    } catch (cause) { setIntegrityError(cause instanceof Error ? cause.message : "Integrity check unavailable."); }
+    finally { setCheckingIntegrity(false); }
   }
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -129,6 +142,9 @@ export function Sandbox() {
           <div><dt>{market.asset_symbol} issued / owned</dt><dd>{selectedSupply === undefined || assetsOwned === undefined ? "Unavailable" : `${numberFormat.format(selectedSupply)} / ${numberFormat.format(assetsOwned)} units`}</dd><dd>{assetsConserved === undefined ? "Check unavailable" : assetsConserved ? "Supply matches" : "Supply mismatch"}</dd></div>
         </dl>
         {(cashConserved === false || assetsConserved === false) && <p role="alert">Ownership does not match issued supply in this snapshot.</p>}
+        <button className="subtle-button" disabled={checkingIntegrity} onClick={() => void checkIntegrity()}>{checkingIntegrity ? "Checking integrity…" : "Check ledger and exchange integrity"}</button>
+        {integrityError && <p role="alert">{integrityError}</p>}
+        {integrity && <p role={integrity.ledger_ok && integrity.exchange_ok ? "status" : "alert"}>Integrity at revision {numberFormat.format(integrity.revision)}: ledger {integrity.ledger_ok ? "passed" : "failed"}; exchange and reservations {integrity.exchange_ok ? "passed" : "failed"}.{integrity.revision !== world.revision ? " World revision has since changed." : ""}</p>}
       </section>
       {(world.indices?.length ?? 0) > 0 && <section className="panel sandbox-indices"><h2>Market indices</h2><p>Issued-share capitalization weighted against genesis fundamental references; all constituents must trade. Values are rounded down and membership is fixed.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox market indices"><table><thead><tr><th>Index</th><th>Value</th><th>Base</th><th>Priced</th><th>Stale</th><th>Unknown age</th><th>Company IDs</th></tr></thead><tbody>{world.indices?.map(index => <tr key={index.index_id}><td>{index.name}</td><td>{index.value ?? (index.status === "OVERFLOW" ? "Overflow" : index.status === "INVALID_BASE" ? "Invalid base" : "Awaiting prices")}</td><td>{index.base_value}</td><td>{index.priced_companies} / {index.company_ids.length}</td><td>{index.stale_companies ?? "—"}</td><td>{index.unknown_age_companies ?? "—"}</td><td>{index.company_ids.join(", ")}</td></tr>)}</tbody></table></div></section>}
       {(world.events?.length ?? 0) > 0 && <section className="panel sandbox-events"><h2>Scheduled events</h2><p>Events adjust participant references and decision cadence; exchange executions determine prices.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox events"><table><thead><tr><th>Event</th><th>Market</th><th>Start step</th><th>Duration</th><th>Reference shift</th><th>Cadence divisor</th><th>Jitter</th><th>Status</th></tr></thead><tbody>{world.events?.map(event => <tr key={event.event_id}><td>{event.name}</td><td>{event.instrument_id === world.instrument_id ? world.asset_symbol : world.additional_markets?.find(m => m.instrument_id === event.instrument_id)?.asset_symbol ?? String(event.instrument_id)}</td><td>{numberFormat.format(event.start_step)}</td><td>{numberFormat.format(event.duration_steps)} steps</td><td>{event.reference_delta_ticks > 0 ? "+" : ""}{numberFormat.format(event.reference_delta_ticks)} ticks</td><td>{event.cadence_multiplier ?? 1}</td><td>{event.jitter_ticks ?? 0} ticks</td><td>{event.status.toLowerCase()}</td></tr>)}</tbody></table></div></section>}

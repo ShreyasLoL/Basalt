@@ -77,6 +77,13 @@ struct RuntimeStatus {
     std::optional<std::uint64_t> observed_speed_milli;
 };
 
+struct RuntimeIntegrity {
+    std::string world_id;
+    std::uint64_t revision{};
+    bool ledger_ok{};
+    bool exchange_ok{};
+};
+
 class SandboxRuntime {
 public:
     virtual ~SandboxRuntime() = default;
@@ -86,6 +93,7 @@ public:
     [[nodiscard]] virtual common::Result<void> step() = 0;
     [[nodiscard]] virtual RuntimeSnapshot snapshot() const = 0;
     [[nodiscard]] virtual RuntimeStatus status() const = 0;
+    [[nodiscard]] virtual RuntimeIntegrity integrity() const = 0;
     [[nodiscard]] virtual std::optional<AcceptedOrder> accepted_order(std::uint64_t, OrderId) const = 0;
     [[nodiscard]] virtual bool durable() const noexcept = 0;
     [[nodiscard]] virtual common::Result<void> play(unsigned) { return common::Result<void>::failure({"PACING_UNAVAILABLE", "Automatic pacing is unavailable"}); }
@@ -285,6 +293,11 @@ public:
                 exchange_.recent_trades(instrument.instrument_id), exchange_.trades_truncated(instrument.instrument_id),
                 exchange_.bars(instrument.instrument_id), exchange_.bars_truncated(instrument.instrument_id)});
         return result;
+    }
+    [[nodiscard]] RuntimeIntegrity integrity() const override {
+        std::lock_guard lock(mutex_);
+        return {exchange_.ownership().genesis().world_id, revision_,
+            static_cast<bool>(exchange_.ownership().verify_invariants()), exchange_.verify_invariants()};
     }
     [[nodiscard]] bool durable() const noexcept override { return false; }
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override {

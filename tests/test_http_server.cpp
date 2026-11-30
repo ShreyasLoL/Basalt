@@ -439,6 +439,12 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     const auto& market = body.at("additional_markets").at(0);
     EXPECT_EQ(market.at("asset_symbol"), "COPPER");
     EXPECT_EQ(market.at("trades").at(0).at("price"), 40);
+    auto integrity = cli.Get(base + "/integrity");
+    ASSERT_TRUE(integrity); ASSERT_EQ(integrity->status, 200);
+    const auto report = Json::parse(integrity->body);
+    EXPECT_EQ(report.at("revision"), body.at("revision"));
+    EXPECT_TRUE(report.at("ledger_ok").get<bool>());
+    EXPECT_TRUE(report.at("exchange_ok").get<bool>());
     EXPECT_EQ(body.at("book_depth_limit"), 20);
     EXPECT_EQ(body.at("max_order_price"), basalt::MAX_ORDER_PRICE);
     EXPECT_EQ(body.at("max_order_quantity"), basalt::MAX_ORDER_QUANTITY);

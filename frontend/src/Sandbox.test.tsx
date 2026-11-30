@@ -159,3 +159,10 @@ it("validates the selected market tick and exchange bounds before submitting", a
   expect(screen.getByText("Price or quantity exceeds the exchange limit.")).toBeInTheDocument();
   expect(fetcher.mock.calls.every(([, init]) => !init || init.method !== "POST")).toBe(true);
 });
+
+it("shows the revision of an authoritative integrity check", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) => Response.json(String(url).endsWith("/integrity") ? { world_id: "sandbox-default", revision: 1, ledger_ok: true, exchange_ok: true } : snapshot)));
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Check ledger and exchange integrity" }));
+  expect(await screen.findByText(/Integrity at revision 1: ledger passed; exchange and reservations passed/)).toHaveTextContent("World revision has since changed.");
+});

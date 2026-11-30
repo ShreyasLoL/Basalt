@@ -764,6 +764,8 @@ TEST(EconomyPacing, PausingStopsStepsAndManualStepAdvancesOnce) {
     ASSERT_TRUE(runtime.pause());
     const auto paused = runtime.snapshot();
     EXPECT_FALSE(paused.running);
+    EXPECT_TRUE(runtime.integrity().ledger_ok);
+    EXPECT_TRUE(runtime.integrity().exchange_ok);
     EXPECT_FALSE(runtime.status().observed_speed_milli);
     std::this_thread::sleep_for(std::chrono::milliseconds(40));
     EXPECT_EQ(runtime.snapshot().revision, paused.revision);
@@ -1614,6 +1616,8 @@ TEST(EconomyDurableWorld, PersistsAcceptedCommandsAndDoesNotPublishFailedWrite) 
     ASSERT_TRUE(opened.value()->step());
     ASSERT_TRUE(opened.value()->submit(1, 2, basalt::Side::Buy, 50, 3));
     EXPECT_EQ(opened.value()->snapshot().revision, 3U);
+    EXPECT_TRUE(opened.value()->integrity().ledger_ok);
+    EXPECT_TRUE(opened.value()->integrity().exchange_ok);
     auto temp = path; temp += ".tmp";
     ASSERT_TRUE(std::filesystem::create_directory(temp));
     const auto retry = opened.value()->submit(1, 2, basalt::Side::Buy, 50, 3);

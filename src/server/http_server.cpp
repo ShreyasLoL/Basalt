@@ -316,6 +316,15 @@ void HttpServer::register_routes() {
     server_.set_write_timeout(5, 0);
     server_.set_keep_alive_timeout(2);
     server_.set_keep_alive_max_count(5);
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/integrity)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (request.matches[1].str() != sandbox_->status().world_id) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        const auto report = sandbox_->integrity();
+        send_json(response, json{{"schema_version", 1}, {"world_id", report.world_id}, {"revision", report.revision},
+            {"ledger_ok", report.ledger_ok}, {"exchange_ok", report.exchange_ok}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/status)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         const auto status = sandbox_->status();

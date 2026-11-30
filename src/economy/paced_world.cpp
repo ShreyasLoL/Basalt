@@ -38,6 +38,10 @@ common::Result<void> PacedWorld::pause() {
     wake_.notify_all();
     return common::Result<void>::success();
 }
+RuntimeIntegrity PacedWorld::integrity() const {
+    std::lock_guard lock(mutex_);
+    return world_->integrity();
+}
 RuntimeStatus PacedWorld::status() const {
     std::lock_guard lock(mutex_);
     auto result = world_->status();

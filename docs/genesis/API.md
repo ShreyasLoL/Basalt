@@ -17,3 +17,7 @@ Company and portfolio values continue to use latest committed executions, includ
 ### Checkpoint encoding
 
 World checkpoints use a checksummed command journal. Schema version 2 encodes consecutive step commands as bounded runs; each step is replayed individually and retains its revision and virtual-time semantics. Schema version 1 remains readable. The limit remains 20,000 accepted commands, and recovery still replays the full journal; run encoding reduces repeated checkpoint bytes but does not provide indefinite history or constant-time recovery.
+
+### Integrity check
+
+`GET /integrity` runs a coherent, revision-stamped check of issued supply, account and reservation totals, order-book invariants, and correspondence between resting orders and reservations. `ledger_ok` reports ledger checks; `exchange_ok` covers both ledger and exchange consistency. The report describes that revision and may become stale immediately after it is returned.

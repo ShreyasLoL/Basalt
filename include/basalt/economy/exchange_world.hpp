@@ -66,6 +66,7 @@ public:
     [[nodiscard]] std::size_t accepted_order_count() const noexcept;
     [[nodiscard]] std::vector<WorkingOrderView> working_orders() const;
     [[nodiscard]] std::vector<OrderId> working_order_ids(std::uint64_t participant) const;
+    [[nodiscard]] bool verify_invariants() const;
 private:
     struct WorkingOrder { std::uint64_t participant; Side side; Price limit; Quantity remaining; std::uint64_t instrument; };
     struct State {
