@@ -211,3 +211,12 @@ it("distinguishes retained market totals from the limited execution table", asyn
   expect(screen.getByText("Showing the latest 100 retained executions; older executions are not shown.")).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Sandbox executions" }).querySelectorAll("tbody tr")).toHaveLength(100);
 });
+
+it("shows population and initializes speed from the connected world", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: true, clock_mode: "PAUSED", speed: 10, participant_count: 100, pacing_error: "", controls: ["STEP", "PLAY", "PAUSE"] })));
+  render(<SandboxControlBar />);
+  expect(await screen.findByText("Participants 100")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText("Speed")).toHaveValue("10"));
+  fireEvent.change(screen.getByLabelText("Speed"), { target: { value: "100" } });
+  expect(screen.getByLabelText("Speed")).toHaveValue("100");
+});
