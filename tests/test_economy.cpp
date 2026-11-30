@@ -735,6 +735,14 @@ TEST(EconomyRuntime, ConcurrentAdmissionsSerializeAndSnapshotsAreValues) {
     EXPECT_EQ(runtime.snapshot().revision, 2U);
 }
 
+TEST(EconomyPacing, DeadlineAccountsForWorkAndAvoidsCatchupBursts) {
+    using namespace std::chrono_literals;
+    const auto start = std::chrono::steady_clock::time_point{};
+    EXPECT_EQ(detail::next_pacing_deadline(start, start + 30ms, 100ms), start + 100ms);
+    EXPECT_EQ(detail::next_pacing_deadline(start, start + 120ms, 100ms), start + 121ms);
+    EXPECT_EQ(detail::next_pacing_deadline(start, start + 99ms, 100ms), start + 100ms);
+}
+
 TEST(EconomyPacing, PausingStopsStepsAndManualStepAdvancesOnce) {
     auto initial = World::create(valid_genesis());
     ASSERT_TRUE(initial);

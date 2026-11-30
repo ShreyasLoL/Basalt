@@ -5,6 +5,15 @@
 #include <thread>
 
 namespace basalt::economy {
+namespace detail {
+// Schedule from the start of the previous step. If work overruns, yield before
+// the next step instead of replaying a backlog in a burst.
+[[nodiscard]] inline std::chrono::steady_clock::time_point next_pacing_deadline(
+    std::chrono::steady_clock::time_point started, std::chrono::steady_clock::time_point finished,
+    std::chrono::milliseconds period) noexcept {
+    return std::max(started + period, finished + std::chrono::milliseconds(1));
+}
+}
 // Paces the same authoritative steps; manual commands remain available while running.
 // Playback state is deliberately not persisted: recovered worlds start paused.
 class PacedWorld final : public SandboxRuntime {

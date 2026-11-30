@@ -64,14 +64,19 @@ void PacedWorld::run() {
         wake_.wait(lock, [this] { return stopping_ || running_; });
         if (stopping_) break;
         const auto generation = generation_;
-        const auto delay = std::chrono::milliseconds(1000 / speed_);
-        if (wake_.wait_for(lock, delay, [this, generation] { return stopping_ || !running_ || generation_ != generation; })) continue;
-        try {
-            const auto result = world_->step();
-            if (!result) { running_ = false; error_ = result.error().code; ++generation_; }
-            else ++measured_steps_;
-        } catch (...) {
-            running_ = false; error_ = "PACING_FAILURE"; ++generation_;
+        const auto period = std::chrono::milliseconds(1000 / speed_);
+        auto deadline = std::chrono::steady_clock::now() + period;
+        while (!stopping_ && running_ && generation_ == generation) {
+            if (wake_.wait_until(lock, deadline, [this, generation] { return stopping_ || !running_ || generation_ != generation; })) break;
+            const auto started = std::chrono::steady_clock::now();
+            try {
+                const auto result = world_->step();
+                if (!result) { running_ = false; error_ = result.error().code; ++generation_; }
+                else ++measured_steps_;
+            } catch (...) {
+                running_ = false; error_ = "PACING_FAILURE"; ++generation_;
+            }
+            deadline = detail::next_pacing_deadline(started, std::chrono::steady_clock::now(), period);
         }
     }
 }
