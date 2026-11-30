@@ -533,3 +533,7 @@ td small { font-size: 10px; }
 .sandbox-supply-grid div { padding: 12px; background: var(--panel-raised); border: 1px solid var(--line); }
 .sandbox-supply-grid dt { color: var(--muted); }
 .sandbox-supply-grid dd { margin: 8px 0 0; overflow-wrap: anywhere; }
+
+.sandbox-participant { grid-column: 1 / -1; }
+.sandbox-participant h3 { margin: 20px 0 8px; }
+.sandbox-participant > button { margin-top: 16px; }

@@ -124,3 +124,17 @@ it("labels portfolio valuations with stale or unknown-age marks", async () => {
   render(<Sandbox />);
   expect(await screen.findByText("1000 · stale marks · mark age unavailable")).toBeInTheDocument();
 });
+
+it("inspects one participant across markets and discloses truncated research history", async () => {
+  const market = { instrument_id: 2, asset_symbol: "SLATE", bids: [], asks: [], working_orders: [{ order_id: 17, participant_id: 1, side: "SELL", price: 40, remaining_quantity: 2 }], trades: [{ trade_id: 3, price: 40, quantity: 1, buyer_account_id: "2", seller_account_id: "1" }], trades_truncated: true, bars: [], bars_truncated: false };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: 2, assets: 8, reserved_assets: 2 }] }], additional_markets: [market] })));
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
+  expect(screen.getByRole("heading", { name: "Participant 1 · researcher inspection" })).toBeInTheDocument();
+  expect(screen.getByText(/older executions omitted/)).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Inspected participant holdings" })).toHaveTextContent("SLATE826");
+  expect(screen.getByRole("region", { name: "Inspected participant orders" })).toHaveTextContent("SLATE17SELL402");
+  expect(screen.getByRole("region", { name: "Inspected participant executions" })).toHaveTextContent("SLATE3Seller401");
+  fireEvent.click(screen.getByRole("button", { name: "Close participant inspection" }));
+  expect(screen.queryByRole("heading", { name: "Participant 1 · researcher inspection" })).not.toBeInTheDocument();
+});
