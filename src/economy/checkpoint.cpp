@@ -40,19 +40,16 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         participants.push_back(std::move(participant));
     }
     for (const auto& a : g.allocations) allocations.push_back({a.participant_id, a.cash, a.asset_quantity});
-    for (std::size_t i = 0; i < journal.commands.size();) {
-        const auto& c = journal.commands[i];
+    std::uint64_t sequence = 0;
+    for (const auto& c : journal.commands) {
+        sequence += c.repeat;
         if (c.kind == WorldCommandKind::Step) {
-            std::size_t end = i + 1;
-            while (end < journal.commands.size() && journal.commands[end].kind == WorldCommandKind::Step) ++end;
-            commands.push_back({static_cast<int>(WorldCommandKind::Step), end - i});
-            i = end;
+            commands.push_back({static_cast<int>(WorldCommandKind::Step), c.repeat});
             continue;
         }
         Json command = {static_cast<int>(c.kind), c.participant, c.id, static_cast<int>(c.side), c.price, c.quantity};
         if (c.instrument_id != 0) command.push_back(c.instrument_id);
         commands.push_back(std::move(command));
-        ++i;
     }
     Json genesis{{"version", g.version}, {"world_id", g.world_id}, {"seed", g.seed},
         {"start_time_ns", g.start_time_ns}, {"currency", g.currency}, {"currency_decimals", g.currency_decimals},
@@ -60,7 +57,7 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
         {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version},
         {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}, {"indices", std::move(indices)}, {"events", std::move(events)}, {"scenario_name", g.scenario_name}};
-    return persistence::CheckpointStore(path).save({journal.commands.size(), format,
+    return persistence::CheckpointStore(path).save({sequence, format,
         Json{{"schema_version", 2}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
 }
 common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesystem::path& path) {
@@ -166,29 +163,34 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
         }
         const auto& allocations = j.at("allocations");
         const auto& commands = document.at("commands");
-        if (!allocations.is_array() || allocations.size() > 10000 || !commands.is_array() || commands.size() > 20000 ||
-            stored.value().event_sequence > 20000) throw std::invalid_argument("invalid bounds");
+        if (!allocations.is_array() || allocations.size() > 10000 || !commands.is_array() || commands.size() > WorldRuntime::max_journal_entries ||
+            stored.value().event_sequence > WorldRuntime::max_commands) throw std::invalid_argument("invalid bounds");
         for (const auto& a : allocations) {
             if (!a.is_array() || a.size() != 3) throw std::invalid_argument("allocation");
             g.allocations.push_back({u64(a[0]), i64(a[1]), u64(a[2])});
         }
         WorldJournal journal{std::move(g), {}};
+        std::uint64_t expanded = 0;
         for (const auto& c : commands) {
             if (schema == 2 && c.is_array() && c.size() == 2) {
                 const auto count = u64(c[1]);
                 if (u64(c[0]) != static_cast<std::uint64_t>(WorldCommandKind::Step) || count == 0 ||
-                    count > 20000 - journal.commands.size()) throw std::invalid_argument("step run");
-                journal.commands.insert(journal.commands.end(), static_cast<std::size_t>(count), WorldCommand{WorldCommandKind::Step});
+                    count > WorldRuntime::max_commands - expanded) throw std::invalid_argument("step run");
+                WorldCommand step{WorldCommandKind::Step};
+                step.repeat = count;
+                journal.commands.push_back(step);
+                expanded += count;
                 continue;
             }
-            if (!c.is_array() || (c.size() != 6 && c.size() != 7) || journal.commands.size() == 20000) throw std::invalid_argument("command");
+            if (!c.is_array() || (c.size() != 6 && c.size() != 7) || expanded >= WorldRuntime::max_commands) throw std::invalid_argument("command");
             const auto kind = u64(c[0]), side = u64(c[3]);
             if (kind > 2 || side > 1 || (c.size() == 7 && (kind != 0 || u64(c[6]) == 0)))
                 throw std::invalid_argument("enum or instrument");
             journal.commands.push_back({static_cast<WorldCommandKind>(kind), u64(c[1]), u64(c[2]),
                 static_cast<Side>(side), i64(c[4]), u64(c[5]), c.size() == 7 ? u64(c[6]) : 0});
+            ++expanded;
         }
-        if (stored.value().event_sequence != journal.commands.size()) throw std::invalid_argument("sequence");
+        if (stored.value().event_sequence != expanded) throw std::invalid_argument("sequence");
         return WorldRuntime::replay(journal);
     } catch (const std::exception&) {
         return Result::failure({"WORLD_CHECKPOINT_INVALID", "World checkpoint contents are invalid"});

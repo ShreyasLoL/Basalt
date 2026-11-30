@@ -341,7 +341,8 @@ void HttpServer::register_routes() {
             {"revision", status.revision}, {"virtual_time_ns", status.virtual_time_ns},
             {"participant_count", status.participant_count}, {"instrument_count", status.instrument_count},
             {"accepted_order_count", status.accepted_order_count}, {"accepted_order_capacity", status.accepted_order_capacity},
-            {"command_capacity", status.command_capacity}, {"durable", status.durable},
+            {"command_capacity", status.command_capacity}, {"journal_entry_count", status.journal_entry_count},
+            {"journal_entry_capacity", status.journal_entry_capacity}, {"durable", status.durable},
             {"clock_mode", status.running ? "RUNNING" : "PAUSED"}, {"speed", status.speed},
             {"pacing_error", status.pacing_error}, {"observed_speed_milli", std::move(observed_speed)}, {"controls", std::move(controls)}});
     });
@@ -491,7 +492,8 @@ void HttpServer::register_routes() {
             {"world_id", snapshot.genesis.world_id}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
             {"virtual_time_ns", snapshot.virtual_time_ns}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
             {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
-            {"command_capacity", snapshot.command_capacity},
+            {"command_capacity", snapshot.command_capacity}, {"journal_entry_count", snapshot.journal_entry_count},
+            {"journal_entry_capacity", snapshot.journal_entry_capacity},
             {"speed", snapshot.speed}, {"pacing_error", snapshot.pacing_error},
             {"autonomous_demo", snapshot.genesis.autonomous_demo},
             {"participant_model_version", snapshot.genesis.participant_model_version},

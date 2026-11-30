@@ -16,7 +16,7 @@ Company and portfolio values continue to use latest committed executions, includ
 
 ### Checkpoint encoding
 
-World checkpoints use a checksummed command journal. Schema version 2 encodes consecutive step commands as bounded runs; each step is replayed individually and retains its revision and virtual-time semantics. Schema version 1 remains readable. The limit remains 20,000 accepted commands, and recovery still replays the full journal; run encoding reduces repeated checkpoint bytes but does not provide indefinite history or constant-time recovery.
+World checkpoints use a checksummed command journal. Schema version 2 encodes consecutive step commands as bounded runs; each step is replayed individually and retains its revision and virtual-time semantics. Schema version 1 remains readable. Consecutive steps also share an in-memory journal entry. The runtime permits at most 100,000 accepted transitions and 20,000 encoded journal entries; recovery still replays every transition, so this does not provide indefinite history or constant-time recovery. Older builds with a 20,000-transition limit cannot open checkpoints that exceed that limit.
 
 ### Integrity check
 

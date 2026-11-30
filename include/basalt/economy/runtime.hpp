@@ -18,6 +18,7 @@ struct WorldCommand {
     Price price{};
     Quantity quantity{};
     std::uint64_t instrument_id{};
+    std::uint64_t repeat{1}; // Only step commands may represent consecutive transitions.
 };
 struct WorldJournal {
     GenesisConfig genesis;
@@ -55,6 +56,8 @@ struct RuntimeSnapshot {
     std::size_t accepted_order_count{};
     std::size_t accepted_order_capacity{};
     std::size_t command_capacity{};
+    std::size_t journal_entry_count{};
+    std::size_t journal_entry_capacity{};
 };
 
 struct RuntimeStatus {
@@ -75,6 +78,8 @@ struct RuntimeStatus {
     std::string pacing_error;
     bool playback_supported{};
     std::optional<std::uint64_t> observed_speed_milli;
+    std::size_t journal_entry_count{};
+    std::size_t journal_entry_capacity{};
 };
 
 struct RuntimeIntegrity {
@@ -103,8 +108,10 @@ public:
 // Owns one world; commands and value snapshots share a single serialization boundary.
 class WorldRuntime : public SandboxRuntime {
 public:
+    static constexpr std::size_t max_commands = 100'000;
+    static constexpr std::size_t max_journal_entries = 20'000;
     explicit WorldRuntime(World world) : exchange_(std::move(world)), virtual_time_ns_(exchange_.ownership().genesis().start_time_ns) {
-        journal_.reserve(max_commands);
+        journal_.reserve(max_journal_entries);
     }
     WorldRuntime(const WorldRuntime&) = delete;
     WorldRuntime& operator=(const WorldRuntime&) = delete;
@@ -122,7 +129,7 @@ public:
                 return common::Result<AdvancedOrderResult>::failure({"ORDER_REJECTED", "Order ID was already used with different parameters"});
             return common::Result<AdvancedOrderResult>::success(receipt->result);
         }
-        if (journal_.size() == max_commands)
+        if (revision_ >= max_commands || journal_.size() >= max_journal_entries)
             return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World command journal is full"});
         auto result = exchange_.submit_instrument(instrument, participant, id, side, limit, quantity, static_cast<TimestampNs>(virtual_time_ns_));
         if (result) { journal_.push_back({WorldCommandKind::Submit, participant, id, side, limit, quantity,
@@ -132,7 +139,8 @@ public:
     // One step is one virtual second and, if configured, one deterministic participant cycle.
     [[nodiscard]] common::Result<void> step() override {
         std::lock_guard lock(mutex_);
-        if (journal_.size() == max_commands)
+        if (revision_ >= max_commands || (journal_.size() >= max_journal_entries &&
+            (journal_.empty() || journal_.back().kind != WorldCommandKind::Step)))
             return common::Result<void>::failure({"JOURNAL_FULL", "World command journal is full"});
         const auto next = common::checked_add(virtual_time_ns_, 1'000'000'000LL);
         if (!next) return common::Result<void>::failure(next.error());
@@ -262,13 +270,14 @@ public:
             }
         }
         virtual_time_ns_ = next.value();
-        journal_.push_back({WorldCommandKind::Step});
+        if (!journal_.empty() && journal_.back().kind == WorldCommandKind::Step) ++journal_.back().repeat;
+        else journal_.push_back({WorldCommandKind::Step});
         ++revision_;
         return common::Result<void>::success();
     }
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id) override {
         std::lock_guard lock(mutex_);
-        if (journal_.size() == max_commands)
+        if (revision_ >= max_commands || journal_.size() >= max_journal_entries)
             return common::Result<void>::failure({"JOURNAL_FULL", "World command journal is full"});
         auto result = exchange_.cancel(participant, id);
         if (result) { journal_.push_back({WorldCommandKind::Cancel, participant, id}); ++revision_; }
@@ -280,14 +289,14 @@ public:
         return {genesis.world_id, genesis.scenario_name, genesis.seed, genesis.instrument_id, revision_, virtual_time_ns_,
             exchange_.ownership().accounts().size(), genesis.additional_instruments.size() + 1,
             exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, max_commands,
-            false, false, 1, {}, false, {}};
+            false, false, 1, {}, false, {}, journal_.size(), max_journal_entries};
     }
     [[nodiscard]] RuntimeSnapshot snapshot() const override {
         std::lock_guard lock(mutex_);
         RuntimeSnapshot result{exchange_.ownership().genesis(), revision_, virtual_time_ns_, exchange_.ownership().accounts(),
                 exchange_.book(), exchange_.working_orders(), exchange_.recent_trades(), exchange_.trades_truncated(),
                 exchange_.bars(), exchange_.bars_truncated(), false, 1, {}, {},
-                exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, max_commands};
+                exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, max_commands, journal_.size(), max_journal_entries};
         for (const auto& instrument : result.genesis.additional_instruments)
             result.additional_markets.emplace(instrument.instrument_id, InstrumentSnapshot{exchange_.book(instrument.instrument_id),
                 exchange_.recent_trades(instrument.instrument_id), exchange_.trades_truncated(instrument.instrument_id),
@@ -302,10 +311,11 @@ public:
     [[nodiscard]] bool durable() const noexcept override { return false; }
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override {
         std::lock_guard lock(mutex_);
-        for (std::size_t index = 0; index < journal_.size(); ++index) {
-            const auto& command = journal_[index];
+        std::uint64_t position = 0;
+        for (const auto& command : journal_) {
+            position += command.repeat;
             if (command.kind == WorldCommandKind::Submit && command.participant == participant && command.id == id)
-                return AcceptedOrder{command, index + 1, false};
+                return AcceptedOrder{command, position, false};
         }
         const auto revision = participant_order_revisions_.find(id);
         const auto* receipt = exchange_.receipt(id);
@@ -328,28 +338,33 @@ public:
     }
     [[nodiscard]] static common::Result<std::unique_ptr<WorldRuntime>> replay(const WorldJournal& journal) {
         using Result = common::Result<std::unique_ptr<WorldRuntime>>;
-        if (journal.commands.size() > max_commands)
+        if (journal.commands.size() > max_journal_entries)
             return Result::failure({"INVALID_JOURNAL", "World command journal exceeds its bound"});
         auto world = World::create(journal.genesis);
         if (!world) return Result::failure(world.error());
         auto runtime = std::make_unique<WorldRuntime>(std::move(world.value()));
         for (const auto& command : journal.commands) {
-            const auto previous_revision = runtime->revision_;
-            bool accepted = false;
-            switch (command.kind) {
-            case WorldCommandKind::Submit:
-                accepted = static_cast<bool>(runtime->submit_instrument(command.instrument_id, command.participant, command.id, command.side, command.price, command.quantity));
-                break;
-            case WorldCommandKind::Cancel:
-                accepted = static_cast<bool>(runtime->cancel(command.participant, command.id));
-                break;
-            case WorldCommandKind::Step:
-                accepted = static_cast<bool>(runtime->step());
-                break;
-            default: break;
+            if (command.repeat == 0 || (command.kind != WorldCommandKind::Step && command.repeat != 1) ||
+                command.repeat > max_commands - runtime->revision_)
+                return Result::failure({"INVALID_JOURNAL", "Invalid command run length"});
+            for (std::uint64_t i = 0; i < command.repeat; ++i) {
+                const auto previous_revision = runtime->revision_;
+                bool accepted = false;
+                switch (command.kind) {
+                case WorldCommandKind::Submit:
+                    accepted = static_cast<bool>(runtime->submit_instrument(command.instrument_id, command.participant, command.id, command.side, command.price, command.quantity));
+                    break;
+                case WorldCommandKind::Cancel:
+                    accepted = static_cast<bool>(runtime->cancel(command.participant, command.id));
+                    break;
+                case WorldCommandKind::Step:
+                    accepted = static_cast<bool>(runtime->step());
+                    break;
+                default: break;
+                }
+                if (!accepted || runtime->revision_ != previous_revision + 1)
+                    return Result::failure({"INVALID_JOURNAL", "World command did not produce exactly one committed transition"});
             }
-            if (!accepted || runtime->revision_ != previous_revision + 1)
-                return Result::failure({"INVALID_JOURNAL", "World command did not produce exactly one committed transition"});
         }
         return Result::success(std::move(runtime));
     }
@@ -358,9 +373,8 @@ private:
                  const std::vector<WorldCommand>& journal, const std::map<OrderId, std::uint64_t>& participant_revisions)
         : exchange_(exchange), revision_(revision), virtual_time_ns_(time), journal_(journal),
           participant_order_revisions_(participant_revisions) {
-        journal_.reserve(max_commands);
+        journal_.reserve(max_journal_entries);
     }
-    static constexpr std::size_t max_commands = 20000;
     mutable std::mutex mutex_;
     ExchangeWorld exchange_;
     std::uint64_t revision_{};

@@ -451,7 +451,7 @@ TEST(EconomyParticipants, DefaultPopulationRunsTwoThousandStepsWithConservation)
     for (int i = 0; i < 2000; ++i) ASSERT_TRUE(runtime.step()) << "step " << i;
     const auto state = runtime.snapshot();
     EXPECT_EQ(state.revision, 2000U);
-    EXPECT_EQ(state.command_capacity, 20000U);
+    EXPECT_EQ(state.command_capacity, 100000U);
     EXPECT_EQ(state.accepted_order_capacity, 100000U);
     EXPECT_GT(state.accepted_order_count, 0U);
     std::int64_t cash = 0;
@@ -1291,6 +1291,60 @@ TEST(EconomyRuntime, OrderRetryReturnsOriginalOutcomeWithoutRepeatingTrade) {
     EXPECT_EQ(restored.value()->snapshot().revision, 2U);
 }
 
+TEST(EconomyRuntime, ConsecutiveStepsUseBoundedJournalAndRetainOrderRevisions) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 2));
+    for (int i = 0; i < 20001; ++i) ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 50, 1));
+    const auto journal = runtime.journal();
+    ASSERT_EQ(journal.commands.size(), 3U);
+    EXPECT_EQ(journal.commands[1].repeat, 20001U);
+    EXPECT_EQ(runtime.status().revision, 20003U);
+    EXPECT_EQ(runtime.status().journal_entry_count, 3U);
+    ASSERT_TRUE(runtime.accepted_order(1, 2));
+    EXPECT_EQ(runtime.accepted_order(1, 2)->accepted_revision, 20003U);
+    auto restored = WorldRuntime::replay(journal);
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().revision, 20003U);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).cash, runtime.snapshot().accounts.at(1).cash);
+    ASSERT_TRUE(restored.value()->accepted_order(1, 2));
+    EXPECT_EQ(restored.value()->accepted_order(1, 2)->accepted_revision, 20003U);
+    const auto path = std::filesystem::temp_directory_path() / ("basalt-runs-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".bcp");
+    ASSERT_TRUE(save_checkpoint(runtime, path));
+    auto loaded = load_checkpoint(path);
+    ASSERT_TRUE(loaded);
+    EXPECT_EQ(loaded.value()->snapshot().revision, 20003U);
+    EXPECT_EQ(loaded.value()->journal().commands.size(), 3U);
+    auto invalid = journal;
+    invalid.commands.front().repeat = 2;
+    EXPECT_FALSE(WorldRuntime::replay(invalid));
+    invalid = journal;
+    invalid.commands[1].repeat = 0;
+    EXPECT_FALSE(WorldRuntime::replay(invalid));
+    for (std::size_t i = 20003; i < WorldRuntime::max_commands; ++i) ASSERT_TRUE(runtime.step());
+    EXPECT_FALSE(runtime.step());
+    EXPECT_EQ(runtime.status().revision, WorldRuntime::max_commands);
+    EXPECT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 50, 1));
+    EXPECT_TRUE(std::filesystem::remove(path));
+}
+
+TEST(EconomyRuntime, AlternatingCommandsRespectJournalEntryLimit) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    for (std::uint64_t id = 1; id <= WorldRuntime::max_journal_entries / 2; ++id) {
+        ASSERT_TRUE(runtime.submit(1, id, basalt::Side::Buy, 1, 1));
+        ASSERT_TRUE(runtime.cancel(1, id));
+    }
+    EXPECT_EQ(runtime.status().journal_entry_count, WorldRuntime::max_journal_entries);
+    EXPECT_EQ(runtime.status().revision, WorldRuntime::max_journal_entries);
+    EXPECT_FALSE(runtime.step());
+    EXPECT_TRUE(runtime.submit(1, 1, basalt::Side::Buy, 1, 1));
+    EXPECT_EQ(runtime.status().revision, WorldRuntime::max_journal_entries);
+}
+
 TEST(EconomyCheckpoint, RestoresAndDetectsCorruption) {
     const auto directory = std::filesystem::temp_directory_path() /
         ("basalt-economy-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -1370,7 +1424,7 @@ TEST(EconomyCheckpoint, CompactStepRunsPreserveSequenceAndReadVersionOne) {
     record.state_blob = document.dump();
     ASSERT_TRUE(store.save(record));
     EXPECT_FALSE(load_checkpoint(path));
-    document["commands"][1][1] = 20001;
+    document["commands"][1][1] = 100001;
     record.state_blob = document.dump();
     ASSERT_TRUE(store.save(record));
     EXPECT_FALSE(load_checkpoint(path));

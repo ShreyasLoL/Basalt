@@ -228,3 +228,9 @@ it("qualifies market-watch last prices with the reported freshness", async () =>
   render(<Sandbox />);
   expect(await screen.findByRole("region", { name: "Sandbox market watch" })).toHaveTextContent("50stale");
 });
+
+it("warns when encoded journal entries near capacity", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, journal_entry_count: 18000, journal_entry_capacity: 20000, command_capacity: 100000 })));
+  render(<Sandbox />);
+  expect(await screen.findByText(/World history is nearing its storage limit/)).toHaveTextContent("journal entries: 18,000 / 20,000");
+});
