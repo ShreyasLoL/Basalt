@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/economy/runtime.hpp"
+#include "basalt/economy/price_freshness.hpp"
 #include <limits>
 #include <optional>
 
@@ -13,25 +14,37 @@ struct PortfolioObservation {
     std::optional<std::uint64_t> total_value;
     std::vector<std::uint64_t> unpriced_instruments;
     bool overflow{};
+    std::vector<std::uint64_t> stale_instruments;
+    std::vector<std::uint64_t> unknown_age_instruments;
 };
 
 // Marks owned units at each instrument's latest committed execution. Reserved
 // units and cash are already part of ownership and are counted exactly once.
 [[nodiscard]] inline std::vector<PortfolioObservation> observe_portfolios(const RuntimeSnapshot& snapshot) {
     std::map<std::uint64_t, Price> prices;
-    if (!snapshot.trades.empty()) prices.emplace(snapshot.genesis.instrument_id, snapshot.trades.back().trade.price);
+    std::map<std::uint64_t, std::optional<std::uint64_t>> ages;
+    if (!snapshot.trades.empty()) {
+        prices.emplace(snapshot.genesis.instrument_id, snapshot.trades.back().trade.price);
+        ages.emplace(snapshot.genesis.instrument_id, price_age_ns(snapshot.virtual_time_ns, snapshot.trades.back().trade.timestamp_ns));
+    }
     for (const auto& [id, market] : snapshot.additional_markets)
-        if (!market.trades.empty()) prices.emplace(id, market.trades.back().trade.price);
+        if (!market.trades.empty()) {
+            prices.emplace(id, market.trades.back().trade.price);
+            ages.emplace(id, price_age_ns(snapshot.virtual_time_ns, market.trades.back().trade.timestamp_ns));
+        }
     std::vector<PortfolioObservation> result;
     result.reserve(snapshot.accounts.size());
     constexpr auto max = std::numeric_limits<std::uint64_t>::max();
     for (const auto& [id, account] : snapshot.accounts) {
-        PortfolioObservation item{id, account.available_cash(), {}, {}, {}, false};
+        PortfolioObservation item{id, account.available_cash(), {}, {}, {}, false, {}, {}};
         std::uint64_t total = 0;
         auto mark = [&](std::uint64_t instrument, std::uint64_t quantity) {
             if (quantity == 0) return;
             const auto price = prices.find(instrument);
             if (price == prices.end()) { item.unpriced_instruments.push_back(instrument); return; }
+            const auto age = ages.at(instrument);
+            if (!age) item.unknown_age_instruments.push_back(instrument);
+            else if (*age > price_stale_after_ns) item.stale_instruments.push_back(instrument);
             const auto unit = static_cast<std::uint64_t>(price->second);
             if (unit != 0 && quantity > max / unit) { item.overflow = true; return; }
             const auto value = unit * quantity;

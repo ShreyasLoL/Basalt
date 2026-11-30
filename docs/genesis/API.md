@@ -9,3 +9,7 @@ The local Sandbox API is scoped under `/api/v1/sandbox/worlds/{world_id}`. The a
 `POST /orders` accepts `participant_id`, globally unique `id`, `side`, `type` (`LIMIT`), integer `price`, `quantity`, and optional `instrument_id`; omission selects the primary instrument. The same ID can be retried only with identical parameters and instrument. `GET /orders/{id}?participant_id=...` returns the accepted command. `POST /orders/{id}/cancel` accepts `participant_id`. `POST /step` advances one virtual second while paused. `POST /play` accepts speed 1, 10 or 100; `POST /pause` accepts an empty object. Speeds are targets, and playback restarts paused after recovery.
 
 Mutations use the server's existing host, origin and schema guards. A full command or order history returns a capacity error; storage failures do not publish staged state. Current retention and durability limits are documented in `IMPLEMENTATION_PROGRESS.md`.
+
+### Valuation freshness
+
+Company and portfolio values continue to use latest committed executions, including older marks. A mark is `STALE` when its age exceeds 300 virtual seconds; exactly 300 seconds is fresh. Company observations include `price_freshness`, `price_age_ns` (an exact decimal string or null), and `price_stale_after_ns`. Portfolios identify held `stale_instruments` and `unknown_age_instruments`; sector and index observations count stale and unknown-age constituent marks. Untraded instruments remain unpriced. These labels describe execution age, not expected liquidity or a guarantee of realizable value.

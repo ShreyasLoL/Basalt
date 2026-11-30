@@ -314,9 +314,35 @@ TEST(EconomyPortfolios, MarksHoldingsAtExecutionsAndReportsMissingPrices) {
     EXPECT_FALSE(portfolios[0].total_value);
 }
 
+TEST(EconomyCompanies, FreshnessUsesVirtualTimeAndIdentifiesStalePortfolioMarks) {
+    auto config = valid_genesis();
+    config.version = 3;
+    config.companies = {{1, "Issuer", "Materials", 1, 50}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 50, 1));
+    auto snapshot = runtime.snapshot();
+    auto company = observe_companies(snapshot);
+    ASSERT_TRUE(company[0].price_age);
+    EXPECT_EQ(*company[0].price_age, 0U);
+    snapshot.virtual_time_ns += static_cast<std::int64_t>(price_stale_after_ns);
+    EXPECT_TRUE(observe_portfolios(snapshot)[0].stale_instruments.empty());
+    ++snapshot.virtual_time_ns;
+    company = observe_companies(snapshot);
+    EXPECT_EQ(*company[0].price_age, price_stale_after_ns + 1);
+    EXPECT_EQ(observe_sectors(company)[0].stale_companies, 1U);
+    EXPECT_EQ(observe_indices({{1, "Index", 100, {1}}}, company)[0].stale_companies, 1U);
+    EXPECT_EQ(observe_portfolios(snapshot)[0].stale_instruments, (std::vector<std::uint64_t>{1}));
+    snapshot.virtual_time_ns = 0;
+    EXPECT_FALSE(observe_companies(snapshot)[0].price_age);
+    EXPECT_EQ(observe_portfolios(snapshot)[0].unknown_age_instruments, (std::vector<std::uint64_t>{1}));
+}
+
 TEST(EconomyCompanies, IndexRoundsDownAndReportsOverflow) {
     const std::vector<IndexGenesis> indices{{1, "Test", 100, {1}}};
-    std::vector<CompanyObservation> companies{{{1, "Issuer", "Sector", 1, 3}, 1, 3, 1, 1, false}};
+    std::vector<CompanyObservation> companies{{{1, "Issuer", "Sector", 1, 3}, 1, 3, 1, 1, false, {}}};
     auto result = observe_indices(indices, companies);
     ASSERT_TRUE(result[0].value);
     EXPECT_EQ(*result[0].value, 33U);
@@ -328,8 +354,8 @@ TEST(EconomyCompanies, IndexRoundsDownAndReportsOverflow) {
 
 TEST(EconomyCompanies, SectorTotalsRequireAllConstituentPricesAndCheckOverflow) {
     std::vector<CompanyObservation> companies{
-        {{1, "First", "Materials", 1, 50}, 10, 50, 40, 400, false},
-        {{2, "Second", "Materials", 2, 50}, 20, 50, {}, {}, false}};
+        {{1, "First", "Materials", 1, 50}, 10, 50, 40, 400, false, {}},
+        {{2, "Second", "Materials", 2, 50}, 20, 50, {}, {}, false, {}}};
     auto sectors = observe_sectors(companies);
     ASSERT_EQ(sectors.size(), 1U);
     EXPECT_EQ(sectors[0].company_count, 2U);

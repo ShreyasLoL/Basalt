@@ -441,6 +441,9 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     EXPECT_EQ(market.at("trades").at(0).at("price"), 40);
     EXPECT_EQ(body.at("companies").at(1).at("market_cap_minor"), "800");
     EXPECT_EQ(body.at("companies").at(1).at("fundamental_reference"), 50);
+    EXPECT_EQ(body.at("companies").at(1).at("price_freshness"), "FRESH");
+    EXPECT_EQ(body.at("companies").at(1).at("price_age_ns"), "0");
+    EXPECT_TRUE(body.at("accounts").at(0).at("stale_instruments").empty());
     EXPECT_EQ(body.at("sectors").at(1).at("market_cap_minor"), "800");
     EXPECT_EQ(body.at("indices").at(0).at("priced_companies"), 1);
     EXPECT_EQ(body.at("indices").at(0).at("status"), "MISSING_PRICES");

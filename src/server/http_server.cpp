@@ -362,7 +362,9 @@ void HttpServer::register_routes() {
                 {"available_cash", portfolio.available_cash}, {"asset_value_minor", std::move(asset_value)},
                 {"total_value_minor", std::move(total_value)}, {"unpriced_instruments", portfolio.unpriced_instruments},
                 {"valuation_status", portfolio.overflow ? "OVERFLOW" : (portfolio.unpriced_instruments.empty() ? "COMPLETE" : "UNPRICED")},
-                {"valuation_basis", "LATEST_COMMITTED_EXECUTION"}});
+                {"valuation_basis", "LATEST_COMMITTED_EXECUTION"},
+                {"stale_instruments", portfolio.stale_instruments}, {"unknown_age_instruments", portfolio.unknown_age_instruments},
+                {"price_stale_after_ns", std::to_string(economy::price_stale_after_ns)}});
         }
         const auto company_observations = economy::observe_companies(snapshot);
         json companies = json::array();
@@ -370,10 +372,16 @@ void HttpServer::register_routes() {
             json last_price = nullptr, market_cap = nullptr;
             if (item.last_trade_price) last_price = *item.last_trade_price;
             if (item.market_cap) market_cap = std::to_string(*item.market_cap);
+            json price_age = nullptr;
+            if (item.price_age) price_age = std::to_string(*item.price_age);
+            const char* freshness = !item.last_trade_price ? "NO_TRADE" : !item.price_age ? "UNKNOWN" :
+                (*item.price_age > economy::price_stale_after_ns ? "STALE" : "FRESH");
             companies.push_back({{"company_id", item.company.company_id}, {"name", item.company.name},
                 {"sector", item.company.sector}, {"instrument_id", item.company.instrument_id},
                 {"outstanding_shares", std::to_string(item.outstanding_shares)},
                 {"fundamental_reference", item.fundamental_reference}, {"last_trade_price", std::move(last_price)},
+                {"price_age_ns", std::move(price_age)}, {"price_freshness", freshness},
+                {"price_stale_after_ns", std::to_string(economy::price_stale_after_ns)},
                 {"market_cap_minor", std::move(market_cap)}, {"market_cap_status", item.market_cap ? "AVAILABLE" :
                     (item.market_cap_overflow ? "OVERFLOW" : "NO_TRADE")}});
         }
@@ -382,7 +390,8 @@ void HttpServer::register_routes() {
             json market_cap = nullptr;
             if (item.market_cap) market_cap = std::to_string(*item.market_cap);
             sectors.push_back({{"sector", item.sector}, {"company_count", item.company_count},
-                {"priced_companies", item.priced_companies}, {"market_cap_minor", std::move(market_cap)},
+                {"priced_companies", item.priced_companies}, {"stale_companies", item.stale_companies},
+                {"unknown_age_companies", item.unknown_age_companies}, {"market_cap_minor", std::move(market_cap)},
                 {"market_cap_status", item.market_cap ? "AVAILABLE" : (item.market_cap_overflow ? "OVERFLOW" : "MISSING_PRICES")}});
         }
         json indices = json::array();
@@ -391,7 +400,8 @@ void HttpServer::register_routes() {
             if (item.value) value = std::to_string(*item.value);
             indices.push_back({{"index_id", item.index.index_id}, {"name", item.index.name},
                 {"base_value", std::to_string(item.index.base_value)}, {"company_ids", item.index.company_ids},
-                {"priced_companies", item.priced_companies}, {"value", std::move(value)}, {"status", item.status},
+                {"priced_companies", item.priced_companies}, {"stale_companies", item.stale_companies},
+                {"unknown_age_companies", item.unknown_age_companies}, {"value", std::move(value)}, {"status", item.status},
                 {"weighting", "ISSUED_SHARE_CAPITALIZATION"}, {"base", "GENESIS_FUNDAMENTAL_REFERENCES"},
                 {"missing_price_policy", "REQUIRE_ALL"}, {"rebalancing", "NONE"}, {"rounding", "FLOOR"}});
         }

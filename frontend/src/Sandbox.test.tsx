@@ -118,3 +118,9 @@ it("reports a supply mismatch without treating missing positions as zero", async
   fireEvent.change(screen.getByLabelText("Market"), { target: { value: "9002" } });
   expect(screen.getByText("Check unavailable")).toBeInTheDocument();
 });
+
+it("labels portfolio valuations with stale or unknown-age marks", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts: [{ ...snapshot.accounts[0], stale_instruments: [1], unknown_age_instruments: [2] }] })));
+  render(<Sandbox />);
+  expect(await screen.findByText("1000 · stale marks · mark age unavailable")).toBeInTheDocument();
+});

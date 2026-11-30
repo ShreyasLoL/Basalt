@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/economy/runtime.hpp"
+#include "basalt/economy/price_freshness.hpp"
 #include <limits>
 #include <optional>
 #include <numeric>
@@ -14,6 +15,7 @@ struct CompanyObservation {
     std::optional<Price> last_trade_price;
     std::optional<std::uint64_t> market_cap;
     bool market_cap_overflow{};
+    std::optional<std::uint64_t> price_age;
 };
 
 // Prices are sourced only from actual committed executions. No quote or
@@ -36,9 +38,10 @@ struct CompanyObservation {
             const auto market = snapshot.additional_markets.find(company.instrument_id);
             trades = market == snapshot.additional_markets.end() ? nullptr : &market->second.trades;
         }
-        CompanyObservation item{company, shares, tick * static_cast<Price>(company.fundamental_ticks), {}, {}, false};
+        CompanyObservation item{company, shares, tick * static_cast<Price>(company.fundamental_ticks), {}, {}, false, {}};
         if (trades && !trades->empty()) {
             item.last_trade_price = trades->back().trade.price;
+            item.price_age = price_age_ns(snapshot.virtual_time_ns, trades->back().trade.timestamp_ns);
             const auto price = static_cast<std::uint64_t>(*item.last_trade_price);
             if (price != 0 && shares > std::numeric_limits<std::uint64_t>::max() / price)
                 item.market_cap_overflow = true;
@@ -55,6 +58,8 @@ struct SectorObservation {
     std::size_t priced_companies{};
     std::optional<std::uint64_t> market_cap;
     bool market_cap_overflow{};
+    std::size_t stale_companies{};
+    std::size_t unknown_age_companies{};
 };
 
 // Market capitalization is the sum of all constituent capitalizations. A sector
@@ -66,7 +71,11 @@ struct SectorObservation {
         auto& sector = it->second;
         if (inserted) { sector.sector = company.company.sector; sector.market_cap = 0; }
         ++sector.company_count;
-        if (company.last_trade_price) ++sector.priced_companies;
+        if (company.last_trade_price) {
+            ++sector.priced_companies;
+            if (!company.price_age) ++sector.unknown_age_companies;
+            else if (*company.price_age > price_stale_after_ns) ++sector.stale_companies;
+        }
         if (company.market_cap_overflow) sector.market_cap_overflow = true;
         if (!company.market_cap) sector.market_cap.reset();
         else if (sector.market_cap) {
@@ -86,6 +95,8 @@ struct IndexObservation {
     std::size_t priced_companies{};
     std::optional<std::uint64_t> value;
     std::string status{"MISSING_PRICES"};
+    std::size_t stale_companies{};
+    std::size_t unknown_age_companies{};
 };
 
 // Fixed constituents and share counts: sum(last trade * issued shares), divided by
@@ -99,7 +110,7 @@ struct IndexObservation {
     result.reserve(definitions.size());
     constexpr auto max = std::numeric_limits<std::uint64_t>::max();
     for (const auto& definition : definitions) {
-        IndexObservation item{definition, 0, {}, "MISSING_PRICES"};
+        IndexObservation item{definition, 0, {}, "MISSING_PRICES", 0, 0};
         std::uint64_t current = 0, reference = 0;
         bool overflow = false, missing = false, invalid = false;
         for (const auto id : definition.company_ids) {
@@ -110,7 +121,11 @@ struct IndexObservation {
             if (price == 0 || company.outstanding_shares > max / price) { overflow = true; continue; }
             const auto base_cap = company.outstanding_shares * price;
             if (base_cap > max - reference) overflow = true; else reference += base_cap;
-            if (company.last_trade_price) ++item.priced_companies;
+            if (company.last_trade_price) {
+                ++item.priced_companies;
+                if (!company.price_age) ++item.unknown_age_companies;
+                else if (*company.price_age > price_stale_after_ns) ++item.stale_companies;
+            }
             if (company.market_cap_overflow) overflow = true;
             if (!company.market_cap) missing = true;
             else if (*company.market_cap > max - current) overflow = true;
