@@ -485,9 +485,9 @@ TEST(EconomyParticipants, MultipleSeedsAndScenariosConserveAndReplay) {
         auto initial = World::create(std::move(*config));
         ASSERT_TRUE(initial);
         WorldRuntime runtime(std::move(initial.value()));
-        for (int step = 1; step <= 240; ++step) {
+        for (int step = 1; step <= 1000; ++step) {
             ASSERT_TRUE(runtime.step()) << scenario << " step " << step;
-            if (step % 24 == 0) {
+            if (step % 100 == 0) {
                 const auto check = runtime.integrity();
                 ASSERT_TRUE(check.ledger_ok) << scenario << " step " << step;
                 ASSERT_TRUE(check.exchange_ok) << scenario << " step " << step;
