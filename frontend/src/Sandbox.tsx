@@ -40,6 +40,7 @@ export function Sandbox() {
   const [price, setPrice] = useState("");
   const [quantity, setQuantity] = useState("");
   const [side, setSide] = useState("BUY");
+  const [orderType, setOrderType] = useState("LIMIT");
   const [message, setMessage] = useState("");
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [integrityError, setIntegrityError] = useState("");
@@ -76,7 +77,7 @@ export function Sandbox() {
       if (result && Number.isSafeInteger(result.order_id) && result.order_id! > 0 && typeof result.status === "string" && /^[A-Z_]+$/.test(result.status)) {
         const quantities = kind === "submit" && Number.isSafeInteger(result.filled_quantity) && result.filled_quantity! >= 0 && Number.isSafeInteger(result.remaining_quantity) && result.remaining_quantity! >= 0
           ? ` · Filled ${numberFormat.format(result.filled_quantity!)} · Remaining ${numberFormat.format(result.remaining_quantity!)}` : "";
-        const reason = result.cancellation_reason === "SELF_TRADE_PREVENTION" ? " · Remaining quantity cancelled by self-trade prevention" : "";
+        const reason = result.cancellation_reason === "SELF_TRADE_PREVENTION" ? " · Remaining quantity cancelled by self-trade prevention" : result.cancellation_reason === "UNFILLED_IMMEDIATE" ? " · Unfilled quantity cancelled immediately" : "";
         setMessage(`Order ${numberFormat.format(result.order_id!)} · ${result.status.replaceAll("_", " ")}${quantities}${reason}`);
       } else setMessage("Command received; refresh the world to inspect its outcome.");
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Command failed."); }
@@ -99,7 +100,7 @@ export function Sandbox() {
     const tick = selected ? selected.tick_size : world?.tick_size;
     if (tick !== undefined && values[2] % tick !== 0) { setMessage(`Price must be a multiple of ${numberFormat.format(tick)} minor units.`); return; }
     if ((world?.max_order_price !== undefined && values[2] > world.max_order_price) || (world?.max_order_quantity !== undefined && values[3] > world.max_order_quantity)) { setMessage("Price or quantity exceeds the exchange limit."); return; }
-    void command(path + "/orders", { participant_id: values[0], id: values[1], side, type: "LIMIT", price: values[2], quantity: values[3], ...(selected ? { instrument_id: selected.instrument_id } : {}) }, "submit");
+    void command(path + "/orders", { participant_id: values[0], id: values[1], side, type: orderType, price: values[2], quantity: values[3], ...(selected ? { instrument_id: selected.instrument_id } : {}) }, "submit");
   }
   const selectedMarket = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
   const market = selectedMarket ?? world;
@@ -218,21 +219,23 @@ export function Sandbox() {
         <h3>Retained executions</h3>{researchTrades.length === 0 ? <p>No retained executions for this participant.</p> : <div className="table-scroll" role="region" aria-label="Inspected participant executions" tabIndex={0}><table><thead><tr><th>Market</th><th>Trade</th><th>Role</th><th>Price</th><th>Quantity</th></tr></thead><tbody>{researchTrades.map(trade => <tr key={`${trade.symbol}-${trade.trade_id}`}><td>{trade.symbol}</td><td>{trade.trade_id}</td><td>{trade.buyer_account_id === String(inspectedParticipant) ? "Buyer" : "Seller"}</td><td>{trade.price}</td><td>{trade.quantity}</td></tr>)}</tbody></table></div>}
         <button className="subtle-button" onClick={() => setInspectedParticipant(null)}>Close participant inspection</button>
       </section>}
-      <section className="panel sandbox-order-entry"><h2>Limit order</h2><form className="ticket-form sandbox-ticket" onSubmit={submit}>
+      <section className="panel sandbox-order-entry"><h2>Order entry</h2><form className="ticket-form sandbox-ticket" onSubmit={submit}>
         <label>Participant ID<input inputMode="numeric" value={participant} onChange={e => setParticipant(e.target.value)} required /></label>
         <label>Order ID<input inputMode="numeric" value={id} onChange={e => setId(e.target.value)} required /></label>
         <label>Side<select value={side} onChange={e => setSide(e.target.value)}><option>BUY</option><option>SELL</option></select></label>
-        <label>Price in {world.currency} minor units<input inputMode="numeric" value={price} onChange={e => setPrice(e.target.value)} required /></label>
+        <label>Order type<select value={orderType} onChange={e => setOrderType(e.target.value)}><option value="LIMIT">Limit</option><option value="MARKET">Protected market</option></select></label>
+        <label>{orderType === "MARKET" ? (side === "BUY" ? "Maximum buy price" : "Minimum sell price") : "Price"} in {world.currency} minor units<input inputMode="numeric" value={price} onChange={e => setPrice(e.target.value)} required /></label>
         <label>Quantity<input inputMode="numeric" value={quantity} onChange={e => setQuantity(e.target.value)} required /></label>
-        <button className="primary-button" disabled={busy}>Submit limit order</button>
+        <button className="primary-button" disabled={busy}>Submit {orderType === "MARKET" ? "protected market" : "limit"} order</button>
       </form><div className="sandbox-ticket-context" aria-live="polite">
+        {orderType === "MARKET" && <span>Executes immediately only at the protection price or better; any unfilled quantity is cancelled. Buy orders reserve the maximum price times the full quantity.</span>}
         <span>Available cash: {availableCash === undefined ? "unavailable" : `${numberFormat.format(availableCash)} ${world.currency} minor units`}</span>
         <span>Available {market.asset_symbol}: {availableAssets === undefined ? "unavailable" : numberFormat.format(availableAssets)}</span>
-        {orderBound !== null && <span>{side === "BUY" ? "Maximum limit expenditure" : "Limit value"}: {numberFormat.format(orderBound)} {world.currency} minor units</span>}
+        {orderBound !== null && <span>{side === "BUY" ? (orderType === "MARKET" ? "Maximum protected expenditure" : "Maximum limit expenditure") : (orderType === "MARKET" ? "Full quantity at protection price" : "Limit value")}: {numberFormat.format(orderBound)} {world.currency} minor units</span>}
         <span>Price increment: {market.tick_size === undefined ? "unavailable" : `${numberFormat.format(market.tick_size)} ${world.currency} minor units`} · Maximum price: {world.max_order_price === undefined ? "unavailable" : numberFormat.format(world.max_order_price)} · Maximum quantity: {world.max_order_quantity === undefined ? "unavailable" : numberFormat.format(world.max_order_quantity)}</span>
-        {cashShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this limit order exceeds available cash by {numberFormat.format(cashShortfall)} {world.currency} minor units.</span>}
+        {cashShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this {orderType === "MARKET" ? "protected market" : "limit"} order exceeds available cash by {numberFormat.format(cashShortfall)} {world.currency} minor units.</span>}
         {assetShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this order exceeds available {market.asset_symbol} by {numberFormat.format(assetShortfall)} {assetShortfall === 1n ? "unit" : "units"}.</span>}
-        <span>Balances reflect the last snapshot; the exchange validates reservations when an order is submitted.</span>
+        <span>Balances reflect the last snapshot; the exchange validates reservations when an order is submitted. Sandbox exchange fees are zero.</span>
       </div></section>
       <SandboxOrderLookup worldId={world.world_id} currency={world.currency} revision={world.revision} workingOrders={[...world.working_orders, ...(world.additional_markets ?? []).flatMap(item => item.working_orders)]} markets={[{ instrument_id: world.instrument_id, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])]} />
       <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · Retained execution volume: {retainedVolume === undefined ? "unavailable" : numberFormat.format(retainedVolume)} · Retained notional: {retainedNotional === undefined ? "unavailable" : numberFormat.format(retainedNotional)} {world.currency} minor units</p><p>Volume and notional sum the retained executions for this market{market.trades_truncated ? "; earlier executions are excluded" : ""}.</p>

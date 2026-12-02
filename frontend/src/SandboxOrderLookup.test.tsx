@@ -2,6 +2,15 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SandboxOrderLookup } from "./SandboxOrderLookup";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it("shows protected market cancellation and protection price", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 1, accepted_revision: 2, observed_revision: 2, side: "BUY", type: "MARKET", price: 50, quantity: 4, origin: "MANUAL", current_status: "CANCELLED", cumulative_filled: 2, cancelled_quantity: 2, cancellation_reason: "UNFILLED_IMMEDIATE", durable: true })));
+  render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={2} workingOrders={[]} markets={[]} />);
+  fireEvent.change(screen.getByLabelText("Receipt participant ID"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Receipt order ID"), { target: { value: "42" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find order receipt" }));
+  expect(await screen.findByText(/Unfilled quantity cancelled immediately/)).toBeInTheDocument();
+  expect(screen.getByText(/BUY protected market/)).toHaveTextContent("with protection 50 BSC minor units");
+});
 it("retrieves accepted order lifecycle and compares the working book", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL) => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 2, accepted_revision: 17, side: "BUY", type: "LIMIT", price: 50, quantity: 4, origin: "MANUAL", current_status: "PARTIALLY_FILLED", cancellation_reason: null, cancelled_quantity: 0, cumulative_filled: 2, observed_revision: 18, durable: true }));
   vi.stubGlobal("fetch", fetcher);

@@ -60,6 +60,23 @@ it("shows Sandbox state and submits an order", async () => {
   const call = fetcher.mock.calls.find(([url, init]) => String(url).endsWith("/orders") && init?.method === "POST");
   expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ participant_id: 1, id: 42, price: 50, quantity: 2, type: "LIMIT" });
 });
+it("submits a protected market order with an explicit maximum price", async () => {
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "CANCELLED", filled_quantity: 1, remaining_quantity: 0, cancellation_reason: "UNFILLED_IMMEDIATE" } : snapshot));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Order type"), { target: { value: "MARKET" } });
+  expect(screen.getByText(/Executes immediately only at the protection price/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Maximum buy price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
+  expect(screen.getByText("Maximum protected expenditure: 100 BSC minor units")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Submit protected market order" }));
+  expect(await screen.findByText(/Unfilled quantity cancelled immediately/)).toBeInTheDocument();
+  const call = fetcher.mock.calls.find(([url, init]) => String(url).endsWith("/orders") && init?.method === "POST");
+  expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ type: "MARKET", side: "BUY", price: 50, quantity: 2 });
+  fireEvent.change(screen.getByLabelText("Side"), { target: { value: "SELL" } });
+  expect(screen.getByLabelText("Minimum sell price in BSC minor units")).toBeInTheDocument();
+});
 it("reports cash and inventory shortfalls from the current snapshot without blocking submission", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { status: "NEW" } : snapshot));
   vi.stubGlobal("fetch", fetcher);
