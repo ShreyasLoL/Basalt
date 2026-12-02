@@ -504,6 +504,7 @@ TEST_F(HttpServerTest, SandboxOrderReceiptReportsSelfTradeCancellation) {
     ASSERT_TRUE(receipt); ASSERT_EQ(receipt->status, 200);
     EXPECT_EQ(Json::parse(receipt->body).at("current_status"), "CANCELLED");
     EXPECT_EQ(Json::parse(receipt->body).at("cumulative_filled"), 1);
+    EXPECT_EQ(Json::parse(receipt->body).at("cancellation_reason"), "SELF_TRADE_PREVENTION");
 }
 
 class MultiAssetSandboxHttpTest : public HttpServerTest {

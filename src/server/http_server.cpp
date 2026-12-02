@@ -610,7 +610,8 @@ void HttpServer::register_routes() {
             {"price", order->command.price}, {"quantity", order->command.quantity},
             {"origin", order->autonomous ? "PARTICIPANT" : "MANUAL"},
             {"current_status", std::string(to_string(order->current_status))}, {"cumulative_filled", order->cumulative_filled},
-            {"observed_revision", order->observed_revision}, {"durable", sandbox_->durable()}});
+            {"observed_revision", order->observed_revision},
+            {"cancellation_reason", order->self_trade_prevented ? json("SELF_TRADE_PREVENTION") : json(nullptr)}, {"durable", sandbox_->durable()}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/(play|pause))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;

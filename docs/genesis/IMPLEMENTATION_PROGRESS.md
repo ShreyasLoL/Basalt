@@ -169,3 +169,5 @@ H06 ORDER LIFECYCLE: accepted receipts track cumulative fills and current workin
 H06 FOLLOW-UP: working-order invariants now cross-check lifecycle quantities and status against the matching book. Checkpoint reload verifies partial fill and cancellation. Fixed self-trade prevention after a partial fill: the lifecycle and immediate HTTP response now report cancellation of the remainder while retaining the filled quantity. All 70 economy tests and targeted HTTP lifecycle tests passed.
 
 H06 RECOVERY: isolated server process integration verifies partial fill followed by self-trade cancellation survives restart with conserved currency and assets. Immediate submission responses expose the self-trade cancellation reason; 61 frontend tests, production build, targeted HTTP test and startup/recovery script passed.
+
+H06 LOOKUP: self-trade prevention cause is now returned with accepted-order lifecycle and survives an actual server restart. Targeted HTTP and restart integration passed, along with 62 frontend tests and production build.

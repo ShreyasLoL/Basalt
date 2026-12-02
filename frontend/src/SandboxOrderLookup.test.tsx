@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { SandboxOrderLookup } from "./SandboxOrderLookup";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("retrieves accepted order lifecycle and compares the working book", async () => {
-  const fetcher = vi.fn(async (_url: RequestInfo | URL) => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 2, accepted_revision: 17, side: "BUY", type: "LIMIT", price: 50, quantity: 4, origin: "MANUAL", current_status: "PARTIALLY_FILLED", cumulative_filled: 2, observed_revision: 18, durable: true }));
+  const fetcher = vi.fn(async (_url: RequestInfo | URL) => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 2, accepted_revision: 17, side: "BUY", type: "LIMIT", price: 50, quantity: 4, origin: "MANUAL", current_status: "PARTIALLY_FILLED", cancellation_reason: null, cumulative_filled: 2, observed_revision: 18, durable: true }));
   vi.stubGlobal("fetch", fetcher);
   const { rerender } = render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={19} workingOrders={[{ order_id: 42, participant_id: 1, remaining_quantity: 2 }]} markets={[{ instrument_id: 2, trades_truncated: true, trades: [{ trade_id: 4, buy_order_id: 42, sell_order_id: 9, price: 45, quantity: 2 }] }]} />);
   fireEvent.change(screen.getByLabelText("Receipt participant ID"), { target: { value: "1" } });
@@ -26,4 +26,12 @@ it("shows a missing receipt without inventing a result", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Find order receipt" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Accepted order was not found");
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
+});
+it("explains self-trade cancellation on a recovered order receipt", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 2, accepted_revision: 17, observed_revision: 18, side: "BUY", type: "LIMIT", price: 50, quantity: 4, origin: "MANUAL", current_status: "CANCELLED", cumulative_filled: 2, cancellation_reason: "SELF_TRADE_PREVENTION", durable: true })));
+  render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={18} workingOrders={[]} markets={[]} />);
+  fireEvent.change(screen.getByLabelText("Receipt participant ID"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Receipt order ID"), { target: { value: "42" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find order receipt" }));
+  expect(await screen.findByText(/Remainder cancelled by self-trade prevention/)).toHaveTextContent("Cumulative filled 2 of 4");
 });

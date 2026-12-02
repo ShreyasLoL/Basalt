@@ -31,6 +31,7 @@ struct AcceptedOrder {
     Quantity cumulative_filled{};
     OrderStatus current_status{OrderStatus::New};
     std::uint64_t observed_revision{};
+    bool self_trade_prevented{};
 };
 
 struct InstrumentSnapshot {
@@ -328,13 +329,13 @@ public:
         for (const auto& command : journal_) {
             position += command.repeat;
             if (command.kind == WorldCommandKind::Submit && command.participant == participant && command.id == id)
-                return AcceptedOrder{command, position, false, receipt->cumulative_filled, receipt->current_status, revision_};
+                return AcceptedOrder{command, position, false, receipt->cumulative_filled, receipt->current_status, revision_, !receipt->result.stp_cancellations.empty()};
         }
         const auto revision = participant_order_revisions_.find(id);
         if (revision != participant_order_revisions_.end())
             return AcceptedOrder{{WorldCommandKind::Submit, participant, id, receipt->side,
                                    receipt->price, receipt->quantity,
-                                   receipt->instrument_id == exchange_.ownership().genesis().instrument_id ? 0 : receipt->instrument_id}, revision->second, true, receipt->cumulative_filled, receipt->current_status, revision_};
+                                   receipt->instrument_id == exchange_.ownership().genesis().instrument_id ? 0 : receipt->instrument_id}, revision->second, true, receipt->cumulative_filled, receipt->current_status, revision_, !receipt->result.stp_cancellations.empty()};
         return std::nullopt;
     }
     // A coherent independent copy for transactional staging; replay remains the

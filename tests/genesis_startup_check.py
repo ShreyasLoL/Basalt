@@ -47,6 +47,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         with urllib.request.urlopen(url + '/orders/5?participant_id=1', timeout=5) as response:
             replayed_receipt = json.load(response)
         assert replayed_receipt['current_status'] == 'CANCELLED' and replayed_receipt['cumulative_filled'] == 1
+        assert replayed_receipt['cancellation_reason'] == 'SELF_TRADE_PREVENTION'
         assert replayed_receipt['accepted_revision'] == 5 and replayed_receipt['observed_revision'] == 5
         assert sum(a['cash'] for a in restored_again['accounts']) == restored_again['issued_cash']
         assert sum(a['assets'] for a in restored_again['accounts']) == restored_again['issued_assets']
