@@ -12,7 +12,7 @@ common::Result<SandboxDataset> sandbox_dataset(const economy::RuntimeSnapshot& s
     if (!parsed) return Result::failure(parsed.error());
     SandboxDataset dataset{snapshot.genesis.world_id, snapshot.revision, snapshot.genesis.seed,
         instrument_id, snapshot.genesis.currency, exported.value().history_truncated,
-        persistence::HistoryStore::sha256(exported.value().csv), {}};
+        persistence::HistoryStore::sha256(exported.value().csv), exported.value().csv, {}};
     dataset.events.reserve(parsed.value().size());
     constexpr std::int64_t interval = 60'000'000'000LL;
     for (const auto& bar : parsed.value()) {

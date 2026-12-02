@@ -45,3 +45,5 @@ Accepted-order lookup also returns `current_status`, `cumulative_filled`, and `o
 Order submission returns `cancellation_reason: "SELF_TRADE_PREVENTION"` when the incoming remainder is cancelled by self-trade prevention; otherwise it is null. The immediate response reports any executed quantity and zero working remainder in that case.
 
 Sandbox baseline responses include selected nonannualized test analytics. `value` is a decimal string or null, `status` explains unavailable values, and `amount_research_units` is an exact integer string or null. Annualized metrics and legacy INR-labelled amounts are not exposed for virtual Sandbox data.
+
+Sandbox baseline `dataset_csv` contains the exact finalized virtual-time candle input used in the run; its bytes hash to `dataset_sha256`. The local result JSON export includes this CSV even if the world later advances. Input remains subject to the reported retained-history truncation.

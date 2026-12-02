@@ -453,6 +453,8 @@ TEST_F(HttpServerTest, SandboxResearchUsesFinalizedTradesWithoutMutatingWorld) {
     EXPECT_EQ(result.at("equity_curve").back().at("equity_research_units"), result.at("final_equity_research_units"));
     EXPECT_EQ(result.at("fills").size(), result.at("execution_count").get<std::size_t>());
     EXPECT_EQ(result.at("dataset_sha256").get<std::string>().size(), 64U);
+    EXPECT_EQ(result.at("dataset_sha256"), basalt::persistence::HistoryStore::sha256(result.at("dataset_csv").get<std::string>()));
+    EXPECT_EQ(basalt::persistence::HistoryStore::parse_csv(result.at("dataset_csv").get<std::string>()).value().size(), 5U);
     const auto manifest_text = result.at("manifest_json").get<std::string>();
     EXPECT_EQ(result.at("manifest_sha256"), basalt::persistence::HistoryStore::sha256(manifest_text));
     EXPECT_EQ(Json::parse(manifest_text).at("dataset").at("sha256"), result.at("dataset_sha256"));

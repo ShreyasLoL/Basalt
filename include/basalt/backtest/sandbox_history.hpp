@@ -11,6 +11,7 @@ struct SandboxDataset {
     std::string currency;
     bool history_truncated{};
     std::string csv_sha256;
+    std::string csv;
     std::vector<BacktestEvent> events;
 };
 
