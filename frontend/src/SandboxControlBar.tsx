@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchOptional } from "./api";
-import { SANDBOX_CHANGED, sandboxHeaders, sandboxScope, validSandboxInstance, validPacingGeneration } from "./sandboxSignals";
+import { fetchSandbox } from "./sandboxApi";
+import { SANDBOX_CHANGED, sandboxScope, validSandboxInstance, validPacingGeneration } from "./sandboxSignals";
 
 type WorldStatus = { environment: string; world_id: string; instance_id?: string; pacing_generation?: string; scenario_name: string; seed: string;
   virtual_time_ns: number; revision: number; durable: boolean; clock_mode: "RUNNING" | "PAUSED";
@@ -66,7 +67,7 @@ export function SandboxControlBar() {
     setBusy(true); setCommandError("");
     try {
       if (!status) throw new Error("Sandbox status unavailable.");
-      await fetchOptional(`/api/v1/sandbox/worlds/${encodeURIComponent(status.world_id)}/${action}`, { method: "POST", headers: sandboxHeaders(status.instance_id), body: JSON.stringify(action === "play" ? { speed: Number(speed) } : {}) });
+      await fetchSandbox(`/api/v1/sandbox/worlds/${encodeURIComponent(status.world_id)}/${action}`, status.instance_id, { method: "POST", body: JSON.stringify(action === "play" ? { speed: Number(speed) } : {}) });
       if (request !== commandSequence.current || worldId !== activeWorld.current) return;
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
     } catch (cause) { if (request === commandSequence.current && worldId === activeWorld.current) setCommandError(cause instanceof Error ? cause.message : "Sandbox command failed."); }

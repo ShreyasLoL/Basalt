@@ -4,6 +4,22 @@ import { SandboxResearchLab } from "./SandboxResearchLab";
 import { webcrypto } from "node:crypto";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it("reloads its market catalog after an instance mismatch without retrying research", async () => {
+  let instance = "a".repeat(32);
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      instance = "b".repeat(32);
+      return Response.json({ code: "SANDBOX_INSTANCE_CHANGED", message: "Refresh before retrying" }, { status: 409 });
+    }
+    return Response.json({ environment: "SANDBOX", world_id: "sandbox-default", instance_id: instance, currency: "BSC", instrument_id: 1, asset_symbol: "AAA", additional_markets: [{ instrument_id: 2, asset_symbol: "BBB" }] });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxResearchLab />);
+  fireEvent.change(await screen.findByLabelText("Sandbox market"), { target: { value: "2" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run Sandbox baseline" }));
+  await waitFor(() => expect(screen.getByLabelText("Sandbox market")).toHaveValue("1"));
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+});
 it("runs the chosen synthetic market and identifies the snapshot", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {
     environment: "SANDBOX", world_id: "sandbox-default", instrument_id: 2, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 10, test_bar_count: 2, empty_intervals_between_bars: 1,

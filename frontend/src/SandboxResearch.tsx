@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { fetchOptional } from "./api";
-import { sandboxHeaders } from "./sandboxSignals";
+import { fetchSandbox } from "./sandboxApi";
 import { SandboxEquityChart, type EquityPoint } from "./SandboxEquityChart";
 import { verifyResearchIntegrity } from "./researchIntegrity";
 
@@ -53,7 +52,7 @@ function testReturn(initial: string, final: string | null): { change: string; pe
 }
 
 export function SandboxResearch({ worldId, instanceId, instrumentId, symbol, currency }: { worldId: string; instanceId?: string; instrumentId?: number; symbol: string; currency: string }) {
-  const scopedFetch = <T,>(path: string, init: RequestInit = {}) => fetchOptional<T>(path, { ...init, headers: sandboxHeaders(instanceId) });
+  const scopedFetch = <T,>(path: string, init: RequestInit = {}) => fetchSandbox<T>(path, instanceId, init);
   const [researchResult, setResearchResult] = useState<ResearchResult | null>(null);
   const [researchError, setResearchError] = useState("");
   const [downloadError, setDownloadError] = useState("");

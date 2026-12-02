@@ -12,11 +12,13 @@ import type {
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly code?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -41,7 +43,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok || rejected) {
     const message = "message" in body && typeof body.message === "string" ? body.message
       : "error" in body && typeof body.error === "string" ? body.error : "BASALT API request failed";
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, "code" in body && typeof body.code === "string" ? body.code : undefined);
   }
   return body as T;
 }

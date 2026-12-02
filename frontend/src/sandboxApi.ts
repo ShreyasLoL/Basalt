@@ -1,0 +1,17 @@
+import { ApiError, fetchOptional } from "./api";
+import { SANDBOX_CHANGED, SANDBOX_INSTANCE_CHANGED, sandboxHeaders } from "./sandboxSignals";
+
+// A mismatch is a discovery signal, never a reason to replay a mutation.
+export async function fetchSandbox<T>(path: string, instanceId: string | undefined, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  for (const [name, value] of Object.entries(sandboxHeaders(instanceId))) headers.set(name, value);
+  try {
+    return await fetchOptional<T>(path, { ...init, headers });
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "SANDBOX_INSTANCE_CHANGED") {
+      window.dispatchEvent(new Event(SANDBOX_INSTANCE_CHANGED));
+      window.dispatchEvent(new Event(SANDBOX_CHANGED));
+    }
+    throw error;
+  }
+}

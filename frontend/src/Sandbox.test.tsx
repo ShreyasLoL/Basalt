@@ -377,6 +377,25 @@ it("scopes orders to the server instance even when a replacement reuses the worl
   expect(screen.queryByText(/Order 42 · FILLED/)).not.toBeInTheDocument();
 });
 
+it("rediscovers a replacement instance after a rejected command without retrying it", async () => {
+  let instance = "a".repeat(32);
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      instance = "b".repeat(32);
+      return Response.json({ code: "SANDBOX_INSTANCE_CHANGED", message: "Refresh before retrying" }, { status: 409 });
+    }
+    return Response.json({ ...snapshot, instance_id: instance });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  await waitFor(() => expect(screen.getByLabelText("Order ID")).toHaveValue(""));
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+});
+
 it("does not replace a newer world revision with an older snapshot from the same instance", async () => {
   let revision = 5, instance = "a".repeat(32);
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, revision, instance_id: instance })));

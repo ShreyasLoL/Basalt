@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { fetchOptional } from "./api";
+import { fetchSandbox } from "./sandboxApi";
 import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
 import { SandboxOrderLookup } from "./SandboxOrderLookup";
 import { SandboxResearch } from "./SandboxResearch";
-import { SANDBOX_CHANGED, sandboxHeaders, sandboxScope, validSandboxInstance, validPacingGeneration } from "./sandboxSignals";
+import { SANDBOX_CHANGED, sandboxScope, validSandboxInstance, validPacingGeneration } from "./sandboxSignals";
 
 type IntegrityReport = { world_id: string; revision: number; ledger_ok: boolean; exchange_ok: boolean };
 type Holding = { instrument_id: number; assets: number; reserved_assets: number };
@@ -111,7 +112,7 @@ export function Sandbox() {
     const worldId = activeWorld.current, sequence = ++commandSequence.current;
     setBusy(true); setMessage("");
     try {
-      const result = await fetchOptional<{ order_id?: number; status?: string; filled_quantity?: number; remaining_quantity?: number; cancellation_reason?: string | null }>(url, { method: "POST", headers: sandboxHeaders(world?.instance_id), body: JSON.stringify(body) });
+      const result = await fetchSandbox<{ order_id?: number; status?: string; filled_quantity?: number; remaining_quantity?: number; cancellation_reason?: string | null }>(url, world?.instance_id, { method: "POST", body: JSON.stringify(body) });
       if (sequence !== commandSequence.current || worldId !== activeWorld.current) return;
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
       if (result && Number.isSafeInteger(result.order_id) && result.order_id! > 0 && typeof result.status === "string" && /^[A-Z_]+$/.test(result.status)) {
@@ -127,7 +128,7 @@ export function Sandbox() {
     const worldId = activeWorld.current, sequence = ++integritySequence.current;
     setCheckingIntegrity(true); setIntegrityError(""); setIntegrity(null);
     try {
-      const result = await fetchOptional<IntegrityReport>(path + "/integrity", { headers: sandboxHeaders(world?.instance_id) });
+      const result = await fetchSandbox<IntegrityReport>(path + "/integrity", world?.instance_id);
       if (sequence !== integritySequence.current || worldId !== activeWorld.current) return;
       if (result.world_id !== world?.world_id || !Number.isSafeInteger(result.revision) || result.revision < 0 || typeof result.ledger_ok !== "boolean" || typeof result.exchange_ok !== "boolean") throw new Error("Integrity result cannot be displayed safely.");
       setIntegrity(result);
