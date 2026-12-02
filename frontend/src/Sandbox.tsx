@@ -122,6 +122,8 @@ export function Sandbox() {
   const availableAssets = ticketAccount ? (selectedMarket ? (ticketHolding ? ticketHolding.assets - ticketHolding.reserved_assets : undefined) : ticketAccount.assets - ticketAccount.reserved_assets) : undefined;
   const ticketNumbers = [price, quantity].map(value => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? BigInt(value) : null);
   const orderBound = ticketNumbers[0] !== null && ticketNumbers[1] !== null ? ticketNumbers[0] * ticketNumbers[1] : null;
+  const cashShortfall = side === "BUY" && orderBound !== null && availableCash !== undefined && orderBound > BigInt(availableCash) ? orderBound - BigInt(availableCash) : null;
+  const assetShortfall = side === "SELL" && ticketNumbers[1] !== null && availableAssets !== undefined && ticketNumbers[1] > BigInt(availableAssets) ? ticketNumbers[1] - BigInt(availableAssets) : null;
   const inspectedAccount = world?.accounts.find(account => account.participant_id === inspectedParticipant);
   const inspectedConfig = world?.participants?.find(item => item.participant_id === inspectedParticipant);
   const researchMarkets = world ? [{ asset_symbol: world.asset_symbol, working_orders: world.working_orders, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])] : [];
@@ -210,6 +212,8 @@ export function Sandbox() {
         <span>Available {market.asset_symbol}: {availableAssets === undefined ? "unavailable" : numberFormat.format(availableAssets)}</span>
         {orderBound !== null && <span>{side === "BUY" ? "Maximum limit expenditure" : "Limit value"}: {numberFormat.format(orderBound)} {world.currency} minor units</span>}
         <span>Price increment: {market.tick_size === undefined ? "unavailable" : `${numberFormat.format(market.tick_size)} ${world.currency} minor units`} · Maximum price: {world.max_order_price === undefined ? "unavailable" : numberFormat.format(world.max_order_price)} · Maximum quantity: {world.max_order_quantity === undefined ? "unavailable" : numberFormat.format(world.max_order_quantity)}</span>
+        {cashShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this limit order exceeds available cash by {numberFormat.format(cashShortfall)} {world.currency} minor units.</span>}
+        {assetShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this order exceeds available {market.asset_symbol} by {numberFormat.format(assetShortfall)} {assetShortfall === 1n ? "unit" : "units"}.</span>}
         <span>Balances reflect the last snapshot; the exchange validates reservations when an order is submitted.</span>
       </div>{message && <p role="status">{message}</p>}</section>
       <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · Retained execution volume: {retainedVolume === undefined ? "unavailable" : numberFormat.format(retainedVolume)} · Retained notional: {retainedNotional === undefined ? "unavailable" : numberFormat.format(retainedNotional)} {world.currency} minor units</p><p>Volume and notional sum the retained executions for this market{market.trades_truncated ? "; earlier executions are excluded" : ""}.</p>

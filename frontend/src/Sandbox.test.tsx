@@ -32,6 +32,19 @@ it("shows Sandbox state and submits an order", async () => {
   const call = fetcher.mock.calls.find(([url, init]) => String(url).endsWith("/orders") && init?.method === "POST");
   expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ participant_id: 1, id: 42, price: 50, quantity: 2, type: "LIMIT" });
 });
+it("reports cash and inventory shortfalls from the current snapshot without blocking submission", async () => {
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { status: "NEW" } : snapshot));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "200" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "5" } });
+  expect(screen.getByText(/exceeds available cash by 300 BSC/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Side"), { target: { value: "SELL" } });
+  expect(screen.getByText(/exceeds available BASALT by 1 unit/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/orders") && init?.method === "POST")).toBe(true));
+});
 it("does not show values when Sandbox is unavailable", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ message: "World unavailable" }, { status: 503 })));
   render(<Sandbox />);
