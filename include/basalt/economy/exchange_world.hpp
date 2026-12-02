@@ -23,6 +23,8 @@ struct OrderReceipt {
     Quantity quantity{};
     AdvancedOrderResult result;
     std::uint64_t instrument_id{};
+    Quantity cumulative_filled{};
+    OrderStatus current_status{OrderStatus::New};
 };
 struct WorkingOrderView {
     OrderId id{};
@@ -83,6 +85,7 @@ private:
         [[nodiscard]] static std::size_t receipt_shard(OrderId id) noexcept;
         [[nodiscard]] const OrderReceipt* receipt(OrderId id) const noexcept;
         void record_receipt(OrderId id, OrderReceipt receipt);
+        bool update_receipt(OrderId id, Quantity fill, bool cancelled);
         std::map<std::uint64_t, std::deque<InstrumentTrade>> trades;
         std::set<std::uint64_t> trades_truncated;
         std::map<std::uint64_t, std::deque<TradeBar>> bars;

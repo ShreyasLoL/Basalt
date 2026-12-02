@@ -28,6 +28,9 @@ struct AcceptedOrder {
     WorldCommand command;
     std::uint64_t accepted_revision{};
     bool autonomous{};
+    Quantity cumulative_filled{};
+    OrderStatus current_status{OrderStatus::New};
+    std::uint64_t observed_revision{};
 };
 
 struct InstrumentSnapshot {
@@ -319,18 +322,19 @@ public:
     [[nodiscard]] bool durable() const noexcept override { return false; }
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override {
         std::lock_guard lock(mutex_);
+        const auto* receipt = exchange_.receipt(id);
+        if (!receipt || receipt->participant != participant) return std::nullopt;
         std::uint64_t position = 0;
         for (const auto& command : journal_) {
             position += command.repeat;
             if (command.kind == WorldCommandKind::Submit && command.participant == participant && command.id == id)
-                return AcceptedOrder{command, position, false};
+                return AcceptedOrder{command, position, false, receipt->cumulative_filled, receipt->current_status, revision_};
         }
         const auto revision = participant_order_revisions_.find(id);
-        const auto* receipt = exchange_.receipt(id);
-        if (revision != participant_order_revisions_.end() && receipt && receipt->participant == participant)
+        if (revision != participant_order_revisions_.end())
             return AcceptedOrder{{WorldCommandKind::Submit, participant, id, receipt->side,
                                    receipt->price, receipt->quantity,
-                                   receipt->instrument_id == exchange_.ownership().genesis().instrument_id ? 0 : receipt->instrument_id}, revision->second, true};
+                                   receipt->instrument_id == exchange_.ownership().genesis().instrument_id ? 0 : receipt->instrument_id}, revision->second, true, receipt->cumulative_filled, receipt->current_status, revision_};
         return std::nullopt;
     }
     // A coherent independent copy for transactional staging; replay remains the

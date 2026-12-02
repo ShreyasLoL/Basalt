@@ -551,6 +551,35 @@ TEST(EconomyGenesis, RejectsUnallocatedSupplyDuplicateIdsAndOverflow) {
     EXPECT_FALSE(World::create(config));
 }
 
+TEST(EconomyOrders, LifecycleSurvivesPartialFillCancellationAndReplay) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 101, basalt::Side::Sell, 50, 4));
+    ASSERT_TRUE(runtime.submit(1, 102, basalt::Side::Buy, 50, 2));
+    auto seller = runtime.accepted_order(2, 101);
+    ASSERT_TRUE(seller);
+    EXPECT_EQ(seller->current_status, basalt::OrderStatus::PartiallyFilled);
+    EXPECT_EQ(seller->cumulative_filled, 2U);
+    EXPECT_EQ(seller->observed_revision, 2U);
+    ASSERT_TRUE(runtime.cancel(2, 101));
+    seller = runtime.accepted_order(2, 101);
+    ASSERT_TRUE(seller);
+    EXPECT_EQ(seller->current_status, basalt::OrderStatus::Cancelled);
+    EXPECT_EQ(seller->cumulative_filled, 2U);
+    auto restored = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(restored);
+    const auto replayed = restored.value()->accepted_order(2, 101);
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(replayed->current_status, basalt::OrderStatus::Cancelled);
+    EXPECT_EQ(replayed->cumulative_filled, 2U);
+    EXPECT_EQ(replayed->observed_revision, 3U);
+    const auto buyer = restored.value()->accepted_order(1, 102);
+    ASSERT_TRUE(buyer);
+    EXPECT_EQ(buyer->current_status, basalt::OrderStatus::Filled);
+    EXPECT_EQ(buyer->cumulative_filled, 2U);
+}
+
 TEST(EconomyOwnership, TransfersAndReservationsPreserveSupply) {
     auto result = World::create(valid_genesis());
     ASSERT_TRUE(result);
@@ -719,6 +748,9 @@ TEST(EconomyExchange, RejectsInsufficientAndSelfTradeWithoutLosingOwnership) {
     auto rejected = self.submit(2, 4, basalt::Side::Buy, 10, 5);
     ASSERT_TRUE(rejected);
     EXPECT_TRUE(rejected.value().trades.empty());
+    ASSERT_NE(self.receipt(4), nullptr);
+    EXPECT_EQ(self.receipt(4)->current_status, basalt::OrderStatus::Cancelled);
+    EXPECT_EQ(self.receipt(4)->cumulative_filled, 0U);
     EXPECT_EQ(self.ownership().accounts().at(2).reserved_cash, 0);
     EXPECT_EQ(self.ownership().accounts().at(2).reserved_assets, 5U);
     EXPECT_TRUE(self.ownership().verify_invariants());

@@ -609,7 +609,8 @@ void HttpServer::register_routes() {
             {"side", order->command.side == Side::Buy ? "BUY" : "SELL"}, {"type", "LIMIT"},
             {"price", order->command.price}, {"quantity", order->command.quantity},
             {"origin", order->autonomous ? "PARTICIPANT" : "MANUAL"},
-            {"durable", sandbox_->durable()}});
+            {"current_status", std::string(to_string(order->current_status))}, {"cumulative_filled", order->cumulative_filled},
+            {"observed_revision", order->observed_revision}, {"durable", sandbox_->durable()}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/(play|pause))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;

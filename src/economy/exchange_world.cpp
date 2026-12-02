@@ -26,6 +26,16 @@ void ExchangeWorld::State::record_receipt(OrderId id, OrderReceipt value) {
     shard = std::move(updated);
     ++receipt_count;
 }
+bool ExchangeWorld::State::update_receipt(OrderId id, Quantity fill, bool cancelled) {
+    const auto* current = receipt(id);
+    if (!current || current->cumulative_filled > current->quantity || fill > current->quantity - current->cumulative_filled) return false;
+    auto updated = std::make_shared<ReceiptMap>(*receipts[receipt_shard(id)]);
+    auto& item = updated->at(id);
+    item.cumulative_filled += fill;
+    item.current_status = cancelled ? OrderStatus::Cancelled : item.cumulative_filled == item.quantity ? OrderStatus::Filled : item.cumulative_filled ? OrderStatus::PartiallyFilled : OrderStatus::New;
+    receipts[receipt_shard(id)] = std::move(updated);
+    return true;
+}
 ExchangeWorld::ExchangeWorld(World world) : state_(std::make_unique<State>(std::move(world))) {}
 ExchangeWorld::ExchangeWorld(const ExchangeWorld& other) : state_(std::make_unique<State>(*other.state_)) {}
 const World& ExchangeWorld::ownership() const noexcept { return state_->world; }
@@ -154,6 +164,9 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
                                                       static_cast<std::int64_t>(trade.quantity));
         if (!excess || (excess.value() > 0 && !staged->world.release(trade.buy_order_id, excess.value(), 0)))
             return Result::failure(error("Reservation adjustment failed"));
+        if ((trade.buy_order_id != id && !staged->update_receipt(trade.buy_order_id, trade.quantity, false)) ||
+            (trade.sell_order_id != id && !staged->update_receipt(trade.sell_order_id, trade.quantity, false)))
+            return Result::failure(error("Order lifecycle update failed"));
         buy->second.remaining -= trade.quantity;
         sell->second.remaining -= trade.quantity;
         if (buy->second.remaining == 0) staged->working.erase(buy);
@@ -192,7 +205,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
             staged->working.erase(incoming);
         }
     }
-    staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument});
+    staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument, result.filled_quantity, result.status});
     if (!consistent(*staged))
         return Result::failure(error("Post-trade invariant failed"));
     state_.swap(staged);
@@ -208,6 +221,7 @@ common::Result<void> ExchangeWorld::cancel(std::uint64_t participant, OrderId id
     if (!staged->engine.cancel_order(reservation.instrument_id, id).success ||
         !staged->world.release(id, reservation.cash, reservation.assets))
         return common::Result<void>::failure(error("Cancellation failed"));
+    if (!staged->update_receipt(id, 0, true)) return common::Result<void>::failure(error("Order lifecycle update failed"));
     staged->working.erase(id);
     if (!consistent(*staged))
         return common::Result<void>::failure(error("Cancellation invariant failed"));

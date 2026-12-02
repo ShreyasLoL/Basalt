@@ -542,6 +542,13 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     auto lookup = cli.Get(base + "/orders/2?participant_id=1");
     ASSERT_TRUE(lookup); ASSERT_EQ(lookup->status, 200);
     EXPECT_EQ(Json::parse(lookup->body).at("instrument_id"), 2);
+    EXPECT_EQ(Json::parse(lookup->body).at("current_status"), "FILLED");
+    EXPECT_EQ(Json::parse(lookup->body).at("cumulative_filled"), 2);
+    EXPECT_EQ(Json::parse(lookup->body).at("observed_revision"), 2);
+    const auto seller_lookup = cli.Get(base + "/orders/1?participant_id=2");
+    ASSERT_TRUE(seller_lookup); ASSERT_EQ(seller_lookup->status, 200);
+    EXPECT_EQ(Json::parse(seller_lookup->body).at("current_status"), "PARTIALLY_FILLED");
+    EXPECT_EQ(Json::parse(seller_lookup->body).at("cumulative_filled"), 2);
     for (int i = 0; i < 60; ++i) ASSERT_TRUE(sandbox->step());
     const auto after_minute = cli.Get(base);
     ASSERT_TRUE(after_minute); ASSERT_EQ(after_minute->status, 200);
