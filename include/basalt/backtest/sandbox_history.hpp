@@ -24,7 +24,8 @@ struct SandboxBaseline {
     BacktestResult result;
     DatasetSplits splits;
 };
-// Fixed illustrative SMA(1,2) experiment; it never mutates the Sandbox world.
+// Illustrative SMA experiment; it never mutates the Sandbox world.
 [[nodiscard]] common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnapshot& snapshot,
-                                                                   std::uint64_t instrument_id);
+                                                                   std::uint64_t instrument_id,
+                                                                   std::uint32_t fast_period = 1, std::uint32_t slow_period = 2);
 }

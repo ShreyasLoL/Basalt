@@ -12,6 +12,9 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   render(<SandboxResearchLab />);
   fireEvent.change(await screen.findByLabelText("Sandbox market"), { target: { value: "2" } });
   expect(screen.getByText(/synthetic candles for BBB/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Fast SMA period"), { target: { value: "2" } });
+  expect(screen.getByRole("button", { name: "Run Sandbox baseline" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Fast SMA period"), { target: { value: "1" } });
   fireEvent.click(screen.getByRole("button", { name: "Run Sandbox baseline" }));
   expect(await screen.findByText(/Instrument 2.*world revision 31/)).toHaveTextContent("Earlier history omitted");
   expect(screen.getByText(/Seed 42.*SMA periods 1, 2.*Test virtual time/)).toHaveTextContent("[120, 300)");

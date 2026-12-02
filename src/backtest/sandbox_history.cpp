@@ -37,8 +37,10 @@ common::Result<SandboxDataset> sandbox_dataset(const economy::RuntimeSnapshot& s
     }
     return Result::success(std::move(dataset));
 }
-common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnapshot& snapshot, std::uint64_t instrument_id) {
+common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnapshot& snapshot, std::uint64_t instrument_id, std::uint32_t fast_period, std::uint32_t slow_period) {
     using Result = common::Result<SandboxBaseline>;
+    if (fast_period == 0 || fast_period >= slow_period || slow_period > 1000)
+        return Result::failure({"RESEARCH_CONFIG", "SMA periods must satisfy 1 <= fast < slow <= 1000"});
     auto dataset = sandbox_dataset(snapshot, instrument_id);
     if (!dataset) return Result::failure(dataset.error());
     const auto count = dataset.value().events.size();
@@ -79,7 +81,7 @@ common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnaps
     config.bar_interval_ns = 60'000'000'000ULL;
     strategy::StrategyConfig strategy_config{};
     strategy_config.order_quantity = 1;
-    strategy_config.integer_parameters = {{"fast_period", 1}, {"slow_period", 2}};
+    strategy_config.integer_parameters = {{"fast_period", fast_period}, {"slow_period", slow_period}};
     BacktestEngine engine;
     auto result = engine.run(strategy::make_builtin(strategy::BuiltinKind::SmaCrossover), strategy_config, events, config);
     if (!result) return Result::failure(result.error());

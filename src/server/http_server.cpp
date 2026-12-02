@@ -321,7 +321,7 @@ void HttpServer::register_routes() {
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/research/baseline)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxPause);
+        auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxResearch);
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
         std::uint64_t instrument = 0;
         if (!parse_unsigned_path(request.matches[2], instrument) || instrument == 0) {
@@ -333,7 +333,9 @@ void HttpServer::register_routes() {
         if (request.matches[1].str() != snapshot.genesis.world_id) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
-        auto run = backtest::run_sandbox_baseline(snapshot, instrument);
+        const auto fast = validated.body.value("fast_period", 1U);
+        const auto slow = validated.body.value("slow_period", 2U);
+        auto run = backtest::run_sandbox_baseline(snapshot, instrument, fast, slow);
         if (!run) { send_v1_error(response, request, run.error().code == "INSTRUMENT_NOT_FOUND" ? 404 : 422, run.error().code, run.error().message); return; }
         const auto& result = run.value().result;
         json final_equity = nullptr;
@@ -360,7 +362,7 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", run.value().dataset.world_id},
             {"world_revision", run.value().dataset.world_revision}, {"seed", std::to_string(run.value().dataset.seed)},
             {"instrument_id", instrument}, {"currency", run.value().dataset.currency}, {"source", "SYNTHETIC_VIRTUAL_TIME"},
-            {"strategy", "SMA_CROSSOVER"}, {"fast_period", 1}, {"slow_period", 2}, {"order_quantity", 1},
+            {"strategy", "SMA_CROSSOVER"}, {"fast_period", fast}, {"slow_period", slow}, {"order_quantity", 1},
             {"initial_cash_research_units", std::to_string(1000 * common::PRICE_SCALE)}, {"price_scale", common::PRICE_SCALE},
             {"cost_model", "ZERO_FEES_ZERO_SLIPPAGE"}, {"execution_model", "NEXT_BAR_OPEN"},
             {"bar_count", run.value().dataset.events.size()}, {"test_bar_count", test_count}, {"history_truncated", run.value().dataset.history_truncated},

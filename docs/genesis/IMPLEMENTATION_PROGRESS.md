@@ -161,3 +161,5 @@ J02 IN PROGRESS: a persistent Sandbox control bar uses the lightweight world-sta
 
 
 J09 RESEARCH IN PROGRESS: finalized synthetic Sandbox candles can be exported, adapted to the native backtest engine and run as an isolated SMA(1,2) baseline in Sandbox and Laboratory. The interface labels assumptions, seed, snapshot revision, hashes and truncated history, and displays paginated equity points and simulated fills with exact integer values. Two loopback tests verified the result fields, including an actual next-bar fill and unchanged world state; frontend typecheck, 57 tests and production build passed. This is a fixed in-memory baseline, not a general dataset registry, configurable research platform or persistent run history.
+
+J09 UPDATE: Sandbox research accepts bounded configurable SMA fast and slow periods, validates them at the API and native engine, and records them in the returned manifest. The UI warns when the slow period exceeds the test split. Two research HTTP tests, 57 frontend tests and typechecking passed; broader configurable strategies and persistent research runs remain outstanding.

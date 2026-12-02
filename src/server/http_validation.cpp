@@ -168,6 +168,13 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
         break;
     }
     case MutationBodySchema::SandboxPause: break;
+    case MutationBodySchema::SandboxResearch: {
+        std::uint64_t fast = 1, slow = 2;
+        if ((body.contains("fast_period") && !unsigned_range(body.at("fast_period"), 1, 999, fast)) ||
+            (body.contains("slow_period") && !unsigned_range(body.at("slow_period"), 2, 1000, slow)) || fast >= slow)
+            return invalid("INVALID_FIELD", "SMA periods must be integers with 1 <= fast < slow <= 1000");
+        break;
+    }
     case MutationBodySchema::Step:
         if (body.contains("count")) {
             std::uint64_t count = 0;
@@ -228,6 +235,7 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
     static constexpr std::array<std::string_view, 7> sandbox_order_allowed{"participant_id", "id", "side", "type", "price", "quantity", "instrument_id"};
     static constexpr std::array<std::string_view, 1> sandbox_cancel{"participant_id"};
     static constexpr std::array<std::string_view, 1> sandbox_play{"speed"};
+    static constexpr std::array<std::string_view, 2> research_allowed{"fast_period", "slow_period"};
     static constexpr std::array<std::string_view, 1> step_allowed{"count"};
     static constexpr std::array<std::string_view, 1> reset_allowed{"seed_demo"};
     static constexpr std::array<std::string_view, 3> benchmark_allowed{"profile", "order_count", "compare_baseline"};
@@ -251,6 +259,7 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
         allowed = sandbox_play;
         break;
     case MutationBodySchema::SandboxPause: break;
+    case MutationBodySchema::SandboxResearch: allowed = research_allowed; break;
     case MutationBodySchema::Step:
         allowed = step_allowed;
         break;

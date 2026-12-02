@@ -427,6 +427,11 @@ TEST_F(HttpServerTest, SandboxResearchUsesFinalizedTradesWithoutMutatingWorld) {
     const auto before = sandbox->snapshot();
     const auto invalid = cli.Post(endpoint, R"({"unsupported":true})", "application/json");
     ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+    const auto bad_periods = cli.Post(endpoint, R"({"fast_period":5,"slow_period":2})", "application/json");
+    ASSERT_TRUE(bad_periods); EXPECT_EQ(bad_periods->status, 400);
+    const auto custom = cli.Post(endpoint, R"({"fast_period":2,"slow_period":3})", "application/json");
+    ASSERT_TRUE(custom); ASSERT_EQ(custom->status, 200) << custom->body;
+    EXPECT_EQ(Json::parse(custom->body).at("slow_period"), 3);
     const auto wrong_world = cli.Post("/api/v1/sandbox/worlds/other/markets/1/research/baseline", "{}", "application/json");
     ASSERT_TRUE(wrong_world); EXPECT_EQ(wrong_world->status, 404);
     const auto response = cli.Post(endpoint, "{}", "application/json");
