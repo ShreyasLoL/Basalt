@@ -4,6 +4,7 @@
 #include "basalt/server/simulation_facade.hpp"
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/paced_world.hpp"
+#include "basalt/economy/checkpoint.hpp"
 #include "basalt/persistence/history.hpp"
 
 #include <gtest/gtest.h>
@@ -414,6 +415,22 @@ protected:
         return {"http://localhost:5173"};
     }
 };
+TEST_F(HttpServerTest, SandboxExportsImmutableGenesisConfiguration) {
+    auto cli = client();
+    ASSERT_TRUE(sandbox->submit(2, 1, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(sandbox->submit(1, 2, basalt::Side::Buy, 50, 1));
+    const auto response = cli.Get("/api/v1/sandbox/worlds/test-world/genesis.json");
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    const auto config = basalt::economy::parse_genesis_json(response->body);
+    ASSERT_TRUE(config) << config.error().message;
+    EXPECT_EQ(config.value().world_id, "test-world");
+    EXPECT_EQ(config.value().allocations.at(0).cash, 1000);
+    EXPECT_EQ(config.value().allocations.at(1).asset_quantity, 10U);
+    EXPECT_EQ(response->get_header_value("Cache-Control"), "no-store");
+    const auto missing = cli.Get("/api/v1/sandbox/worlds/other/genesis.json");
+    ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
+}
+
 TEST_F(HttpServerTest, SandboxResearchUsesFinalizedTradesWithoutMutatingWorld) {
     auto cli = client();
     const std::string endpoint = "/api/v1/sandbox/worlds/test-world/markets/1/research/baseline";

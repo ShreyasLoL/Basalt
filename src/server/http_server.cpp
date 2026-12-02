@@ -1,6 +1,7 @@
 #include "basalt/server/http_server.hpp"
 #include "basalt/economy/company_observation.hpp"
 #include "basalt/economy/history_export.hpp"
+#include "basalt/economy/checkpoint.hpp"
 #include "basalt/backtest/sandbox_history.hpp"
 #include "basalt/economy/portfolio_observation.hpp"
 #include "basalt/common/logger.hpp"
@@ -410,6 +411,16 @@ void HttpServer::register_routes() {
         response.set_header("X-Basalt-Price-Scale", std::to_string(common::PRICE_SCALE));
         response.set_header("X-Basalt-History-Truncated", exported.value().history_truncated ? "true" : "false");
         response.set_content(exported.value().csv, "text/csv; charset=utf-8");
+    });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/genesis\.json)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        const auto snapshot = sandbox_->snapshot();
+        if (request.matches[1].str() != snapshot.genesis.world_id) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        response.set_header("Cache-Control", "no-store");
+        response.set_header("Content-Disposition", "attachment; filename=basalt-sandbox-genesis.json");
+        response.set_content(economy::serialize_genesis_json(snapshot.genesis), "application/json; charset=utf-8");
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/integrity)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }

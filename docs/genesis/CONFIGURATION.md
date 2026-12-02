@@ -7,3 +7,5 @@ The document uses the same versioned genesis representation as checkpoints. Curr
 The parser rejects malformed JSON, duplicate keys, unknown object fields, nesting beyond 64 levels, documents larger than 4 MiB, and genesis configurations that fail world validation. `--sandbox-genesis` cannot be combined with `--sandbox-scenario` or `--sandbox-seed`; specify those values in the file. Warm-up remains a separate startup option.
 
 An existing checkpoint is never reset or migrated to match the file. Startup compares the normalized complete genesis and refuses a mismatch. Use a new private checkpoint path or volatile mode for a different configuration. Explicit checkpoint directories remain operator-trusted and should be private.
+
+The Sandbox workspace also offers **Download initial genesis configuration**, backed by `GET /api/v1/sandbox/worlds/{id}/genesis.json`. This exports immutable starting conditions, not current account balances or a checkpoint.

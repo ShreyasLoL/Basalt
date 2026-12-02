@@ -12,6 +12,7 @@ it("shows Sandbox state and submits an order", async () => {
   vi.stubGlobal("fetch", fetcher);
   render(<Sandbox />);
   expect(await screen.findByText(/sandbox-default/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Download initial genesis configuration" })).toHaveAttribute("href", "/api/v1/sandbox/worlds/sandbox-default/genesis.json");
   expect(screen.getByText("800")).toBeInTheDocument();
   expect(screen.getByText("700")).toBeInTheDocument();
   expect(screen.getByText("1000")).toBeInTheDocument();
