@@ -506,6 +506,12 @@ TEST_F(HttpServerTest, SandboxResearchReturnsActualSimulatedFillsAndEquity) {
     EXPECT_EQ(with_fee.at("fills").front().at("fee_research_units"), "50");
     EXPECT_EQ(with_fee.at("fee_basis_points"), 100);
     EXPECT_EQ(with_fee.at("final_equity_research_units"), "9999950");
+    bool found_fee_impact = false, found_profit_factor = false;
+    for (const auto& metric : with_fee.at("metrics")) {
+        if (metric.at("name") == "Fee Impact") { found_fee_impact = true; EXPECT_EQ(metric.at("amount_research_units"), "50"); }
+        if (metric.at("name") == "Profit Factor") { found_profit_factor = true; EXPECT_TRUE(metric.at("value").is_null()); EXPECT_EQ(metric.at("status"), "NO_GROSS_LOSSES"); }
+    }
+    EXPECT_TRUE(found_fee_impact); EXPECT_TRUE(found_profit_factor);
     const auto invalid_fee = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"fee_basis_points":1001})", "application/json");
     ASSERT_TRUE(invalid_fee); EXPECT_EQ(invalid_fee->status, 400);
     const auto invalid_slippage = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"slippage_ticks":11})", "application/json");

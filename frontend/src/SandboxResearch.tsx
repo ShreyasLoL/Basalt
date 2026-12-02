@@ -4,10 +4,11 @@ import { fetchOptional } from "./api";
 type EquityPoint = { time_ns: string; equity_research_units: string };
 type Fill = { execution_id: string; order_id: string; time_ns: string; side: "BUY" | "SELL"; price_research_units: string; quantity: string; fee_research_units: string };
 type Signal = { event_sequence: string; time_ns: string; signal_id: string; reason: string; side: "BUY" | "SELL"; quantity: string; reference_price_research_units: string; approved: boolean; risk_code: string };
+type Metric = { name: string; value: string | null; status: string; units: string; amount_research_units: string | null };
 type ResearchResult = { environment: string; world_id: string; world_revision: number; instrument_id: number; currency: string;
   seed: string; source: string; strategy: string; fast_period: number; slow_period: number; order_quantity: number; slippage_ticks: number; fee_basis_points: number; price_scale: number; cost_model: string; execution_model: string; test_start_ns: string; test_end_ns: string; bar_count: number; test_bar_count: number; history_truncated: boolean;
   dataset_sha256: string; output_sha256: string; manifest_json: string; manifest_sha256: string; valid: boolean; invalid_reason: string; execution_count: number;
-  final_equity_research_units: string | null; initial_cash_research_units: string; equity_curve: EquityPoint[]; fills: Fill[]; signals: Signal[]; warnings: string[] };
+  final_equity_research_units: string | null; initial_cash_research_units: string; equity_curve: EquityPoint[]; fills: Fill[]; signals: Signal[]; metrics: Metric[]; warnings: string[] };
 
 const numberFormat = new Intl.NumberFormat();
 function safeNumbers(value: unknown): boolean {
@@ -60,6 +61,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
           !Array.isArray(result.equity_curve) || !result.equity_curve.every(point => point && typeof point.time_ns === "string" && /^\d+$/.test(point.time_ns) && typeof point.equity_research_units === "string" && /^-?\d+$/.test(point.equity_research_units)) ||
           !Array.isArray(result.fills) || result.fills.length !== result.execution_count || !result.fills.every(fill => fill && ["BUY", "SELL"].includes(fill.side) && [fill.execution_id, fill.order_id, fill.time_ns, fill.price_research_units, fill.quantity, fill.fee_research_units].every(value => typeof value === "string" && /^\d+$/.test(value))) ||
           !Array.isArray(result.signals) || !result.signals.every(signal => signal && ["BUY", "SELL"].includes(signal.side) && typeof signal.approved === "boolean" && [signal.signal_id, signal.reason, signal.risk_code].every(value => typeof value === "string") && [signal.event_sequence, signal.time_ns, signal.quantity, signal.reference_price_research_units].every(value => typeof value === "string" && /^\d+$/.test(value))) ||
+          !Array.isArray(result.metrics) || !result.metrics.every(metric => metric && typeof metric.name === "string" && typeof metric.status === "string" && typeof metric.units === "string" && (metric.value === null || (typeof metric.value === "string" && /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(metric.value))) && (metric.amount_research_units === null || (typeof metric.amount_research_units === "string" && /^-?\d+$/.test(metric.amount_research_units)))) ||
           !Array.isArray(result.warnings) || !result.warnings.every(warning => typeof warning === "string"))
         throw new Error("Research result cannot be displayed safely.");
       setResearchResult(result);
@@ -105,6 +107,9 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
           {researchResult.warnings.length > 0 && <p>Warnings: {researchResult.warnings.join("; ")}</p>}
           <p><button type="button" className="subtle-button" onClick={downloadResult}>Download research result JSON</button> The file contains synthetic results and the full manifest; it is not saved as a server-side run.</p>
           {downloadError && <p role="alert">{downloadError}</p>}
+          <details><summary>Test analytics</summary><p>Metrics describe only this synthetic test split. Fractions are not percentages; undefined values include their reason. Annualized metrics are omitted because the virtual bars do not establish a real-world annualization basis.</p>
+            {researchResult.metrics.length === 0 ? <p>No analytics are available.</p> : <div className="table-scroll" role="region" aria-label="Synthetic test analytics" tabIndex={0}><table><thead><tr><th>Metric</th><th>Value</th><th>Units</th><th>Status</th><th>Amount (research units)</th></tr></thead><tbody>{researchResult.metrics.map(metric => <tr key={metric.name}><td>{metric.name}</td><td>{metric.value ?? "Unavailable"}</td><td>{metric.units}</td><td>{metric.status}</td><td>{metric.amount_research_units ?? "—"}</td></tr>)}</tbody></table></div>}
+          </details>
           <details><summary>Reproducibility manifest</summary><p>Manifest SHA-256: {researchResult.manifest_sha256 || "unavailable"}</p><pre className="table-scroll" tabIndex={0}>{researchResult.manifest_json || "Manifest unavailable"}</pre></details>
           <details><summary>Test equity path ({researchResult.equity_curve.length} points)</summary>
             <p>Virtual time in nanoseconds; equity uses research units ({numberFormat.format(researchResult.price_scale)} per {researchResult.currency}).</p>

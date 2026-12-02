@@ -355,6 +355,14 @@ void HttpServer::register_routes() {
                 {"time_ns", std::to_string(fill.time_ns)}, {"side", fill.side == trading::Side::Buy ? "BUY" : "SELL"},
                 {"price_research_units", std::to_string(fill.price_micro)}, {"quantity", std::to_string(fill.quantity)},
                 {"fee_research_units", std::to_string(fill.fee_micro)}});
+        json metrics = json::array();
+        for (const auto& metric : result.analytics.metrics) {
+            if (metric.name != "Total Return" && metric.name != "Maximum Drawdown" && metric.name != "Win Rate" &&
+                metric.name != "Profit Factor" && metric.name != "Trade Count" && metric.name != "Fee Impact") continue;
+            metrics.push_back({{"name", metric.name}, {"value", metric.value ? json(json(*metric.value).dump()) : json(nullptr)},
+                {"status", metric.status}, {"units", metric.units},
+                {"amount_research_units", metric.amount_micro ? json(std::to_string(*metric.amount_micro)) : json(nullptr)}});
+        }
         json signals = json::array();
         for (const auto& signal : result.signals)
             signals.push_back({{"event_sequence", std::to_string(signal.event_sequence)}, {"time_ns", std::to_string(signal.event_time_ns)},
@@ -374,7 +382,7 @@ void HttpServer::register_routes() {
             {"test_start_ns", std::to_string(run.value().splits.test.start_ns)}, {"test_end_ns", std::to_string(run.value().splits.test.end_ns)},
             {"valid", result.valid}, {"invalid_reason", result.invalid_reason}, {"execution_count", result.execution_count},
             {"final_equity_research_units", std::move(final_equity)}, {"equity_curve", std::move(equity_curve)},
-            {"fills", std::move(fills)}, {"signals", std::move(signals)}, {"warnings", result.warnings}});
+            {"fills", std::move(fills)}, {"signals", std::move(signals)}, {"metrics", std::move(metrics)}, {"warnings", result.warnings}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.csv)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }

@@ -179,3 +179,5 @@ J09 UPDATE: research market fills support configurable adverse slippage from zer
 J09 UPDATE: Sandbox research supports an explicit synthetic per-fill fee rate of 0-1000 basis points through the existing fee schedule. HTTP integration verified the actual fee and final-equity deduction, plus validation; 62 frontend tests and production build passed. This is a symmetric illustrative fee, not a real venue schedule.
 
 J09 UPDATE: completed Sandbox research results can be downloaded locally as JSON, including the engine manifest, signals, fills and equity path. This export is not a persistent server-side run registry. Frontend tests (62) and production build passed.
+
+J09 ANALYTICS: Sandbox research exposes selected native nonannualized test metrics with explicit unavailable statuses and exact fee amounts. Annualized and legacy INR-labelled metrics are omitted for virtual Sandbox data. Two HTTP tests, 62 frontend tests and production build passed.
