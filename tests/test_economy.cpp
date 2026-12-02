@@ -2265,6 +2265,44 @@ TEST(EconomyDurableWorld, ProtectedOrderPublishesOnlyAfterCheckpointAndSurvivesR
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyDurableWorld, FailedCheckpointDoesNotPublishFeesOrSettlement) {
+    auto config = valid_genesis();
+    config.version = 6; config.buyer_fee_bps = 100; config.fee_recipient_participant_id = 3;
+    config.allocations.push_back({3, 0, 0});
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-fee-durable-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto opened = DurableWorld::open(path, config);
+    ASSERT_TRUE(opened);
+    ASSERT_TRUE(opened.value()->submit(2, 1, basalt::Side::Sell, 40, 2));
+    auto temporary = path; temporary += ".tmp";
+    ASSERT_TRUE(std::filesystem::create_directory(temporary));
+    EXPECT_FALSE(opened.value()->submit_protected(0, 1, 2, basalt::Side::Buy, 50, 3));
+    auto state = opened.value()->snapshot();
+    EXPECT_EQ(state.revision, 1U);
+    EXPECT_EQ(state.accounts.at(1).cash, 1000);
+    EXPECT_EQ(state.accounts.at(2).reserved_assets, 2U);
+    EXPECT_EQ(state.accounts.at(3).cash, 0);
+    EXPECT_TRUE(state.trades.empty());
+    ASSERT_TRUE(std::filesystem::remove(temporary));
+    ASSERT_TRUE(opened.value()->submit_protected(0, 1, 2, basalt::Side::Buy, 50, 3));
+    opened.value().reset();
+    auto restored = DurableWorld::open(path, config);
+    ASSERT_TRUE(restored);
+    state = restored.value()->snapshot();
+    EXPECT_EQ(state.accounts.at(1).cash, 919);
+    EXPECT_EQ(state.accounts.at(2).cash, 80);
+    EXPECT_EQ(state.accounts.at(3).cash, 1);
+    EXPECT_EQ(state.trades.at(0).buyer_fee_minor, 1);
+    EXPECT_TRUE(restored.value()->integrity().ledger_ok);
+    restored.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    auto lock_path = path; lock_path += ".lock";
+    EXPECT_TRUE(std::filesystem::remove(lock_path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyPrivateStorage, CreatesAndReopensDedicatedPrivateChild) {
     const auto parent = std::filesystem::temp_directory_path() /
         ("basalt-private-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
