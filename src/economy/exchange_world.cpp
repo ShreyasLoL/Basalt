@@ -119,12 +119,12 @@ bool ExchangeWorld::consistent(const State& state) {
 
 common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t participant, OrderId id,
                                                           Side side, Price limit, Quantity quantity,
-                                                          TimestampNs virtual_time_ns) {
-    return submit_instrument(state_->world.genesis().instrument_id, participant, id, side, limit, quantity, virtual_time_ns);
+                                                          TimestampNs virtual_time_ns, std::uint64_t accepted_revision, bool autonomous) {
+    return submit_instrument(state_->world.genesis().instrument_id, participant, id, side, limit, quantity, virtual_time_ns, accepted_revision, autonomous);
 }
 
 common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64_t instrument, std::uint64_t participant,
-    OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns) {
+    OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns, std::uint64_t accepted_revision, bool autonomous) {
     using Result = common::Result<AdvancedOrderResult>;
     const auto& genesis = state_->world.genesis();
     Price tick = 0;
@@ -210,7 +210,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
             staged->working.erase(incoming);
         }
     }
-    staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument, result.filled_quantity, result.stp_cancellations.empty() ? result.status : OrderStatus::Cancelled});
+    staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument, result.filled_quantity, result.stp_cancellations.empty() ? result.status : OrderStatus::Cancelled, accepted_revision, autonomous});
     if (!consistent(*staged))
         return Result::failure(error("Post-trade invariant failed"));
     state_.swap(staged);

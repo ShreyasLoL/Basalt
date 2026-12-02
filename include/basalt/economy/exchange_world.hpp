@@ -25,6 +25,8 @@ struct OrderReceipt {
     std::uint64_t instrument_id{};
     Quantity cumulative_filled{};
     OrderStatus current_status{OrderStatus::New};
+    std::uint64_t accepted_revision{};
+    bool autonomous{};
 };
 struct WorkingOrderView {
     OrderId id{};
@@ -47,9 +49,11 @@ public:
     ExchangeWorld(const ExchangeWorld& other);
     void swap(ExchangeWorld& other) noexcept { state_.swap(other.state_); }
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
-        OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns = 0);
+        OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns = 0,
+        std::uint64_t accepted_revision = 0, bool autonomous = false);
     [[nodiscard]] common::Result<AdvancedOrderResult> submit_instrument(std::uint64_t instrument,
-        std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns = 0);
+        std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns = 0,
+        std::uint64_t accepted_revision = 0, bool autonomous = false);
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id);
     [[nodiscard]] const World& ownership() const noexcept;
     [[nodiscard]] BookSnapshot book() const;

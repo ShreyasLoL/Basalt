@@ -1308,6 +1308,19 @@ TEST(EconomyRuntime, ParticipantScheduleDoesNotReplaceManualOrders) {
     const auto generated = runtime.accepted_order(1, 9'000'000'000'000'000ULL - 2 * 10001);
     ASSERT_TRUE(generated);
     EXPECT_TRUE(generated->autonomous);
+    EXPECT_EQ(generated->accepted_revision, 3U);
+    const auto manual = runtime.accepted_order(1, 7);
+    ASSERT_TRUE(manual); EXPECT_FALSE(manual->autonomous); EXPECT_EQ(manual->accepted_revision, 1U);
+    auto cloned = runtime.clone();
+    auto replayed = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replayed);
+    for (auto* copy : {cloned.get(), replayed.value().get()}) {
+        const auto copied_manual = copy->accepted_order(1, 7);
+        const auto copied_auto = copy->accepted_order(1, 9'000'000'000'000'000ULL - 2 * 10001);
+        ASSERT_TRUE(copied_manual); ASSERT_TRUE(copied_auto);
+        EXPECT_FALSE(copied_manual->autonomous); EXPECT_EQ(copied_manual->accepted_revision, 1U);
+        EXPECT_TRUE(copied_auto->autonomous); EXPECT_EQ(copied_auto->accepted_revision, 3U);
+    }
     for (int i = 0; i < 3; ++i) ASSERT_TRUE(runtime.step());
     const auto orders = runtime.snapshot().working_orders;
     EXPECT_TRUE(std::any_of(orders.begin(), orders.end(), [](const auto& order) { return order.id == 7; }));

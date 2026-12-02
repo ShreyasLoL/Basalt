@@ -139,7 +139,7 @@ public:
             return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World transition limit reached"});
         if (journal_.size() >= max_journal_entries)
             return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
-        auto result = exchange_.submit_instrument(instrument, participant, id, side, limit, quantity, static_cast<TimestampNs>(virtual_time_ns_));
+        auto result = exchange_.submit_instrument(instrument, participant, id, side, limit, quantity, static_cast<TimestampNs>(virtual_time_ns_), revision_ + 1, false);
         if (result) { journal_.push_back({WorldCommandKind::Submit, participant, id, side, limit, quantity,
             instrument == exchange_.ownership().genesis().instrument_id ? 0 : instrument}); ++revision_; }
         return result;
@@ -156,7 +156,6 @@ public:
         if (!next) return common::Result<void>::failure(next.error());
         if (exchange_.ownership().genesis().autonomous_demo && exchange_.ownership().genesis().participant_model_version >= 3) {
             ExchangeWorld staged(exchange_);
-            std::map<OrderId, std::uint64_t> revisions;
             // Order admission replaces staged state, so retain an independent configuration copy.
             const auto genesis = staged.ownership().genesis();
             const auto step_number = static_cast<std::uint64_t>((next.value() - genesis.start_time_ns) / 1'000'000'000LL);
@@ -165,8 +164,8 @@ public:
                 if (step_number % participant.interval_steps != participant.phase) continue;
                 // Only replace orders created by the scheduler, never manually submitted orders.
                 for (const auto id : staged.working_order_ids(participant.participant_id)) {
-                    if ((participant_order_revisions_.contains(id) || revisions.contains(id)) &&
-                        !staged.cancel(participant.participant_id, id))
+                    const auto* existing = staged.receipt(id);
+                    if (existing && existing->autonomous && !staged.cancel(participant.participant_id, id))
                         return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order replacement failed"});
                 }
                 const auto instrument = participant.instrument_id == 0 ? genesis.instrument_id : participant.instrument_id;
@@ -230,12 +229,10 @@ public:
                     if (candidate <= 1) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});
                     const auto id = candidate--;
                     const auto submitted = staged.submit_instrument(instrument, participant.participant_id, id, decision->side,
-                        decision->limit, decision->quantity, static_cast<TimestampNs>(next.value()));
+                        decision->limit, decision->quantity, static_cast<TimestampNs>(next.value()), revision_ + 1, true);
                     if (!submitted) return common::Result<void>::failure(submitted.error());
-                    revisions.emplace(id, revision_ + 1);
                 }
             }
-            participant_order_revisions_.merge(revisions);
             exchange_.swap(staged);
         } else if (exchange_.ownership().genesis().autonomous_demo) {
             ExchangeWorld staged(exchange_);
@@ -268,14 +265,10 @@ public:
                 OrderId id = 9'000'000'000'000'000ULL - revision_ * 2;
                 while (id > 2 && (staged.receipt(id) || staged.receipt(id - 1))) id -= 2;
                 if (id <= 2) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});
-                const auto sell = staged.submit(seller, id, Side::Sell, valuation(seller, false), 1, static_cast<TimestampNs>(next.value()));
-                const auto buy = sell ? staged.submit(buyer, id - 1, Side::Buy, valuation(buyer, true), 1, static_cast<TimestampNs>(next.value()))
+                const auto sell = staged.submit(seller, id, Side::Sell, valuation(seller, false), 1, static_cast<TimestampNs>(next.value()), revision_ + 1, true);
+                const auto buy = sell ? staged.submit(buyer, id - 1, Side::Buy, valuation(buyer, true), 1, static_cast<TimestampNs>(next.value()), revision_ + 1, true)
                                       : common::Result<AdvancedOrderResult>::failure(sell.error());
                 if (!sell || !buy) return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant cycle could not commit"});
-                std::map<OrderId, std::uint64_t> revisions;
-                revisions.emplace(id, revision_ + 1);
-                revisions.emplace(id - 1, revision_ + 1);
-                participant_order_revisions_.merge(revisions);
                 exchange_.swap(staged);
             }
         }
@@ -325,25 +318,18 @@ public:
         std::lock_guard lock(mutex_);
         const auto* receipt = exchange_.receipt(id);
         if (!receipt || receipt->participant != participant) return std::nullopt;
-        std::uint64_t position = 0;
-        for (const auto& command : journal_) {
-            position += command.repeat;
-            if (command.kind == WorldCommandKind::Submit && command.participant == participant && command.id == id)
-                return AcceptedOrder{command, position, false, receipt->cumulative_filled, receipt->current_status, revision_, !receipt->result.stp_cancellations.empty()};
-        }
-        const auto revision = participant_order_revisions_.find(id);
-        if (revision != participant_order_revisions_.end())
-            return AcceptedOrder{{WorldCommandKind::Submit, participant, id, receipt->side,
-                                   receipt->price, receipt->quantity,
-                                   receipt->instrument_id == exchange_.ownership().genesis().instrument_id ? 0 : receipt->instrument_id}, revision->second, true, receipt->cumulative_filled, receipt->current_status, revision_, !receipt->result.stp_cancellations.empty()};
-        return std::nullopt;
+        if (receipt->accepted_revision == 0) return std::nullopt;
+        return AcceptedOrder{{WorldCommandKind::Submit, participant, id, receipt->side, receipt->price, receipt->quantity,
+            receipt->instrument_id == exchange_.ownership().genesis().instrument_id ? 0 : receipt->instrument_id},
+            receipt->accepted_revision, receipt->autonomous, receipt->cumulative_filled, receipt->current_status,
+            revision_, !receipt->result.stp_cancellations.empty()};
     }
     // A coherent independent copy for transactional staging; replay remains the
     // recovery mechanism for serialized checkpoints.
     [[nodiscard]] std::unique_ptr<WorldRuntime> clone() const {
         std::lock_guard lock(mutex_);
         return std::unique_ptr<WorldRuntime>(new WorldRuntime(exchange_, virtual_time_ns_, revision_,
-                                                               journal_, participant_order_revisions_));
+                                                               journal_));
     }
     [[nodiscard]] WorldJournal journal() const {
         std::lock_guard lock(mutex_);
@@ -383,9 +369,8 @@ public:
     }
 private:
     WorldRuntime(const ExchangeWorld& exchange, std::int64_t time, std::uint64_t revision,
-                 const std::vector<WorldCommand>& journal, const std::map<OrderId, std::uint64_t>& participant_revisions)
-        : exchange_(exchange), revision_(revision), virtual_time_ns_(time), journal_(journal),
-          participant_order_revisions_(participant_revisions) {
+                 const std::vector<WorldCommand>& journal)
+        : exchange_(exchange), revision_(revision), virtual_time_ns_(time), journal_(journal) {
         journal_.reserve(max_journal_entries);
     }
     mutable std::mutex mutex_;
@@ -393,7 +378,6 @@ private:
     std::uint64_t revision_{};
     std::int64_t virtual_time_ns_{};
     std::vector<WorldCommand> journal_;
-    std::map<OrderId, std::uint64_t> participant_order_revisions_;
 };
 
 } // namespace basalt::economy
