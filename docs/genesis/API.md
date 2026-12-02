@@ -12,7 +12,7 @@ Each market's `market_totals` reports lifetime committed execution count, quanti
 
 Genesis version 6 can configure `buyer_fee_bps` (0–1000) and `fee_recipient_participant_id`. A nonzero fee requires an existing allocated participant account; zero fees require recipient 0. Buyers pay the execution notional multiplied by the rate, rounded up to the next currency minor unit for each execution. The fee transfers to that participant, including when it is also the buyer or seller. Buy reservations include the price plus the per-unit rounded fee for each unit, which covers any split into partial fills. Snapshots expose the policy and each retained trade's `buyer_fee_minor` and recipient as exact decimal strings. Earlier genesis versions remain zero-fee and retain their serialized form.
 
-Mutations use the server's existing host, origin and schema guards. A full command or order history returns a capacity error; playback exposes both `pacing_error` and a human-readable `pacing_error_message` when a step fails; storage failures do not publish staged state. Current retention and durability limits are documented in `IMPLEMENTATION_PROGRESS.md`.
+Mutations use the server's existing host, origin and schema guards. Reads and preflights are checked before routing, including requests framed with a body and static-file requests; a rejected framed read may close the connection with unread bytes. A full command or order history returns a capacity error; playback exposes both `pacing_error` and a human-readable `pacing_error_message` when a step fails; storage failures do not publish staged state. Current retention and durability limits are documented in `IMPLEMENTATION_PROGRESS.md`.
 
 ### Valuation freshness
 
