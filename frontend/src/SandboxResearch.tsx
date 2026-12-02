@@ -6,7 +6,7 @@ import { verifyResearchIntegrity } from "./researchIntegrity";
 type Fill = { execution_id: string; order_id: string; time_ns: string; side: "BUY" | "SELL"; price_research_units: string; quantity: string; fee_research_units: string };
 type Signal = { event_sequence: string; time_ns: string; signal_id: string; reason: string; side: "BUY" | "SELL"; quantity: string; reference_price_research_units: string; approved: boolean; risk_code: string };
 type Metric = { name: string; value: string | null; status: string; units: string; amount_research_units: string | null };
-type ResearchResult = { environment: string; world_id: string; world_revision: number; instrument_id: number; currency: string;
+type ResearchResult = { environment: string; world_id: string; world_revision: number; instrument_id: number; currency: string; saved_run_id?: string;
   seed: string; source: string; strategy: string; fast_period: number; slow_period: number; order_quantity: number; slippage_ticks: number; fee_basis_points: number; price_scale: number; cost_model: string; execution_model: string; test_start_ns: string; test_end_ns: string; bar_count: number; test_bar_count: number; empty_intervals_between_bars: number; history_truncated: boolean;
   dataset_sha256: string; dataset_csv: string; output_sha256: string; manifest_json: string; manifest_sha256: string; valid: boolean; invalid_reason: string; execution_count: number;
   final_equity_research_units: string | null; total_fees_research_units: string; slippage_cost_research_units: string; initial_cash_research_units: string; equity_curve: EquityPoint[]; fills: Fill[]; signals: Signal[]; metrics: Metric[]; warnings: string[] };
@@ -17,6 +17,25 @@ function safeNumbers(value: unknown): boolean {
   if (Array.isArray(value)) return value.every(safeNumbers);
   if (value && typeof value === "object") return Object.values(value).every(safeNumbers);
   return true;
+}
+
+function validateResearchResult(result: ResearchResult, worldId: string, instrument: number, currency: string) {
+  if (!result || !safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== worldId || result.instrument_id !== instrument ||
+          ![result.world_revision, result.bar_count, result.test_bar_count, result.empty_intervals_between_bars, result.execution_count].every(value => Number.isSafeInteger(value) && value >= 0) ||
+          typeof result.valid !== "boolean" || typeof result.history_truncated !== "boolean" || typeof result.dataset_sha256 !== "string" ||
+          typeof result.dataset_csv !== "string" || !result.dataset_csv.startsWith("open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n") || typeof result.output_sha256 !== "string" || typeof result.manifest_json !== "string" || typeof result.manifest_sha256 !== "string" || result.currency !== currency || typeof result.invalid_reason !== "string" ||
+          result.source !== "SYNTHETIC_VIRTUAL_TIME" || result.strategy !== "SMA_CROSSOVER" || result.cost_model !== (result.fee_basis_points > 0 ? "SYNTHETIC_BPS_FEES_FIXED_TICK_SLIPPAGE" : result.slippage_ticks === 0 ? "ZERO_FEES_ZERO_SLIPPAGE" : "ZERO_FEES_FIXED_TICK_SLIPPAGE") || result.execution_model !== "NEXT_BAR_OPEN" ||
+          ![result.fast_period, result.slow_period, result.order_quantity, result.price_scale].every(value => Number.isSafeInteger(value) && value > 0) || result.fast_period >= result.slow_period || result.slow_period > 1000 || result.order_quantity > 100 || result.price_scale !== 10000 || !Number.isSafeInteger(result.fee_basis_points) || result.fee_basis_points < 0 || result.fee_basis_points > 1000 || !Number.isSafeInteger(result.slippage_ticks) || result.slippage_ticks < 0 || result.slippage_ticks > 10 ||
+          ![result.seed, result.test_start_ns, result.test_end_ns, result.initial_cash_research_units, result.total_fees_research_units, result.slippage_cost_research_units].every(value => typeof value === "string" && /^\d+$/.test(value)) ||
+          (result.final_equity_research_units !== null && typeof result.final_equity_research_units !== "string") ||
+          !Array.isArray(result.equity_curve) || !result.equity_curve.every(point => point && typeof point.time_ns === "string" && /^\d+$/.test(point.time_ns) && typeof point.equity_research_units === "string" && /^-?\d+$/.test(point.equity_research_units)) ||
+          !Array.isArray(result.fills) || result.fills.length !== result.execution_count || !result.fills.every(fill => fill && ["BUY", "SELL"].includes(fill.side) && [fill.execution_id, fill.order_id, fill.time_ns, fill.price_research_units, fill.quantity, fill.fee_research_units].every(value => typeof value === "string" && /^\d+$/.test(value))) ||
+          !Array.isArray(result.signals) || !result.signals.every(signal => signal && ["BUY", "SELL"].includes(signal.side) && typeof signal.approved === "boolean" && [signal.signal_id, signal.reason, signal.risk_code].every(value => typeof value === "string") && [signal.event_sequence, signal.time_ns, signal.quantity, signal.reference_price_research_units].every(value => typeof value === "string" && /^\d+$/.test(value))) ||
+          !Array.isArray(result.metrics) || !result.metrics.every(metric => metric && typeof metric.name === "string" && typeof metric.status === "string" && typeof metric.units === "string" && (metric.value === null || (typeof metric.value === "string" && /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(metric.value))) && (metric.amount_research_units === null || (typeof metric.amount_research_units === "string" && /^-?\d+$/.test(metric.amount_research_units)))) ||
+          !Array.isArray(result.warnings) || !result.warnings.every(warning => typeof warning === "string"))
+    throw new Error("Research result cannot be displayed safely.");
+  const cash = BigInt(result.initial_cash_research_units);
+  if (cash <= 0n || cash > 10_000_000_000n || cash % 10000n !== 0n) throw new Error("Research result cannot be displayed safely.");
 }
 
 function testReturn(initial: string, final: string | null): { change: string; percent: string } | null {
@@ -37,6 +56,13 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   const [integrityMessage, setIntegrityMessage] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [researchBusy, setResearchBusy] = useState(false);
+  const [saveRun, setSaveRun] = useState(false);
+  const [savedRunId, setSavedRunId] = useState("");
+  const [savedRuns, setSavedRuns] = useState<{ id: string; instrument_id: number; world_revision: number }[] | null>(null);
+  const [archiveError, setArchiveError] = useState("");
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archivePage, setArchivePage] = useState(0);
+  const archivePath = `/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/research/runs`;
   const [fast, setFast] = useState("1");
   const [slow, setSlow] = useState("2");
   const [orderQuantity, setOrderQuantity] = useState("1");
@@ -52,26 +78,38 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   const [fillPage, setFillPage] = useState(0);
   const [signalPage, setSignalPage] = useState(0);
   async function runResearch(instrument: number) {
-    setResearchBusy(true); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
+    setResearchBusy(true); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setSavedRunId(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
     try {
-      const result = await fetchOptional<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash) }) });
-      if (!safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== worldId || result.instrument_id !== instrument ||
-          ![result.world_revision, result.bar_count, result.test_bar_count, result.empty_intervals_between_bars, result.execution_count].every(value => Number.isSafeInteger(value) && value >= 0) ||
-          typeof result.valid !== "boolean" || typeof result.history_truncated !== "boolean" || typeof result.dataset_sha256 !== "string" ||
-          typeof result.dataset_csv !== "string" || !result.dataset_csv.startsWith("open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n") || typeof result.output_sha256 !== "string" || typeof result.manifest_json !== "string" || typeof result.manifest_sha256 !== "string" || result.currency !== currency || typeof result.invalid_reason !== "string" ||
-          result.fast_period !== Number(fast) || result.slow_period !== Number(slow) || result.order_quantity !== Number(orderQuantity) || result.slippage_ticks !== Number(slippage) || result.fee_basis_points !== Number(fee) || result.initial_cash_research_units !== (BigInt(initialCash) * 10000n).toString() || result.source !== "SYNTHETIC_VIRTUAL_TIME" || result.strategy !== "SMA_CROSSOVER" || result.cost_model !== (Number(fee) > 0 ? "SYNTHETIC_BPS_FEES_FIXED_TICK_SLIPPAGE" : Number(slippage) === 0 ? "ZERO_FEES_ZERO_SLIPPAGE" : "ZERO_FEES_FIXED_TICK_SLIPPAGE") || result.execution_model !== "NEXT_BAR_OPEN" ||
-          ![result.fast_period, result.slow_period, result.order_quantity, result.price_scale].every(value => Number.isSafeInteger(value) && value > 0) ||
-          ![result.seed, result.test_start_ns, result.test_end_ns, result.initial_cash_research_units, result.total_fees_research_units, result.slippage_cost_research_units].every(value => typeof value === "string" && /^\d+$/.test(value)) ||
-          (result.final_equity_research_units !== null && typeof result.final_equity_research_units !== "string") ||
-          !Array.isArray(result.equity_curve) || !result.equity_curve.every(point => point && typeof point.time_ns === "string" && /^\d+$/.test(point.time_ns) && typeof point.equity_research_units === "string" && /^-?\d+$/.test(point.equity_research_units)) ||
-          !Array.isArray(result.fills) || result.fills.length !== result.execution_count || !result.fills.every(fill => fill && ["BUY", "SELL"].includes(fill.side) && [fill.execution_id, fill.order_id, fill.time_ns, fill.price_research_units, fill.quantity, fill.fee_research_units].every(value => typeof value === "string" && /^\d+$/.test(value))) ||
-          !Array.isArray(result.signals) || !result.signals.every(signal => signal && ["BUY", "SELL"].includes(signal.side) && typeof signal.approved === "boolean" && [signal.signal_id, signal.reason, signal.risk_code].every(value => typeof value === "string") && [signal.event_sequence, signal.time_ns, signal.quantity, signal.reference_price_research_units].every(value => typeof value === "string" && /^\d+$/.test(value))) ||
-          !Array.isArray(result.metrics) || !result.metrics.every(metric => metric && typeof metric.name === "string" && typeof metric.status === "string" && typeof metric.units === "string" && (metric.value === null || (typeof metric.value === "string" && /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(metric.value))) && (metric.amount_research_units === null || (typeof metric.amount_research_units === "string" && /^-?\d+$/.test(metric.amount_research_units)))) ||
-          !Array.isArray(result.warnings) || !result.warnings.every(warning => typeof warning === "string"))
-        throw new Error("Research result cannot be displayed safely.");
+      const result = await fetchOptional<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash), ...(saveRun ? { save: true } : {}) }) });
+      validateResearchResult(result, worldId, instrument, currency);
+      if (result.fast_period !== Number(fast) || result.slow_period !== Number(slow) || result.order_quantity !== Number(orderQuantity) || result.slippage_ticks !== Number(slippage) || result.fee_basis_points !== Number(fee) || result.initial_cash_research_units !== (BigInt(initialCash) * 10000n).toString()) throw new Error("Research result does not match the requested inputs.");
+      if (saveRun && (typeof result.saved_run_id !== "string" || !/^[0-9a-f]{64}$/.test(result.saved_run_id))) throw new Error("The saved run ID is invalid.");
+      setSavedRunId(result.saved_run_id ?? "");
+      if (saveRun) setSavedRuns(null);
       setResearchResult(result);
     } catch (cause) { setResearchError(cause instanceof Error ? cause.message : "Research run unavailable."); }
     finally { setResearchBusy(false); }
+  }
+  async function listSavedRuns() {
+    setArchiveBusy(true); setArchiveError("");
+    try {
+      const response = await fetchOptional<{ world_id: string; runs: { id: string; instrument_id: number; world_revision: number }[] }>(archivePath);
+      if (!response || response.world_id !== worldId || !Array.isArray(response.runs) || !response.runs.every(run => run && typeof run.id === "string" && /^[0-9a-f]{64}$/.test(run.id) && Number.isSafeInteger(run.instrument_id) && run.instrument_id > 0 && Number.isSafeInteger(run.world_revision) && run.world_revision >= 0)) throw new Error("Saved runs cannot be displayed safely.");
+      setSavedRuns(response.runs.filter(run => run.instrument_id === instrumentId)); setArchivePage(0);
+    } catch (cause) { setArchiveError(cause instanceof Error ? cause.message : "Saved runs unavailable."); setSavedRuns(null); }
+    finally { setArchiveBusy(false); }
+  }
+  async function openSavedRun(id: string) {
+    if (!instrumentId) return;
+    setArchiveBusy(true); setArchiveError("");
+    try {
+      const result = await fetchOptional<ResearchResult>(`${archivePath}/${id}`);
+      validateResearchResult(result, worldId, instrumentId, currency);
+      setFast(String(result.fast_period)); setSlow(String(result.slow_period)); setOrderQuantity(String(result.order_quantity));
+      setSlippage(String(result.slippage_ticks)); setFee(String(result.fee_basis_points)); setInitialCash(String(BigInt(result.initial_cash_research_units) / 10000n));
+      setResearchResult(result); setSavedRunId(id); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setEquityPage(0); setFillPage(0); setSignalPage(0);
+    } catch (cause) { setArchiveError(cause instanceof Error ? cause.message : "Saved run unavailable."); }
+    finally { setArchiveBusy(false); }
   }
   async function verifyResult() {
     if (!researchResult) return;
@@ -108,12 +146,18 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
         <label>Adverse slippage (ticks) <input type="number" min="0" max="10" disabled={researchBusy} value={slippage} onChange={event => setSlippage(event.target.value)} /></label>
         <label>Synthetic fee (basis points per fill) <input type="number" min="0" max="1000" disabled={researchBusy} value={fee} onChange={event => setFee(event.target.value)} /></label>
         <label>Initial cash ({currency} units) <input type="number" min="1" max="1000000" disabled={researchBusy} value={initialCash} onChange={event => setInitialCash(event.target.value)} /></label>
+        <label><input type="checkbox" checked={saveRun} disabled={researchBusy || archiveBusy} onChange={event => setSaveRun(event.target.checked)} /> Save this run locally</label>
         {!initialCashValid && <p role="alert">Initial cash must be a whole number from 1 to 1,000,000 currency units.</p>}
         {!feeValid && <p role="alert">Fee must be a whole number from 0 to 1000 basis points.</p>}
         {!slippageValid && <p role="alert">Slippage must be a whole number from 0 to 10 ticks.</p>}
         {!quantityValid && <p role="alert">Order quantity must be a whole number from 1 to 100.</p>}
         {!periodsValid && <p role="alert">Periods must satisfy 1 ≤ fast &lt; slow ≤ 1000.</p>}
-        <button className="subtle-button" disabled={researchBusy || verifying || !instrumentId || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
+        <button className="subtle-button" disabled={researchBusy || archiveBusy || verifying || !instrumentId || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
+        <details><summary>Saved research runs</summary><p>Saved runs include their exact synthetic dataset and results. Saving is separate from the world checkpoint.</p>
+          <button type="button" disabled={archiveBusy || researchBusy || verifying} onClick={() => void listSavedRuns()}>{archiveBusy ? "Loading saved runs…" : "Refresh saved runs"}</button>
+          {archiveError && <p role="alert">{archiveError}</p>}
+          {savedRuns && (savedRuns.length === 0 ? <p>No saved runs for this market. Select “Save this run locally” when starting a baseline.</p> : <><div className="table-scroll" role="region" aria-label="Saved research runs" tabIndex={0}><table><thead><tr><th scope="col">World revision</th><th scope="col">Run ID (SHA-256)</th><th scope="col">Action</th></tr></thead><tbody>{savedRuns.slice(archivePage * 10, archivePage * 10 + 10).map(run => <tr key={run.id}><td>{numberFormat.format(run.world_revision)}</td><td>{run.id}</td><td><button type="button" disabled={archiveBusy || researchBusy || verifying} onClick={() => void openSavedRun(run.id)}>Open run</button></td></tr>)}</tbody></table></div><p><button type="button" disabled={archivePage === 0 || archiveBusy} onClick={() => setArchivePage(page => page - 1)}>Previous saved runs</button> Page {archivePage + 1} of {Math.ceil(savedRuns.length / 10)} <button type="button" disabled={(archivePage + 1) * 10 >= savedRuns.length || archiveBusy} onClick={() => setArchivePage(page => page + 1)}>Next saved runs</button></p></>)}
+        </details>
         {researchError && <p role="alert">{researchError}</p>}
         {researchResult && <div role="status">{inputsChanged && <p>Inputs have changed. The displayed and downloadable result uses the previous settings shown below; run again to use the new inputs.</p>}<p>Instrument {researchResult.instrument_id} · world revision {numberFormat.format(researchResult.world_revision)} · {researchResult.bar_count} finalized bars · {researchResult.test_bar_count} test bars · {researchResult.history_truncated ? "Earlier history omitted" : "Retained history complete"}</p>
           <p>Empty one-minute intervals between the first and last exported candles: {numberFormat.format(researchResult.empty_intervals_between_bars)}. This does not count time outside the exported range.</p>
@@ -126,7 +170,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
           <p><button type="button" className="subtle-button" disabled={verifying || researchBusy} onClick={() => void verifyResult()}>{verifying ? "Verifying hashes…" : "Verify dataset and manifest hashes"}</button> Hashes check content consistency, not the source or the correctness of the results.</p>
           {integrityMessage && <p>{integrityMessage}</p>}
           {researchResult.warnings.length > 0 && <p>Warnings: {researchResult.warnings.join("; ")}</p>}
-          <p><button type="button" className="subtle-button" onClick={downloadResult}>Download research result JSON</button> The file contains the exact synthetic candle CSV, results and full manifest; it is not saved as a server-side run.</p>
+          <p><button type="button" className="subtle-button" onClick={downloadResult}>Download research result JSON</button> The file contains the exact synthetic candle CSV, results and full manifest. {savedRunId ? `Saved run ID: ${savedRunId}` : "This run is not saved in the local archive."}</p>
           {downloadError && <p role="alert">{downloadError}</p>}
           <details><summary>Test analytics</summary><p>Metrics describe only this synthetic test split. Fractions are not percentages; undefined values include their reason. Annualized metrics are omitted because the virtual bars do not establish a real-world annualization basis.</p>
             {researchResult.metrics.length === 0 ? <p>No analytics are available.</p> : <div className="table-scroll" role="region" aria-label="Synthetic test analytics" tabIndex={0}><table><thead><tr><th>Metric</th><th>Value</th><th>Units</th><th>Status</th><th>Amount (research units)</th></tr></thead><tbody>{researchResult.metrics.map(metric => <tr key={metric.name}><td>{metric.name}</td><td>{metric.value ?? "Unavailable"}</td><td>{metric.units}</td><td>{metric.status}</td><td>{metric.amount_research_units ?? "—"}</td></tr>)}</tbody></table></div>}
