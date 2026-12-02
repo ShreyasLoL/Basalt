@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { fetchOptional } from "./api";
 
-type Receipt = { world_id: string; participant_id: number; order_id: number; instrument_id: number; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; current_status: string; cancellation_reason: string | null; cumulative_filled: number; observed_revision: number; durable: boolean };
+type Receipt = { world_id: string; participant_id: number; order_id: number; instrument_id: number; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; current_status: string; cancellation_reason: string | null; cumulative_filled: number; cancelled_quantity: number; observed_revision: number; durable: boolean };
 const positive = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 type WorkingOrder = { order_id: number; participant_id: number; remaining_quantity: number };
 type RetainedTrade = { trade_id: number; buy_order_id?: number; sell_order_id?: number; price: number; quantity: number };
@@ -20,7 +20,7 @@ export function SandboxOrderLookup({ worldId, currency, revision, workingOrders,
       const result = await fetchOptional<Receipt>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/orders/${order}?participant_id=${participant}`);
       if (!result || result.world_id !== worldId || result.participant_id !== Number(participant) || result.order_id !== Number(order) ||
           ![result.instrument_id, result.price, result.quantity].every(value => Number.isSafeInteger(value) && value > 0) ||
-          !Number.isSafeInteger(result.accepted_revision) || result.accepted_revision < 0 || !Number.isSafeInteger(result.observed_revision) || result.observed_revision < result.accepted_revision || !Number.isSafeInteger(result.cumulative_filled) || result.cumulative_filled < 0 || result.cumulative_filled > result.quantity || !["NEW", "PARTIALLY_FILLED", "FILLED", "CANCELLED"].includes(result.current_status) ||
+          !Number.isSafeInteger(result.accepted_revision) || result.accepted_revision < 0 || !Number.isSafeInteger(result.observed_revision) || result.observed_revision < result.accepted_revision || !Number.isSafeInteger(result.cumulative_filled) || result.cumulative_filled < 0 || result.cumulative_filled > result.quantity || !Number.isSafeInteger(result.cancelled_quantity) || result.cancelled_quantity < 0 || result.cancelled_quantity !== (result.current_status === "CANCELLED" ? result.quantity - result.cumulative_filled : 0) || !["NEW", "PARTIALLY_FILLED", "FILLED", "CANCELLED"].includes(result.current_status) ||
           (result.cancellation_reason !== null && result.cancellation_reason !== "SELF_TRADE_PREVENTION") || !["BUY", "SELL"].includes(result.side) || result.type !== "LIMIT" || !["MANUAL", "PARTICIPANT"].includes(result.origin) || typeof result.durable !== "boolean") throw new Error("Order receipt cannot be displayed safely.");
       setReceipt(result);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Order lookup unavailable."); }
@@ -41,7 +41,7 @@ export function SandboxOrderLookup({ worldId, currency, revision, workingOrders,
     </form>
     {error && <p role="alert">{error}</p>}
     {receipt && <div role="status"><p>Order {receipt.order_id} · Participant {receipt.participant_id} · Instrument {receipt.instrument_id} · Accepted at world revision {receipt.accepted_revision}</p>
-      <p>Lifecycle at revision {receipt.observed_revision}: {receipt.current_status.replaceAll("_", " ")} · Cumulative filled {receipt.cumulative_filled} of {receipt.quantity} units.{receipt.cancellation_reason === "SELF_TRADE_PREVENTION" ? " Remainder cancelled by self-trade prevention." : ""}</p>
+      <p>Lifecycle at revision {receipt.observed_revision}: {receipt.current_status.replaceAll("_", " ")} · Cumulative filled {receipt.cumulative_filled} of {receipt.quantity} units.{receipt.current_status === "CANCELLED" ? ` Cancelled quantity ${receipt.cancelled_quantity}.` : ""}{receipt.cancellation_reason === "SELF_TRADE_PREVENTION" ? " Remainder cancelled by self-trade prevention." : ""}</p>
       <p>Working-book observation at revision {revision}: {working ? `working, ${working.remaining_quantity} units remaining` : "not present; see the lifecycle observation above"}.</p>
       {history && hasOrderIds ? <><p>Retained executions at revision {revision}: {executions.length} · Retained filled quantity {retainedQuantity.toString()}.{history.trades_truncated ? " Older executions are omitted; this is not the total filled quantity." : ""}</p>
         {executions.length > 0 && <div className="table-scroll" role="region" aria-label="Retained order executions" tabIndex={0}><table><thead><tr><th>Trade</th><th>Price ({currency} minor units)</th><th>Quantity</th></tr></thead><tbody>{executions.map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.price}</td><td>{trade.quantity}</td></tr>)}</tbody></table></div>}</> : <p>Order-linked execution history is unavailable in this snapshot.</p>}

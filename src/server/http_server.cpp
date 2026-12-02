@@ -610,6 +610,7 @@ void HttpServer::register_routes() {
             {"price", order->command.price}, {"quantity", order->command.quantity},
             {"origin", order->autonomous ? "PARTICIPANT" : "MANUAL"},
             {"current_status", std::string(to_string(order->current_status))}, {"cumulative_filled", order->cumulative_filled},
+            {"cancelled_quantity", order->current_status == OrderStatus::Cancelled ? order->command.quantity - order->cumulative_filled : 0},
             {"observed_revision", order->observed_revision},
             {"cancellation_reason", order->self_trade_prevented ? json("SELF_TRADE_PREVENTION") : json(nullptr)}, {"durable", sandbox_->durable()}});
     });
