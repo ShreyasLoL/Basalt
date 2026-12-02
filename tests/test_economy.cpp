@@ -6,6 +6,7 @@
 #include "basalt/economy/runtime.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/economy/history_export.hpp"
+#include "basalt/economy/fees.hpp"
 #include "basalt/persistence/history.hpp"
 #include "basalt/persistence/checkpoint.hpp"
 #include <nlohmann/json.hpp>
@@ -31,6 +32,117 @@ using namespace basalt::economy;
 static GenesisConfig valid_genesis() {
     return {1, "world-1", 42, 100, "BSC", 2, 1000, 1, "ORE", 1, 10,
             {{1, 1000, 0}, {2, 0, 10}}};
+}
+
+TEST(EconomyFees, ReservesPerUnitAndTransfersRoundedFeesAcrossPartialFills) {
+    auto config = valid_genesis();
+    config.version = 6;
+    config.allocations = {{1, 1000, 0}, {2, 0, 10}, {3, 0, 0}};
+    config.buyer_fee_bps = 100;
+    config.fee_recipient_participant_id = 3;
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime world(std::move(initial.value()));
+    ASSERT_TRUE(world.submit(1, 1, basalt::Side::Buy, 50, 4));
+    EXPECT_EQ(world.snapshot().accounts.at(1).reserved_cash, 204);
+    ASSERT_TRUE(world.submit(2, 2, basalt::Side::Sell, 40, 1));
+    auto state = world.snapshot();
+    EXPECT_EQ(state.accounts.at(1).cash, 949);
+    EXPECT_EQ(state.accounts.at(1).reserved_cash, 153);
+    EXPECT_EQ(state.accounts.at(2).cash, 50);
+    EXPECT_EQ(state.accounts.at(3).cash, 1);
+    ASSERT_EQ(state.trades.size(), 1U);
+    EXPECT_EQ(state.trades[0].buyer_fee_minor, 1);
+    EXPECT_EQ(state.trades[0].fee_recipient_participant_id, 3U);
+    const auto revision = state.revision;
+    const auto retry = world.submit(2, 2, basalt::Side::Sell, 40, 1);
+    ASSERT_TRUE(retry);
+    EXPECT_EQ(world.snapshot().revision, revision);
+    EXPECT_EQ(world.snapshot().accounts.at(3).cash, 1);
+    ASSERT_TRUE(world.submit(2, 3, basalt::Side::Sell, 40, 2));
+    state = world.snapshot();
+    EXPECT_EQ(state.accounts.at(1).cash, 848);
+    EXPECT_EQ(state.accounts.at(1).reserved_cash, 51);
+    EXPECT_EQ(state.accounts.at(2).cash, 150);
+    EXPECT_EQ(state.accounts.at(3).cash, 2);
+    EXPECT_EQ(state.trades.back().buyer_fee_minor, 1);
+    ASSERT_TRUE(world.cancel(1, 1));
+    EXPECT_EQ(world.snapshot().accounts.at(1).reserved_cash, 0);
+    EXPECT_TRUE(world.integrity().ledger_ok);
+    EXPECT_TRUE(world.integrity().exchange_ok);
+    auto replayed = WorldRuntime::replay(world.journal());
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(replayed.value()->snapshot().accounts.at(3).cash, 2);
+    EXPECT_EQ(replayed.value()->snapshot().trades.back().buyer_fee_minor, 1);
+    const auto path = std::filesystem::temp_directory_path() /
+        ("basalt-fees-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".bcp");
+    ASSERT_TRUE(save_checkpoint(world, path));
+    auto restored = load_checkpoint(path);
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().genesis.buyer_fee_bps, 100U);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(3).cash, 2);
+    EXPECT_TRUE(std::filesystem::remove(path));
+}
+
+TEST(EconomyFees, RequiresVersionedRecipientAndCoversSplitFillRounding) {
+    auto config = valid_genesis();
+    config.buyer_fee_bps = 100;
+    config.fee_recipient_participant_id = 2;
+    EXPECT_FALSE(World::create(config));
+    config.version = 6;
+    ASSERT_TRUE(World::create(config));
+    const auto encoded = serialize_genesis_json(config);
+    const auto decoded = parse_genesis_json(encoded);
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(decoded.value().fee_recipient_participant_id, 2U);
+    config.fee_recipient_participant_id = 99;
+    EXPECT_FALSE(World::create(config));
+    config.fee_recipient_participant_id = 2; config.buyer_fee_bps = 1001;
+    EXPECT_FALSE(World::create(config));
+    EXPECT_EQ(buyer_fee(101, 100).value(), 2);
+    EXPECT_EQ(buyer_reservation_per_unit(101, 100).value(), 103);
+    EXPECT_FALSE(buyer_fee(1, 1001));
+    EXPECT_EQ(serialize_genesis_json(valid_genesis()).find("buyer_fee_bps"), std::string::npos);
+}
+
+TEST(EconomyFees, RecipientMayAlsoBeBuyerOrSellerWithoutBreakingConservation) {
+    for (std::uint64_t recipient : {1ULL, 2ULL}) {
+        auto config = valid_genesis();
+        config.version = 6; config.buyer_fee_bps = 100; config.fee_recipient_participant_id = recipient;
+        auto initial = World::create(config); ASSERT_TRUE(initial);
+        WorldRuntime world(std::move(initial.value()));
+        ASSERT_TRUE(world.submit(2, 1, basalt::Side::Sell, 50, 1));
+        ASSERT_TRUE(world.submit_protected(0, 1, 2, basalt::Side::Buy, 50, 1));
+        const auto state = world.snapshot();
+        EXPECT_EQ(state.accounts.at(1).cash, recipient == 1 ? 950 : 949);
+        EXPECT_EQ(state.accounts.at(2).cash, recipient == 2 ? 51 : 50);
+        EXPECT_EQ(state.accounts.at(1).reserved_cash, 0);
+        EXPECT_EQ(state.trades.back().buyer_fee_minor, 1);
+        EXPECT_TRUE(world.integrity().ledger_ok);
+        EXPECT_TRUE(world.integrity().exchange_ok);
+    }
+}
+
+TEST(EconomyFees, InsufficientFeeCoverageDoesNotCommitAndParticipantsDoNotOvercommit) {
+    auto config = valid_genesis();
+    config.version = 6; config.buyer_fee_bps = 100; config.fee_recipient_participant_id = 2;
+    config.allocations = {{1, 50, 0}, {2, 950, 10}};
+    auto initial = World::create(config); ASSERT_TRUE(initial);
+    WorldRuntime world(std::move(initial.value()));
+    ASSERT_TRUE(world.submit(2, 1, basalt::Side::Sell, 50, 1));
+    const auto before = world.snapshot();
+    EXPECT_FALSE(world.submit_protected(0, 1, 2, basalt::Side::Buy, 50, 1));
+    EXPECT_EQ(world.snapshot().revision, before.revision);
+    EXPECT_EQ(world.snapshot().accounts.at(1).cash, 50);
+    EXPECT_EQ(world.snapshot().accounts.at(2).reserved_assets, 1U);
+    config.autonomous_demo = true;
+    config.participant_model_version = 5;
+    config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::MarketMaker}};
+    auto autonomous = World::create(config); ASSERT_TRUE(autonomous);
+    WorldRuntime scheduled(std::move(autonomous.value()));
+    ASSERT_TRUE(scheduled.step());
+    EXPECT_TRUE(scheduled.snapshot().working_orders.empty());
+    EXPECT_TRUE(scheduled.integrity().ledger_ok);
 }
 
 TEST(EconomyGenesis, ParsesAndValidatesExplicitGenesisJson) {
@@ -777,7 +889,7 @@ TEST(EconomyGenesis, RejectsUnallocatedSupplyDuplicateIdsAndOverflow) {
     config.allocations[1].cash = 1;
     EXPECT_FALSE(World::create(config));
     config = valid_genesis();
-    config.version = 6;
+    config.version = 7;
     EXPECT_FALSE(World::create(config));
 }
 

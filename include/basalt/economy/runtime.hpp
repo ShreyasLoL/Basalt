@@ -220,7 +220,7 @@ public:
                     trade_prices[0],
                     book.bids.empty() ? std::nullopt : std::optional<Price>{book.bids.front().price},
                     book.asks.empty() ? std::nullopt : std::optional<Price>{book.asks.front().price},
-                    trade_prices[1]};
+                    trade_prices[1], genesis.buyer_fee_bps};
                 std::array<std::optional<ParticipantDecision>, 2> decisions{};
                 if (participant.strategy == ParticipantStrategy::MarketMaker)
                     decisions = decide_market_maker(effective, observation);
@@ -264,7 +264,8 @@ public:
             };
             std::uint64_t buyer = 0, seller = 0;
             for (const auto& [id, account] : staged.ownership().accounts()) {
-                if (account.available_cash() >= valuation(id, true)) {
+                const auto needed = buyer_reservation_per_unit(valuation(id, true), genesis.buyer_fee_bps);
+                if (needed && account.available_cash() >= needed.value()) {
                     for (const auto& [other, candidate] : staged.ownership().accounts()) {
                         if (id != other && candidate.available_assets() > 0) { buyer = id; seller = other; break; }
                     }

@@ -114,6 +114,9 @@ struct GenesisConfig {
     std::vector<IndexGenesis> indices{};
     std::vector<ScenarioEvent> events{};
     std::string scenario_name{"normal"};
+    // Version 6: buyer fee in basis points, rounded up per execution; zero disables fees.
+    std::uint32_t buyer_fee_bps{};
+    std::uint64_t fee_recipient_participant_id{};
 };
 
 class World {

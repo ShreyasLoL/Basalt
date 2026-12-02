@@ -11,7 +11,7 @@ common::Result<World> World::create(GenesisConfig config) {
     const auto fail = [](const char* message) {
         return common::Result<World>::failure({"INVALID_GENESIS", message});
     };
-    if ((config.version != 1 && config.version != 2 && config.version != 3 && config.version != 4 && config.version != 5) || config.world_id.empty() || config.start_time_ns < 0 ||
+    if ((config.version != 1 && config.version != 2 && config.version != 3 && config.version != 4 && config.version != 5 && config.version != 6) || config.world_id.empty() || config.start_time_ns < 0 ||
         config.currency.empty() || config.currency_decimals > 9 || config.issued_cash < 0 ||
         config.instrument_id == 0 || config.asset_symbol.empty() || config.tick_size <= 0 ||
         config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 9)
@@ -30,6 +30,10 @@ common::Result<World> World::create(GenesisConfig config) {
         cash = sum.value();
         assets += allocation.asset_quantity;
     }
+    if (config.buyer_fee_bps > 1000 || (config.version < 6 && (config.buyer_fee_bps != 0 || config.fee_recipient_participant_id != 0)) ||
+        (config.buyer_fee_bps == 0 && config.fee_recipient_participant_id != 0) ||
+        (config.buyer_fee_bps != 0 && !world.accounts_.contains(config.fee_recipient_participant_id)))
+        return fail("Invalid buyer fee configuration or recipient");
     if (config.additional_instruments.size() > 256 ||
         (!config.additional_instruments.empty() && config.allocations.size() > 1'000'000 / config.additional_instruments.size()))
         return fail("Additional instrument configuration exceeds bounds");

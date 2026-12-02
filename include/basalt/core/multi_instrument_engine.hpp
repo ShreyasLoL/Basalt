@@ -36,6 +36,8 @@ struct InstrumentTrade {
     std::string seller_account_id{};
     std::string buyer_participant_id{};
     std::string seller_participant_id{};
+    std::int64_t buyer_fee_minor{};
+    std::uint64_t fee_recipient_participant_id{};
 };
 
 struct STPCancellation {

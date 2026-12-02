@@ -27,6 +27,14 @@ GenesisConfig parse_genesis(const Json& j) {
         const auto decimals = u64(j.at("currency_decimals"));
         if (version > UINT32_MAX || decimals > UINT32_MAX) throw std::invalid_argument("metadata overflow");
         g.version = static_cast<std::uint32_t>(version);
+        if (g.version >= 6) {
+            const auto fee = u64(j.at("buyer_fee_bps"));
+            if (fee > UINT32_MAX) throw std::invalid_argument("fee overflow");
+            g.buyer_fee_bps = static_cast<std::uint32_t>(fee);
+            g.fee_recipient_participant_id = u64(j.at("fee_recipient_participant_id"));
+        } else if (j.contains("buyer_fee_bps") || j.contains("fee_recipient_participant_id")) {
+            throw std::invalid_argument("fee configuration requires genesis version 6");
+        }
         g.world_id = j.at("world_id").get<std::string>();
         g.seed = u64(j.at("seed")); g.start_time_ns = i64(j.at("start_time_ns"));
         g.currency = j.at("currency").get<std::string>(); g.currency_decimals = static_cast<std::uint32_t>(decimals);
@@ -138,7 +146,7 @@ common::Result<GenesisConfig> parse_genesis_json(std::string_view text) {
         };
         const auto j = Json::parse(text, callback);
         if (!j.is_object()) throw std::invalid_argument("genesis object required");
-        static const std::set<std::string> allowed{"version", "world_id", "seed", "start_time_ns", "currency", "currency_decimals", "issued_cash", "instrument_id", "asset_symbol", "tick_size", "issued_assets", "allocations", "autonomous_demo", "participant_model_version", "participants", "additional_instruments", "companies", "indices", "events", "scenario_name"};
+        static const std::set<std::string> allowed{"version", "world_id", "seed", "start_time_ns", "currency", "currency_decimals", "issued_cash", "instrument_id", "asset_symbol", "tick_size", "issued_assets", "allocations", "autonomous_demo", "participant_model_version", "participants", "additional_instruments", "companies", "indices", "events", "scenario_name", "buyer_fee_bps", "fee_recipient_participant_id"};
         for (auto it = j.begin(); it != j.end(); ++it)
             if (!allowed.contains(it.key())) throw std::invalid_argument("unknown genesis field");
         if (j.contains("additional_instruments") && j.at("additional_instruments").is_array()) {
@@ -174,12 +182,17 @@ static Json encode_genesis(const GenesisConfig& g) {
         participants.push_back(std::move(participant));
     }
     for (const auto& a : g.allocations) allocations.push_back({a.participant_id, a.cash, a.asset_quantity});
-    return Json{{"version", g.version}, {"world_id", g.world_id}, {"seed", g.seed},
+    Json result{{"version", g.version}, {"world_id", g.world_id}, {"seed", g.seed},
         {"start_time_ns", g.start_time_ns}, {"currency", g.currency}, {"currency_decimals", g.currency_decimals},
         {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
         {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
         {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version},
         {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}, {"indices", std::move(indices)}, {"events", std::move(events)}, {"scenario_name", g.scenario_name}};
+    if (g.version >= 6) {
+        result["buyer_fee_bps"] = g.buyer_fee_bps;
+        result["fee_recipient_participant_id"] = g.fee_recipient_participant_id;
+    }
+    return result;
 }
 std::string serialize_genesis_json(const GenesisConfig& config) { return encode_genesis(config).dump(); }
 common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path) {

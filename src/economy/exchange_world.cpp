@@ -1,4 +1,5 @@
 #include "basalt/economy/exchange_world.hpp"
+#include "basalt/economy/fees.hpp"
 #include <algorithm>
 #include <limits>
 #include <utility>
@@ -108,7 +109,9 @@ bool ExchangeWorld::consistent(const State& state) {
                 working->second.remaining != order.remaining_quantity ||
                 reservation->second.participant_id != working->second.participant) return false;
             if (order.side == Side::Buy) {
-                const auto expected = common::checked_multiply(order.price, static_cast<std::int64_t>(order.remaining_quantity));
+                const auto unit = buyer_reservation_per_unit(order.price, state.world.genesis().buyer_fee_bps);
+                if (!unit) return false;
+                const auto expected = common::checked_multiply(unit.value(), static_cast<std::int64_t>(order.remaining_quantity));
                 if (!expected || reservation->second.cash != expected.value() || reservation->second.assets != 0) return false;
             } else if (reservation->second.assets != order.remaining_quantity || reservation->second.cash != 0) return false;
         }
@@ -137,7 +140,9 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
         tick <= 0 || limit <= 0 || limit > MAX_ORDER_PRICE || limit % tick != 0 ||
         quantity == 0 || quantity > MAX_ORDER_QUANTITY)
         return Result::failure(error("Invalid, duplicate or unsupported limit order"));
-    const auto notional = common::checked_multiply(limit, static_cast<std::int64_t>(quantity));
+    const auto unit = side == Side::Buy ? buyer_reservation_per_unit(limit, genesis.buyer_fee_bps) : common::Result<std::int64_t>::success(limit);
+    if (!unit) return Result::failure(error("Order reservation overflow"));
+    const auto notional = common::checked_multiply(unit.value(), static_cast<std::int64_t>(quantity));
     if (!notional) return Result::failure(error("Order notional overflow"));
     auto staged = std::make_unique<State>(*state_);
     const Reservation reservation{participant, side == Side::Buy ? notional.value() : 0,
@@ -165,9 +170,24 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
             trade.price > buy->second.limit || !staged->world.settle(trade.buy_order_id, trade.sell_order_id,
                                                                       trade.price, trade.quantity))
             return Result::failure(error("Settlement failed; order was not committed"));
-        const auto excess = common::checked_multiply(buy->second.limit - trade.price,
-                                                      static_cast<std::int64_t>(trade.quantity));
-        if (!excess || (excess.value() > 0 && !staged->world.release(trade.buy_order_id, excess.value(), 0)))
+        const auto reserved_unit = buyer_reservation_per_unit(buy->second.limit, genesis.buyer_fee_bps);
+        const auto actual_notional = common::checked_multiply(trade.price, static_cast<std::int64_t>(trade.quantity));
+        if (!reserved_unit || !actual_notional) return Result::failure(error("Fee computation failed"));
+        const auto fee = buyer_fee(actual_notional.value(), genesis.buyer_fee_bps);
+        const auto reserved_fill = common::checked_multiply(reserved_unit.value(), static_cast<std::int64_t>(trade.quantity));
+        const auto total_cost = fee ? common::checked_add(actual_notional.value(), fee.value()) : common::Result<std::int64_t>::failure(error("Fee computation failed"));
+        if (!fee || !reserved_fill || !total_cost || total_cost.value() > reserved_fill.value())
+            return Result::failure(error("Fee reservation calculation failed"));
+        if (fee.value() > 0) {
+            if (!staged->world.release(trade.buy_order_id, fee.value(), 0) ||
+                (buy->second.participant != genesis.fee_recipient_participant_id &&
+                 !staged->world.transfer_cash(buy->second.participant, genesis.fee_recipient_participant_id, fee.value())))
+                return Result::failure(error("Fee transfer failed; order was not committed"));
+        }
+        execution.buyer_fee_minor = fee.value();
+        execution.fee_recipient_participant_id = fee.value() ? genesis.fee_recipient_participant_id : 0;
+        const auto excess = reserved_fill.value() - total_cost.value();
+        if (excess > 0 && !staged->world.release(trade.buy_order_id, excess, 0))
             return Result::failure(error("Reservation adjustment failed"));
         if ((trade.buy_order_id != id && !staged->update_receipt(trade.buy_order_id, trade.quantity, false)) ||
             (trade.sell_order_id != id && !staged->update_receipt(trade.sell_order_id, trade.quantity, false)))
