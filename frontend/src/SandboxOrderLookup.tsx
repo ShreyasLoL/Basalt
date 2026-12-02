@@ -3,7 +3,8 @@ import { fetchOptional } from "./api";
 
 type Receipt = { world_id: string; participant_id: number; order_id: number; instrument_id: number; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; durable: boolean };
 const positive = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
-export function SandboxOrderLookup({ worldId, currency }: { worldId: string; currency: string }) {
+type WorkingOrder = { order_id: number; participant_id: number; remaining_quantity: number };
+export function SandboxOrderLookup({ worldId, currency, revision, workingOrders }: { worldId: string; currency: string; revision: number; workingOrders: WorkingOrder[] }) {
   const [participant, setParticipant] = useState("");
   const [order, setOrder] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -23,6 +24,7 @@ export function SandboxOrderLookup({ worldId, currency }: { worldId: string; cur
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Order lookup unavailable."); }
     finally { setBusy(false); }
   }
+  const working = receipt ? workingOrders.find(item => item.order_id === receipt.order_id && item.participant_id === receipt.participant_id) : undefined;
   return <section className="panel" aria-labelledby="sandbox-order-lookup-title">
     <h2 id="sandbox-order-lookup-title">Accepted order lookup</h2>
     <p>Look up an accepted order by its participant and order IDs. This receipt records the original request; it does not report current fill or cancellation status.</p>
@@ -33,6 +35,7 @@ export function SandboxOrderLookup({ worldId, currency }: { worldId: string; cur
     </form>
     {error && <p role="alert">{error}</p>}
     {receipt && <div role="status"><p>Order {receipt.order_id} · Participant {receipt.participant_id} · Instrument {receipt.instrument_id} · Accepted at world revision {receipt.accepted_revision}</p>
+      <p>Working-book observation at revision {revision}: {working ? `working, ${working.remaining_quantity} units remaining` : "not present; terminal status is unavailable"}.</p>
       <p>{receipt.origin === "MANUAL" ? "Manual" : "Participant"} · {receipt.side} LIMIT · {receipt.quantity} units at {receipt.price} {currency} minor units · {receipt.durable ? "Checkpoint-backed" : "Volatile world"}</p></div>}
   </section>;
 }
