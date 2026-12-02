@@ -79,6 +79,7 @@ it("saves a run and reopens it from the local archive", async () => {
   const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const path = String(url);
     if (init?.method === "DELETE") return Response.json({ deleted_run_id: id });
+    if (path.endsWith(`/research/runs/${id}/replay`)) return Response.json({ saved_run_id: id, world_id: "custom-world", instrument_id: 1, input_events_match: true, output_match: true, assumptions_match: true, manifest_match: false, valid: true, invalid_reason: "", original_output_sha256: "output" });
     if (init?.method === "POST") return Response.json({ ...result, saved_run_id: id });
     if (path.endsWith(`/research/runs/${id}`)) return Response.json(result);
     if (path.endsWith("/research/runs")) return Response.json({ world_id: "custom-world", runs: [{ id, instrument_id: 1, world_revision: 31 }] });
@@ -96,6 +97,8 @@ it("saves a run and reopens it from the local archive", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Open run" }));
   await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).endsWith(`/research/runs/${id}`))).toBe(true));
   expect(await screen.findByText(/Instrument 1.*world revision 31/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Replay saved run" }));
+  expect(await screen.findByText(/Input events match; output matches; assumptions match; complete manifest differs/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Remove run" }));
   fireEvent.click(screen.getByRole("button", { name: "Keep run" }));
   expect(fetcher.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);

@@ -63,6 +63,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archivePage, setArchivePage] = useState(0);
   const [pendingRemoval, setPendingRemoval] = useState("");
+  const [replayMessage, setReplayMessage] = useState("");
   const archivePath = `/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/research/runs`;
   const [fast, setFast] = useState("1");
   const [slow, setSlow] = useState("2");
@@ -79,7 +80,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   const [fillPage, setFillPage] = useState(0);
   const [signalPage, setSignalPage] = useState(0);
   async function runResearch(instrument: number) {
-    setResearchBusy(true); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setSavedRunId(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
+    setResearchBusy(true); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setReplayMessage(""); setSavedRunId(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
     try {
       const result = await fetchOptional<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash), ...(saveRun ? { save: true } : {}) }) });
       validateResearchResult(result, worldId, instrument, currency);
@@ -108,8 +109,18 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
       validateResearchResult(result, worldId, instrumentId, currency);
       setFast(String(result.fast_period)); setSlow(String(result.slow_period)); setOrderQuantity(String(result.order_quantity));
       setSlippage(String(result.slippage_ticks)); setFee(String(result.fee_basis_points)); setInitialCash(String(BigInt(result.initial_cash_research_units) / 10000n));
-      setResearchResult(result); setSavedRunId(id); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setEquityPage(0); setFillPage(0); setSignalPage(0);
+      setResearchResult(result); setSavedRunId(id); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setReplayMessage(""); setEquityPage(0); setFillPage(0); setSignalPage(0);
     } catch (cause) { setArchiveError(cause instanceof Error ? cause.message : "Saved run unavailable."); }
+    finally { setArchiveBusy(false); }
+  }
+  async function replaySavedRun() {
+    if (!savedRunId || !researchResult) return;
+    setArchiveBusy(true); setReplayMessage("");
+    try {
+      const replay = await fetchOptional<{ saved_run_id: string; world_id: string; instrument_id: number; input_events_match: boolean; output_match: boolean; assumptions_match: boolean; manifest_match: boolean; valid: boolean; invalid_reason: string; original_output_sha256: string }>(`${archivePath}/${savedRunId}/replay`, { method: "POST", body: "{}" });
+      if (!replay || replay.saved_run_id !== savedRunId || replay.world_id !== worldId || replay.instrument_id !== instrumentId || replay.original_output_sha256 !== researchResult.output_sha256 || ![replay.input_events_match, replay.output_match, replay.assumptions_match, replay.manifest_match, replay.valid].every(value => typeof value === "boolean") || typeof replay.invalid_reason !== "string") throw new Error("Replay result cannot be displayed safely.");
+      setReplayMessage(`Replay ${replay.valid ? "valid" : `invalid: ${replay.invalid_reason}`}. Input events ${replay.input_events_match ? "match" : "differ"}; output ${replay.output_match ? "matches" : "differs"}; assumptions ${replay.assumptions_match ? "match" : "differ"}; complete manifest ${replay.manifest_match ? "matches" : "differs"}.`);
+    } catch (cause) { setReplayMessage(cause instanceof Error ? cause.message : "Replay unavailable."); }
     finally { setArchiveBusy(false); }
   }
   async function removeSavedRun(id: string) {
@@ -119,7 +130,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
       if (!response || response.deleted_run_id !== id) throw new Error("The archive did not confirm which run was removed.");
       setSavedRuns(runs => runs?.filter(run => run.id !== id) ?? null);
       setArchivePage(0); setPendingRemoval("");
-      if (savedRunId === id) setSavedRunId("");
+      if (savedRunId === id) { setSavedRunId(""); setReplayMessage(""); }
     } catch (cause) { setArchiveError(cause instanceof Error ? cause.message : "Could not remove saved run."); }
     finally { setArchiveBusy(false); }
   }
@@ -180,6 +191,8 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
           <p>Test execution costs: fees {researchResult.total_fees_research_units} research units · adverse slippage {researchResult.slippage_cost_research_units} research units. Slippage is included in fill prices; fees are charged separately.</p>
           <p>Seed {researchResult.seed} · SMA periods {researchResult.fast_period}, {researchResult.slow_period} · Order quantity {researchResult.order_quantity} · Slippage {researchResult.slippage_ticks} ticks · Fee {researchResult.fee_basis_points} basis points per fill · Initial test cash {researchResult.initial_cash_research_units} research units · Test virtual time [{researchResult.test_start_ns}, {researchResult.test_end_ns}) ns.</p>
           <p>Dataset SHA-256: {researchResult.dataset_sha256} · Output SHA-256: {researchResult.output_sha256 || "unavailable"}</p>
+          {savedRunId && <p><button type="button" className="subtle-button" disabled={archiveBusy || researchBusy || verifying} onClick={() => void replaySavedRun()}>Replay saved run</button> Replay uses the retained dataset and assumptions; a manifest may differ after a software rebuild.</p>}
+          {replayMessage && <p>{replayMessage}</p>}
           <p><button type="button" className="subtle-button" disabled={verifying || researchBusy} onClick={() => void verifyResult()}>{verifying ? "Verifying hashes…" : "Verify dataset and manifest hashes"}</button> Hashes check content consistency, not the source or the correctness of the results.</p>
           {integrityMessage && <p>{integrityMessage}</p>}
           {researchResult.warnings.length > 0 && <p>Warnings: {researchResult.warnings.join("; ")}</p>}
