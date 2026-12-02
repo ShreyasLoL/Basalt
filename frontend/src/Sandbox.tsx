@@ -8,7 +8,7 @@ import { SANDBOX_CHANGED } from "./sandboxSignals";
 
 type IntegrityReport = { world_id: string; revision: number; ledger_ok: boolean; exchange_ok: boolean };
 type Holding = { instrument_id: number; assets: number; reserved_assets: number };
-type Account = { participant_id: number; cash: number; reserved_cash: number; assets: number; reserved_assets: number; additional_assets?: Holding[]; available_cash?: number; total_value_minor?: string | null; valuation_status?: string; stale_instruments?: number[]; unknown_age_instruments?: number[] };
+type Account = { participant_id: number; cash: number; reserved_cash: number; assets: number; reserved_assets: number; additional_assets?: Holding[]; available_cash?: number; asset_value_minor?: string | null; total_value_minor?: string | null; unpriced_instruments?: number[]; valuation_status?: string; stale_instruments?: number[]; unknown_age_instruments?: number[] };
 type Participant = { participant_id: number; strategy: string; interval_steps: number; phase: number; instrument_id?: number; reference_ticks?: number; inventory_limit?: number };
 type Level = { price: number; quantity: number };
 type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number };
@@ -145,6 +145,11 @@ export function Sandbox() {
     if (price === undefined || price === null) return { price: "No trade", value: owned === 0 ? "0" : "Unavailable", freshness: "No trade" };
     return { price: numberFormat.format(price), value: (BigInt(owned) * BigInt(price)).toString(), freshness: company?.price_freshness?.toLowerCase().replaceAll("_", " ") ?? "Unavailable" };
   }
+  function instrumentNames(ids: number[] | undefined): string {
+    if (!Array.isArray(ids)) return "Unavailable";
+    if (ids.length === 0) return "None";
+    return ids.map(id => id === world?.instrument_id ? world.asset_symbol : world?.additional_markets?.find(item => item.instrument_id === id)?.asset_symbol ?? `Instrument ${id}`).join(", ");
+  }
   const pageCount = Math.max(1, Math.ceil((world?.accounts.length ?? 0) / 20));
   const visiblePage = Math.min(accountPage, pageCount - 1);
   return <>
@@ -202,6 +207,8 @@ export function Sandbox() {
         <p>Private balances and configured strategy parameters are shown for research. Executions are limited to the histories retained in this snapshot{researchMarkets.some(item => item.trades_truncated) ? "; at least one market has older executions omitted" : ""}.</p>
         <p>Strategy: {inspectedConfig ? inspectedConfig.strategy.toLowerCase().replaceAll("_", " ") : "manual or legacy"}{inspectedConfig && !world.autonomous_demo ? " (disabled)" : ""} · Schedule: {inspectedConfig ? `every ${numberFormat.format(inspectedConfig.interval_steps)} steps, phase ${numberFormat.format(inspectedConfig.phase)}` : "unavailable"} · Reference ticks: {inspectedConfig?.reference_ticks ?? "unavailable"} · Inventory limit: {inspectedConfig?.inventory_limit ?? "unavailable"}</p>
         <p>Cash: {numberFormat.format(inspectedAccount.cash)} {world.currency} minor units · Reserved: {numberFormat.format(inspectedAccount.reserved_cash)} · Available: {numberFormat.format(inspectedAccount.available_cash ?? inspectedAccount.cash - inspectedAccount.reserved_cash)}</p>
+        <h3>Portfolio valuation</h3><p>At revision {numberFormat.format(world.revision)} · Asset value: {inspectedAccount.asset_value_minor ?? "Unavailable"} · Total cash plus assets: {inspectedAccount.total_value_minor ?? "Unavailable"} {world.currency} minor units · Status: {inspectedAccount.valuation_status?.toLowerCase() ?? "unavailable"}.</p>
+        <p>Unpriced holdings: {instrumentNames(inspectedAccount.unpriced_instruments)} · Stale marks: {instrumentNames(inspectedAccount.stale_instruments)} · Unknown mark age: {instrumentNames(inspectedAccount.unknown_age_instruments)}.</p>
         <h3>Holdings</h3><p>Values use the latest committed trade in {world.currency} minor units; marks can be stale and are not guaranteed sale proceeds.</p><div className="table-scroll" role="region" aria-label="Inspected participant holdings" tabIndex={0}><table><thead><tr><th>Instrument</th><th>Owned</th><th>Reserved</th><th>Available</th><th>Last trade</th><th>Mark age</th><th>Marked value</th></tr></thead><tbody>
           {(() => { const mark = holdingMark(world.instrument_id, world.trades.at(-1)?.price, inspectedAccount.assets); return <tr><td>{world.asset_symbol}</td><td>{numberFormat.format(inspectedAccount.assets)}</td><td>{numberFormat.format(inspectedAccount.reserved_assets)}</td><td>{numberFormat.format(inspectedAccount.assets - inspectedAccount.reserved_assets)}</td><td>{mark.price}</td><td>{mark.freshness}</td><td>{mark.value}</td></tr>; })()}
           {(world.additional_markets ?? []).map(item => { const holding = inspectedAccount.additional_assets?.find(position => position.instrument_id === item.instrument_id); const mark = holdingMark(item.instrument_id, item.trades.at(-1)?.price, holding?.assets); return <tr key={item.instrument_id}><td>{item.asset_symbol}</td><td>{holding ? numberFormat.format(holding.assets) : "Unavailable"}</td><td>{holding ? numberFormat.format(holding.reserved_assets) : "Unavailable"}</td><td>{holding ? numberFormat.format(holding.assets - holding.reserved_assets) : "Unavailable"}</td><td>{mark.price}</td><td>{mark.freshness}</td><td>{mark.value}</td></tr>; })}
