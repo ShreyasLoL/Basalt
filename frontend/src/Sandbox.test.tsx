@@ -140,7 +140,8 @@ it("inspects one participant across markets and discloses truncated research his
   fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
   expect(screen.getByRole("heading", { name: "Participant 1 · researcher inspection" })).toBeInTheDocument();
   expect(screen.getByText(/older executions omitted/)).toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "Inspected participant holdings" })).toHaveTextContent("SLATE826");
+  expect(screen.getByRole("region", { name: "Inspected participant holdings" })).toHaveTextContent("SLATE82640Unavailable320");
+  expect(screen.getByRole("region", { name: "Inspected participant holdings" })).toHaveTextContent("BASALT40450Unavailable200");
   expect(screen.getByRole("region", { name: "Inspected participant orders" })).toHaveTextContent("SLATE17SELL402");
   expect(screen.getByRole("region", { name: "Inspected participant executions" })).toHaveTextContent("SLATE3Seller401");
   fireEvent.click(screen.getByRole("button", { name: "Close participant inspection" }));
