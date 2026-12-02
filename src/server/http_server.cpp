@@ -341,6 +341,15 @@ void HttpServer::register_routes() {
         const auto test_count = std::count_if(run.value().dataset.events.begin(), run.value().dataset.events.end(), [&](const auto& event) {
             return event.close_time_ns >= run.value().splits.test.start_ns && event.close_time_ns < run.value().splits.test.end_ns;
         });
+        json equity_curve = json::array();
+        for (const auto& point : result.equity_curve)
+            equity_curve.push_back({{"time_ns", std::to_string(point.time_ns)}, {"equity_research_units", std::to_string(point.equity_micro)}});
+        json fills = json::array();
+        for (const auto& fill : result.fills)
+            fills.push_back({{"execution_id", std::to_string(fill.execution_id)}, {"order_id", std::to_string(fill.order_id)},
+                {"time_ns", std::to_string(fill.time_ns)}, {"side", fill.side == trading::Side::Buy ? "BUY" : "SELL"},
+                {"price_research_units", std::to_string(fill.price_micro)}, {"quantity", std::to_string(fill.quantity)},
+                {"fee_research_units", std::to_string(fill.fee_micro)}});
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", run.value().dataset.world_id},
             {"world_revision", run.value().dataset.world_revision}, {"seed", std::to_string(run.value().dataset.seed)},
@@ -352,7 +361,8 @@ void HttpServer::register_routes() {
             {"dataset_sha256", run.value().dataset.csv_sha256}, {"output_sha256", result.output_sha256},
             {"test_start_ns", std::to_string(run.value().splits.test.start_ns)}, {"test_end_ns", std::to_string(run.value().splits.test.end_ns)},
             {"valid", result.valid}, {"invalid_reason", result.invalid_reason}, {"execution_count", result.execution_count},
-            {"final_equity_research_units", std::move(final_equity)}, {"warnings", result.warnings}});
+            {"final_equity_research_units", std::move(final_equity)}, {"equity_curve", std::move(equity_curve)},
+            {"fills", std::move(fills)}, {"warnings", result.warnings}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.csv)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }

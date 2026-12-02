@@ -437,7 +437,38 @@ TEST_F(HttpServerTest, SandboxResearchUsesFinalizedTradesWithoutMutatingWorld) {
     EXPECT_EQ(result.at("test_bar_count"), 3);
     EXPECT_EQ(result.at("strategy"), "SMA_CROSSOVER");
     EXPECT_TRUE(result.at("valid").get<bool>());
+    ASSERT_EQ(result.at("equity_curve").size(), 4U);
+    EXPECT_EQ(result.at("equity_curve").front().at("equity_research_units"), result.at("initial_cash_research_units"));
+    EXPECT_EQ(result.at("equity_curve").back().at("equity_research_units"), result.at("final_equity_research_units"));
+    EXPECT_EQ(result.at("fills").size(), result.at("execution_count").get<std::size_t>());
     EXPECT_EQ(result.at("dataset_sha256").get<std::string>().size(), 64U);
+    EXPECT_EQ(sandbox->snapshot().revision, before.revision);
+    EXPECT_EQ(sandbox->snapshot().accounts.at(1).cash, before.accounts.at(1).cash);
+}
+
+TEST_F(HttpServerTest, SandboxResearchReturnsActualSimulatedFillsAndEquity) {
+    auto cli = client();
+    for (std::uint64_t i = 0; i < 20; ++i) {
+        const basalt::Price price = i == 17 ? 40 : i == 18 ? 60 : 50;
+        const auto seller = i % 2 == 0 ? 2 : 1;
+        const auto buyer = i % 2 == 0 ? 1 : 2;
+        ASSERT_TRUE(sandbox->submit(seller, 2 * i + 1, basalt::Side::Sell, price, 1));
+        ASSERT_TRUE(sandbox->submit(buyer, 2 * i + 2, basalt::Side::Buy, price, 1));
+        for (int step = 0; step < 60; ++step) ASSERT_TRUE(sandbox->step());
+    }
+    const auto before = sandbox->snapshot();
+    const auto response = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", "{}", "application/json");
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200) << response->body;
+    const auto result = Json::parse(response->body);
+    ASSERT_TRUE(result.at("valid").get<bool>());
+    ASSERT_EQ(result.at("fills").size(), 1U);
+    EXPECT_EQ(result.at("execution_count"), 1);
+    const auto& fill = result.at("fills").front();
+    EXPECT_EQ(fill.at("side"), "BUY");
+    EXPECT_EQ(fill.at("price_research_units"), "5000");
+    EXPECT_EQ(fill.at("quantity"), "1");
+    EXPECT_EQ(fill.at("fee_research_units"), "0");
+    EXPECT_EQ(result.at("equity_curve").back().at("equity_research_units"), result.at("final_equity_research_units"));
     EXPECT_EQ(sandbox->snapshot().revision, before.revision);
     EXPECT_EQ(sandbox->snapshot().accounts.at(1).cash, before.accounts.at(1).cash);
 }
