@@ -418,8 +418,16 @@ bool HttpServer::guard_request(const httplib::Request& request, httplib::Respons
         return false;
     }
     if (origin) response.set_header("Access-Control-Allow-Origin", std::string(*origin));
-    if (request.path.starts_with("/api/v1/sandbox/worlds/") && request.has_header("X-Basalt-Instance") &&
-        request.get_header_value("X-Basalt-Instance") != instance_id_) {
+    const bool sandbox_path = request.path.starts_with("/api/v1/sandbox/worlds/");
+    const bool download = sandbox_path && request.method == "GET" &&
+        (request.path.ends_with("/genesis.json") || request.path.ends_with("/history.csv"));
+    if (download && request.params.count("instance_id") > 1) {
+        send_json(response, json{{"error", "INVALID_ARGUMENT"}, {"code", "INVALID_ARGUMENT"},
+                                 {"message", "Instance identifier must not be repeated"}}, 400);
+        return false;
+    }
+    if (sandbox_path && ((request.has_header("X-Basalt-Instance") && request.get_header_value("X-Basalt-Instance") != instance_id_) ||
+                         (download && request.has_param("instance_id") && request.get_param_value("instance_id") != instance_id_))) {
         send_json(response, json{{"error", "SANDBOX_INSTANCE_CHANGED"}, {"code", "SANDBOX_INSTANCE_CHANGED"},
                                  {"message", "The Sandbox instance changed; refresh before retrying"}}, 409);
         return false;

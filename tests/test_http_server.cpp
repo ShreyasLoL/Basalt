@@ -710,6 +710,14 @@ TEST_F(HttpServerTest, SandboxInstancePreconditionRejectsStaleRequestsBeforeMuta
     const httplib::Headers stale{{"X-Basalt-Instance", stale_id}};
     const auto read = cli.Get(base + "/integrity", stale);
     ASSERT_TRUE(read); EXPECT_EQ(read->status, 409);
+    const auto old_download = cli.Get(base + "/genesis.json?instance_id=" + stale_id);
+    ASSERT_TRUE(old_download); EXPECT_EQ(old_download->status, 409);
+    const auto old_history = cli.Get(base + "/markets/1/history.csv?instance_id=" + stale_id);
+    ASSERT_TRUE(old_history); EXPECT_EQ(old_history->status, 409);
+    const auto fresh_download = cli.Get(base + "/genesis.json?instance_id=" + instance);
+    ASSERT_TRUE(fresh_download); EXPECT_EQ(fresh_download->status, 200);
+    const auto ambiguous_download = cli.Get(base + "/genesis.json?instance_id=" + instance + "&instance_id=" + stale_id);
+    ASSERT_TRUE(ambiguous_download); EXPECT_EQ(ambiguous_download->status, 400);
     const auto order = cli.Post(base + "/orders", stale, R"({"participant_id":1,"id":123,"side":"BUY","type":"LIMIT","price":1,"quantity":1})", "application/json");
     ASSERT_TRUE(order); EXPECT_EQ(order->status, 409);
     EXPECT_EQ(Json::parse(order->body).at("code"), "SANDBOX_INSTANCE_CHANGED");

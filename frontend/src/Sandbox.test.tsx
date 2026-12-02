@@ -365,6 +365,7 @@ it("scopes orders to the server instance even when a replacement reuses the worl
   vi.stubGlobal("fetch", fetcher);
   render(<Sandbox />);
   fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
+  expect(screen.getByRole("link", { name: "Download initial genesis configuration" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/sandbox-default/genesis.json?instance_id=${"a".repeat(32)}`);
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
   fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
@@ -549,9 +550,9 @@ it("shows the runtime explanation when playback stops", async () => {
 
 it("offers a labeled research export only after a candle is finalized", async () => {
   const bar = { start_ns: 0, open: 50, high: 50, low: 50, close: 50, volume: 1, trade_count: 1, finalized: true };
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 9001, virtual_time_ns: 60_000_000_000, bars: [bar] })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instance_id: "c".repeat(32), instrument_id: 9001, virtual_time_ns: 60_000_000_000, bars: [bar] })));
   render(<Sandbox />);
-  expect(await screen.findByRole("link", { name: "Download Sandbox history CSV" })).toHaveAttribute("href", "/api/v1/sandbox/worlds/sandbox-default/markets/9001/history.csv");
+  expect(await screen.findByRole("link", { name: "Download Sandbox history CSV" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/sandbox-default/markets/9001/history.csv?instance_id=${"c".repeat(32)}`);
   expect(screen.getByText(/virtual timestamps/)).toBeInTheDocument();
 });
 

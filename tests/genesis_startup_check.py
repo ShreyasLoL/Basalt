@@ -230,6 +230,13 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             raise AssertionError('stale instance command was accepted')
         except urllib.error.HTTPError as error:
             assert error.code == 409 and json.load(error)['code'] == 'SANDBOX_INSTANCE_CHANGED'
+        try:
+            urllib.request.urlopen(url + '/genesis.json?instance_id=' + fee_state['instance_id'], timeout=5)
+            raise AssertionError('stale instance download was accepted')
+        except urllib.error.HTTPError as error:
+            assert error.code == 409 and json.load(error)['code'] == 'SANDBOX_INSTANCE_CHANGED'
+        with urllib.request.urlopen(url + '/genesis.json?instance_id=' + restored_fees['instance_id'], timeout=5) as response:
+            assert response.status == 200
         with urllib.request.urlopen(url, timeout=5) as response: assert json.load(response)['revision'] == restored_fees['revision']
         assert restored_fees['market_totals'] == fee_state['market_totals']
         with urllib.request.urlopen(url + '/orders/2?participant_id=1', timeout=5) as response: restored_receipt = json.load(response)
