@@ -4,6 +4,17 @@ import { SandboxResearchLab } from "./SandboxResearchLab";
 import { webcrypto } from "node:crypto";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it("routes research through the safe alias for a legacy world", async () => {
+  const route = `w-${"c".repeat(64)}`;
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
+    ? Response.json({ message: "No finalized candles" }, { status: 422 })
+    : Response.json({ environment: "SANDBOX", world_id: "legacy/world", world_route_id: route, currency: "BSC", instrument_id: 1, asset_symbol: "ORE" }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxResearchLab />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run Sandbox baseline" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("No finalized candles");
+  expect(fetcher.mock.calls.some(([url, init]) => String(url) === `/api/v1/sandbox/worlds/${route}/markets/1/research/baseline` && init?.method === "POST")).toBe(true);
+});
 it("reloads its market catalog after an instance mismatch without retrying research", async () => {
   let instance = "a".repeat(32);
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {

@@ -42,12 +42,38 @@ it("rejects a world ID that could change the request path", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+it("rejects an unsafe route alias even when the world ID is safe", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, world_route_id: "../other" })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
+});
+it("uses the safe route while displaying the original legacy world identity", async () => {
+  const route = `w-${"a".repeat(64)}`;
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "NEW" } : { ...snapshot, world_id: "legacy/world with spaces", world_route_id: route }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  expect(await screen.findByRole("heading", { name: /legacy\/world with spaces/ })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Download initial genesis configuration" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/${route}/genesis.json`);
+  fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url) === `/api/v1/sandbox/worlds/${route}/orders` && init?.method === "POST")).toBe(true));
+});
 it("sends clock commands to the discovered custom world", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {} : { environment: "SANDBOX", world_id: "custom-world", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"] }));
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxControlBar />);
   fireEvent.click(await screen.findByRole("button", { name: "Advance one second" }));
   await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url) === "/api/v1/sandbox/worlds/custom-world/step" && init?.method === "POST")).toBe(true));
+});
+it("sends clock commands through the route alias for a legacy world ID", async () => {
+  const route = `w-${"b".repeat(64)}`;
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {} : { environment: "SANDBOX", world_id: "legacy/world", world_route_id: route, scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxControlBar />);
+  fireEvent.click(await screen.findByRole("button", { name: "Advance one second" }));
+  await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url) === `/api/v1/sandbox/worlds/${route}/step` && init?.method === "POST")).toBe(true));
 });
 it("shows Sandbox state and submits an order", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "CANCELLED", filled_quantity: 1, remaining_quantity: 0, cancellation_reason: "SELF_TRADE_PREVENTION" } : snapshot));

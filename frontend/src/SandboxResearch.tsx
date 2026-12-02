@@ -51,7 +51,7 @@ function testReturn(initial: string, final: string | null): { change: string; pe
   return { change: `${sign}${absolute}`, percent: `${sign}${hundredths / 100n}.${String(hundredths % 100n).padStart(2, "0")}%` };
 }
 
-export function SandboxResearch({ worldId, instanceId, instrumentId, symbol, currency }: { worldId: string; instanceId?: string; instrumentId?: number; symbol: string; currency: string }) {
+export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, symbol, currency }: { worldId: string; routeId?: string; instanceId?: string; instrumentId?: number; symbol: string; currency: string }) {
   const scopedFetch = <T,>(path: string, init: RequestInit = {}) => fetchSandbox<T>(path, instanceId, init);
   const [researchResult, setResearchResult] = useState<ResearchResult | null>(null);
   const [researchError, setResearchError] = useState("");
@@ -69,8 +69,8 @@ export function SandboxResearch({ worldId, instanceId, instrumentId, symbol, cur
   const [replayMessage, setReplayMessage] = useState("");
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importMessage, setImportMessage] = useState("");
-  const archivePath = `/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/research/runs`;
-  const importPath = `/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/research/import`;
+  const archivePath = `/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/research/runs`;
+  const importPath = `/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/research/import`;
   const [fast, setFast] = useState("1");
   const [slow, setSlow] = useState("2");
   const [orderQuantity, setOrderQuantity] = useState("1");
@@ -88,7 +88,7 @@ export function SandboxResearch({ worldId, instanceId, instrumentId, symbol, cur
   async function runResearch(instrument: number) {
     setResearchBusy(true); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setReplayMessage(""); setSavedRunId(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
     try {
-      const result = await scopedFetch<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash), ...(saveRun ? { save: true } : {}) }) });
+      const result = await scopedFetch<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash), ...(saveRun ? { save: true } : {}) }) });
       validateResearchResult(result, worldId, instrument, currency);
       if (result.fast_period !== Number(fast) || result.slow_period !== Number(slow) || result.order_quantity !== Number(orderQuantity) || result.slippage_ticks !== Number(slippage) || result.fee_basis_points !== Number(fee) || result.initial_cash_research_units !== (BigInt(initialCash) * 10000n).toString()) throw new Error("Research result does not match the requested inputs.");
       if (saveRun && (typeof result.saved_run_id !== "string" || !/^[0-9a-f]{64}$/.test(result.saved_run_id))) throw new Error("The saved run ID is invalid.");
