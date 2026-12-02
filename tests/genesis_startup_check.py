@@ -1,4 +1,4 @@
-import json, os, pathlib, socket, subprocess, tempfile, time, urllib.request
+import hashlib, json, os, pathlib, socket, subprocess, tempfile, time, urllib.request
 exe = pathlib.Path('build-genesis/basalt_server.exe').resolve()
 with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     checkpoint = str(pathlib.Path(directory) / 'world.bcp')
@@ -144,6 +144,39 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     assert conflict.returncode == 2
     print('PASS: explicit genesis startup, recovery, validation and mismatch preservation')
+    custom_path = pathlib.Path(directory) / 'two-participant.json'
+    custom_checkpoint = pathlib.Path(directory) / 'two-participant.bcp'
+    small = {"version": 1, "world_id": "sandbox-default", "seed": 7, "start_time_ns": 1,
+             "currency": "BSC", "currency_decimals": 2, "issued_cash": 1000, "instrument_id": 1,
+             "asset_symbol": "ORE", "tick_size": 1, "issued_assets": 10,
+             "allocations": [[1, 1000, 0], [2, 0, 10]]}
+    custom_path.write_text(json.dumps(small), encoding='utf-8')
+    proc, initial_small = custom_run()
+    try:
+        assert len(initial_small['accounts']) == 2 and initial_small['revision'] == 0
+        with urllib.request.urlopen(url + '/genesis.json', timeout=5) as response:
+            genesis_bytes = response.read()
+            fingerprint = response.headers['X-Basalt-Genesis-SHA256']
+        assert hashlib.sha256(genesis_bytes).hexdigest() == fingerprint
+        post({'participant_id':2,'id':1,'side':'SELL','type':'LIMIT','price':50,'quantity':4})
+        post({'participant_id':1,'id':2,'side':'BUY','type':'LIMIT','price':60,'quantity':3})
+        with urllib.request.urlopen(url, timeout=5) as response: traded = json.load(response)
+        assert traded['accounts'][0]['cash'] == 850 and traded['accounts'][0]['assets'] == 3
+        assert traded['accounts'][1]['cash'] == 150 and traded['accounts'][1]['assets'] == 7
+        assert traded['accounts'][1]['reserved_assets'] == 1
+    finally:
+        proc.terminate(); proc.wait(timeout=10)
+    proc, small_restored = custom_run()
+    try:
+        assert small_restored['revision'] == 2 and small_restored['accounts'] == traded['accounts']
+        assert sum(a['cash'] for a in small_restored['accounts']) == 1000
+        assert sum(a['assets'] for a in small_restored['accounts']) == 10
+        with urllib.request.urlopen(url + '/genesis.json', timeout=5) as response:
+            assert response.headers['X-Basalt-Genesis-SHA256'] == fingerprint and response.read() == genesis_bytes
+    finally:
+        proc.terminate(); proc.wait(timeout=10)
+    print('PASS: configurable two-participant settlement, conservation and restart')
+
 
     if os.name == 'nt':
         private_parent = pathlib.Path(directory) / 'private-parent'

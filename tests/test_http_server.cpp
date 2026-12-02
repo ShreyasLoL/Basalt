@@ -427,6 +427,7 @@ TEST_F(HttpServerTest, SandboxExportsImmutableGenesisConfiguration) {
     EXPECT_EQ(config.value().allocations.at(0).cash, 1000);
     EXPECT_EQ(config.value().allocations.at(1).asset_quantity, 10U);
     EXPECT_EQ(response->get_header_value("Cache-Control"), "no-store");
+    EXPECT_EQ(response->get_header_value("X-Basalt-Genesis-SHA256"), basalt::persistence::HistoryStore::sha256(response->body));
     const auto missing = cli.Get("/api/v1/sandbox/worlds/other/genesis.json");
     ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
 }

@@ -9,3 +9,5 @@ The parser rejects malformed JSON, duplicate keys, unknown object fields, nestin
 An existing checkpoint is never reset or migrated to match the file. Startup compares the normalized complete genesis and refuses a mismatch. Use a new private checkpoint path or volatile mode for a different configuration. Explicit checkpoint directories remain operator-trusted and should be private.
 
 The Sandbox workspace also offers **Download initial genesis configuration**, backed by `GET /api/v1/sandbox/worlds/{id}/genesis.json`. This exports immutable starting conditions, not current account balances or a checkpoint.
+
+The download response includes `X-Basalt-Genesis-SHA256`, the SHA-256 of its exact canonical JSON response bytes. It identifies immutable initial conditions and remains unchanged as the world trades or restarts.
