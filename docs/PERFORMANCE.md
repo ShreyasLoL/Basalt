@@ -12,9 +12,13 @@ Build the Release target `basalt_world_bench` and run `basalt_world_bench 200 10
 
 An optional fourth argument enables 1–200 checkpoint-backed scheduler steps in a newly created temporary directory, after the same 20-step warm-up. It measures each command through checkpoint serialization, durable file flush and replacement, then separately measures reopening and journal replay. The reopened revision and invariants are checked, and the benchmark removes only its own checkpoint files and empty directory. No user-supplied checkpoint is modified. HTTP and browser timing remain excluded.
 
+The optional workload also times 1,000 identical accepted-order retries and compares them with an equivalent volatile world that clones before each retry, reproducing the main work of the former durable retry path. Neither retry path writes a checkpoint; this comparison is not a measurement of new-order persistence. The reference does not include every lock and status check from the former durable wrapper.
+
 One local Windows x64 run on 2026-12-02, using Clang, Ninja and CMake Release with the arguments above, measured 469,195,800 ns for 200 scheduler steps, 5,917,100 ns for 100 snapshots, and 61,737,500 ns for 1,000 settled order pairs. This is a single unpinned run with no CPU model recorded, not a performance guarantee or an isolated matching-engine benchmark.
 
 A separate run with `10 1000 100 10` measured 22,313,100 ns for ten volatile steps after warm-up and 205,179,200 ns for ten checkpoint-backed steps from the same initial configuration. Reopening and replaying the resulting revision 30 took 46,760,200 ns. These are one-shot observations with differing storage and operating-system cache effects, not a controlled estimate of persistence overhead or a guarantee.
+
+After the retry fast path, one run of the same workload measured 60,900 ns for 1,000 durable retries and 68,117,500 ns for the clone-before-retry reference. The result applies to this warm-up and order history on this machine; it is not a latency guarantee or a claim about new orders.
 
 ## Twelve deterministic workloads
 

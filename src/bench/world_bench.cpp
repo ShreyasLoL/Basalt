@@ -116,7 +116,29 @@ int main(int argc, char** argv) {
         for (std::uint64_t i = 0; i < durable_steps; ++i)
             if (!durable->step()) { std::cerr << "Durable step failed at " << i << '\n'; return 1; }
         const auto durable_ns = elapsed_ns(start);
+        constexpr std::uint64_t retry_count = 1000, retry_id = 123456;
+        const auto accepted = durable->submit(1, retry_id, basalt::Side::Buy, 1, 1);
+        if (!accepted) { std::cerr << "Retry benchmark order failed\n"; return 1; }
         const auto revision = durable->status().revision;
+        start = Clock::now();
+        for (std::uint64_t i = 0; i < retry_count; ++i)
+            if (!durable->submit(1, retry_id, basalt::Side::Buy, 1, 1)) { std::cerr << "Order retry failed\n"; return 1; }
+        const auto retries_ns = elapsed_ns(start);
+        if (durable->status().revision != revision) { std::cerr << "Order retry changed the world\n"; return 1; }
+        // Reproduce the former clone-before-retry work on an equivalent volatile
+        // world; no persistence was performed for retries in either path.
+        auto reference_initial = basalt::economy::World::create(basalt::economy::default_genesis());
+        if (!reference_initial) { std::cerr << "Retry reference creation failed\n"; return 1; }
+        basalt::economy::WorldRuntime reference(std::move(reference_initial.value()));
+        for (std::uint64_t i = 0; i < warmup + durable_steps; ++i)
+            if (!reference.step()) { std::cerr << "Retry reference warm-up failed\n"; return 1; }
+        if (!reference.submit(1, retry_id, basalt::Side::Buy, 1, 1)) { std::cerr << "Retry reference order failed\n"; return 1; }
+        start = Clock::now();
+        for (std::uint64_t i = 0; i < retry_count; ++i) {
+            auto staged = reference.clone();
+            if (!staged->submit(1, retry_id, basalt::Side::Buy, 1, 1)) { std::cerr << "Retry reference failed\n"; return 1; }
+        }
+        const auto reference_ns = elapsed_ns(start);
         durable.reset();
         start = Clock::now();
         auto recovered = basalt::economy::DurableWorld::open(path, basalt::economy::default_genesis());
@@ -126,6 +148,8 @@ int main(int argc, char** argv) {
             std::cerr << "Durable recovery or integrity failed\n"; return 1;
         }
         std::cout << "Durable scheduled steps: " << durable_steps << ", elapsed ns: " << durable_ns
-                  << "; checkpoint reopening and replay ns: " << recovery_ns << "; recovered revision: " << revision << '\n';
+                  << "; checkpoint reopening and replay ns: " << recovery_ns << "; recovered revision: " << revision << '\n'
+                  << "Idempotent durable order retries: " << retry_count << ", elapsed ns: " << retries_ns << '\n'
+                  << "Clone-before-retry reference: " << retry_count << ", elapsed ns: " << reference_ns << '\n';
     }
 }

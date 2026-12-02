@@ -72,6 +72,7 @@ common::Result<AdvancedOrderResult> DurableWorld::submit(std::uint64_t participa
 common::Result<AdvancedOrderResult> DurableWorld::submit_instrument(std::uint64_t instrument, std::uint64_t participant,
     OrderId id, Side side, Price limit, Quantity quantity) {
     std::lock_guard lock(mutex_);
+    if (auto existing = world_->existing_order(instrument, participant, id, side, limit, quantity, false)) return std::move(*existing);
     const auto committed_revision = world_->status().revision;
     auto staged = world_->clone();
     auto result = staged->submit_instrument(instrument, participant, id, side, limit, quantity);
@@ -88,6 +89,7 @@ common::Result<AdvancedOrderResult> DurableWorld::submit_instrument(std::uint64_
 common::Result<AdvancedOrderResult> DurableWorld::submit_protected(std::uint64_t instrument, std::uint64_t participant,
     OrderId id, Side side, Price protection, Quantity quantity) {
     std::lock_guard lock(mutex_);
+    if (auto existing = world_->existing_order(instrument, participant, id, side, protection, quantity, true)) return std::move(*existing);
     const auto committed_revision = world_->status().revision;
     auto staged = world_->clone();
     auto result = staged->submit_protected(instrument, participant, id, side, protection, quantity);

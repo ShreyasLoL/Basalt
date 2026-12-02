@@ -2324,7 +2324,14 @@ TEST(EconomyDurableWorld, SecondaryInstrumentTradesSurviveRestart) {
         auto& world = *opened.value();
         ASSERT_TRUE(world.submit(2, 1, basalt::Side::Sell, 50, 1));
         ASSERT_TRUE(world.submit_instrument(2, 2, 2, basalt::Side::Sell, 40, 4));
-        ASSERT_TRUE(world.submit_instrument(2, 1, 3, basalt::Side::Buy, 42, 2));
+        const auto first = world.submit_instrument(2, 1, 3, basalt::Side::Buy, 42, 2);
+        ASSERT_TRUE(first);
+        const auto retry = world.submit_instrument(2, 1, 3, basalt::Side::Buy, 42, 2);
+        ASSERT_TRUE(retry);
+        ASSERT_EQ(retry.value().trades.size(), 1U);
+        EXPECT_EQ(retry.value().trades[0].trade, first.value().trades[0].trade);
+        EXPECT_EQ(world.status().revision, 3U);
+        EXPECT_FALSE(world.submit_instrument(2, 2, 3, basalt::Side::Buy, 42, 2));
         EXPECT_FALSE(world.submit_instrument(1, 1, 3, basalt::Side::Buy, 42, 2));
         const auto state = world.snapshot();
         EXPECT_EQ(state.accounts.at(1).additional_assets.at(2).quantity, 7U);
@@ -2431,6 +2438,12 @@ TEST(EconomyDurableWorld, ProtectedOrderPublishesOnlyAfterCheckpointAndSurvivesR
     const auto receipt = restored.value()->accepted_order(1, 2);
     ASSERT_TRUE(receipt); EXPECT_EQ(receipt->command.kind, WorldCommandKind::SubmitProtected);
     EXPECT_EQ(receipt->cumulative_filled, 2U);
+    const auto replayed_order = restored.value()->submit_protected(0, 1, 2, basalt::Side::Buy, 50, 4);
+    ASSERT_TRUE(replayed_order);
+    EXPECT_EQ(replayed_order.value().status, basalt::OrderStatus::Cancelled);
+    EXPECT_EQ(replayed_order.value().filled_quantity, 2U);
+    EXPECT_EQ(restored.value()->status().revision, 2U);
+    EXPECT_FALSE(restored.value()->submit(1, 2, basalt::Side::Buy, 50, 4));
     EXPECT_TRUE(restored.value()->integrity().ledger_ok);
     restored.value().reset();
     EXPECT_TRUE(std::filesystem::remove(path));

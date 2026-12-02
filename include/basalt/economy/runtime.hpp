@@ -121,6 +121,15 @@ public:
 
 // Owns one world; commands and value snapshots share a single serialization boundary.
 class WorldRuntime : public SandboxRuntime {
+    [[nodiscard]] std::optional<common::Result<AdvancedOrderResult>> existing_order_locked(
+        std::uint64_t instrument, std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity, bool immediate) const {
+        if (instrument == 0) instrument = exchange_.ownership().genesis().instrument_id;
+        const auto* receipt = exchange_.receipt(id);
+        if (!receipt) return std::nullopt;
+        if (receipt->instrument_id != instrument || receipt->participant != participant || receipt->side != side || receipt->price != limit || receipt->quantity != quantity || receipt->immediate != immediate)
+            return common::Result<AdvancedOrderResult>::failure({"ORDER_REJECTED", "Order ID was already used with different parameters"});
+        return common::Result<AdvancedOrderResult>::success(receipt->result);
+    }
 public:
     static constexpr std::size_t max_commands = 100'000;
     static constexpr std::size_t max_journal_entries = 20'000;
@@ -129,6 +138,13 @@ public:
     }
     WorldRuntime(const WorldRuntime&) = delete;
     WorldRuntime& operator=(const WorldRuntime&) = delete;
+
+    // Resolve an already accepted command without cloning or mutating the world.
+    [[nodiscard]] std::optional<common::Result<AdvancedOrderResult>> existing_order(
+        std::uint64_t instrument, std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity, bool immediate) const {
+        std::lock_guard lock(mutex_);
+        return existing_order_locked(instrument, participant, id, side, limit, quantity, immediate);
+    }
 
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
         OrderId id, Side side, Price limit, Quantity quantity) override {
@@ -146,11 +162,7 @@ public:
         OrderId id, Side side, Price limit, Quantity quantity, bool immediate) {
         std::lock_guard lock(mutex_);
         if (instrument == 0) instrument = exchange_.ownership().genesis().instrument_id;
-        if (const auto* receipt = exchange_.receipt(id)) {
-            if (receipt->instrument_id != instrument || receipt->participant != participant || receipt->side != side || receipt->price != limit || receipt->quantity != quantity || receipt->immediate != immediate)
-                return common::Result<AdvancedOrderResult>::failure({"ORDER_REJECTED", "Order ID was already used with different parameters"});
-            return common::Result<AdvancedOrderResult>::success(receipt->result);
-        }
+        if (auto existing = existing_order_locked(instrument, participant, id, side, limit, quantity, immediate)) return std::move(*existing);
         if (revision_ >= max_commands)
             return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World transition limit reached"});
         if (journal_.size() >= max_journal_entries)
