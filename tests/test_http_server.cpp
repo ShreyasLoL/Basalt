@@ -486,6 +486,25 @@ TEST_F(HttpServerTest, SandboxResearchReturnsActualSimulatedFillsAndEquity) {
     EXPECT_EQ(sandbox->snapshot().accounts.at(1).cash, before.accounts.at(1).cash);
 }
 
+TEST_F(HttpServerTest, SandboxOrderReceiptReportsSelfTradeCancellation) {
+    auto cli = client();
+    const std::string base = "/api/v1/sandbox/worlds/test-world";
+    ASSERT_TRUE(sandbox->submit(2, 1, basalt::Side::Sell, 50, 2));
+    ASSERT_TRUE(sandbox->submit(1, 2, basalt::Side::Buy, 50, 2));
+    ASSERT_TRUE(sandbox->submit(1, 3, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(sandbox->submit(2, 5, basalt::Side::Sell, 40, 1));
+    const auto response = cli.Post(base + "/orders", R"({"participant_id":1,"id":4,"side":"BUY","type":"LIMIT","price":50,"quantity":2})", "application/json");
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200) << response->body;
+    const auto result = Json::parse(response->body);
+    EXPECT_EQ(result.at("status"), "CANCELLED");
+    EXPECT_EQ(result.at("filled_quantity"), 1);
+    EXPECT_EQ(result.at("remaining_quantity"), 0);
+    const auto receipt = cli.Get(base + "/orders/4?participant_id=1");
+    ASSERT_TRUE(receipt); ASSERT_EQ(receipt->status, 200);
+    EXPECT_EQ(Json::parse(receipt->body).at("current_status"), "CANCELLED");
+    EXPECT_EQ(Json::parse(receipt->body).at("cumulative_filled"), 1);
+}
+
 class MultiAssetSandboxHttpTest : public HttpServerTest {
 protected:
     [[nodiscard]] bool multi_asset() const override { return true; }

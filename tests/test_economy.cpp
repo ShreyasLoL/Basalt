@@ -756,6 +756,22 @@ TEST(EconomyExchange, RejectsInsufficientAndSelfTradeWithoutLosingOwnership) {
     EXPECT_TRUE(self.ownership().verify_invariants());
 }
 
+TEST(EconomyExchange, SelfTradePreventionAfterPartialFillRecordsCancellation) {
+    auto config = valid_genesis();
+    config.allocations = {{1, 500, 0}, {2, 500, 5}, {3, 0, 5}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    ExchangeWorld exchange(std::move(initial.value()));
+    ASSERT_TRUE(exchange.submit(3, 1, basalt::Side::Sell, 9, 2));
+    ASSERT_TRUE(exchange.submit(2, 2, basalt::Side::Sell, 10, 3));
+    ASSERT_TRUE(exchange.submit(2, 3, basalt::Side::Buy, 10, 3));
+    const auto* receipt = exchange.receipt(3);
+    ASSERT_NE(receipt, nullptr);
+    EXPECT_EQ(receipt->cumulative_filled, 2U);
+    EXPECT_EQ(receipt->current_status, basalt::OrderStatus::Cancelled);
+    EXPECT_TRUE(exchange.verify_invariants());
+}
+
 TEST(EconomyExchange, SweepsMultipleCounterpartiesAndConservesSupply) {
     auto config = valid_genesis();
     config.allocations = {{1, 1000, 0}, {2, 0, 4}, {3, 0, 6}};
@@ -1488,6 +1504,19 @@ TEST(EconomyCheckpoint, RestoresAndDetectsCorruption) {
     ASSERT_EQ(state.trades.size(), 1U);
     ASSERT_EQ(state.bars.size(), 1U);
     EXPECT_EQ(state.book.asks.front().total_volume, 2U);
+    const auto partial = restored.value()->accepted_order(2, 1);
+    ASSERT_TRUE(partial);
+    EXPECT_EQ(partial->current_status, basalt::OrderStatus::PartiallyFilled);
+    EXPECT_EQ(partial->cumulative_filled, 3U);
+    ASSERT_TRUE(restored.value()->cancel(2, 1));
+    ASSERT_TRUE(save_checkpoint(*restored.value(), path));
+    auto after_cancel = load_checkpoint(path);
+    ASSERT_TRUE(after_cancel);
+    const auto cancelled = after_cancel.value()->accepted_order(2, 1);
+    ASSERT_TRUE(cancelled);
+    EXPECT_EQ(cancelled->current_status, basalt::OrderStatus::Cancelled);
+    EXPECT_EQ(cancelled->cumulative_filled, 3U);
+    EXPECT_TRUE(after_cancel.value()->integrity().exchange_ok);
     std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
     ASSERT_TRUE(file);
     file.seekp(-1, std::ios::end);

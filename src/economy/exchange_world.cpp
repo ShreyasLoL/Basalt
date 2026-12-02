@@ -28,7 +28,8 @@ void ExchangeWorld::State::record_receipt(OrderId id, OrderReceipt value) {
 }
 bool ExchangeWorld::State::update_receipt(OrderId id, Quantity fill, bool cancelled) {
     const auto* current = receipt(id);
-    if (!current || current->cumulative_filled > current->quantity || fill > current->quantity - current->cumulative_filled) return false;
+    if (!current || (current->current_status != OrderStatus::New && current->current_status != OrderStatus::PartiallyFilled) ||
+        current->cumulative_filled > current->quantity || fill > current->quantity - current->cumulative_filled) return false;
     auto updated = std::make_shared<ReceiptMap>(*receipts[receipt_shard(id)]);
     auto& item = updated->at(id);
     item.cumulative_filled += fill;
@@ -97,7 +98,11 @@ bool ExchangeWorld::consistent(const State& state) {
         for (const auto& order : snapshot.resting_orders) {
             const auto working = state.working.find(order.id);
             const auto reservation = state.world.reservations().find(order.id);
-            if (working == state.working.end() || reservation == state.world.reservations().end() ||
+            const auto* receipt = state.receipt(order.id);
+            if (!receipt || receipt->cumulative_filled > receipt->quantity ||
+                receipt->quantity - receipt->cumulative_filled != order.remaining_quantity ||
+                receipt->current_status != (receipt->cumulative_filled == 0 ? OrderStatus::New : OrderStatus::PartiallyFilled) ||
+                working == state.working.end() || reservation == state.world.reservations().end() ||
                 working->second.instrument != instrument || reservation->second.instrument_id != instrument ||
                 working->second.side != order.side || working->second.limit != order.price ||
                 working->second.remaining != order.remaining_quantity ||
@@ -205,7 +210,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
             staged->working.erase(incoming);
         }
     }
-    staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument, result.filled_quantity, result.status});
+    staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument, result.filled_quantity, result.stp_cancellations.empty() ? result.status : OrderStatus::Cancelled});
     if (!consistent(*staged))
         return Result::failure(error("Post-trade invariant failed"));
     state_.swap(staged);

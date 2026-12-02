@@ -663,9 +663,10 @@ void HttpServer::register_routes() {
         if (body.contains("instrument_id")) static_cast<void>(json_unsigned_value(body.at("instrument_id"), instrument));
         const auto result = sandbox_->submit_instrument(instrument, participant, id, side, price, quantity);
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
+        const bool stp_cancelled = !result.value().stp_cancellations.empty();
         send_json(response, json{{"schema_version", 1}, {"order_id", id},
-            {"instrument_id", result.value().instrument_id}, {"status", std::string(to_string(result.value().status))},
-            {"filled_quantity", result.value().filled_quantity}, {"remaining_quantity", result.value().remaining_quantity}});
+            {"instrument_id", result.value().instrument_id}, {"status", std::string(to_string(stp_cancelled ? OrderStatus::Cancelled : result.value().status))},
+            {"filled_quantity", result.value().filled_quantity}, {"remaining_quantity", stp_cancelled ? 0 : result.value().remaining_quantity}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+)/cancel)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
