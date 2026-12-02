@@ -173,3 +173,5 @@ H06 RECOVERY: isolated server process integration verifies partial fill followed
 H06 LOOKUP: self-trade prevention cause is now returned with accepted-order lifecycle and survives an actual server restart. Targeted HTTP and restart integration passed, along with 62 frontend tests and production build.
 
 J09 UPDATE: Sandbox SMA research now accepts order quantities from 1 to 100, with bounded validation in the API and engine and the chosen value in the reproducibility manifest. Risk and bar liquidity may limit execution. Two HTTP integration tests, 62 frontend tests and production build passed.
+
+J09 UPDATE: research market fills support configurable adverse slippage from zero to ten ticks, with zero fees still explicit. HTTP integration verified a two-tick increase in an actual fill and rejected an out-of-range setting; 62 frontend tests and production build passed.

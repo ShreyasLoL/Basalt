@@ -37,12 +37,14 @@ common::Result<SandboxDataset> sandbox_dataset(const economy::RuntimeSnapshot& s
     }
     return Result::success(std::move(dataset));
 }
-common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnapshot& snapshot, std::uint64_t instrument_id, std::uint32_t fast_period, std::uint32_t slow_period, std::uint32_t order_quantity) {
+common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnapshot& snapshot, std::uint64_t instrument_id, std::uint32_t fast_period, std::uint32_t slow_period, std::uint32_t order_quantity, std::uint32_t slippage_ticks) {
     using Result = common::Result<SandboxBaseline>;
     if (fast_period == 0 || fast_period >= slow_period || slow_period > 1000)
         return Result::failure({"RESEARCH_CONFIG", "SMA periods must satisfy 1 <= fast < slow <= 1000"});
     if (order_quantity == 0 || order_quantity > 100)
         return Result::failure({"RESEARCH_CONFIG", "Order quantity must be between 1 and 100"});
+    if (slippage_ticks > 10)
+        return Result::failure({"RESEARCH_CONFIG", "Slippage must be between 0 and 10 ticks"});
     auto dataset = sandbox_dataset(snapshot, instrument_id);
     if (!dataset) return Result::failure(dataset.error());
     const auto count = dataset.value().events.size();
@@ -78,7 +80,7 @@ common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnaps
     config.timezone = "VIRTUAL"; config.exchange_calendar = "SANDBOX-VIRTUAL"; config.seed = snapshot.genesis.seed;
     config.execution.model = trading::PaperExecutionModel::BarApproximation;
     config.execution.tick_size_micro = scaled_tick.value();
-    config.execution.slippage_ticks = 0; config.execution.participation_bps = 10'000;
+    config.execution.slippage_ticks = slippage_ticks; config.execution.participation_bps = 10'000;
     config.half_spread_micro = 0; config.splits = splits; config.selected_split = DataSplit::Test;
     config.bar_interval_ns = 60'000'000'000ULL;
     strategy::StrategyConfig strategy_config{};

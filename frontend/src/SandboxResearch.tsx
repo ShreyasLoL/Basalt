@@ -5,7 +5,7 @@ type EquityPoint = { time_ns: string; equity_research_units: string };
 type Fill = { execution_id: string; order_id: string; time_ns: string; side: "BUY" | "SELL"; price_research_units: string; quantity: string; fee_research_units: string };
 type Signal = { event_sequence: string; time_ns: string; signal_id: string; reason: string; side: "BUY" | "SELL"; quantity: string; reference_price_research_units: string; approved: boolean; risk_code: string };
 type ResearchResult = { environment: string; world_id: string; world_revision: number; instrument_id: number; currency: string;
-  seed: string; source: string; strategy: string; fast_period: number; slow_period: number; order_quantity: number; price_scale: number; cost_model: string; execution_model: string; test_start_ns: string; test_end_ns: string; bar_count: number; test_bar_count: number; history_truncated: boolean;
+  seed: string; source: string; strategy: string; fast_period: number; slow_period: number; order_quantity: number; slippage_ticks: number; price_scale: number; cost_model: string; execution_model: string; test_start_ns: string; test_end_ns: string; bar_count: number; test_bar_count: number; history_truncated: boolean;
   dataset_sha256: string; output_sha256: string; manifest_json: string; manifest_sha256: string; valid: boolean; invalid_reason: string; execution_count: number;
   final_equity_research_units: string | null; initial_cash_research_units: string; equity_curve: EquityPoint[]; fills: Fill[]; signals: Signal[]; warnings: string[] };
 
@@ -35,6 +35,8 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   const [fast, setFast] = useState("1");
   const [slow, setSlow] = useState("2");
   const [orderQuantity, setOrderQuantity] = useState("1");
+  const [slippage, setSlippage] = useState("0");
+  const slippageValid = /^(0|[1-9]\d*)$/.test(slippage) && Number(slippage) <= 10;
   const quantityValid = /^[1-9]\d*$/.test(orderQuantity) && Number(orderQuantity) <= 100;
   const periodsValid = /^[1-9]\d*$/.test(fast) && /^[1-9]\d*$/.test(slow) && Number(fast) < Number(slow) && Number(slow) <= 1000;
   const [equityPage, setEquityPage] = useState(0);
@@ -43,12 +45,12 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   async function runResearch(instrument: number) {
     setResearchBusy(true); setResearchError(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
     try {
-      const result = await fetchOptional<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity) }) });
+      const result = await fetchOptional<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage) }) });
       if (!safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== worldId || result.instrument_id !== instrument ||
           ![result.world_revision, result.bar_count, result.test_bar_count, result.execution_count].every(value => Number.isSafeInteger(value) && value >= 0) ||
           typeof result.valid !== "boolean" || typeof result.history_truncated !== "boolean" || typeof result.dataset_sha256 !== "string" ||
           typeof result.output_sha256 !== "string" || typeof result.manifest_json !== "string" || typeof result.manifest_sha256 !== "string" || result.currency !== currency || typeof result.invalid_reason !== "string" ||
-          result.fast_period !== Number(fast) || result.slow_period !== Number(slow) || result.order_quantity !== Number(orderQuantity) || result.source !== "SYNTHETIC_VIRTUAL_TIME" || result.strategy !== "SMA_CROSSOVER" || result.cost_model !== "ZERO_FEES_ZERO_SLIPPAGE" || result.execution_model !== "NEXT_BAR_OPEN" ||
+          result.fast_period !== Number(fast) || result.slow_period !== Number(slow) || result.order_quantity !== Number(orderQuantity) || result.slippage_ticks !== Number(slippage) || result.source !== "SYNTHETIC_VIRTUAL_TIME" || result.strategy !== "SMA_CROSSOVER" || result.cost_model !== (Number(slippage) === 0 ? "ZERO_FEES_ZERO_SLIPPAGE" : "ZERO_FEES_FIXED_TICK_SLIPPAGE") || result.execution_model !== "NEXT_BAR_OPEN" ||
           ![result.fast_period, result.slow_period, result.order_quantity, result.price_scale].every(value => Number.isSafeInteger(value) && value > 0) ||
           ![result.seed, result.test_start_ns, result.test_end_ns, result.initial_cash_research_units].every(value => typeof value === "string" && /^\d+$/.test(value)) ||
           (result.final_equity_research_units !== null && typeof result.final_equity_research_units !== "string") ||
@@ -65,19 +67,21 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   return (
       <section className="panel sandbox-research" aria-labelledby="sandbox-research-title">
         <h2 id="sandbox-research-title">Sandbox research baseline</h2>
-        <p>Run a separate SMA crossover backtest on finalized one-minute synthetic candles for {symbol}. Only the final portion is used as the test split; the strategy is not trained. It starts with 1,000 {currency}, uses the selected order size and next-bar-open fills, and assumes zero fees and slippage. This is an illustrative simulation, not a forecast.</p>
+        <p>Run a separate SMA crossover backtest on finalized one-minute synthetic candles for {symbol}. Only the final portion is used as the test split; the strategy is not trained. It starts with 1,000 {currency}, uses the selected order size and next-bar-open fills, assumes zero fees, and applies the selected adverse slippage to market orders. This is an illustrative simulation, not a forecast.</p>
         <label>Fast SMA period <input type="number" min="1" max="999" disabled={researchBusy} value={fast} onChange={event => setFast(event.target.value)} /></label>
         <label>Slow SMA period <input type="number" min="2" max="1000" disabled={researchBusy} value={slow} onChange={event => setSlow(event.target.value)} /></label>
         <label>Order quantity <input type="number" min="1" max="100" disabled={researchBusy} value={orderQuantity} onChange={event => setOrderQuantity(event.target.value)} /></label>
+        <label>Adverse slippage (ticks) <input type="number" min="0" max="10" disabled={researchBusy} value={slippage} onChange={event => setSlippage(event.target.value)} /></label>
+        {!slippageValid && <p role="alert">Slippage must be a whole number from 0 to 10 ticks.</p>}
         {!quantityValid && <p role="alert">Order quantity must be a whole number from 1 to 100.</p>}
         {!periodsValid && <p role="alert">Periods must satisfy 1 ≤ fast &lt; slow ≤ 1000.</p>}
-        <button className="subtle-button" disabled={researchBusy || !instrumentId || !periodsValid || !quantityValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
+        <button className="subtle-button" disabled={researchBusy || !instrumentId || !periodsValid || !quantityValid || !slippageValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
         {researchError && <p role="alert">{researchError}</p>}
         {researchResult && <div role="status"><p>Instrument {researchResult.instrument_id} · world revision {numberFormat.format(researchResult.world_revision)} · {researchResult.bar_count} finalized bars · {researchResult.test_bar_count} test bars · {researchResult.history_truncated ? "Earlier history omitted" : "Retained history complete"}</p>
           {researchResult.slow_period > researchResult.test_bar_count && <p>The slow period exceeds the test split; the strategy cannot warm up within this run.</p>}
           <p>{researchResult.valid ? "Run valid" : `Run invalid: ${researchResult.invalid_reason}`} · Test executions {numberFormat.format(researchResult.execution_count)} · Final test equity {researchResult.final_equity_research_units ?? "unavailable"} research units ({numberFormat.format(researchResult.price_scale)} per {researchResult.currency}).</p>
           {outcome && <p>Test-period equity change: {outcome.change} research units · {outcome.percent} (rounded to two decimal places).</p>}
-          <p>Seed {researchResult.seed} · SMA periods {researchResult.fast_period}, {researchResult.slow_period} · Order quantity {researchResult.order_quantity} · Initial test cash {researchResult.initial_cash_research_units} research units · Test virtual time [{researchResult.test_start_ns}, {researchResult.test_end_ns}) ns.</p>
+          <p>Seed {researchResult.seed} · SMA periods {researchResult.fast_period}, {researchResult.slow_period} · Order quantity {researchResult.order_quantity} · Slippage {researchResult.slippage_ticks} ticks · Initial test cash {researchResult.initial_cash_research_units} research units · Test virtual time [{researchResult.test_start_ns}, {researchResult.test_end_ns}) ns.</p>
           <p>Dataset SHA-256: {researchResult.dataset_sha256} · Output SHA-256: {researchResult.output_sha256 || "unavailable"}</p>
           {researchResult.warnings.length > 0 && <p>Warnings: {researchResult.warnings.join("; ")}</p>}
           <details><summary>Reproducibility manifest</summary><p>Manifest SHA-256: {researchResult.manifest_sha256 || "unavailable"}</p><pre className="table-scroll" tabIndex={0}>{researchResult.manifest_json || "Manifest unavailable"}</pre></details>

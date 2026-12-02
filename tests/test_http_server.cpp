@@ -493,6 +493,14 @@ TEST_F(HttpServerTest, SandboxResearchReturnsActualSimulatedFillsAndEquity) {
     EXPECT_EQ(sized.at("signals").front().at("quantity"), "2");
     ASSERT_EQ(sized.at("fills").size(), 1U);
     EXPECT_EQ(sized.at("fills").front().at("quantity"), "1"); // bar volume limits the fill
+    const auto slipped = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"slippage_ticks":2})", "application/json");
+    ASSERT_TRUE(slipped); ASSERT_EQ(slipped->status, 200) << slipped->body;
+    const auto with_slippage = Json::parse(slipped->body);
+    EXPECT_EQ(with_slippage.at("slippage_ticks"), 2);
+    ASSERT_EQ(with_slippage.at("fills").size(), 1U);
+    EXPECT_EQ(with_slippage.at("fills").front().at("price_research_units"), "5200");
+    const auto invalid_slippage = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"slippage_ticks":11})", "application/json");
+    ASSERT_TRUE(invalid_slippage); EXPECT_EQ(invalid_slippage->status, 400);
     EXPECT_EQ(result.at("equity_curve").back().at("equity_research_units"), result.at("final_equity_research_units"));
     EXPECT_EQ(sandbox->snapshot().revision, before.revision);
     EXPECT_EQ(sandbox->snapshot().accounts.at(1).cash, before.accounts.at(1).cash);

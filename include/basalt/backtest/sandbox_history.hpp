@@ -28,5 +28,5 @@ struct SandboxBaseline {
 [[nodiscard]] common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnapshot& snapshot,
                                                                    std::uint64_t instrument_id,
                                                                    std::uint32_t fast_period = 1, std::uint32_t slow_period = 2,
-                                                                   std::uint32_t order_quantity = 1);
+                                                                   std::uint32_t order_quantity = 1, std::uint32_t slippage_ticks = 0);
 }
