@@ -6,7 +6,7 @@ import { verifyResearchIntegrity } from "./researchIntegrity";
 type Fill = { execution_id: string; order_id: string; time_ns: string; side: "BUY" | "SELL"; price_research_units: string; quantity: string; fee_research_units: string };
 type Signal = { event_sequence: string; time_ns: string; signal_id: string; reason: string; side: "BUY" | "SELL"; quantity: string; reference_price_research_units: string; approved: boolean; risk_code: string };
 type Metric = { name: string; value: string | null; status: string; units: string; amount_research_units: string | null };
-type ResearchResult = { environment: string; world_id: string; world_revision: number; instrument_id: number; currency: string; saved_run_id?: string;
+type ResearchResult = { environment: string; world_id: string; world_revision: number; instrument_id: number; currency: string; saved_run_id?: string; imported?: boolean; imported_file_sha256?: string;
   seed: string; source: string; strategy: string; fast_period: number; slow_period: number; order_quantity: number; slippage_ticks: number; fee_basis_points: number; price_scale: number; cost_model: string; execution_model: string; test_start_ns: string; test_end_ns: string; bar_count: number; test_bar_count: number; empty_intervals_between_bars: number; history_truncated: boolean;
   dataset_sha256: string; dataset_csv: string; output_sha256: string; manifest_json: string; manifest_sha256: string; valid: boolean; invalid_reason: string; execution_count: number;
   final_equity_research_units: string | null; total_fees_research_units: string; slippage_cost_research_units: string; initial_cash_research_units: string; equity_curve: EquityPoint[]; fills: Fill[]; signals: Signal[]; metrics: Metric[]; warnings: string[] };
@@ -21,6 +21,7 @@ function safeNumbers(value: unknown): boolean {
 
 function validateResearchResult(result: ResearchResult, worldId: string, instrument: number, currency: string) {
   if (!result || !safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== worldId || result.instrument_id !== instrument ||
+          (result.imported !== undefined && (result.imported !== true || typeof result.imported_file_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(result.imported_file_sha256))) ||
           ![result.world_revision, result.bar_count, result.test_bar_count, result.empty_intervals_between_bars, result.execution_count].every(value => Number.isSafeInteger(value) && value >= 0) ||
           typeof result.valid !== "boolean" || typeof result.history_truncated !== "boolean" || typeof result.dataset_sha256 !== "string" ||
           typeof result.dataset_csv !== "string" || !result.dataset_csv.startsWith("open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n") || typeof result.output_sha256 !== "string" || typeof result.manifest_json !== "string" || typeof result.manifest_sha256 !== "string" || result.currency !== currency || typeof result.invalid_reason !== "string" ||
@@ -64,7 +65,10 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   const [archivePage, setArchivePage] = useState(0);
   const [pendingRemoval, setPendingRemoval] = useState("");
   const [replayMessage, setReplayMessage] = useState("");
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importMessage, setImportMessage] = useState("");
   const archivePath = `/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/research/runs`;
+  const importPath = `/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/research/import`;
   const [fast, setFast] = useState("1");
   const [slow, setSlow] = useState("2");
   const [orderQuantity, setOrderQuantity] = useState("1");
@@ -117,9 +121,9 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
     if (!savedRunId || !researchResult) return;
     setArchiveBusy(true); setReplayMessage("");
     try {
-      const replay = await fetchOptional<{ saved_run_id: string; world_id: string; instrument_id: number; input_events_match: boolean; output_match: boolean; assumptions_match: boolean; manifest_match: boolean; valid: boolean; invalid_reason: string; original_output_sha256: string }>(`${archivePath}/${savedRunId}/replay`, { method: "POST", body: "{}" });
-      if (!replay || replay.saved_run_id !== savedRunId || replay.world_id !== worldId || replay.instrument_id !== instrumentId || replay.original_output_sha256 !== researchResult.output_sha256 || ![replay.input_events_match, replay.output_match, replay.assumptions_match, replay.manifest_match, replay.valid].every(value => typeof value === "boolean") || typeof replay.invalid_reason !== "string") throw new Error("Replay result cannot be displayed safely.");
-      setReplayMessage(`Replay ${replay.valid ? "valid" : `invalid: ${replay.invalid_reason}`}. Input events ${replay.input_events_match ? "match" : "differ"}; output ${replay.output_match ? "matches" : "differs"}; assumptions ${replay.assumptions_match ? "match" : "differ"}; complete manifest ${replay.manifest_match ? "matches" : "differs"}.`);
+      const replay = await fetchOptional<{ saved_run_id: string; world_id: string; instrument_id: number; input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean; manifest_match: boolean; valid: boolean; invalid_reason: string; original_output_sha256: string }>(`${archivePath}/${savedRunId}/replay`, { method: "POST", body: "{}" });
+      if (!replay || replay.saved_run_id !== savedRunId || replay.world_id !== worldId || replay.instrument_id !== instrumentId || replay.original_output_sha256 !== researchResult.output_sha256 || ![replay.input_events_match, replay.output_match, replay.assumptions_match, replay.displayed_results_match, replay.manifest_match, replay.valid].every(value => typeof value === "boolean") || typeof replay.invalid_reason !== "string") throw new Error("Replay result cannot be displayed safely.");
+      setReplayMessage(`Replay ${replay.valid ? "valid" : `invalid: ${replay.invalid_reason}`}. Input events ${replay.input_events_match ? "match" : "differ"}; output ${replay.output_match ? "matches" : "differs"}; assumptions ${replay.assumptions_match ? "match" : "differ"}; displayed figures ${replay.displayed_results_match ? "match" : "differ"}; complete manifest ${replay.manifest_match ? "matches" : "differs"}.`);
     } catch (cause) { setReplayMessage(cause instanceof Error ? cause.message : "Replay unavailable."); }
     finally { setArchiveBusy(false); }
   }
@@ -133,6 +137,38 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
       if (savedRunId === id) { setSavedRunId(""); setReplayMessage(""); }
     } catch (cause) { setArchiveError(cause instanceof Error ? cause.message : "Could not remove saved run."); }
     finally { setArchiveBusy(false); }
+  }
+  async function importRun() {
+    if (!importFile) return;
+    setArchiveBusy(true); setArchiveError(""); setImportMessage("");
+    let hash = "";
+    let committed = false;
+    try {
+      if (importFile.size === 0 || importFile.size > 4 * 1024 * 1024) throw new Error("Choose a nonempty JSON file no larger than 4 MiB.");
+      if (!globalThis.crypto?.subtle) throw new Error("SHA-256 is unavailable in this browser.");
+      const bytes = new Uint8Array(await importFile.arrayBuffer());
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      for (let offset = 0; offset < bytes.length; offset += 16384) {
+        const chunk = bytes.subarray(offset, Math.min(offset + 16384, bytes.length));
+        const hex = Array.from(chunk, byte => byte.toString(16).padStart(2, "0")).join("");
+        const result = await fetchOptional<{ received: number; complete: boolean; saved_run_id?: string; instrument_id?: number; input_events_match?: boolean; output_match?: boolean; assumptions_match?: boolean; displayed_results_match?: boolean }>(`${importPath}/chunk`, { method: "POST", body: JSON.stringify({ sha256: hash, total: bytes.length, offset, hex }) });
+        if (!result || result.received !== offset + chunk.length || typeof result.complete !== "boolean" || result.complete !== (result.received === bytes.length)) throw new Error("The archive returned an invalid import response.");
+        if (result.complete) {
+          if (typeof result.saved_run_id !== "string" || !/^[0-9a-f]{64}$/.test(result.saved_run_id) || !Number.isSafeInteger(result.instrument_id) || result.instrument_id! <= 0 || ![result.input_events_match, result.output_match, result.assumptions_match, result.displayed_results_match].every(value => typeof value === "boolean")) throw new Error("The archive did not confirm the imported run.");
+          committed = true; setSavedRuns(null);
+          setImportMessage(`Imported run ${result.saved_run_id} for instrument ${result.instrument_id}. Input events ${result.input_events_match ? "match" : "differ"}; output ${result.output_match ? "matches" : "differs"}; assumptions ${result.assumptions_match ? "match" : "differ"}; displayed figures ${result.displayed_results_match ? "match" : "differ"}. Refresh saved runs to open it.`);
+        } else setImportMessage(`Importing ${result.received} of ${bytes.length} bytes…`);
+      }
+    } catch (cause) {
+      setArchiveError(cause instanceof Error ? cause.message : "Could not import the research file.");
+      setImportMessage("Import did not finish. If the connection was interrupted, refresh saved runs to check whether it was saved.");
+    } finally {
+      if (hash && !committed) {
+        try { await fetchOptional(`${importPath}/cancel`, { method: "POST", body: JSON.stringify({ sha256: hash }) }); } catch { /* The bounded transfer expires automatically. */ }
+      }
+      setArchiveBusy(false);
+    }
   }
   async function verifyResult() {
     if (!researchResult) return;
@@ -177,6 +213,9 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
         {!periodsValid && <p role="alert">Periods must satisfy 1 ≤ fast &lt; slow ≤ 1000.</p>}
         <button className="subtle-button" disabled={researchBusy || archiveBusy || verifying || !instrumentId || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
         <details><summary>Saved research runs</summary><p>Saved runs include their exact synthetic dataset and results. Saving is separate from the world checkpoint.</p>
+          <label>Import research result JSON <input type="file" accept=".json,application/json" disabled={archiveBusy || researchBusy || verifying} onChange={event => { setImportFile(event.target.files?.[0] ?? null); setImportMessage(""); }} /></label>
+          <button type="button" disabled={!importFile || archiveBusy || researchBusy || verifying} onClick={() => void importRun()}>Import selected file</button>
+          {importMessage && <p role="status">{importMessage}</p>}
           <button type="button" disabled={archiveBusy || researchBusy || verifying} onClick={() => void listSavedRuns()}>{archiveBusy ? "Loading saved runs…" : "Refresh saved runs"}</button>
           {archiveError && <p role="alert">{archiveError}</p>}
           {savedRuns && (savedRuns.length === 0 ? <p>No saved runs for this market. Select “Save this run locally” when starting a baseline.</p> : <><div className="table-scroll" role="region" aria-label="Saved research runs" tabIndex={0}><table><thead><tr><th scope="col">World revision</th><th scope="col">Run ID (SHA-256)</th><th scope="col">Action</th></tr></thead><tbody>{savedRuns.slice(archivePage * 10, archivePage * 10 + 10).map(run => <tr key={run.id}><td>{numberFormat.format(run.world_revision)}</td><td>{run.id}</td><td><button type="button" disabled={archiveBusy || researchBusy || verifying} onClick={() => void openSavedRun(run.id)}>Open run</button> <button type="button" disabled={archiveBusy || researchBusy || verifying} onClick={() => setPendingRemoval(run.id)}>Remove run</button></td></tr>)}</tbody></table></div><p><button type="button" disabled={archivePage === 0 || archiveBusy} onClick={() => setArchivePage(page => page - 1)}>Previous saved runs</button> Page {archivePage + 1} of {Math.ceil(savedRuns.length / 10)} <button type="button" disabled={(archivePage + 1) * 10 >= savedRuns.length || archiveBusy} onClick={() => setArchivePage(page => page + 1)}>Next saved runs</button></p></>)}
@@ -191,6 +230,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
           <p>Test execution costs: fees {researchResult.total_fees_research_units} research units · adverse slippage {researchResult.slippage_cost_research_units} research units. Slippage is included in fill prices; fees are charged separately.</p>
           <p>Seed {researchResult.seed} · SMA periods {researchResult.fast_period}, {researchResult.slow_period} · Order quantity {researchResult.order_quantity} · Slippage {researchResult.slippage_ticks} ticks · Fee {researchResult.fee_basis_points} basis points per fill · Initial test cash {researchResult.initial_cash_research_units} research units · Test virtual time [{researchResult.test_start_ns}, {researchResult.test_end_ns}) ns.</p>
           <p>Dataset SHA-256: {researchResult.dataset_sha256} · Output SHA-256: {researchResult.output_sha256 || "unavailable"}</p>
+          {researchResult.imported && <p>Imported file SHA-256: {researchResult.imported_file_sha256}. The file's source and displayed results are not authenticated.</p>}
           {savedRunId && <p><button type="button" className="subtle-button" disabled={archiveBusy || researchBusy || verifying} onClick={() => void replaySavedRun()}>Replay saved run</button> Replay uses the retained dataset and assumptions; a manifest may differ after a software rebuild.</p>}
           {replayMessage && <p>{replayMessage}</p>}
           <p><button type="button" className="subtle-button" disabled={verifying || researchBusy} onClick={() => void verifyResult()}>{verifying ? "Verifying hashes…" : "Verify dataset and manifest hashes"}</button> Hashes check content consistency, not the source or the correctness of the results.</p>

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SandboxResearchLab } from "./SandboxResearchLab";
+import { webcrypto } from "node:crypto";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("runs the chosen synthetic market and identifies the snapshot", async () => {
@@ -79,7 +80,7 @@ it("saves a run and reopens it from the local archive", async () => {
   const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const path = String(url);
     if (init?.method === "DELETE") return Response.json({ deleted_run_id: id });
-    if (path.endsWith(`/research/runs/${id}/replay`)) return Response.json({ saved_run_id: id, world_id: "custom-world", instrument_id: 1, input_events_match: true, output_match: true, assumptions_match: true, manifest_match: false, valid: true, invalid_reason: "", original_output_sha256: "output" });
+    if (path.endsWith(`/research/runs/${id}/replay`)) return Response.json({ saved_run_id: id, world_id: "custom-world", instrument_id: 1, input_events_match: true, output_match: true, assumptions_match: true, displayed_results_match: true, manifest_match: false, valid: true, invalid_reason: "", original_output_sha256: "output" });
     if (init?.method === "POST") return Response.json({ ...result, saved_run_id: id });
     if (path.endsWith(`/research/runs/${id}`)) return Response.json(result);
     if (path.endsWith("/research/runs")) return Response.json({ world_id: "custom-world", runs: [{ id, instrument_id: 1, world_revision: 31 }] });
@@ -98,7 +99,7 @@ it("saves a run and reopens it from the local archive", async () => {
   await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).endsWith(`/research/runs/${id}`))).toBe(true));
   expect(await screen.findByText(/Instrument 1.*world revision 31/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Replay saved run" }));
-  expect(await screen.findByText(/Input events match; output matches; assumptions match; complete manifest differs/)).toBeInTheDocument();
+  expect(await screen.findByText(/Input events match; output matches; assumptions match; displayed figures match; complete manifest differs/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Remove run" }));
   fireEvent.click(screen.getByRole("button", { name: "Keep run" }));
   expect(fetcher.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
@@ -106,4 +107,26 @@ it("saves a run and reopens it from the local archive", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
   expect(await screen.findByText(/No saved runs for this market/)).toBeInTheDocument();
   expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith(`/research/runs/${id}`) && init?.method === "DELETE")).toBe(true);
+});
+it("imports a selected file in bounded chunks and reports replay comparisons", async () => {
+  const id = "b".repeat(64);
+  const input = new TextEncoder().encode("portable research bundle");
+  const file = new File([input], "run.json", { type: "application/json" });
+  Object.defineProperty(file, "arrayBuffer", { value: async () => input.buffer });
+  const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url).endsWith("/research/import/chunk")) {
+      const body = JSON.parse(String(init?.body));
+      expect(body.offset).toBe(0);
+      expect(body.hex).toBe(Array.from(input, byte => byte.toString(16).padStart(2, "0")).join(""));
+      return Response.json({ received: input.length, complete: true, saved_run_id: id, instrument_id: 1, input_events_match: true, output_match: false, assumptions_match: true, displayed_results_match: false });
+    }
+    return Response.json({ environment: "SANDBOX", world_id: "custom-world", currency: "BSC", instrument_id: 1, asset_symbol: "ORE" });
+  });
+  vi.stubGlobal("crypto", webcrypto);
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxResearchLab />);
+  fireEvent.click(await screen.findByText("Saved research runs"));
+  fireEvent.change(screen.getByLabelText("Import research result JSON"), { target: { files: [file] } });
+  fireEvent.click(screen.getByRole("button", { name: "Import selected file" }));
+  expect(await screen.findByText(/Input events match; output differs; assumptions match/)).toBeInTheDocument();
 });
