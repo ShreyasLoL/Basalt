@@ -47,6 +47,13 @@ it("rejects an unsafe route alias even when the world ID is safe", async () => {
   render(<Sandbox />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
 });
+it("retains compatibility with long safe IDs from older servers", async () => {
+  const worldId = "a".repeat(129);
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, world_id: worldId })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("heading", { name: new RegExp(worldId) })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Download initial genesis configuration" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/${worldId}/genesis.json`);
+});
 it("uses the safe route while displaying the original legacy world identity", async () => {
   const route = `w-${"a".repeat(64)}`;
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "NEW" } : { ...snapshot, world_id: "legacy/world with spaces", world_route_id: route }));
