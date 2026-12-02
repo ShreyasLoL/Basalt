@@ -429,9 +429,14 @@ TEST_F(HttpServerTest, SandboxResearchUsesFinalizedTradesWithoutMutatingWorld) {
     ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
     const auto bad_periods = cli.Post(endpoint, R"({"fast_period":5,"slow_period":2})", "application/json");
     ASSERT_TRUE(bad_periods); EXPECT_EQ(bad_periods->status, 400);
-    const auto custom = cli.Post(endpoint, R"({"fast_period":2,"slow_period":3})", "application/json");
+    const auto custom = cli.Post(endpoint, R"({"fast_period":2,"slow_period":3,"order_quantity":2})", "application/json");
     ASSERT_TRUE(custom); ASSERT_EQ(custom->status, 200) << custom->body;
     EXPECT_EQ(Json::parse(custom->body).at("slow_period"), 3);
+    EXPECT_EQ(Json::parse(custom->body).at("order_quantity"), 2);
+    const auto custom_manifest = Json::parse(Json::parse(custom->body).at("manifest_json").get<std::string>());
+    EXPECT_EQ(custom_manifest.at("strategy").at("config").at("order_quantity"), 2);
+    const auto bad_quantity = cli.Post(endpoint, R"({"order_quantity":101})", "application/json");
+    ASSERT_TRUE(bad_quantity); EXPECT_EQ(bad_quantity->status, 400);
     const auto wrong_world = cli.Post("/api/v1/sandbox/worlds/other/markets/1/research/baseline", "{}", "application/json");
     ASSERT_TRUE(wrong_world); EXPECT_EQ(wrong_world->status, 404);
     const auto response = cli.Post(endpoint, "{}", "application/json");
@@ -481,6 +486,13 @@ TEST_F(HttpServerTest, SandboxResearchReturnsActualSimulatedFillsAndEquity) {
     EXPECT_EQ(fill.at("price_research_units"), "5000");
     EXPECT_EQ(fill.at("quantity"), "1");
     EXPECT_EQ(fill.at("fee_research_units"), "0");
+    const auto larger = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"order_quantity":2})", "application/json");
+    ASSERT_TRUE(larger); ASSERT_EQ(larger->status, 200) << larger->body;
+    const auto sized = Json::parse(larger->body);
+    ASSERT_FALSE(sized.at("signals").empty());
+    EXPECT_EQ(sized.at("signals").front().at("quantity"), "2");
+    ASSERT_EQ(sized.at("fills").size(), 1U);
+    EXPECT_EQ(sized.at("fills").front().at("quantity"), "1"); // bar volume limits the fill
     EXPECT_EQ(result.at("equity_curve").back().at("equity_research_units"), result.at("final_equity_research_units"));
     EXPECT_EQ(sandbox->snapshot().revision, before.revision);
     EXPECT_EQ(sandbox->snapshot().accounts.at(1).cash, before.accounts.at(1).cash);

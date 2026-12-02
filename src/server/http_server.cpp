@@ -335,7 +335,8 @@ void HttpServer::register_routes() {
         }
         const auto fast = validated.body.value("fast_period", 1U);
         const auto slow = validated.body.value("slow_period", 2U);
-        auto run = backtest::run_sandbox_baseline(snapshot, instrument, fast, slow);
+        const auto quantity = validated.body.value("order_quantity", 1U);
+        auto run = backtest::run_sandbox_baseline(snapshot, instrument, fast, slow, quantity);
         if (!run) { send_v1_error(response, request, run.error().code == "INSTRUMENT_NOT_FOUND" ? 404 : 422, run.error().code, run.error().message); return; }
         const auto& result = run.value().result;
         json final_equity = nullptr;
@@ -362,7 +363,7 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", run.value().dataset.world_id},
             {"world_revision", run.value().dataset.world_revision}, {"seed", std::to_string(run.value().dataset.seed)},
             {"instrument_id", instrument}, {"currency", run.value().dataset.currency}, {"source", "SYNTHETIC_VIRTUAL_TIME"},
-            {"strategy", "SMA_CROSSOVER"}, {"fast_period", fast}, {"slow_period", slow}, {"order_quantity", 1},
+            {"strategy", "SMA_CROSSOVER"}, {"fast_period", fast}, {"slow_period", slow}, {"order_quantity", quantity},
             {"initial_cash_research_units", std::to_string(1000 * common::PRICE_SCALE)}, {"price_scale", common::PRICE_SCALE},
             {"cost_model", "ZERO_FEES_ZERO_SLIPPAGE"}, {"execution_model", "NEXT_BAR_OPEN"},
             {"bar_count", run.value().dataset.events.size()}, {"test_bar_count", test_count}, {"history_truncated", run.value().dataset.history_truncated},

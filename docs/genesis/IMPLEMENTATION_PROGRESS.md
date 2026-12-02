@@ -171,3 +171,5 @@ H06 FOLLOW-UP: working-order invariants now cross-check lifecycle quantities and
 H06 RECOVERY: isolated server process integration verifies partial fill followed by self-trade cancellation survives restart with conserved currency and assets. Immediate submission responses expose the self-trade cancellation reason; 61 frontend tests, production build, targeted HTTP test and startup/recovery script passed.
 
 H06 LOOKUP: self-trade prevention cause is now returned with accepted-order lifecycle and survives an actual server restart. Targeted HTTP and restart integration passed, along with 62 frontend tests and production build.
+
+J09 UPDATE: Sandbox SMA research now accepts order quantities from 1 to 100, with bounded validation in the API and engine and the chosen value in the reproducibility manifest. Risk and bar liquidity may limit execution. Two HTTP integration tests, 62 frontend tests and production build passed.
