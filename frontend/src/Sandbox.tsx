@@ -69,6 +69,7 @@ export function Sandbox() {
   const requestSequence = useRef(0);
   const activeWorld = useRef<string | null>(null);
   const lastWorld = useRef<string | null>(null);
+  const lastRevision = useRef<{ scope: string; revision: number } | null>(null);
   const commandSequence = useRef(0);
   const integritySequence = useRef(0);
   const changeWorld = useCallback((worldId: string | null) => {
@@ -86,9 +87,12 @@ export function Sandbox() {
     const sequence = ++requestSequence.current;
     try {
       const result = await fetchOptional<SandboxSnapshot>(activePath);
-      if (!safeNumbers(result) || result.environment !== "SANDBOX" || typeof result.world_id !== "string" || !/^[A-Za-z0-9_-]+$/.test(result.world_id) || !validSandboxInstance(result.instance_id) || (result.buyer_fee_bps !== undefined && (!Number.isSafeInteger(result.buyer_fee_bps) || result.buyer_fee_bps < 0 || result.buyer_fee_bps > 1000 || (result.buyer_fee_bps > 0 && (typeof result.fee_recipient_participant_id !== "string" || !/^[1-9]\d*$/.test(result.fee_recipient_participant_id))))) || (result.events !== undefined && !Array.isArray(result.events)) || (result.indices !== undefined && !Array.isArray(result.indices)) || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
+      if (!safeNumbers(result) || result.environment !== "SANDBOX" || typeof result.world_id !== "string" || !/^[A-Za-z0-9_-]+$/.test(result.world_id) || !validSandboxInstance(result.instance_id) || !Number.isSafeInteger(result.revision) || result.revision < 0 || (result.buyer_fee_bps !== undefined && (!Number.isSafeInteger(result.buyer_fee_bps) || result.buyer_fee_bps < 0 || result.buyer_fee_bps > 1000 || (result.buyer_fee_bps > 0 && (typeof result.fee_recipient_participant_id !== "string" || !/^[1-9]\d*$/.test(result.fee_recipient_participant_id))))) || (result.events !== undefined && !Array.isArray(result.events)) || (result.indices !== undefined && !Array.isArray(result.indices)) || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
       if (sequence !== requestSequence.current) return;
-      changeWorld(sandboxScope(result.world_id, result.instance_id));
+      const scope = sandboxScope(result.world_id, result.instance_id);
+      if (result.instance_id && lastRevision.current?.scope === scope && result.revision < lastRevision.current.revision) return;
+      lastRevision.current = { scope, revision: result.revision };
+      changeWorld(scope);
       setWorld(result); setError("");
     } catch (cause) { if (sequence === requestSequence.current) { changeWorld(null); setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }
   }, [changeWorld]);

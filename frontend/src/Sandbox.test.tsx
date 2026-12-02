@@ -377,6 +377,31 @@ it("scopes orders to the server instance even when a replacement reuses the worl
   expect(screen.queryByText(/Order 42 · FILLED/)).not.toBeInTheDocument();
 });
 
+it("does not replace a newer world revision with an older snapshot from the same instance", async () => {
+  let revision = 5, instance = "a".repeat(32);
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, revision, instance_id: instance })));
+  render(<Sandbox />);
+  const overview = (await screen.findByRole("heading", { name: /sandbox-default · BASALT/ })).parentElement;
+  expect(overview).toHaveTextContent("Revision 5");
+  revision = 4;
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" })));
+  expect(overview).toHaveTextContent("Revision 5");
+  revision = 1; instance = "b".repeat(32);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" })));
+  expect(overview).toHaveTextContent("Revision 1");
+});
+
+it("keeps newer clock status when an older revision arrives", async () => {
+  let revision = 5;
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", instance_id: "a".repeat(32), scenario_name: "normal", seed: "42", virtual_time_ns: revision * 1_000_000_000, revision, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"] })));
+  render(<SandboxControlBar />);
+  expect(await screen.findByText(/00:00:05/)).toBeInTheDocument();
+  revision = 4;
+  await act(async () => window.dispatchEvent(new Event(SANDBOX_CHANGED)));
+  expect(screen.getByText(/00:00:05/)).toBeInTheDocument();
+  expect(screen.queryByText(/00:00:04/)).not.toBeInTheDocument();
+});
+
 it("does not show an old world's control error after switching worlds", async () => {
   let worldId = "sandbox-default";
   let finish!: (value: Response) => void;
