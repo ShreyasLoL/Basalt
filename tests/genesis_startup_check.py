@@ -215,12 +215,16 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         assert fee_state['trades'][0]['buyer_fee_minor'] == '1'
         assert fee_state['trades'][0]['fee_recipient_participant_id'] == '3'
         assert fee_state['market_totals'] == {'execution_count': '1', 'volume': '2', 'notional_minor': '80', 'buyer_fees_minor': '1'}
+        with urllib.request.urlopen(url + '/orders/2?participant_id=1', timeout=5) as response: fee_receipt = json.load(response)
+        assert fee_receipt['cumulative_buyer_fee_minor'] == '1'
     finally:
         proc.terminate(); proc.wait(timeout=10)
     proc, restored_fees = custom_run()
     try:
         assert restored_fees['accounts'] == fee_state['accounts'] and restored_fees['trades'] == fee_state['trades']
         assert restored_fees['market_totals'] == fee_state['market_totals']
+        with urllib.request.urlopen(url + '/orders/2?participant_id=1', timeout=5) as response: restored_receipt = json.load(response)
+        assert restored_receipt['cumulative_buyer_fee_minor'] == fee_receipt['cumulative_buyer_fee_minor']
         assert sum(a['cash'] for a in restored_fees['accounts']) == 1000
         assert sum(a['assets'] for a in restored_fees['accounts']) == 10
     finally:
