@@ -57,6 +57,10 @@ std::array<std::optional<Price>, 2> ExchangeWorld::recent_trade_prices(std::uint
     if (found->second.size() > 1) prices[1] = found->second[found->second.size() - 2].trade.price;
     return prices;
 }
+MarketTotals ExchangeWorld::market_totals(std::uint64_t instrument) const noexcept {
+    const auto found = state_->totals.find(instrument);
+    return found == state_->totals.end() ? MarketTotals{} : found->second;
+}
 bool ExchangeWorld::trades_truncated() const noexcept { return trades_truncated(state_->world.genesis().instrument_id); }
 bool ExchangeWorld::trades_truncated(std::uint64_t instrument) const noexcept { return state_->trades_truncated.contains(instrument); }
 std::vector<TradeBar> ExchangeWorld::bars() const { return bars(state_->world.genesis().instrument_id); }
@@ -196,6 +200,15 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
         sell->second.remaining -= trade.quantity;
         if (buy->second.remaining == 0) staged->working.erase(buy);
         if (sell->second.remaining == 0) staged->working.erase(sell);
+        auto& totals = staged->totals[instrument];
+        const auto add = [](std::optional<std::uint64_t>& target, std::uint64_t amount) {
+            if (target && amount > std::numeric_limits<std::uint64_t>::max() - *target) target.reset();
+            else if (target) *target += amount;
+        };
+        add(totals.execution_count, 1);
+        add(totals.volume, trade.quantity);
+        add(totals.notional_minor, static_cast<std::uint64_t>(actual_notional.value()));
+        add(totals.buyer_fees_minor, static_cast<std::uint64_t>(fee.value()));
         auto& trades = staged->trades[instrument];
         trades.push_back(execution);
         if (trades.size() > 1000) { trades.pop_front(); staged->trades_truncated.insert(instrument); }

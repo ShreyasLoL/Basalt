@@ -16,6 +16,12 @@ struct TradeBar {
     Quantity volume{};
     std::uint64_t trade_count{};
 };
+struct MarketTotals {
+    std::optional<std::uint64_t> execution_count{0};
+    std::optional<std::uint64_t> volume{0};
+    std::optional<std::uint64_t> notional_minor{0};
+    std::optional<std::uint64_t> buyer_fees_minor{0};
+};
 struct OrderReceipt {
     std::uint64_t participant{};
     Side side{Side::Buy};
@@ -64,6 +70,9 @@ public:
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades(std::uint64_t instrument) const;
     // Latest and previous committed trade prices, without copying retained history.
     [[nodiscard]] std::array<std::optional<Price>, 2> recent_trade_prices(std::uint64_t instrument) const noexcept;
+    // All committed executions since genesis, including those outside retention.
+    // A null field means its exact unsigned 64-bit total overflowed.
+    [[nodiscard]] MarketTotals market_totals(std::uint64_t instrument) const noexcept;
     [[nodiscard]] bool trades_truncated() const noexcept;
     [[nodiscard]] bool trades_truncated(std::uint64_t instrument) const noexcept;
     [[nodiscard]] std::vector<TradeBar> bars() const;
@@ -92,6 +101,7 @@ private:
         void record_receipt(OrderId id, OrderReceipt receipt);
         bool update_receipt(OrderId id, Quantity fill, bool cancelled);
         std::map<std::uint64_t, std::deque<InstrumentTrade>> trades;
+        std::map<std::uint64_t, MarketTotals> totals;
         std::set<std::uint64_t> trades_truncated;
         std::map<std::uint64_t, std::deque<TradeBar>> bars;
         std::set<std::uint64_t> bars_truncated;

@@ -40,6 +40,7 @@ struct InstrumentSnapshot {
     bool trades_truncated{};
     std::vector<TradeBar> bars;
     bool bars_truncated{};
+    MarketTotals market_totals{};
 };
 
 struct RuntimeSnapshot {
@@ -63,6 +64,7 @@ struct RuntimeSnapshot {
     std::size_t journal_entry_count{};
     std::size_t journal_entry_capacity{};
     std::string pacing_error_message{};
+    MarketTotals market_totals{};
 };
 
 struct RuntimeStatus {
@@ -317,7 +319,8 @@ public:
         for (const auto& instrument : result.genesis.additional_instruments)
             result.additional_markets.emplace(instrument.instrument_id, InstrumentSnapshot{exchange_.book(instrument.instrument_id),
                 exchange_.recent_trades(instrument.instrument_id), exchange_.trades_truncated(instrument.instrument_id),
-                exchange_.bars(instrument.instrument_id), exchange_.bars_truncated(instrument.instrument_id)});
+                exchange_.bars(instrument.instrument_id), exchange_.bars_truncated(instrument.instrument_id), exchange_.market_totals(instrument.instrument_id)});
+        result.market_totals = exchange_.market_totals(result.genesis.instrument_id);
         return result;
     }
     [[nodiscard]] RuntimeIntegrity integrity() const override {

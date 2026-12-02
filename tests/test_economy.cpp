@@ -145,6 +145,54 @@ TEST(EconomyFees, InsufficientFeeCoverageDoesNotCommitAndParticipantsDoNotOverco
     EXPECT_TRUE(scheduled.integrity().ledger_ok);
 }
 
+TEST(EconomyMarketTotals, RetainsLifetimeTotalsBeyondTradeWindowAndReplays) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime world(std::move(initial.value()));
+    auto empty = world.snapshot().market_totals;
+    EXPECT_EQ(empty.execution_count, 0U); EXPECT_EQ(empty.volume, 0U); EXPECT_EQ(empty.notional_minor, 0U);
+    for (std::uint64_t i = 0; i < 1001; ++i) {
+        const auto seller = i % 2 == 0 ? 2 : 1;
+        const auto buyer = i % 2 == 0 ? 1 : 2;
+        ASSERT_TRUE(world.submit(seller, 2 * i + 1, basalt::Side::Sell, 50, 1));
+        ASSERT_TRUE(world.submit(buyer, 2 * i + 2, basalt::Side::Buy, 50, 1));
+    }
+    const auto state = world.snapshot();
+    ASSERT_TRUE(state.trades_truncated);
+    EXPECT_EQ(state.trades.size(), 1000U);
+    EXPECT_EQ(state.market_totals.execution_count, 1001U);
+    EXPECT_EQ(state.market_totals.volume, 1001U);
+    EXPECT_EQ(state.market_totals.notional_minor, 50050U);
+    EXPECT_EQ(state.market_totals.buyer_fees_minor, 0U);
+    auto recovered = WorldRuntime::replay(world.journal());
+    ASSERT_TRUE(recovered);
+    EXPECT_EQ(recovered.value()->snapshot().market_totals.notional_minor, 50050U);
+    EXPECT_EQ(recovered.value()->snapshot().market_totals.execution_count, 1001U);
+    EXPECT_TRUE(recovered.value()->integrity().ledger_ok);
+}
+
+TEST(EconomyMarketTotals, ReportsNotionalOverflowWithoutRejectingValidTrades) {
+    auto config = valid_genesis();
+    config.issued_cash = 1'000'000'000'000'000'000LL;
+    config.issued_assets = 1'000'000;
+    config.allocations = {{1, config.issued_cash, 0}, {2, 0, config.issued_assets}};
+    auto initial = World::create(config); ASSERT_TRUE(initial);
+    WorldRuntime world(std::move(initial.value()));
+    for (std::uint64_t i = 0; i < 19; ++i) {
+        const auto seller = i % 2 == 0 ? 2 : 1;
+        const auto buyer = i % 2 == 0 ? 1 : 2;
+        ASSERT_TRUE(world.submit(seller, 2 * i + 1, basalt::Side::Sell, 1'000'000'000'000LL, 1'000'000));
+        ASSERT_TRUE(world.submit(buyer, 2 * i + 2, basalt::Side::Buy, 1'000'000'000'000LL, 1'000'000));
+    }
+    const auto totals = world.snapshot().market_totals;
+    EXPECT_EQ(totals.execution_count, 19U);
+    EXPECT_EQ(totals.volume, 19'000'000U);
+    EXPECT_FALSE(totals.notional_minor);
+    EXPECT_EQ(totals.buyer_fees_minor, 0U);
+    EXPECT_TRUE(world.integrity().ledger_ok);
+    EXPECT_TRUE(world.integrity().exchange_ok);
+}
+
 TEST(EconomyGenesis, ParsesAndValidatesExplicitGenesisJson) {
     const std::string document = R"({"version":1,"world_id":"world-1","seed":42,"start_time_ns":100,"currency":"BSC","currency_decimals":2,"issued_cash":1000,"instrument_id":1,"asset_symbol":"ORE","tick_size":1,"issued_assets":10,"allocations":[[1,1000,0],[2,0,10]]})";
     const auto parsed = parse_genesis_json(document);
@@ -549,11 +597,16 @@ TEST(EconomyRuntime, ProtectedOrdersUseTheSelectedInstrumentAndItsTickSize) {
     EXPECT_EQ(state.accounts.at(1).additional_assets.at(2).quantity, 7U);
     EXPECT_EQ(state.accounts.at(2).additional_assets.at(2).quantity, 13U);
     EXPECT_EQ(state.accounts.at(1).reserved_cash, 0);
+    EXPECT_EQ(state.market_totals.execution_count, 0U);
+    EXPECT_EQ(state.additional_markets.at(2).market_totals.execution_count, 1U);
+    EXPECT_EQ(state.additional_markets.at(2).market_totals.volume, 2U);
+    EXPECT_EQ(state.additional_markets.at(2).market_totals.notional_minor, 80U);
     EXPECT_TRUE(world.integrity().ledger_ok);
     auto replayed = WorldRuntime::replay(world.journal());
     ASSERT_TRUE(replayed);
     EXPECT_EQ(replayed.value()->accepted_order(1, 2)->command.instrument_id, 2U);
     EXPECT_EQ(replayed.value()->snapshot().accounts.at(1).additional_assets.at(2).quantity, 7U);
+    EXPECT_EQ(replayed.value()->snapshot().additional_markets.at(2).market_totals.notional_minor, 80U);
 }
 
 TEST(EconomyGenesis, CompaniesReferenceUniqueIssuedInstruments) {
