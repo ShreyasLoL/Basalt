@@ -53,6 +53,7 @@ private:
     SimulationFacade simulation_{};
     platform::PlatformRunner* platform_runner_{};
     economy::SandboxRuntime* sandbox_{};
+    std::string world_route_id_{};
     ResearchArchive* research_archive_{};
     ResearchImportBuffer research_import_{};
     bench::BenchmarkRunner benchmark_runner_{};
@@ -64,6 +65,7 @@ private:
     std::deque<std::chrono::steady_clock::time_point> benchmark_request_times_{};
 
     void register_routes();
+    [[nodiscard]] bool matches_world(const std::string& requested, const std::string& actual) const noexcept;
     bool guard_request(const httplib::Request& request, httplib::Response& response) const;
     [[nodiscard]] bool admit_benchmark_request();
     [[nodiscard]] static std::string ui_html();

@@ -449,6 +449,7 @@ protected:
     [[nodiscard]] virtual bool multi_asset() const { return false; }
     [[nodiscard]] virtual bool scenario_event() const { return false; }
     [[nodiscard]] virtual bool charge_fees() const { return false; }
+    [[nodiscard]] virtual std::string configured_world_id() const { return "test-world"; }
     [[nodiscard]] virtual basalt::server::ResearchArchive* configured_archive() const { return nullptr; }
 
     void SetUp() override {
@@ -458,6 +459,7 @@ protected:
         config.cors_allowed_origins = configured_origins();
         basalt::economy::GenesisConfig genesis{1, "test-world", 42, 1, "BSC", 2,
             1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+        genesis.world_id = configured_world_id();
         genesis.autonomous_demo = autonomous_demo();
         if (charge_fees()) {
             genesis.version = 6;
@@ -501,6 +503,37 @@ protected:
 
     [[nodiscard]] std::string origin() const { return "http://127.0.0.1:" + std::to_string(port); }
 };
+
+class LegacyWorldIdHttpTest : public HttpServerTest {
+protected:
+    [[nodiscard]] std::string configured_world_id() const override { return "legacy/world with spaces"; }
+};
+
+TEST_F(LegacyWorldIdHttpTest, SafeRoutePreservesIdentityAndSupportsOrders) {
+    auto cli = client();
+    const auto active = cli.Get("/api/v1/sandbox/active");
+    ASSERT_TRUE(active); ASSERT_EQ(active->status, 200);
+    const auto document = Json::parse(active->body);
+    EXPECT_EQ(document.at("world_id"), "legacy/world with spaces");
+    const auto route = document.at("world_route_id").get<std::string>();
+    EXPECT_EQ(route.size(), 66U);
+    EXPECT_EQ(route.substr(0, 2), "w-");
+    const auto base = "/api/v1/sandbox/worlds/" + route;
+    const auto status = cli.Get(base + "/status");
+    ASSERT_TRUE(status); ASSERT_EQ(status->status, 200);
+    EXPECT_EQ(Json::parse(status->body).at("world_id"), "legacy/world with spaces");
+    const auto sell = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"side":"SELL","type":"LIMIT","price":40,"quantity":1})", "application/json");
+    ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200);
+    const auto buy = cli.Post(base + "/orders", R"({"participant_id":1,"id":2,"side":"BUY","type":"LIMIT","price":40,"quantity":1})", "application/json");
+    ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200);
+    const auto receipt = cli.Get(base + "/orders/2?participant_id=1");
+    ASSERT_TRUE(receipt); ASSERT_EQ(receipt->status, 200);
+    EXPECT_EQ(Json::parse(receipt->body).at("world_id"), "legacy/world with spaces");
+    EXPECT_EQ(sandbox->snapshot().accounts.at(1).asset_quantity, 1U);
+    EXPECT_TRUE(sandbox->integrity().ledger_ok);
+    const auto foreign = cli.Get("/api/v1/sandbox/worlds/w-foreign/status");
+    ASSERT_TRUE(foreign); EXPECT_EQ(foreign->status, 404);
+}
 
 class FeeSandboxHttpTest : public HttpServerTest {
 protected:

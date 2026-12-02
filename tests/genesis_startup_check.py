@@ -247,6 +247,33 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         proc.terminate(); proc.wait(timeout=10)
     print('PASS: configured fees transfer to recipient and survive restart')
 
+    custom_path = pathlib.Path(directory) / 'legacy-route-genesis.json'
+    custom_checkpoint = pathlib.Path(directory) / 'legacy-route-world.bcp'
+    legacy_genesis = dict(small)
+    legacy_genesis['world_id'] = 'legacy/world with spaces'
+    custom_path.write_text(json.dumps(legacy_genesis), encoding='utf-8')
+    proc, legacy = custom_run()
+    try:
+        assert legacy['world_id'] == legacy_genesis['world_id']
+        route = legacy['world_route_id']
+        assert route == 'w-' + hashlib.sha256(legacy_genesis['world_id'].encode()).hexdigest()
+        route_base = f'http://127.0.0.1:{port}/api/v1/sandbox/worlds/{route}'
+        for command in ({'participant_id': 2, 'id': 1, 'side': 'SELL', 'type': 'LIMIT', 'price': 40, 'quantity': 1},
+                        {'participant_id': 1, 'id': 2, 'side': 'BUY', 'type': 'LIMIT', 'price': 40, 'quantity': 1}):
+            request = urllib.request.Request(route_base + '/orders', json.dumps(command).encode(), {'Content-Type': 'application/json'}, method='POST')
+            with urllib.request.urlopen(request, timeout=5) as response: assert response.status == 200
+        with urllib.request.urlopen(route_base + '/orders/2?participant_id=1', timeout=5) as response:
+            assert json.load(response)['world_id'] == legacy_genesis['world_id']
+    finally:
+        proc.terminate(); proc.wait(timeout=10)
+    proc, recovered_legacy = custom_run()
+    try:
+        assert recovered_legacy['world_id'] == legacy_genesis['world_id'] and recovered_legacy['world_route_id'] == route
+        assert recovered_legacy['revision'] == 2 and recovered_legacy['accounts'][0]['assets'] == 1
+    finally:
+        proc.terminate(); proc.wait(timeout=10)
+    print('PASS: legacy world identity routes, trades and recovers')
+
 
     if os.name == 'nt':
         private_parent = pathlib.Path(directory) / 'private-parent'
