@@ -1433,6 +1433,20 @@ TEST_F(HttpServerTest, RejectsForeignHostHeaderAsDnsRebinding) {
     EXPECT_EQ(root->status, 403);
 }
 
+TEST_F(HttpServerTest, FramedReadRequestsStillEnforceHostOriginAndInstanceGuards) {
+    const auto host = "127.0.0.1:" + std::to_string(port);
+    const auto framed = [](const std::string& method, const std::string& path, const std::string& headers) {
+        return method + " " + path + " HTTP/1.1\r\n" + headers + "Content-Length: 2\r\nConnection: close\r\n\r\n{}";
+    };
+    EXPECT_EQ(send_raw_http_request(port, framed("GET", "/api/v1/sandbox/active", "Host: " + host + "\r\n")), 200);
+    EXPECT_NE(send_raw_http_request(port, framed("GET", "/api/v1/sandbox/active", "Host: attacker.example\r\n")), 200);
+    EXPECT_NE(send_raw_http_request(port, framed("GET", "/", "Host: attacker.example\r\n")), 200);
+    EXPECT_NE(send_raw_http_request(port, framed("HEAD", "/api/v1/sandbox/active", "Host: attacker.example\r\n")), 200);
+    EXPECT_NE(send_raw_http_request(port, framed("OPTIONS", "/api/v1/sandbox/active", "Host: " + host + "\r\nOrigin: http://evil.example\r\n")), 204);
+    EXPECT_NE(send_raw_http_request(port, framed("GET", "/api/v1/sandbox/worlds/test-world/genesis.json", "Host: " + host + "\r\nX-Basalt-Instance: stale\r\n")), 200);
+    EXPECT_EQ(send_raw_http_request(port, framed("POST", "/api/v1/not-implemented", "Host: attacker.example\r\nContent-Type: application/json\r\n")), 403);
+}
+
 TEST_F(HttpServerTest, RejectsMismatchedOriginOnReadsAndMutations) {
     auto cli = client();
     const httplib::Headers evil{{"Origin", "http://evil.example"}};

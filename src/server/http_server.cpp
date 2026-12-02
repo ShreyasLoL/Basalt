@@ -1027,14 +1027,16 @@ void HttpServer::register_routes() {
 #endif
     // Transport policy for every request (UI, assets and API): loopback Host only
     // (DNS-rebinding defence), allowlisted Origin when present, and JSON media type
-    // for state-changing methods. For bodiless requests this runs before routing;
-    // when a request carries a body, cpp-httplib drains the bounded body first so
-    // Winsock never resets the socket with unread bytes in SO_RCVBUF.
+    // for state-changing methods. Read and preflight requests are guarded before
+    // routing even if framed with a body, including static-file responses. For
+    // mutations with bodies, handlers guard after cpp-httplib reads the bounded
+    // body so Winsock does not reset the connection with unread bytes.
     server_.set_pre_routing_handler([this](const httplib::Request& request, httplib::Response& response) {
         const bool has_body = (request.has_header("Content-Length") &&
                                request.get_header_value("Content-Length") != "0") ||
                               request.has_header("Transfer-Encoding");
-        if (has_body) return httplib::Server::HandlerResponse::Unhandled;
+        const bool read_or_preflight = request.method == "GET" || request.method == "HEAD" || request.method == "OPTIONS";
+        if (has_body && !read_or_preflight) return httplib::Server::HandlerResponse::Unhandled;
         return guard_request(request, response) ? httplib::Server::HandlerResponse::Unhandled
                                                 : httplib::Server::HandlerResponse::Handled;
     });
@@ -1613,7 +1615,8 @@ void HttpServer::register_routes() {
         }
     });
 
-    const auto unsupported_v1 = [](const httplib::Request& request, httplib::Response& response) {
+    const auto unsupported_v1 = [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         send_v1_error(response, request, 501, "NOT_IMPLEMENTED",
                       "This schema-versioned route is documented but is not implemented by this server build");
     };
