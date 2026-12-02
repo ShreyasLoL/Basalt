@@ -1351,6 +1351,18 @@ TEST(EconomyPacing, DeadlineAccountsForWorkAndAvoidsCatchupBursts) {
     EXPECT_EQ(detail::next_pacing_deadline(start, start + 99ms, 100ms), start + 100ms);
 }
 
+TEST(EconomyPacing, PlayPauseGenerationIsVisibleWithoutEconomicCommands) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    PacedWorld runtime(std::make_unique<WorldRuntime>(std::move(initial.value())));
+    EXPECT_EQ(runtime.status().pacing_generation, 0U);
+    ASSERT_TRUE(runtime.play(1));
+    EXPECT_EQ(runtime.status().pacing_generation, 1U);
+    ASSERT_TRUE(runtime.pause());
+    EXPECT_EQ(runtime.status().pacing_generation, 2U);
+    EXPECT_EQ(runtime.snapshot().pacing_generation, 2U);
+}
+
 TEST(EconomyPacing, PausingStopsStepsAndManualStepAdvancesOnce) {
     auto initial = World::create(valid_genesis());
     ASSERT_TRUE(initial);

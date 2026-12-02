@@ -727,7 +727,7 @@ void HttpServer::register_routes() {
             {"command_capacity", status.command_capacity}, {"journal_entry_count", status.journal_entry_count},
             {"journal_entry_capacity", status.journal_entry_capacity}, {"durable", status.durable},
             {"clock_mode", status.running ? "RUNNING" : "PAUSED"}, {"speed", status.speed},
-            {"pacing_error", status.pacing_error}, {"pacing_error_message", status.pacing_error_message}, {"observed_speed_milli", std::move(observed_speed)}, {"controls", std::move(controls)}});
+            {"pacing_error", status.pacing_error}, {"pacing_error_message", status.pacing_error_message}, {"pacing_generation", std::to_string(status.pacing_generation)}, {"observed_speed_milli", std::move(observed_speed)}, {"controls", std::move(controls)}});
     });
     server_.Get(R"(/api/v1/sandbox/(?:worlds/([^/]+)|active))", [this](const httplib::Request& request, httplib::Response& response) {
         if (sandbox_ == nullptr) {
@@ -895,7 +895,7 @@ void HttpServer::register_routes() {
             {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
             {"command_capacity", snapshot.command_capacity}, {"journal_entry_count", snapshot.journal_entry_count},
             {"journal_entry_capacity", snapshot.journal_entry_capacity},
-            {"speed", snapshot.speed}, {"pacing_error", snapshot.pacing_error}, {"pacing_error_message", snapshot.pacing_error_message},
+            {"speed", snapshot.speed}, {"pacing_error", snapshot.pacing_error}, {"pacing_error_message", snapshot.pacing_error_message}, {"pacing_generation", std::to_string(snapshot.pacing_generation)},
             {"autonomous_demo", snapshot.genesis.autonomous_demo},
             {"participant_model_version", snapshot.genesis.participant_model_version},
             {"participants", std::move(participants)}, {"companies", std::move(companies)}, {"sectors", std::move(sectors)}, {"indices", std::move(indices)}, {"events", std::move(events)},

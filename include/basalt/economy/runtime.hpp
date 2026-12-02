@@ -66,6 +66,7 @@ struct RuntimeSnapshot {
     std::size_t journal_entry_capacity{};
     std::string pacing_error_message{};
     MarketTotals market_totals{};
+    std::uint64_t pacing_generation{};
 };
 
 struct RuntimeStatus {
@@ -89,6 +90,7 @@ struct RuntimeStatus {
     std::size_t journal_entry_count{};
     std::size_t journal_entry_capacity{};
     std::string pacing_error_message{};
+    std::uint64_t pacing_generation{};
 };
 
 struct RuntimeIntegrity {

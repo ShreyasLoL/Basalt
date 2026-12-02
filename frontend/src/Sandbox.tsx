@@ -4,7 +4,7 @@ import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
 import { SandboxOrderLookup } from "./SandboxOrderLookup";
 import { SandboxResearch } from "./SandboxResearch";
-import { SANDBOX_CHANGED, sandboxHeaders, sandboxScope, validSandboxInstance } from "./sandboxSignals";
+import { SANDBOX_CHANGED, sandboxHeaders, sandboxScope, validSandboxInstance, validPacingGeneration } from "./sandboxSignals";
 
 type IntegrityReport = { world_id: string; revision: number; ledger_ok: boolean; exchange_ok: boolean };
 type Holding = { instrument_id: number; assets: number; reserved_assets: number };
@@ -22,7 +22,7 @@ type MarketBreadth = { method: string; rising: number; falling: number; unchange
 const validBreadth = (breadth: MarketBreadth | undefined) => !!breadth && breadth.method === "LAST_TWO_EXECUTIONS" &&
   ([breadth.rising, breadth.falling, breadth.unchanged, breadth.unavailable, breadth.stale, breadth.unknown_age].every(value => Number.isSafeInteger(value) && value >= 0));
 type WorldEvent = { event_id: number; name: string; instrument_id: number; start_step: number; duration_steps: number; reference_delta_ticks: number; cadence_multiplier?: number; jitter_ticks?: number; status: string };
-type SandboxSnapshot = { world_id: string; instance_id?: string; environment: string; revision: number; virtual_time_ns: number; currency: string; buyer_fee_bps?: number; fee_recipient_participant_id?: string | null; market_totals?: MarketTotals; market_breadth?: MarketBreadth;
+type SandboxSnapshot = { world_id: string; instance_id?: string; pacing_generation?: string; environment: string; revision: number; virtual_time_ns: number; currency: string; buyer_fee_bps?: number; fee_recipient_participant_id?: string | null; market_totals?: MarketTotals; market_breadth?: MarketBreadth;
   asset_symbol: string; tick_size?: number; max_order_price?: number; max_order_quantity?: number; book_depth_limit?: number; issued_cash?: number; issued_assets?: number; accepted_order_count?: number; accepted_order_capacity?: number; command_capacity?: number; journal_entry_count?: number; journal_entry_capacity?: number; scenario_name?: string; instrument_id?: number; additional_markets?: Market[]; companies?: Company[]; sectors?: Sector[]; indices?: WorldIndex[]; events?: WorldEvent[]; durable: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; pacing_error_message?: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const activePath = "/api/v1/sandbox/active";
 const numberFormat = new Intl.NumberFormat();
@@ -69,7 +69,7 @@ export function Sandbox() {
   const requestSequence = useRef(0);
   const activeWorld = useRef<string | null>(null);
   const lastWorld = useRef<string | null>(null);
-  const lastRevision = useRef<{ scope: string; revision: number } | null>(null);
+  const lastRevision = useRef<{ scope: string; revision: number; pacing?: string } | null>(null);
   const commandSequence = useRef(0);
   const integritySequence = useRef(0);
   const changeWorld = useCallback((worldId: string | null) => {
@@ -87,11 +87,11 @@ export function Sandbox() {
     const sequence = ++requestSequence.current;
     try {
       const result = await fetchOptional<SandboxSnapshot>(activePath);
-      if (!safeNumbers(result) || result.environment !== "SANDBOX" || typeof result.world_id !== "string" || !/^[A-Za-z0-9_-]+$/.test(result.world_id) || !validSandboxInstance(result.instance_id) || !Number.isSafeInteger(result.revision) || result.revision < 0 || (result.buyer_fee_bps !== undefined && (!Number.isSafeInteger(result.buyer_fee_bps) || result.buyer_fee_bps < 0 || result.buyer_fee_bps > 1000 || (result.buyer_fee_bps > 0 && (typeof result.fee_recipient_participant_id !== "string" || !/^[1-9]\d*$/.test(result.fee_recipient_participant_id))))) || (result.events !== undefined && !Array.isArray(result.events)) || (result.indices !== undefined && !Array.isArray(result.indices)) || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
+      if (!safeNumbers(result) || result.environment !== "SANDBOX" || typeof result.world_id !== "string" || !/^[A-Za-z0-9_-]+$/.test(result.world_id) || !validSandboxInstance(result.instance_id) || !validPacingGeneration(result.pacing_generation) || !Number.isSafeInteger(result.revision) || result.revision < 0 || (result.buyer_fee_bps !== undefined && (!Number.isSafeInteger(result.buyer_fee_bps) || result.buyer_fee_bps < 0 || result.buyer_fee_bps > 1000 || (result.buyer_fee_bps > 0 && (typeof result.fee_recipient_participant_id !== "string" || !/^[1-9]\d*$/.test(result.fee_recipient_participant_id))))) || (result.events !== undefined && !Array.isArray(result.events)) || (result.indices !== undefined && !Array.isArray(result.indices)) || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
       if (sequence !== requestSequence.current) return;
       const scope = sandboxScope(result.world_id, result.instance_id);
-      if (result.instance_id && lastRevision.current?.scope === scope && result.revision < lastRevision.current.revision) return;
-      lastRevision.current = { scope, revision: result.revision };
+      if (result.instance_id && lastRevision.current?.scope === scope && (result.revision < lastRevision.current.revision || (result.pacing_generation !== undefined && lastRevision.current.pacing !== undefined && BigInt(result.pacing_generation) < BigInt(lastRevision.current.pacing)))) return;
+      lastRevision.current = { scope, revision: result.revision, pacing: result.pacing_generation };
       changeWorld(scope);
       setWorld(result); setError("");
     } catch (cause) { if (sequence === requestSequence.current) { changeWorld(null); setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }

@@ -1304,6 +1304,7 @@ TEST(PacedSandboxHttp, PlayAndPauseControlActualWorldTime) {
     EXPECT_TRUE(running_status);
     if (running_status) {
         EXPECT_EQ(Json::parse(running_status->body).at("clock_mode"), "RUNNING");
+        EXPECT_EQ(Json::parse(running_status->body).at("pacing_generation"), "1");
         EXPECT_EQ(Json::parse(running_status->body).at("speed"), 100);
         EXPECT_EQ(Json::parse(running_status->body).at("controls").size(), 3U);
     }
@@ -1317,9 +1318,9 @@ TEST(PacedSandboxHttp, PlayAndPauseControlActualWorldTime) {
     EXPECT_EQ(world.snapshot().revision, revision);
     auto paused_status = cli.Get(base + "status");
     EXPECT_TRUE(paused_status);
-    if (paused_status) EXPECT_EQ(Json::parse(paused_status->body).at("clock_mode"), "PAUSED");
+    if (paused_status) { EXPECT_EQ(Json::parse(paused_status->body).at("clock_mode"), "PAUSED"); EXPECT_EQ(Json::parse(paused_status->body).at("pacing_generation"), "2"); }
     auto snapshot = cli.Get("/api/v1/sandbox/worlds/paced");
-    EXPECT_TRUE(snapshot); if (snapshot) EXPECT_EQ(Json::parse(snapshot->body).at("clock_mode"), "PAUSED");
+    EXPECT_TRUE(snapshot); if (snapshot) { EXPECT_EQ(Json::parse(snapshot->body).at("clock_mode"), "PAUSED"); EXPECT_EQ(Json::parse(snapshot->body).at("pacing_generation"), "2"); }
     server.stop(); worker.join();
 }
 

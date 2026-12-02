@@ -48,7 +48,7 @@ RuntimeIntegrity PacedWorld::integrity() const {
 RuntimeStatus PacedWorld::status() const {
     std::lock_guard lock(mutex_);
     auto result = world_->status();
-    result.running = running_; result.speed = speed_; result.pacing_error = error_; result.pacing_error_message = error_message_; result.playback_supported = true;
+    result.running = running_; result.speed = speed_; result.pacing_error = error_; result.pacing_error_message = error_message_; result.playback_supported = true; result.pacing_generation = generation_;
     if (running_) {
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - measurement_start_).count();
         if (elapsed >= 1000) result.observed_speed_milli = measured_steps_ * 1'000'000ULL / static_cast<std::uint64_t>(elapsed);
@@ -58,7 +58,7 @@ RuntimeStatus PacedWorld::status() const {
 RuntimeSnapshot PacedWorld::snapshot() const {
     std::lock_guard lock(mutex_);
     auto snapshot = world_->snapshot();
-    snapshot.running = running_; snapshot.speed = speed_; snapshot.pacing_error = error_; snapshot.pacing_error_message = error_message_;
+    snapshot.running = running_; snapshot.speed = speed_; snapshot.pacing_error = error_; snapshot.pacing_error_message = error_message_; snapshot.pacing_generation = generation_;
     return snapshot;
 }
 std::optional<AcceptedOrder> PacedWorld::accepted_order(std::uint64_t participant, OrderId id) const {

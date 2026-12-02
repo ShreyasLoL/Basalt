@@ -402,6 +402,23 @@ it("keeps newer clock status when an older revision arrives", async () => {
   expect(screen.queryByText(/00:00:04/)).not.toBeInTheDocument();
 });
 
+it("does not revert a pause when an older pacing generation has the same revision", async () => {
+  let generation = "2", clock = "PAUSED";
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", instance_id: "a".repeat(32), pacing_generation: generation, scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 5, durable: false, clock_mode: clock, speed: 1, pacing_error: "", controls: ["PLAY", "PAUSE"] })));
+  render(<SandboxControlBar />);
+  expect(await screen.findByText("Paused")).toBeInTheDocument();
+  generation = "1"; clock = "RUNNING";
+  await act(async () => window.dispatchEvent(new Event(SANDBOX_CHANGED)));
+  expect(screen.getByText("Paused")).toBeInTheDocument();
+  expect(screen.queryByText(/Running at target/)).not.toBeInTheDocument();
+});
+
+it("rejects malformed pacing generations instead of comparing unsafe values", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instance_id: "a".repeat(32), pacing_generation: "18446744073709551616" })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
+});
+
 it("does not show an old world's control error after switching worlds", async () => {
   let worldId = "sandbox-default";
   let finish!: (value: Response) => void;

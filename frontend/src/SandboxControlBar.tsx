@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchOptional } from "./api";
-import { SANDBOX_CHANGED, sandboxHeaders, sandboxScope, validSandboxInstance } from "./sandboxSignals";
+import { SANDBOX_CHANGED, sandboxHeaders, sandboxScope, validSandboxInstance, validPacingGeneration } from "./sandboxSignals";
 
-type WorldStatus = { environment: string; world_id: string; instance_id?: string; scenario_name: string; seed: string;
+type WorldStatus = { environment: string; world_id: string; instance_id?: string; pacing_generation?: string; scenario_name: string; seed: string;
   virtual_time_ns: number; revision: number; durable: boolean; clock_mode: "RUNNING" | "PAUSED";
   speed: number; participant_count?: number; pacing_error: string; pacing_error_message?: string; observed_speed_milli?: number | null; controls: string[] };
 const activePath = "/api/v1/sandbox/active";
@@ -23,13 +23,13 @@ export function SandboxControlBar() {
   const [commandError, setCommandError] = useState("");
   const sequence = useRef(0);
   const activeWorld = useRef<string | null>(null);
-  const lastRevision = useRef<{ scope: string; revision: number } | null>(null);
+  const lastRevision = useRef<{ scope: string; revision: number; pacing?: string } | null>(null);
   const commandSequence = useRef(0);
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     try {
       const next = await fetchOptional<WorldStatus>(activePath + "/status");
-      if (next.environment !== "SANDBOX" || typeof next.world_id !== "string" || !/^[A-Za-z0-9_-]+$/.test(next.world_id) || !validSandboxInstance(next.instance_id) || typeof next.seed !== "string" ||
+      if (next.environment !== "SANDBOX" || typeof next.world_id !== "string" || !/^[A-Za-z0-9_-]+$/.test(next.world_id) || !validSandboxInstance(next.instance_id) || !validPacingGeneration(next.pacing_generation) || typeof next.seed !== "string" ||
           typeof next.scenario_name !== "string" || !Number.isSafeInteger(next.revision) || next.revision < 0 || !Number.isSafeInteger(next.speed) ||
           !Number.isSafeInteger(next.virtual_time_ns) || next.virtual_time_ns < 0 ||
           (next.participant_count !== undefined && (!Number.isSafeInteger(next.participant_count) || next.participant_count < 0)) ||
@@ -38,8 +38,8 @@ export function SandboxControlBar() {
         throw new Error("Sandbox status cannot be displayed safely.");
       if (request === sequence.current) {
         const scope = sandboxScope(next.world_id, next.instance_id);
-        if (next.instance_id && lastRevision.current?.scope === scope && next.revision < lastRevision.current.revision) return;
-        lastRevision.current = { scope, revision: next.revision };
+        if (next.instance_id && lastRevision.current?.scope === scope && (next.revision < lastRevision.current.revision || (next.pacing_generation !== undefined && lastRevision.current.pacing !== undefined && BigInt(next.pacing_generation) < BigInt(lastRevision.current.pacing)))) return;
+        lastRevision.current = { scope, revision: next.revision, pacing: next.pacing_generation };
         if (activeWorld.current !== scope) {
           activeWorld.current = scope; ++commandSequence.current;
           setBusy(false); setCommandError(""); setSpeed(String(next.speed));

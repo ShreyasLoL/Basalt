@@ -2,3 +2,4 @@ export const SANDBOX_CHANGED = "basalt:sandbox-changed";
 export const validSandboxInstance = (value: unknown): value is string | undefined => value === undefined || (typeof value === "string" && /^[0-9a-f]{32}$/.test(value));
 export const sandboxScope = (worldId: string, instanceId?: string) => `${worldId}:${instanceId ?? "legacy"}`;
 export const sandboxHeaders = (instanceId?: string): Record<string, string> => instanceId ? { "X-Basalt-Instance": instanceId } : {};
+export const validPacingGeneration = (value: unknown): value is string | undefined => value === undefined || (typeof value === "string" && /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 18446744073709551615n);
