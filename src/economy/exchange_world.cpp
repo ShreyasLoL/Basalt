@@ -27,13 +27,15 @@ void ExchangeWorld::State::record_receipt(OrderId id, OrderReceipt value) {
     shard = std::move(updated);
     ++receipt_count;
 }
-bool ExchangeWorld::State::update_receipt(OrderId id, Quantity fill, bool cancelled) {
+bool ExchangeWorld::State::update_receipt(OrderId id, Quantity fill, bool cancelled, std::uint64_t buyer_fee) {
     const auto* current = receipt(id);
     if (!current || (current->current_status != OrderStatus::New && current->current_status != OrderStatus::PartiallyFilled) ||
-        current->cumulative_filled > current->quantity || fill > current->quantity - current->cumulative_filled) return false;
+        current->cumulative_filled > current->quantity || fill > current->quantity - current->cumulative_filled ||
+        buyer_fee > std::numeric_limits<std::uint64_t>::max() - current->cumulative_buyer_fee_minor) return false;
     auto updated = std::make_shared<ReceiptMap>(*receipts[receipt_shard(id)]);
     auto& item = updated->at(id);
     item.cumulative_filled += fill;
+    item.cumulative_buyer_fee_minor += buyer_fee;
     item.current_status = cancelled ? OrderStatus::Cancelled : item.cumulative_filled == item.quantity ? OrderStatus::Filled : item.cumulative_filled ? OrderStatus::PartiallyFilled : OrderStatus::New;
     receipts[receipt_shard(id)] = std::move(updated);
     return true;
@@ -163,6 +165,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
     request.account_id = std::to_string(participant);
     auto result = staged->engine.submit_order(request);
     if (result.status == OrderStatus::Rejected) return Result::failure(error("Matching engine rejected order"));
+    std::uint64_t incoming_buyer_fees = 0;
     for (auto& execution : result.trades) {
         execution.trade.timestamp_ns = virtual_time_ns;
         const auto& trade = execution.trade;
@@ -193,7 +196,13 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
         const auto excess = reserved_fill.value() - total_cost.value();
         if (excess > 0 && !staged->world.release(trade.buy_order_id, excess, 0))
             return Result::failure(error("Reservation adjustment failed"));
-        if ((trade.buy_order_id != id && !staged->update_receipt(trade.buy_order_id, trade.quantity, false)) ||
+        const auto assessed_fee = static_cast<std::uint64_t>(fee.value());
+        if (trade.buy_order_id == id) {
+            if (assessed_fee > std::numeric_limits<std::uint64_t>::max() - incoming_buyer_fees)
+                return Result::failure(error("Order fee total overflow"));
+            incoming_buyer_fees += assessed_fee;
+        }
+        if ((trade.buy_order_id != id && !staged->update_receipt(trade.buy_order_id, trade.quantity, false, assessed_fee)) ||
             (trade.sell_order_id != id && !staged->update_receipt(trade.sell_order_id, trade.quantity, false)))
             return Result::failure(error("Order lifecycle update failed"));
         buy->second.remaining -= trade.quantity;
@@ -247,7 +256,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
         result.status = OrderStatus::Cancelled;
         result.remaining_quantity = 0;
     }
-    staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument, result.filled_quantity, result.stp_cancellations.empty() ? result.status : OrderStatus::Cancelled, accepted_revision, autonomous, immediate});
+    staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument, result.filled_quantity, result.stp_cancellations.empty() ? result.status : OrderStatus::Cancelled, accepted_revision, autonomous, immediate, incoming_buyer_fees});
     if (!consistent(*staged))
         return Result::failure(error("Post-trade invariant failed"));
     state_.swap(staged);

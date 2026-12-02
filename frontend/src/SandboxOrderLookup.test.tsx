@@ -12,7 +12,7 @@ it("shows protected market cancellation and protection price", async () => {
   expect(screen.getByText(/BUY protected market/)).toHaveTextContent("with protection 50 BSC minor units");
 });
 it("retrieves accepted order lifecycle and compares the working book", async () => {
-  const fetcher = vi.fn(async (_url: RequestInfo | URL) => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 2, accepted_revision: 17, side: "BUY", type: "LIMIT", price: 50, quantity: 4, origin: "MANUAL", current_status: "PARTIALLY_FILLED", cancellation_reason: null, cancelled_quantity: 0, cumulative_filled: 2, observed_revision: 18, durable: true }));
+  const fetcher = vi.fn(async (_url: RequestInfo | URL) => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 2, accepted_revision: 17, side: "BUY", type: "LIMIT", price: 50, quantity: 4, origin: "MANUAL", current_status: "PARTIALLY_FILLED", cancellation_reason: null, cancelled_quantity: 0, cumulative_filled: 2, cumulative_buyer_fee_minor: "17", observed_revision: 18, durable: true }));
   vi.stubGlobal("fetch", fetcher);
   const { rerender } = render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={19} workingOrders={[{ order_id: 42, participant_id: 1, remaining_quantity: 2 }]} markets={[{ instrument_id: 2, trades_truncated: true, trades: [{ trade_id: 4, buy_order_id: 42, sell_order_id: 9, price: 45, quantity: 2, buyer_fee_minor: "2" }] }]} />);
   fireEvent.change(screen.getByLabelText("Receipt participant ID"), { target: { value: "1" } });
@@ -20,6 +20,7 @@ it("retrieves accepted order lifecycle and compares the working book", async () 
   fireEvent.click(screen.getByRole("button", { name: "Find order receipt" }));
   expect(await screen.findByText(/Order 42.*Accepted at world revision 17/)).toBeInTheDocument();
   expect(screen.getByText(/Lifecycle at revision 18/)).toHaveTextContent("PARTIALLY FILLED · Cumulative filled 2 of 4");
+  expect(screen.getByText(/Cumulative buyer fees assessed/)).toHaveTextContent("17 BSC minor units");
   expect(screen.getByText(/Working-book observation at revision 19/)).toHaveTextContent("working, 2 units remaining");
   expect(screen.getByText(/Retained executions at revision 19/)).toHaveTextContent("Retained filled quantity 2. Older executions are omitted");
   expect(screen.getByRole("region", { name: "Retained order executions" })).toHaveTextContent("4452");

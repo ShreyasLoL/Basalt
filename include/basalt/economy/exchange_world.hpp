@@ -34,6 +34,7 @@ struct OrderReceipt {
     std::uint64_t accepted_revision{};
     bool autonomous{};
     bool immediate{};
+    std::uint64_t cumulative_buyer_fee_minor{};
 };
 struct WorkingOrderView {
     OrderId id{};
@@ -99,7 +100,7 @@ private:
         [[nodiscard]] static std::size_t receipt_shard(OrderId id) noexcept;
         [[nodiscard]] const OrderReceipt* receipt(OrderId id) const noexcept;
         void record_receipt(OrderId id, OrderReceipt receipt);
-        bool update_receipt(OrderId id, Quantity fill, bool cancelled);
+        bool update_receipt(OrderId id, Quantity fill, bool cancelled, std::uint64_t buyer_fee = 0);
         std::map<std::uint64_t, std::deque<InstrumentTrade>> trades;
         std::map<std::uint64_t, MarketTotals> totals;
         std::set<std::uint64_t> trades_truncated;

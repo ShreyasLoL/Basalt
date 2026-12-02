@@ -526,6 +526,9 @@ TEST_F(FeeSandboxHttpTest, ExposesFeePolicyReservationsAndTransferredExecutionFe
     EXPECT_EQ(body.at("market_totals").at("volume"), "1");
     EXPECT_EQ(body.at("market_totals").at("notional_minor"), "50");
     EXPECT_EQ(body.at("market_totals").at("buyer_fees_minor"), "1");
+    const auto receipt = cli.Get(base + "/orders/1?participant_id=1");
+    ASSERT_TRUE(receipt); ASSERT_EQ(receipt->status, 200);
+    EXPECT_EQ(Json::parse(receipt->body).at("cumulative_buyer_fee_minor"), "1");
     EXPECT_EQ(sandbox->snapshot().accounts.at(3).cash, 1);
     EXPECT_TRUE(sandbox->integrity().ledger_ok);
 }

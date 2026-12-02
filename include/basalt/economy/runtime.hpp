@@ -32,6 +32,7 @@ struct AcceptedOrder {
     OrderStatus current_status{OrderStatus::New};
     std::uint64_t observed_revision{};
     bool self_trade_prevented{};
+    std::uint64_t cumulative_buyer_fee_minor{};
 };
 
 struct InstrumentSnapshot {
@@ -337,7 +338,7 @@ public:
         return AcceptedOrder{{receipt->immediate ? WorldCommandKind::SubmitProtected : WorldCommandKind::Submit, participant, id, receipt->side, receipt->price, receipt->quantity,
             receipt->instrument_id == exchange_.ownership().genesis().instrument_id ? 0 : receipt->instrument_id},
             receipt->accepted_revision, receipt->autonomous, receipt->cumulative_filled, receipt->current_status,
-            revision_, !receipt->result.stp_cancellations.empty()};
+            revision_, !receipt->result.stp_cancellations.empty(), receipt->cumulative_buyer_fee_minor};
     }
     // A coherent independent copy for transactional staging; replay remains the
     // recovery mechanism for serialized checkpoints.

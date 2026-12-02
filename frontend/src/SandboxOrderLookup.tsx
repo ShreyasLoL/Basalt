@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { fetchOptional } from "./api";
 
-type Receipt = { world_id: string; participant_id: number; order_id: number; instrument_id: number; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT" | "MARKET"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; current_status: string; cancellation_reason: string | null; cumulative_filled: number; cancelled_quantity: number; observed_revision: number; durable: boolean };
+type Receipt = { world_id: string; participant_id: number; order_id: number; instrument_id: number; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT" | "MARKET"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; current_status: string; cancellation_reason: string | null; cumulative_filled: number; cumulative_buyer_fee_minor?: string; cancelled_quantity: number; observed_revision: number; durable: boolean };
 const positive = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 type WorkingOrder = { order_id: number; participant_id: number; remaining_quantity: number };
 type RetainedTrade = { trade_id: number; buy_order_id?: number; sell_order_id?: number; price: number; quantity: number; buyer_fee_minor?: string };
@@ -44,6 +44,7 @@ export function SandboxOrderLookup({ worldId, currency, revision, workingOrders,
     {error && <p role="alert">{error}</p>}
     {receipt && <div role="status"><p>Order {receipt.order_id} · Participant {receipt.participant_id} · Instrument {receipt.instrument_id} · Accepted at world revision {receipt.accepted_revision}</p>
       <p>Lifecycle at revision {receipt.observed_revision}: {receipt.current_status.replaceAll("_", " ")} · Cumulative filled {receipt.cumulative_filled} of {receipt.quantity} units.{receipt.current_status === "CANCELLED" ? ` Cancelled quantity ${receipt.cancelled_quantity}.` : ""}{receipt.cancellation_reason === "SELF_TRADE_PREVENTION" ? " Remainder cancelled by self-trade prevention." : receipt.cancellation_reason === "UNFILLED_IMMEDIATE" ? " Unfilled quantity cancelled immediately." : ""}</p>
+      {receipt.side === "BUY" && <p>Cumulative buyer fees assessed: {typeof receipt.cumulative_buyer_fee_minor === "string" && /^(0|[1-9]\d{0,19})$/.test(receipt.cumulative_buyer_fee_minor) && BigInt(receipt.cumulative_buyer_fee_minor) <= 18446744073709551615n ? `${BigInt(receipt.cumulative_buyer_fee_minor).toLocaleString()} ${currency} minor units` : "unavailable"}.</p>}
       <p>Working-book observation at revision {revision}: {working ? `working, ${working.remaining_quantity} units remaining` : "not present; see the lifecycle observation above"}.</p>
       {history && hasOrderIds ? <><p>Retained executions at revision {revision}: {executions.length} · Retained filled quantity {retainedQuantity.toString()}.{history.trades_truncated ? " Older executions are omitted; this is not the total filled quantity." : ""}</p>
         {receipt.side === "BUY" && <p>Buyer fees in retained executions: {retainedFees === null ? "Unavailable" : `${retainedFees} ${currency} minor units`}.{history.trades_truncated ? " Older execution fees may be omitted." : ""}</p>}

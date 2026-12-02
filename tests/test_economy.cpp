@@ -53,6 +53,9 @@ TEST(EconomyFees, ReservesPerUnitAndTransfersRoundedFeesAcrossPartialFills) {
     EXPECT_EQ(state.accounts.at(3).cash, 1);
     ASSERT_EQ(state.trades.size(), 1U);
     EXPECT_EQ(state.trades[0].buyer_fee_minor, 1);
+    ASSERT_TRUE(world.accepted_order(1, 1));
+    EXPECT_EQ(world.accepted_order(1, 1)->cumulative_buyer_fee_minor, 1U);
+    EXPECT_EQ(world.accepted_order(2, 2)->cumulative_buyer_fee_minor, 0U);
     EXPECT_EQ(state.trades[0].fee_recipient_participant_id, 3U);
     const auto revision = state.revision;
     const auto retry = world.submit(2, 2, basalt::Side::Sell, 40, 1);
@@ -66,6 +69,7 @@ TEST(EconomyFees, ReservesPerUnitAndTransfersRoundedFeesAcrossPartialFills) {
     EXPECT_EQ(state.accounts.at(2).cash, 150);
     EXPECT_EQ(state.accounts.at(3).cash, 2);
     EXPECT_EQ(state.trades.back().buyer_fee_minor, 1);
+    EXPECT_EQ(world.accepted_order(1, 1)->cumulative_buyer_fee_minor, 2U);
     ASSERT_TRUE(world.cancel(1, 1));
     EXPECT_EQ(world.snapshot().accounts.at(1).reserved_cash, 0);
     EXPECT_TRUE(world.integrity().ledger_ok);
@@ -74,6 +78,7 @@ TEST(EconomyFees, ReservesPerUnitAndTransfersRoundedFeesAcrossPartialFills) {
     ASSERT_TRUE(replayed);
     EXPECT_EQ(replayed.value()->snapshot().accounts.at(3).cash, 2);
     EXPECT_EQ(replayed.value()->snapshot().trades.back().buyer_fee_minor, 1);
+    EXPECT_EQ(replayed.value()->accepted_order(1, 1)->cumulative_buyer_fee_minor, 2U);
     const auto path = std::filesystem::temp_directory_path() /
         ("basalt-fees-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".bcp");
     ASSERT_TRUE(save_checkpoint(world, path));
@@ -81,7 +86,28 @@ TEST(EconomyFees, ReservesPerUnitAndTransfersRoundedFeesAcrossPartialFills) {
     ASSERT_TRUE(restored);
     EXPECT_EQ(restored.value()->snapshot().genesis.buyer_fee_bps, 100U);
     EXPECT_EQ(restored.value()->snapshot().accounts.at(3).cash, 2);
+    EXPECT_EQ(restored.value()->accepted_order(1, 1)->cumulative_buyer_fee_minor, 2U);
     EXPECT_TRUE(std::filesystem::remove(path));
+}
+
+TEST(EconomyFees, IncomingBuyReceiptAccumulatesFeesAcrossExecutions) {
+    auto config = valid_genesis();
+    config.version = 6;
+    config.allocations = {{1, 1000, 0}, {2, 0, 10}, {3, 0, 0}};
+    config.buyer_fee_bps = 100;
+    config.fee_recipient_participant_id = 3;
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime world(std::move(initial.value()));
+    ASSERT_TRUE(world.submit(2, 1, basalt::Side::Sell, 40, 1));
+    ASSERT_TRUE(world.submit(2, 2, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(world.submit(1, 3, basalt::Side::Buy, 50, 2));
+    ASSERT_TRUE(world.accepted_order(1, 3));
+    EXPECT_EQ(world.accepted_order(1, 3)->cumulative_buyer_fee_minor, 2U);
+    EXPECT_EQ(world.accepted_order(2, 1)->cumulative_buyer_fee_minor, 0U);
+    auto replayed = WorldRuntime::replay(world.journal());
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(replayed.value()->accepted_order(1, 3)->cumulative_buyer_fee_minor, 2U);
 }
 
 TEST(EconomyFees, RequiresVersionedRecipientAndCoversSplitFillRounding) {
