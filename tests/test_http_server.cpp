@@ -495,17 +495,21 @@ protected:
 };
 
 TEST_F(ResearchArchiveHttpTest, SavesAndRetrievesAnActualRunWithoutChangingWorld) {
-    for (std::uint64_t i = 0; i < 5; ++i) {
-        ASSERT_TRUE(sandbox->submit(2, 2 * i + 1, basalt::Side::Sell, 50, 1));
-        ASSERT_TRUE(sandbox->submit(1, 2 * i + 2, basalt::Side::Buy, 50, 1));
+    for (std::uint64_t i = 0; i < 20; ++i) {
+        const basalt::Price price = i == 17 ? 40 : i == 18 ? 60 : 50;
+        const auto seller = i % 2 == 0 ? 2 : 1;
+        const auto buyer = i % 2 == 0 ? 1 : 2;
+        ASSERT_TRUE(sandbox->submit(seller, 2 * i + 1, basalt::Side::Sell, price, 1));
+        ASSERT_TRUE(sandbox->submit(buyer, 2 * i + 2, basalt::Side::Buy, price, 1));
         for (int step = 0; step < 60; ++step) ASSERT_TRUE(sandbox->step());
     }
     const auto revision = sandbox->snapshot().revision;
     auto cli = client();
     const std::string base = "/api/v1/sandbox/worlds/test-world";
-    const auto saved = cli.Post(base + "/markets/1/research/baseline", R"({"save":true})", "application/json");
+    const auto saved = cli.Post(base + "/markets/1/research/baseline", R"({"save":true,"fee_basis_points":100,"slippage_ticks":2})", "application/json");
     ASSERT_TRUE(saved); ASSERT_EQ(saved->status, 200) << saved->body;
     auto result = Json::parse(saved->body);
+    ASSERT_GT(result.at("execution_count").get<std::uint64_t>(), 0U);
     const auto id = result.at("saved_run_id").get<std::string>();
     result.erase("saved_run_id");
     const auto listing = cli.Get(base + "/research/runs");
@@ -524,6 +528,23 @@ TEST_F(ResearchArchiveHttpTest, SavesAndRetrievesAnActualRunWithoutChangingWorld
     ASSERT_TRUE(denied_foreign); EXPECT_EQ(denied_foreign->status, 404);
     EXPECT_TRUE(reopened.load(foreign.value()));
     EXPECT_EQ(sandbox->snapshot().revision, revision);
+    ASSERT_TRUE(sandbox->step());
+    const auto replay = cli.Post(base + "/research/runs/" + id + "/replay", "{}", "application/json");
+    ASSERT_TRUE(replay); ASSERT_EQ(replay->status, 200) << replay->body;
+    const auto replayed = Json::parse(replay->body);
+    EXPECT_TRUE(replayed.at("input_events_match").get<bool>());
+    EXPECT_TRUE(replayed.at("output_match").get<bool>());
+    EXPECT_TRUE(replayed.at("assumptions_match").get<bool>());
+    EXPECT_TRUE(replayed.at("manifest_match").get<bool>());
+    EXPECT_EQ(sandbox->snapshot().revision, revision + 1);
+    auto altered = result;
+    altered["dataset_csv"] = altered.at("dataset_csv").get<std::string>() + "corruption";
+    const auto altered_id = reopened.save(altered.dump());
+    ASSERT_TRUE(altered_id);
+    const auto invalid_replay = cli.Post(base + "/research/runs/" + altered_id.value() + "/replay", "{}", "application/json");
+    ASSERT_TRUE(invalid_replay); EXPECT_EQ(invalid_replay->status, 422);
+    const auto foreign_replay = cli.Post(base + "/research/runs/" + foreign.value() + "/replay", "{}", "application/json");
+    ASSERT_TRUE(foreign_replay); EXPECT_EQ(foreign_replay->status, 404);
     const auto wrong_world = cli.Get("/api/v1/sandbox/worlds/other/research/runs/" + id);
     ASSERT_TRUE(wrong_world); EXPECT_EQ(wrong_world->status, 404);
     const auto bad_save = cli.Post(base + "/markets/1/research/baseline", R"({"save":"yes"})", "application/json");
@@ -535,7 +556,7 @@ TEST_F(ResearchArchiveHttpTest, SavesAndRetrievesAnActualRunWithoutChangingWorld
     EXPECT_EQ(Json::parse(deleted->body).at("deleted_run_id"), id);
     const auto missing = cli.Get(base + "/research/runs/" + id);
     ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
-    EXPECT_EQ(sandbox->snapshot().revision, revision);
+    EXPECT_EQ(sandbox->snapshot().revision, revision + 1);
 }
 
 class ConfiguredCorsHttpServerTest : public HttpServerTest {

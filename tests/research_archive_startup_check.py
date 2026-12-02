@@ -70,9 +70,12 @@ with tempfile.TemporaryDirectory(prefix='basalt-research-startup-') as temporary
             stored = response.read()
         assert hashlib.sha256(stored).hexdigest() == run_id
         assert json.loads(stored) == result
+        replay = post('/research/runs/' + run_id + '/replay', {})
+        assert replay['input_events_match'] and replay['output_match'] and replay['assumptions_match'] and replay['manifest_match']
+        assert replay['original_output_sha256'] == result['output_sha256']
         with urllib.request.urlopen(base, timeout=5) as response:
             assert json.load(response)['revision'] == 0
     finally:
         process.terminate()
         process.wait(timeout=10)
-print('PASS: saved synthetic research run survives server restart independently of volatile world')
+print('PASS: saved synthetic research run replays after server restart independently of volatile world')

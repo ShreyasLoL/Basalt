@@ -285,6 +285,16 @@ TEST(BacktestEngineTest, RunsOnFinalizedSandboxExecutionsWithSyntheticProvenance
     EXPECT_TRUE(baseline.value().result.valid);
     EXPECT_EQ(baseline.value().dataset.csv_sha256, dataset.value().csv_sha256);
     EXPECT_EQ(world.snapshot().revision, before.revision);
+    const auto& retained = baseline.value().dataset;
+    auto reconstructed = backtest::sandbox_dataset_from_csv(retained.world_id, retained.world_revision, retained.seed,
+        retained.instrument_id, retained.currency, retained.history_truncated, retained.csv);
+    ASSERT_TRUE(reconstructed);
+    auto replayed = backtest::run_sandbox_baseline_dataset(std::move(reconstructed.value()), "ORE", 100);
+    ASSERT_TRUE(replayed) << replayed.error().code << ": " << replayed.error().message;
+    EXPECT_EQ(replayed.value().result.input_event_sha256, baseline.value().result.input_event_sha256);
+    EXPECT_EQ(replayed.value().result.output_sha256, baseline.value().result.output_sha256);
+    EXPECT_EQ(replayed.value().result.manifest_sha256, baseline.value().result.manifest_sha256);
+    EXPECT_EQ(world.snapshot().revision, before.revision);
     auto too_short = before;
     too_short.bars.resize(4);
     EXPECT_EQ(backtest::run_sandbox_baseline(too_short, 1).error().code, "RESEARCH_INSUFFICIENT_BARS");

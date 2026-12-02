@@ -165,6 +165,73 @@ bool parse_unsigned_path(const std::string& text, std::uint64_t& value) {
     return error == std::errc{} && end == text.data() + text.size();
 }
 
+common::Result<json> replay_saved_research(const json& bundle, const std::string& world_id) {
+    using Result = common::Result<json>;
+    const auto invalid = [] { return Result::failure({"RESEARCH_REPLAY_INVALID", "Saved run cannot be replayed because its metadata or hashes are inconsistent"}); };
+    try {
+        if (bundle.at("schema_version") != 1 || bundle.at("environment") != "SANDBOX" || bundle.at("world_id") != world_id ||
+            bundle.at("source") != "SYNTHETIC_VIRTUAL_TIME" || bundle.at("strategy") != "SMA_CROSSOVER" ||
+            bundle.at("execution_model") != "NEXT_BAR_OPEN" || bundle.at("price_scale") != common::PRICE_SCALE ||
+            !bundle.at("history_truncated").is_boolean()) return invalid();
+        const auto csv = bundle.at("dataset_csv").get<std::string>();
+        const auto manifest_text = bundle.at("manifest_json").get<std::string>();
+        const auto dataset_hash = bundle.at("dataset_sha256").get<std::string>();
+        const auto manifest_hash = bundle.at("manifest_sha256").get<std::string>();
+        const auto output_hash = bundle.at("output_sha256").get<std::string>();
+        if (dataset_hash.size() != 64 || manifest_hash.size() != 64 || output_hash.size() != 64 ||
+            persistence::HistoryStore::sha256(csv) != dataset_hash || persistence::HistoryStore::sha256(manifest_text) != manifest_hash) return invalid();
+        const auto manifest = json::parse(manifest_text);
+        const auto input_hash = manifest.at("dataset").at("input_event_sha256").get<std::string>();
+        if (input_hash.size() != 64 || manifest.at("dataset").at("sha256") != dataset_hash ||
+            manifest.at("result_hashes").at("output_sha256") != output_hash ||
+            manifest.at("result_hashes").at("input_events_sha256") != input_hash) return invalid();
+        const auto number = [&](const char* key, std::uint64_t max) -> std::uint64_t {
+            const auto& value = bundle.at(key);
+            if (!value.is_number_unsigned()) throw std::runtime_error("invalid number");
+            const auto n = value.get<std::uint64_t>();
+            if (n > max) throw std::runtime_error("number out of range");
+            return n;
+        };
+        const auto instrument = number("instrument_id", std::numeric_limits<std::uint64_t>::max());
+        const auto revision = number("world_revision", std::numeric_limits<std::uint64_t>::max());
+        const auto fast = number("fast_period", 999), slow = number("slow_period", 1000);
+        const auto quantity = number("order_quantity", 100), slippage = number("slippage_ticks", 10), fee = number("fee_basis_points", 1000);
+        std::uint64_t seed = 0, initial_cash = 0;
+        if (!parse_unsigned_path(bundle.at("seed").get<std::string>(), seed) ||
+            !parse_unsigned_path(bundle.at("initial_cash_research_units").get<std::string>(), initial_cash) ||
+            initial_cash == 0 || initial_cash > 10'000'000'000ULL || initial_cash % common::PRICE_SCALE != 0 ||
+            instrument == 0 || fast == 0 || fast >= slow || quantity == 0) return invalid();
+        const auto& original_instrument = manifest.at("instrument");
+        const auto& original_strategy = manifest.at("strategy").at("config");
+        if (original_instrument.at("instrument_id") != instrument || manifest.at("seed") != seed ||
+            manifest.at("initial_cash_micro") != initial_cash || manifest.at("execution").at("slippage_ticks") != slippage ||
+            original_strategy.at("order_quantity") != quantity || original_strategy.at("integer_parameters").at("fast_period") != fast ||
+            original_strategy.at("integer_parameters").at("slow_period") != slow) return invalid();
+        const auto tick = original_instrument.at("tick_size_micro").get<std::int64_t>();
+        const auto symbol = original_instrument.at("symbol").get<std::string>();
+        auto dataset = backtest::sandbox_dataset_from_csv(world_id, revision, seed, instrument,
+            bundle.at("currency").get<std::string>(), bundle.at("history_truncated").get<bool>(), csv);
+        if (!dataset) return Result::failure(dataset.error());
+        auto replayed = backtest::run_sandbox_baseline_dataset(std::move(dataset.value()), symbol, tick,
+            static_cast<std::uint32_t>(fast), static_cast<std::uint32_t>(slow), static_cast<std::uint32_t>(quantity),
+            static_cast<std::uint32_t>(slippage), static_cast<std::uint32_t>(fee), static_cast<std::uint32_t>(initial_cash / common::PRICE_SCALE));
+        if (!replayed) return Result::failure(replayed.error());
+        const auto& result = replayed.value().result;
+        const auto replay_manifest = json::parse(result.manifest_json);
+        bool assumptions_match = true;
+        for (const auto* key : {"strategy", "dataset", "instrument", "event_range", "timezone", "exchange_calendar", "seed",
+                                "initial_cash_micro", "initial_positions", "allow_short", "fee_schedule", "execution", "risk_limits", "split",
+                                "numeric_rounding_policy", "analytics_assumptions"})
+            assumptions_match = assumptions_match && manifest.at(key) == replay_manifest.at(key);
+        return Result::success(json{{"schema_version", 1}, {"world_id", world_id}, {"instrument_id", instrument},
+            {"input_events_match", result.input_event_sha256 == input_hash}, {"output_match", result.output_sha256 == output_hash},
+            {"manifest_match", result.manifest_sha256 == manifest_hash}, {"assumptions_match", assumptions_match},
+            {"original_output_sha256", output_hash}, {"replay_output_sha256", result.output_sha256},
+            {"original_manifest_sha256", manifest_hash}, {"replay_manifest_sha256", result.manifest_sha256},
+            {"valid", result.valid}, {"invalid_reason", result.invalid_reason}});
+    } catch (const std::exception&) { return invalid(); }
+}
+
 std::string request_id(const httplib::Request& request) {
     if (request.has_header("X-Request-ID")) return request.get_header_value("X-Request-ID");
     if (request.has_param("request_id")) return request.get_param_value("request_id");
@@ -431,6 +498,30 @@ void HttpServer::register_routes() {
         } catch (const std::exception&) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_CORRUPT", "Research archive contains an invalid bundle"); return; }
         response.set_header("Cache-Control", "no-store");
         response.set_content(loaded.value(), "application/json");
+    });
+    server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/research/runs/([0-9a-f]{64})/replay)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
+        const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxPause);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        if (!sandbox_ || !research_archive_) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_UNAVAILABLE", "Saved research runs are unavailable"); return; }
+        const auto world_id = sandbox_->status().world_id;
+        if (request.matches[1].str() != world_id) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return; }
+        std::unique_lock lock(sandbox_research_mutex_, std::try_to_lock);
+        if (!lock.owns_lock()) { send_v1_error(response, request, 429, "RESEARCH_BUSY", "A Sandbox research run is already in progress"); return; }
+        const auto id = request.matches[2].str();
+        const auto loaded = research_archive_->load(id);
+        if (!loaded) { send_v1_error(response, request, loaded.error().code == "RESEARCH_NOT_FOUND" ? 404 : 503, loaded.error().code, loaded.error().message); return; }
+        try {
+            const auto bundle = json::parse(loaded.value());
+            if (bundle.at("environment") != "SANDBOX" || bundle.at("world_id") != world_id) {
+                send_v1_error(response, request, 404, "RESEARCH_NOT_FOUND", "Research run was not found"); return;
+            }
+            auto replay = replay_saved_research(bundle, world_id);
+            if (!replay) { send_v1_error(response, request, 422, replay.error().code, replay.error().message); return; }
+            replay.value()["saved_run_id"] = id;
+            response.set_header("Cache-Control", "no-store");
+            send_json(response, replay.value());
+        } catch (const std::exception&) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_CORRUPT", "Research archive contains an invalid bundle"); }
     });
     server_.Delete(R"(/api/v1/sandbox/worlds/([^/]+)/research/runs/([0-9a-f]{64}))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
