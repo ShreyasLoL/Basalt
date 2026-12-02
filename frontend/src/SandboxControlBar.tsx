@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchOptional } from "./api";
-import { SANDBOX_CHANGED } from "./sandboxSignals";
+import { SANDBOX_CHANGED, sandboxHeaders, sandboxScope, validSandboxInstance } from "./sandboxSignals";
 
-type WorldStatus = { environment: string; world_id: string; scenario_name: string; seed: string;
+type WorldStatus = { environment: string; world_id: string; instance_id?: string; scenario_name: string; seed: string;
   virtual_time_ns: number; revision: number; durable: boolean; clock_mode: "RUNNING" | "PAUSED";
   speed: number; participant_count?: number; pacing_error: string; pacing_error_message?: string; observed_speed_milli?: number | null; controls: string[] };
 const activePath = "/api/v1/sandbox/active";
@@ -28,7 +28,7 @@ export function SandboxControlBar() {
     const request = ++sequence.current;
     try {
       const next = await fetchOptional<WorldStatus>(activePath + "/status");
-      if (next.environment !== "SANDBOX" || typeof next.world_id !== "string" || !/^[A-Za-z0-9_-]+$/.test(next.world_id) || typeof next.seed !== "string" ||
+      if (next.environment !== "SANDBOX" || typeof next.world_id !== "string" || !/^[A-Za-z0-9_-]+$/.test(next.world_id) || !validSandboxInstance(next.instance_id) || typeof next.seed !== "string" ||
           typeof next.scenario_name !== "string" || !Number.isSafeInteger(next.revision) || !Number.isSafeInteger(next.speed) ||
           !Number.isSafeInteger(next.virtual_time_ns) || next.virtual_time_ns < 0 ||
           (next.participant_count !== undefined && (!Number.isSafeInteger(next.participant_count) || next.participant_count < 0)) ||
@@ -36,8 +36,9 @@ export function SandboxControlBar() {
           !Array.isArray(next.controls) || (next.clock_mode !== "RUNNING" && next.clock_mode !== "PAUSED"))
         throw new Error("Sandbox status cannot be displayed safely.");
       if (request === sequence.current) {
-        if (activeWorld.current !== next.world_id) {
-          activeWorld.current = next.world_id; ++commandSequence.current;
+        const scope = sandboxScope(next.world_id, next.instance_id);
+        if (activeWorld.current !== scope) {
+          activeWorld.current = scope; ++commandSequence.current;
           setBusy(false); setCommandError(""); setSpeed(String(next.speed));
         }
         setStatus(next); setError("");
@@ -62,7 +63,7 @@ export function SandboxControlBar() {
     setBusy(true); setCommandError("");
     try {
       if (!status) throw new Error("Sandbox status unavailable.");
-      await fetchOptional(`/api/v1/sandbox/worlds/${encodeURIComponent(status.world_id)}/${action}`, { method: "POST", body: JSON.stringify(action === "play" ? { speed: Number(speed) } : {}) });
+      await fetchOptional(`/api/v1/sandbox/worlds/${encodeURIComponent(status.world_id)}/${action}`, { method: "POST", headers: sandboxHeaders(status.instance_id), body: JSON.stringify(action === "play" ? { speed: Number(speed) } : {}) });
       if (request !== commandSequence.current || worldId !== activeWorld.current) return;
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
     } catch (cause) { if (request === commandSequence.current && worldId === activeWorld.current) setCommandError(cause instanceof Error ? cause.message : "Sandbox command failed."); }

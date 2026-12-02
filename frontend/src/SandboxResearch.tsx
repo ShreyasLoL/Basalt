@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { fetchOptional } from "./api";
+import { sandboxHeaders } from "./sandboxSignals";
 import { SandboxEquityChart, type EquityPoint } from "./SandboxEquityChart";
 import { verifyResearchIntegrity } from "./researchIntegrity";
 
@@ -51,7 +52,8 @@ function testReturn(initial: string, final: string | null): { change: string; pe
   return { change: `${sign}${absolute}`, percent: `${sign}${hundredths / 100n}.${String(hundredths % 100n).padStart(2, "0")}%` };
 }
 
-export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { worldId: string; instrumentId?: number; symbol: string; currency: string }) {
+export function SandboxResearch({ worldId, instanceId, instrumentId, symbol, currency }: { worldId: string; instanceId?: string; instrumentId?: number; symbol: string; currency: string }) {
+  const scopedFetch = <T,>(path: string, init: RequestInit = {}) => fetchOptional<T>(path, { ...init, headers: sandboxHeaders(instanceId) });
   const [researchResult, setResearchResult] = useState<ResearchResult | null>(null);
   const [researchError, setResearchError] = useState("");
   const [downloadError, setDownloadError] = useState("");
@@ -87,7 +89,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   async function runResearch(instrument: number) {
     setResearchBusy(true); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setReplayMessage(""); setSavedRunId(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
     try {
-      const result = await fetchOptional<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash), ...(saveRun ? { save: true } : {}) }) });
+      const result = await scopedFetch<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash), ...(saveRun ? { save: true } : {}) }) });
       validateResearchResult(result, worldId, instrument, currency);
       if (result.fast_period !== Number(fast) || result.slow_period !== Number(slow) || result.order_quantity !== Number(orderQuantity) || result.slippage_ticks !== Number(slippage) || result.fee_basis_points !== Number(fee) || result.initial_cash_research_units !== (BigInt(initialCash) * 10000n).toString()) throw new Error("Research result does not match the requested inputs.");
       if (saveRun && (typeof result.saved_run_id !== "string" || !/^[0-9a-f]{64}$/.test(result.saved_run_id))) throw new Error("The saved run ID is invalid.");
@@ -100,7 +102,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   async function listSavedRuns() {
     setArchiveBusy(true); setArchiveError("");
     try {
-      const response = await fetchOptional<{ world_id: string; runs: { id: string; instrument_id: number; world_revision: number }[] }>(archivePath);
+      const response = await scopedFetch<{ world_id: string; runs: { id: string; instrument_id: number; world_revision: number }[] }>(archivePath);
       if (!response || response.world_id !== worldId || !Array.isArray(response.runs) || !response.runs.every(run => run && typeof run.id === "string" && /^[0-9a-f]{64}$/.test(run.id) && Number.isSafeInteger(run.instrument_id) && run.instrument_id > 0 && Number.isSafeInteger(run.world_revision) && run.world_revision >= 0)) throw new Error("Saved runs cannot be displayed safely.");
       setSavedRuns(response.runs.filter(run => run.instrument_id === instrumentId)); setArchivePage(0);
     } catch (cause) { setArchiveError(cause instanceof Error ? cause.message : "Saved runs unavailable."); setSavedRuns(null); }
@@ -110,7 +112,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
     if (!instrumentId) return;
     setArchiveBusy(true); setArchiveError("");
     try {
-      const result = await fetchOptional<ResearchResult>(`${archivePath}/${id}`);
+      const result = await scopedFetch<ResearchResult>(`${archivePath}/${id}`);
       validateResearchResult(result, worldId, instrumentId, currency);
       setFast(String(result.fast_period)); setSlow(String(result.slow_period)); setOrderQuantity(String(result.order_quantity));
       setSlippage(String(result.slippage_ticks)); setFee(String(result.fee_basis_points)); setInitialCash(String(BigInt(result.initial_cash_research_units) / 10000n));
@@ -122,7 +124,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
     if (!savedRunId || !researchResult) return;
     setArchiveBusy(true); setReplayMessage("");
     try {
-      const replay = await fetchOptional<{ saved_run_id: string; world_id: string; instrument_id: number; input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean; manifest_match: boolean; valid: boolean; invalid_reason: string; original_output_sha256: string }>(`${archivePath}/${savedRunId}/replay`, { method: "POST", body: "{}" });
+      const replay = await scopedFetch<{ saved_run_id: string; world_id: string; instrument_id: number; input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean; manifest_match: boolean; valid: boolean; invalid_reason: string; original_output_sha256: string }>(`${archivePath}/${savedRunId}/replay`, { method: "POST", body: "{}" });
       if (!replay || replay.saved_run_id !== savedRunId || replay.world_id !== worldId || replay.instrument_id !== instrumentId || replay.original_output_sha256 !== researchResult.output_sha256 || ![replay.input_events_match, replay.output_match, replay.assumptions_match, replay.displayed_results_match, replay.manifest_match, replay.valid].every(value => typeof value === "boolean") || typeof replay.invalid_reason !== "string") throw new Error("Replay result cannot be displayed safely.");
       setReplayMessage(`Replay ${replay.valid ? "valid" : `invalid: ${replay.invalid_reason}`}. Input events ${replay.input_events_match ? "match" : "differ"}; output ${replay.output_match ? "matches" : "differs"}; assumptions ${replay.assumptions_match ? "match" : "differ"}; displayed figures ${replay.displayed_results_match ? "match" : "differ"}; complete manifest ${replay.manifest_match ? "matches" : "differs"}.`);
     } catch (cause) { setReplayMessage(cause instanceof Error ? cause.message : "Replay unavailable."); }
@@ -131,7 +133,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   async function removeSavedRun(id: string) {
     setArchiveBusy(true); setArchiveError("");
     try {
-      const response = await fetchOptional<{ deleted_run_id: string }>(`${archivePath}/${id}`, { method: "DELETE", body: "{}" });
+      const response = await scopedFetch<{ deleted_run_id: string }>(`${archivePath}/${id}`, { method: "DELETE", body: "{}" });
       if (!response || response.deleted_run_id !== id) throw new Error("The archive did not confirm which run was removed.");
       setSavedRuns(runs => runs?.filter(run => run.id !== id) ?? null);
       setArchivePage(0); setPendingRemoval("");
@@ -153,7 +155,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
       for (let offset = 0; offset < bytes.length; offset += 16384) {
         const chunk = bytes.subarray(offset, Math.min(offset + 16384, bytes.length));
         const hex = Array.from(chunk, byte => byte.toString(16).padStart(2, "0")).join("");
-        const result = await fetchOptional<{ received: number; complete: boolean; saved_run_id?: string; instrument_id?: number; input_events_match?: boolean; output_match?: boolean; assumptions_match?: boolean; displayed_results_match?: boolean }>(`${importPath}/chunk`, { method: "POST", body: JSON.stringify({ sha256: hash, total: bytes.length, offset, hex }) });
+        const result = await scopedFetch<{ received: number; complete: boolean; saved_run_id?: string; instrument_id?: number; input_events_match?: boolean; output_match?: boolean; assumptions_match?: boolean; displayed_results_match?: boolean }>(`${importPath}/chunk`, { method: "POST", body: JSON.stringify({ sha256: hash, total: bytes.length, offset, hex }) });
         if (!result || result.received !== offset + chunk.length || typeof result.complete !== "boolean" || result.complete !== (result.received === bytes.length)) throw new Error("The archive returned an invalid import response.");
         if (result.complete) {
           if (typeof result.saved_run_id !== "string" || !/^[0-9a-f]{64}$/.test(result.saved_run_id) || !Number.isSafeInteger(result.instrument_id) || result.instrument_id! <= 0 || ![result.input_events_match, result.output_match, result.assumptions_match, result.displayed_results_match].every(value => typeof value === "boolean")) throw new Error("The archive did not confirm the imported run.");
@@ -166,7 +168,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
       setImportMessage("Import did not finish. If the connection was interrupted, refresh saved runs to check whether it was saved.");
     } finally {
       if (hash && !committed) {
-        try { await fetchOptional(`${importPath}/cancel`, { method: "POST", body: JSON.stringify({ sha256: hash }) }); } catch { /* The bounded transfer expires automatically. */ }
+        try { await scopedFetch(`${importPath}/cancel`, { method: "POST", body: JSON.stringify({ sha256: hash }) }); } catch { /* The bounded transfer expires automatically. */ }
       }
       setArchiveBusy(false);
     }

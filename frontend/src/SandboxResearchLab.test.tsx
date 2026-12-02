@@ -8,7 +8,7 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {
     environment: "SANDBOX", world_id: "sandbox-default", instrument_id: 2, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 10, test_bar_count: 2, empty_intervals_between_bars: 1,
     equity_curve: [{ time_ns: "120", equity_research_units: "10000000" }, { time_ns: "300", equity_research_units: "10001" }], fills: [{ execution_id: "1", order_id: "2", time_ns: "180", side: "BUY", price_research_units: "5000", quantity: "1", fee_research_units: "0" }], metrics: [{ name: "Profit Factor", value: null, status: "NO_GROSS_LOSSES", units: "ratio", amount_research_units: null }], signals: [{ event_sequence: "4", time_ns: "120", signal_id: "sig", reason: "crossover", side: "BUY", quantity: "1", reference_price_research_units: "5000", approved: true, risk_code: "ACCEPTED" }], execution_count: 1, valid: true, invalid_reason: "", history_truncated: true, manifest_json: "{}", manifest_sha256: "manifest-hash", dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "dataset", output_sha256: "output", total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10001", warnings: []
-  } : { environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instrument_id: 1, asset_symbol: "AAA", additional_markets: [{ instrument_id: 2, asset_symbol: "BBB" }] }));
+  } : { environment: "SANDBOX", world_id: "sandbox-default", instance_id: "b".repeat(32), currency: "BSC", instrument_id: 1, asset_symbol: "AAA", additional_markets: [{ instrument_id: 2, asset_symbol: "BBB" }] }));
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxResearchLab />);
   fireEvent.change(await screen.findByLabelText("Sandbox market"), { target: { value: "2" } });
@@ -61,6 +61,8 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   fireEvent.click(screen.getByText("Simulated test executions (1)"));
   expect(screen.getByRole("region", { name: "Simulated test executions" })).toHaveTextContent("BUY");
   await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/markets/2/research/baseline") && init?.method === "POST")).toBe(true));
+  const researchPost = fetcher.mock.calls.find(([url, init]) => String(url).endsWith("/markets/2/research/baseline") && init?.method === "POST");
+  expect(new Headers(researchPost?.[1]?.headers).get("X-Basalt-Instance")).toBe("b".repeat(32));
 });
 it("does not offer a research run for an unavailable world", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ message: "World unavailable" }, { status: 503 })));

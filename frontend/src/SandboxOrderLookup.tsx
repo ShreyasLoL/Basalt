@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { fetchOptional } from "./api";
+import { sandboxHeaders } from "./sandboxSignals";
 
 type Receipt = { world_id: string; participant_id: number; order_id: number; instrument_id: number; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT" | "MARKET"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; current_status: string; cancellation_reason: string | null; cumulative_filled: number; cumulative_buyer_fee_minor?: string; cancelled_quantity: number; observed_revision: number; durable: boolean };
 const positive = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 type WorkingOrder = { order_id: number; participant_id: number; remaining_quantity: number };
 type RetainedTrade = { trade_id: number; buy_order_id?: number; sell_order_id?: number; price: number; quantity: number; buyer_fee_minor?: string };
 type MarketHistory = { instrument_id?: number; trades: RetainedTrade[]; trades_truncated: boolean };
-export function SandboxOrderLookup({ worldId, currency, revision, workingOrders, markets }: { worldId: string; currency: string; revision: number; workingOrders: WorkingOrder[]; markets: MarketHistory[] }) {
+export function SandboxOrderLookup({ worldId, instanceId, currency, revision, workingOrders, markets }: { worldId: string; instanceId?: string; currency: string; revision: number; workingOrders: WorkingOrder[]; markets: MarketHistory[] }) {
   const [participant, setParticipant] = useState("");
   const [order, setOrder] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -17,7 +18,7 @@ export function SandboxOrderLookup({ worldId, currency, revision, workingOrders,
     if (!positive(participant) || !positive(order) || busy) { setError("Enter positive IDs within the safe integer range."); return; }
     setBusy(true); setReceipt(null); setError("");
     try {
-      const result = await fetchOptional<Receipt>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/orders/${order}?participant_id=${participant}`);
+      const result = await fetchOptional<Receipt>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/orders/${order}?participant_id=${participant}`, { headers: sandboxHeaders(instanceId) });
       if (!result || result.world_id !== worldId || result.participant_id !== Number(participant) || result.order_id !== Number(order) ||
           ![result.instrument_id, result.price, result.quantity].every(value => Number.isSafeInteger(value) && value > 0) ||
           !Number.isSafeInteger(result.accepted_revision) || result.accepted_revision < 0 || !Number.isSafeInteger(result.observed_revision) || result.observed_revision < result.accepted_revision || !Number.isSafeInteger(result.cumulative_filled) || result.cumulative_filled < 0 || result.cumulative_filled > result.quantity || !Number.isSafeInteger(result.cancelled_quantity) || result.cancelled_quantity < 0 || result.cancelled_quantity !== (result.current_status === "CANCELLED" ? result.quantity - result.cumulative_filled : 0) || !["NEW", "PARTIALLY_FILLED", "FILLED", "CANCELLED"].includes(result.current_status) ||

@@ -4,7 +4,7 @@ import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
 import { SandboxOrderLookup } from "./SandboxOrderLookup";
 import { SandboxResearch } from "./SandboxResearch";
-import { SANDBOX_CHANGED } from "./sandboxSignals";
+import { SANDBOX_CHANGED, sandboxHeaders, sandboxScope, validSandboxInstance } from "./sandboxSignals";
 
 type IntegrityReport = { world_id: string; revision: number; ledger_ok: boolean; exchange_ok: boolean };
 type Holding = { instrument_id: number; assets: number; reserved_assets: number };
@@ -22,7 +22,7 @@ type MarketBreadth = { method: string; rising: number; falling: number; unchange
 const validBreadth = (breadth: MarketBreadth | undefined) => !!breadth && breadth.method === "LAST_TWO_EXECUTIONS" &&
   ([breadth.rising, breadth.falling, breadth.unchanged, breadth.unavailable, breadth.stale, breadth.unknown_age].every(value => Number.isSafeInteger(value) && value >= 0));
 type WorldEvent = { event_id: number; name: string; instrument_id: number; start_step: number; duration_steps: number; reference_delta_ticks: number; cadence_multiplier?: number; jitter_ticks?: number; status: string };
-type SandboxSnapshot = { world_id: string; environment: string; revision: number; virtual_time_ns: number; currency: string; buyer_fee_bps?: number; fee_recipient_participant_id?: string | null; market_totals?: MarketTotals; market_breadth?: MarketBreadth;
+type SandboxSnapshot = { world_id: string; instance_id?: string; environment: string; revision: number; virtual_time_ns: number; currency: string; buyer_fee_bps?: number; fee_recipient_participant_id?: string | null; market_totals?: MarketTotals; market_breadth?: MarketBreadth;
   asset_symbol: string; tick_size?: number; max_order_price?: number; max_order_quantity?: number; book_depth_limit?: number; issued_cash?: number; issued_assets?: number; accepted_order_count?: number; accepted_order_capacity?: number; command_capacity?: number; journal_entry_count?: number; journal_entry_capacity?: number; scenario_name?: string; instrument_id?: number; additional_markets?: Market[]; companies?: Company[]; sectors?: Sector[]; indices?: WorldIndex[]; events?: WorldEvent[]; durable: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; pacing_error_message?: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const activePath = "/api/v1/sandbox/active";
 const numberFormat = new Intl.NumberFormat();
@@ -86,9 +86,9 @@ export function Sandbox() {
     const sequence = ++requestSequence.current;
     try {
       const result = await fetchOptional<SandboxSnapshot>(activePath);
-      if (!safeNumbers(result) || result.environment !== "SANDBOX" || typeof result.world_id !== "string" || !/^[A-Za-z0-9_-]+$/.test(result.world_id) || (result.buyer_fee_bps !== undefined && (!Number.isSafeInteger(result.buyer_fee_bps) || result.buyer_fee_bps < 0 || result.buyer_fee_bps > 1000 || (result.buyer_fee_bps > 0 && (typeof result.fee_recipient_participant_id !== "string" || !/^[1-9]\d*$/.test(result.fee_recipient_participant_id))))) || (result.events !== undefined && !Array.isArray(result.events)) || (result.indices !== undefined && !Array.isArray(result.indices)) || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
+      if (!safeNumbers(result) || result.environment !== "SANDBOX" || typeof result.world_id !== "string" || !/^[A-Za-z0-9_-]+$/.test(result.world_id) || !validSandboxInstance(result.instance_id) || (result.buyer_fee_bps !== undefined && (!Number.isSafeInteger(result.buyer_fee_bps) || result.buyer_fee_bps < 0 || result.buyer_fee_bps > 1000 || (result.buyer_fee_bps > 0 && (typeof result.fee_recipient_participant_id !== "string" || !/^[1-9]\d*$/.test(result.fee_recipient_participant_id))))) || (result.events !== undefined && !Array.isArray(result.events)) || (result.indices !== undefined && !Array.isArray(result.indices)) || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
       if (sequence !== requestSequence.current) return;
-      changeWorld(result.world_id);
+      changeWorld(sandboxScope(result.world_id, result.instance_id));
       setWorld(result); setError("");
     } catch (cause) { if (sequence === requestSequence.current) { changeWorld(null); setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }
   }, [changeWorld]);
@@ -107,7 +107,7 @@ export function Sandbox() {
     const worldId = activeWorld.current, sequence = ++commandSequence.current;
     setBusy(true); setMessage("");
     try {
-      const result = await fetchOptional<{ order_id?: number; status?: string; filled_quantity?: number; remaining_quantity?: number; cancellation_reason?: string | null }>(url, { method: "POST", body: JSON.stringify(body) });
+      const result = await fetchOptional<{ order_id?: number; status?: string; filled_quantity?: number; remaining_quantity?: number; cancellation_reason?: string | null }>(url, { method: "POST", headers: sandboxHeaders(world?.instance_id), body: JSON.stringify(body) });
       if (sequence !== commandSequence.current || worldId !== activeWorld.current) return;
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
       if (result && Number.isSafeInteger(result.order_id) && result.order_id! > 0 && typeof result.status === "string" && /^[A-Z_]+$/.test(result.status)) {
@@ -123,9 +123,9 @@ export function Sandbox() {
     const worldId = activeWorld.current, sequence = ++integritySequence.current;
     setCheckingIntegrity(true); setIntegrityError(""); setIntegrity(null);
     try {
-      const result = await fetchOptional<IntegrityReport>(path + "/integrity");
+      const result = await fetchOptional<IntegrityReport>(path + "/integrity", { headers: sandboxHeaders(world?.instance_id) });
       if (sequence !== integritySequence.current || worldId !== activeWorld.current) return;
-      if (result.world_id !== worldId || !Number.isSafeInteger(result.revision) || result.revision < 0 || typeof result.ledger_ok !== "boolean" || typeof result.exchange_ok !== "boolean") throw new Error("Integrity result cannot be displayed safely.");
+      if (result.world_id !== world?.world_id || !Number.isSafeInteger(result.revision) || result.revision < 0 || typeof result.ledger_ok !== "boolean" || typeof result.exchange_ok !== "boolean") throw new Error("Integrity result cannot be displayed safely.");
       setIntegrity(result);
     } catch (cause) { if (sequence === integritySequence.current && worldId === activeWorld.current) setIntegrityError(cause instanceof Error ? cause.message : "Integrity check unavailable."); }
     finally { if (sequence === integritySequence.current && worldId === activeWorld.current) setCheckingIntegrity(false); }
@@ -221,7 +221,7 @@ export function Sandbox() {
           })}
         </tbody></table></div>
       </section>
-      <SandboxResearch key={`${world.world_id}:${selectedMarket?.instrument_id ?? world.instrument_id}`} worldId={world.world_id} instrumentId={selectedMarket?.instrument_id ?? world.instrument_id} symbol={market.asset_symbol} currency={world.currency} />
+      <SandboxResearch key={`${sandboxScope(world.world_id, world.instance_id)}:${selectedMarket?.instrument_id ?? world.instrument_id}`} worldId={world.world_id} instanceId={world.instance_id} instrumentId={selectedMarket?.instrument_id ?? world.instrument_id} symbol={market.asset_symbol} currency={world.currency} />
       <section className="panel sandbox-supply" aria-labelledby="sandbox-supply-title">
         <h2 id="sandbox-supply-title">Supply and ownership</h2>
         <p>Account totals at revision {numberFormat.format(world.revision)} include reserved balances. These checks compare ownership with genesis issuance; they do not verify individual order reservations.</p>
@@ -279,7 +279,7 @@ export function Sandbox() {
         {assetShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this order exceeds available {market.asset_symbol} by {numberFormat.format(assetShortfall)} {assetShortfall === 1n ? "unit" : "units"}.</span>}
         <span>Balances reflect the last snapshot; the exchange validates reservations when an order is submitted. {feeBps === 0n ? "Sandbox exchange fees are zero." : `Buyers pay ${feeBps} basis points per execution, rounded up to a minor unit, to participant ${world.fee_recipient_participant_id}. The reservation covers the rounded fee per unit.`}</span>
       </div></section>
-      <SandboxOrderLookup key={world.world_id} worldId={world.world_id} currency={world.currency} revision={world.revision} workingOrders={[...world.working_orders, ...(world.additional_markets ?? []).flatMap(item => item.working_orders)]} markets={[{ instrument_id: world.instrument_id, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])]} />
+      <SandboxOrderLookup key={sandboxScope(world.world_id, world.instance_id)} worldId={world.world_id} instanceId={world.instance_id} currency={world.currency} revision={world.revision} workingOrders={[...world.working_orders, ...(world.additional_markets ?? []).flatMap(item => item.working_orders)]} markets={[{ instrument_id: world.instrument_id, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])]} />
       <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · Retained execution volume: {retainedVolume === undefined ? "unavailable" : numberFormat.format(retainedVolume)} · Retained notional: {retainedNotional === undefined ? "unavailable" : numberFormat.format(retainedNotional)} {world.currency} minor units</p><p>Volume and notional sum the retained executions for this market{market.trades_truncated ? "; earlier executions are excluded" : ""}.</p>
         <p>Since genesis: executions {totalLabel(market.market_totals?.execution_count)} · Volume {totalLabel(market.market_totals?.volume)} · Notional {totalLabel(market.market_totals?.notional_minor)} {world.currency} minor units · Buyer fees assessed {totalLabel(market.market_totals?.buyer_fees_minor)} {world.currency} minor units. Totals include executions outside the retained history.</p>
         <h3>Price levels</h3><p>Displayed-depth imbalance: {imbalance} (bid quantity minus ask quantity, divided by total displayed quantity).</p><p>Aggregated quantity at each price{world.book_depth_limit === undefined ? "; depth limit unavailable" : ` · up to ${numberFormat.format(world.book_depth_limit)} levels per side`}.</p>

@@ -357,6 +357,26 @@ it("preserves the ticket draft across a temporary outage of the same world", asy
   expect(screen.getByLabelText("Quantity")).toHaveValue("3");
 });
 
+it("scopes orders to the server instance even when a replacement reuses the world ID", async () => {
+  let instance = "a".repeat(32);
+  let finish!: (value: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST" ? pending : Response.json({ ...snapshot, instance_id: instance }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  const post = fetcher.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(new Headers(post?.[1]?.headers).get("X-Basalt-Instance")).toBe("a".repeat(32));
+  instance = "b".repeat(32);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" }));
+  await waitFor(() => expect(screen.getByLabelText("Order ID")).toHaveValue(""));
+  await act(async () => finish(Response.json({ order_id: 42, status: "FILLED" })));
+  expect(screen.queryByText(/Order 42 · FILLED/)).not.toBeInTheDocument();
+});
+
 it("does not show an old world's control error after switching worlds", async () => {
   let worldId = "sandbox-default";
   let finish!: (value: Response) => void;
@@ -372,6 +392,25 @@ it("does not show an old world's control error after switching worlds", async ()
   expect(screen.getByRole("button", { name: "Play" })).toBeEnabled();
   await act(async () => finish(Response.json({ message: "Old world rejected" }, { status: 503 })));
   expect(screen.queryByText("Old world rejected")).not.toBeInTheDocument();
+});
+
+it("scopes clock commands to a replacement instance of the same world", async () => {
+  let instance = "a".repeat(32);
+  let finish!: (value: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST" ? pending : Response.json({ environment: "SANDBOX", world_id: "sandbox-default", instance_id: instance, scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["PLAY"] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxControlBar />);
+  fireEvent.change(await screen.findByLabelText("Speed"), { target: { value: "10" } });
+  fireEvent.click(screen.getByRole("button", { name: "Play" }));
+  const post = fetcher.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(new Headers(post?.[1]?.headers).get("X-Basalt-Instance")).toBe("a".repeat(32));
+  instance = "b".repeat(32);
+  act(() => window.dispatchEvent(new Event(SANDBOX_CHANGED)));
+  await waitFor(() => expect(screen.getByLabelText("Speed")).toHaveValue("1"));
+  expect(screen.getByRole("button", { name: "Play" })).toBeEnabled();
+  await act(async () => finish(Response.json({ message: "Old instance rejected" }, { status: 409 })));
+  expect(screen.queryByText("Old instance rejected")).not.toBeInTheDocument();
 });
 
 it("computes displayed depth imbalance and handles an empty book", async () => {

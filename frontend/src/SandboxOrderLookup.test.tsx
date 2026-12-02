@@ -12,9 +12,9 @@ it("shows protected market cancellation and protection price", async () => {
   expect(screen.getByText(/BUY protected market/)).toHaveTextContent("with protection 50 BSC minor units");
 });
 it("retrieves accepted order lifecycle and compares the working book", async () => {
-  const fetcher = vi.fn(async (_url: RequestInfo | URL) => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 2, accepted_revision: 17, side: "BUY", type: "LIMIT", price: 50, quantity: 4, origin: "MANUAL", current_status: "PARTIALLY_FILLED", cancellation_reason: null, cancelled_quantity: 0, cumulative_filled: 2, cumulative_buyer_fee_minor: "17", observed_revision: 18, durable: true }));
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 2, accepted_revision: 17, side: "BUY", type: "LIMIT", price: 50, quantity: 4, origin: "MANUAL", current_status: "PARTIALLY_FILLED", cancellation_reason: null, cancelled_quantity: 0, cumulative_filled: 2, cumulative_buyer_fee_minor: "17", observed_revision: 18, durable: true }));
   vi.stubGlobal("fetch", fetcher);
-  const { rerender } = render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={19} workingOrders={[{ order_id: 42, participant_id: 1, remaining_quantity: 2 }]} markets={[{ instrument_id: 2, trades_truncated: true, trades: [{ trade_id: 4, buy_order_id: 42, sell_order_id: 9, price: 45, quantity: 2, buyer_fee_minor: "2" }] }]} />);
+  const { rerender } = render(<SandboxOrderLookup worldId="sandbox-default" instanceId={"a".repeat(32)} currency="BSC" revision={19} workingOrders={[{ order_id: 42, participant_id: 1, remaining_quantity: 2 }]} markets={[{ instrument_id: 2, trades_truncated: true, trades: [{ trade_id: 4, buy_order_id: 42, sell_order_id: 9, price: 45, quantity: 2, buyer_fee_minor: "2" }] }]} />);
   fireEvent.change(screen.getByLabelText("Receipt participant ID"), { target: { value: "1" } });
   fireEvent.change(screen.getByLabelText("Receipt order ID"), { target: { value: "42" } });
   fireEvent.click(screen.getByRole("button", { name: "Find order receipt" }));
@@ -28,6 +28,7 @@ it("retrieves accepted order lifecycle and compares the working book", async () 
   rerender(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={20} workingOrders={[]} markets={[]} />);
   expect(screen.getByText(/Working-book observation at revision 20/)).toHaveTextContent("not present; see the lifecycle observation above");
   expect(fetcher.mock.calls[0][0]).toBe("/api/v1/sandbox/worlds/sandbox-default/orders/42?participant_id=1");
+  expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("X-Basalt-Instance")).toBe("a".repeat(32));
 });
 it("shows a missing receipt without inventing a result", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ message: "Accepted order was not found" }, { status: 404 })));
