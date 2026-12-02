@@ -16,6 +16,8 @@ struct PortfolioObservation {
     bool overflow{};
     std::vector<std::uint64_t> stale_instruments;
     std::vector<std::uint64_t> unknown_age_instruments;
+    std::optional<std::uint64_t> largest_position_instrument_id;
+    std::optional<std::uint64_t> largest_position_value;
 };
 
 // Marks owned units at each instrument's latest committed execution. Reserved
@@ -36,8 +38,9 @@ struct PortfolioObservation {
     result.reserve(snapshot.accounts.size());
     constexpr auto max = std::numeric_limits<std::uint64_t>::max();
     for (const auto& [id, account] : snapshot.accounts) {
-        PortfolioObservation item{id, account.available_cash(), {}, {}, {}, false, {}, {}};
+        PortfolioObservation item{id, account.available_cash(), {}, {}, {}, false, {}, {}, {}, {}};
         std::uint64_t total = 0;
+        std::optional<std::uint64_t> largest_instrument, largest_value;
         auto mark = [&](std::uint64_t instrument, std::uint64_t quantity) {
             if (quantity == 0) return;
             const auto price = prices.find(instrument);
@@ -50,6 +53,10 @@ struct PortfolioObservation {
             const auto value = unit * quantity;
             if (value > max - total) { item.overflow = true; return; }
             total += value;
+            if (!largest_value || value > *largest_value || (value == *largest_value && instrument < *largest_instrument)) {
+                largest_instrument = instrument;
+                largest_value = value;
+            }
         };
         mark(snapshot.genesis.instrument_id, account.asset_quantity);
         for (const auto& [instrument, position] : account.additional_assets) mark(instrument, position.quantity);
@@ -57,7 +64,11 @@ struct PortfolioObservation {
             item.asset_value = total;
             const auto cash = static_cast<std::uint64_t>(account.cash);
             if (cash > max - total) item.overflow = true;
-            else item.total_value = total + cash;
+            else {
+                item.total_value = total + cash;
+                item.largest_position_instrument_id = largest_instrument;
+                item.largest_position_value = largest_value;
+            }
         }
         result.push_back(std::move(item));
     }

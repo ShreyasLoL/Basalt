@@ -52,6 +52,8 @@ The world snapshot's `market_breadth` counts companies whose latest committed ex
 
 Each company also exposes `previous_trade_price` and signed `last_trade_change_minor` for the same comparison. Both are null until the company's market has at least two executions; the change is expressed in currency minor units and inherits the latest trade's reported freshness.
 
+Each account snapshot includes `largest_position_instrument_id` and `largest_position_value_minor`, the highest-valued owned instrument at its latest committed trade price, including reserved units. Equal-valued positions use the lowest instrument ID. Both are null when there is no position or when any held instrument is unpriced or valuation overflows; `valuation_status` and `asset_value_minor` distinguish those cases. Divide the exact asset or largest-position value by `total_value_minor` for exposure to total marked portfolio value; the ratio is undefined when total value is zero. Marks can be stale and are not liquidation prices.
+
 Order submission returns `cancellation_reason: "SELF_TRADE_PREVENTION"` when the incoming remainder is cancelled by self-trade prevention, or `"UNFILLED_IMMEDIATE"` when a protected market order has unfilled quantity. The immediate response reports any executed quantity and zero working remainder in either case. Checkpoints containing protected orders use journal schema 3; existing schema 1 and 2 checkpoints continue to load.
 
 Sandbox baseline responses include selected nonannualized test analytics. `value` is a decimal string or null, `status` explains unavailable values, and `amount_research_units` is an exact integer string or null. Annualized metrics and legacy INR-labelled amounts are not exposed for virtual Sandbox data.

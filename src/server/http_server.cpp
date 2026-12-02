@@ -732,6 +732,9 @@ void HttpServer::register_routes() {
             const auto& portfolio = portfolio_observations.at(id);
             json asset_value = nullptr, total_value = nullptr;
             if (portfolio.asset_value) asset_value = std::to_string(*portfolio.asset_value);
+            json largest_instrument = nullptr, largest_value = nullptr;
+            if (portfolio.largest_position_instrument_id) largest_instrument = *portfolio.largest_position_instrument_id;
+            if (portfolio.largest_position_value) largest_value = std::to_string(*portfolio.largest_position_value);
             if (portfolio.total_value) total_value = std::to_string(*portfolio.total_value);
             json holdings = json::array();
             for (const auto& [instrument, position] : account.additional_assets)
@@ -741,6 +744,7 @@ void HttpServer::register_routes() {
                 {"reserved_assets", account.reserved_assets}, {"additional_assets", std::move(holdings)},
                 {"available_cash", portfolio.available_cash}, {"asset_value_minor", std::move(asset_value)},
                 {"total_value_minor", std::move(total_value)}, {"unpriced_instruments", portfolio.unpriced_instruments},
+                {"largest_position_instrument_id", std::move(largest_instrument)}, {"largest_position_value_minor", std::move(largest_value)},
                 {"valuation_status", portfolio.overflow ? "OVERFLOW" : (portfolio.unpriced_instruments.empty() ? "COMPLETE" : "UNPRICED")},
                 {"valuation_basis", "LATEST_COMMITTED_EXECUTION"},
                 {"stale_instruments", portfolio.stale_instruments}, {"unknown_age_instruments", portfolio.unknown_age_instruments},

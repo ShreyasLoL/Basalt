@@ -231,12 +231,13 @@ it("labels portfolio valuations with stale or unknown-age marks", async () => {
 
 it("inspects one participant across markets and discloses truncated research history", async () => {
   const market = { instrument_id: 2, asset_symbol: "SLATE", bids: [], asks: [], working_orders: [{ order_id: 17, participant_id: 1, side: "SELL", price: 40, remaining_quantity: 2 }], trades: [{ trade_id: 3, price: 40, quantity: 1, buyer_account_id: "2", seller_account_id: "1" }], trades_truncated: true, bars: [], bars_truncated: false };
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts: [{ ...snapshot.accounts[0], asset_value_minor: "520", total_value_minor: "1320", unpriced_instruments: [], stale_instruments: [2], unknown_age_instruments: [], additional_assets: [{ instrument_id: 2, assets: 8, reserved_assets: 2 }] }], additional_markets: [market] })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts: [{ ...snapshot.accounts[0], asset_value_minor: "520", total_value_minor: "1320", largest_position_instrument_id: 2, largest_position_value_minor: "320", unpriced_instruments: [], stale_instruments: [2], unknown_age_instruments: [], additional_assets: [{ instrument_id: 2, assets: 8, reserved_assets: 2 }] }], additional_markets: [market] })));
   render(<Sandbox />);
   fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
   expect(screen.getByRole("heading", { name: "Participant 1 · researcher inspection" })).toBeInTheDocument();
   expect(screen.getByText(/older executions omitted/)).toBeInTheDocument();
   expect(screen.getByText(/At revision 2 · Asset value: 520/)).toHaveTextContent("Total cash plus assets: 1320 BSC minor units");
+  expect(screen.getByText(/Asset exposure:/)).toHaveTextContent("39.39% of total marked portfolio value. Largest position: SLATE · 24.24% of total");
   expect(screen.getByText(/Unpriced holdings:/)).toHaveTextContent("Unpriced holdings: None · Stale marks: SLATE · Unknown mark age: None");
   expect(screen.getByRole("region", { name: "Inspected participant holdings" })).toHaveTextContent("SLATE82640Unavailable320");
   expect(screen.getByRole("region", { name: "Inspected participant holdings" })).toHaveTextContent("BASALT40450Unavailable200");
@@ -252,10 +253,24 @@ it("distinguishes unpriced holdings from a zero-valued portfolio", async () => {
   render(<Sandbox />);
   fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
   expect(screen.getByText(/Asset value: Unavailable/)).toHaveTextContent("Status: unpriced");
+  expect(screen.getByText(/Asset exposure:/)).toHaveTextContent("unavailable");
   expect(screen.getByText(/Unpriced holdings:/)).toHaveTextContent("Unpriced holdings: SLATE");
   expect(screen.getByRole("region", { name: "Inspected participant holdings" })).toHaveTextContent("SLATE808No tradeNo tradeUnavailable");
   fireEvent.click(screen.getByRole("button", { name: "Inspect participant 2" }));
   expect(screen.getByText(/Asset value: 0/)).toHaveTextContent("Total cash plus assets: 0 BSC minor units · Status: complete");
+  expect(screen.getByText(/Asset exposure:/)).toHaveTextContent("unavailable");
+});
+
+it("computes concentration exactly for large values and distinguishes cash-only holdings", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, accounts: [
+    { ...snapshot.accounts[0], asset_value_minor: "9223372036854775807", total_value_minor: "18446744073709551615", largest_position_instrument_id: 1, largest_position_value_minor: "9223372036854775807" },
+    { participant_id: 2, cash: 800, reserved_cash: 0, assets: 0, reserved_assets: 0, asset_value_minor: "0", total_value_minor: "800", largest_position_instrument_id: null, largest_position_value_minor: null }
+  ] })));
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
+  expect(screen.getByText(/Asset exposure:/)).toHaveTextContent("49.99% of total marked portfolio value. Largest position: BASALT · 49.99% of total");
+  fireEvent.click(screen.getByRole("button", { name: "Inspect participant 2" }));
+  expect(screen.getByText(/Asset exposure:/)).toHaveTextContent("0.00% of total marked portfolio value. Largest position: none");
 });
 
 it("validates the selected market tick and exchange bounds before submitting", async () => {

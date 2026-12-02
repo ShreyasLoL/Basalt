@@ -954,7 +954,10 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     EXPECT_EQ(body.at("accounts").at(0).at("additional_assets").at(0).at("assets"), 7);
     EXPECT_EQ(body.at("accounts").at(0).at("valuation_status"), "COMPLETE");
     EXPECT_EQ(body.at("accounts").at(0).at("total_value_minor"), "1200");
+    EXPECT_EQ(body.at("accounts").at(0).at("largest_position_instrument_id"), 2);
+    EXPECT_EQ(body.at("accounts").at(0).at("largest_position_value_minor"), "280");
     EXPECT_EQ(body.at("accounts").at(1).at("valuation_status"), "UNPRICED");
+    EXPECT_TRUE(body.at("accounts").at(1).at("largest_position_value_minor").is_null());
     EXPECT_TRUE(body.at("accounts").at(1).at("total_value_minor").is_null());
     auto lookup = cli.Get(base + "/orders/2?participant_id=1");
     ASSERT_TRUE(lookup); ASSERT_EQ(lookup->status, 200);

@@ -672,7 +672,11 @@ TEST(EconomyPortfolios, MarksHoldingsAtExecutionsAndReportsMissingPrices) {
     EXPECT_EQ(*portfolios[0].asset_value, 280U);
     ASSERT_TRUE(portfolios[0].total_value);
     EXPECT_EQ(*portfolios[0].total_value, 1200U);
+    ASSERT_TRUE(portfolios[0].largest_position_instrument_id);
+    EXPECT_EQ(*portfolios[0].largest_position_instrument_id, 2U);
+    EXPECT_EQ(*portfolios[0].largest_position_value, 280U);
     EXPECT_FALSE(portfolios[1].total_value);
+    EXPECT_FALSE(portfolios[1].largest_position_value);
     ASSERT_EQ(portfolios[1].unpriced_instruments.size(), 1U);
     EXPECT_EQ(portfolios[1].unpriced_instruments[0], 1U);
     auto overflow = runtime.snapshot();
@@ -680,6 +684,21 @@ TEST(EconomyPortfolios, MarksHoldingsAtExecutionsAndReportsMissingPrices) {
     portfolios = observe_portfolios(overflow);
     EXPECT_TRUE(portfolios[0].overflow);
     EXPECT_FALSE(portfolios[0].total_value);
+    EXPECT_FALSE(portfolios[0].largest_position_value);
+
+    auto tie = runtime.snapshot();
+    tie.accounts.at(1).asset_quantity = 7;
+    tie.trades.push_back(tie.additional_markets.at(2).trades.back());
+    portfolios = observe_portfolios(tie);
+    ASSERT_TRUE(portfolios[0].largest_position_instrument_id);
+    EXPECT_EQ(*portfolios[0].largest_position_instrument_id, 1U);
+    EXPECT_EQ(*portfolios[0].largest_position_value, 280U);
+    tie.accounts.at(1).asset_quantity = 0;
+    tie.accounts.at(1).additional_assets.at(2).quantity = 0;
+    portfolios = observe_portfolios(tie);
+    EXPECT_EQ(*portfolios[0].asset_value, 0U);
+    EXPECT_FALSE(portfolios[0].largest_position_instrument_id);
+    EXPECT_FALSE(portfolios[0].largest_position_value);
 }
 
 TEST(EconomyCompanies, FreshnessUsesVirtualTimeAndIdentifiesStalePortfolioMarks) {
