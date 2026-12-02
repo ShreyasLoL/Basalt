@@ -4,6 +4,7 @@
 #include "basalt/server/simulation_facade.hpp"
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/paced_world.hpp"
+#include "basalt/persistence/history.hpp"
 
 #include <gtest/gtest.h>
 #include <httplib.h>
@@ -442,6 +443,9 @@ TEST_F(HttpServerTest, SandboxResearchUsesFinalizedTradesWithoutMutatingWorld) {
     EXPECT_EQ(result.at("equity_curve").back().at("equity_research_units"), result.at("final_equity_research_units"));
     EXPECT_EQ(result.at("fills").size(), result.at("execution_count").get<std::size_t>());
     EXPECT_EQ(result.at("dataset_sha256").get<std::string>().size(), 64U);
+    const auto manifest_text = result.at("manifest_json").get<std::string>();
+    EXPECT_EQ(result.at("manifest_sha256"), basalt::persistence::HistoryStore::sha256(manifest_text));
+    EXPECT_EQ(Json::parse(manifest_text).at("dataset").at("sha256"), result.at("dataset_sha256"));
     EXPECT_EQ(sandbox->snapshot().revision, before.revision);
     EXPECT_EQ(sandbox->snapshot().accounts.at(1).cash, before.accounts.at(1).cash);
 }
