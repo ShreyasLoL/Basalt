@@ -12,6 +12,7 @@ struct SandboxDataset {
     bool history_truncated{};
     std::string csv_sha256;
     std::string csv;
+    std::uint64_t empty_intervals_between_bars{};
     std::vector<BacktestEvent> events;
 };
 

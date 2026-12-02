@@ -49,3 +49,5 @@ Sandbox baseline responses include selected nonannualized test analytics. `value
 Sandbox baseline `dataset_csv` contains the exact finalized virtual-time candle input used in the run; its bytes hash to `dataset_sha256`. The local result JSON export includes this CSV even if the world later advances. Input remains subject to the reported retained-history truncation.
 
 Research result fee and adverse slippage totals are exact research-unit strings. Fees are charged separately; slippage is already included in simulated fill prices.
+
+Research `empty_intervals_between_bars` counts virtual one-minute intervals without executions between the first and last exported candles. Empty minutes are omitted, so the next-bar fill may occur more than one minute later; the count does not cover time outside the exported range.

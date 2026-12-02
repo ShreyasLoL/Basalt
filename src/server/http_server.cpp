@@ -380,6 +380,7 @@ void HttpServer::register_routes() {
             {"initial_cash_research_units", std::to_string(static_cast<std::int64_t>(initial_cash) * common::PRICE_SCALE)}, {"price_scale", common::PRICE_SCALE},
             {"cost_model", fee == 0 ? (slippage == 0 ? "ZERO_FEES_ZERO_SLIPPAGE" : "ZERO_FEES_FIXED_TICK_SLIPPAGE") : "SYNTHETIC_BPS_FEES_FIXED_TICK_SLIPPAGE"}, {"slippage_ticks", slippage}, {"fee_basis_points", fee}, {"execution_model", "NEXT_BAR_OPEN"},
             {"bar_count", run.value().dataset.events.size()}, {"test_bar_count", test_count}, {"history_truncated", run.value().dataset.history_truncated},
+            {"empty_intervals_between_bars", run.value().dataset.empty_intervals_between_bars},
             {"dataset_sha256", run.value().dataset.csv_sha256}, {"dataset_csv", run.value().dataset.csv}, {"output_sha256", result.output_sha256},
             {"manifest_json", result.manifest_json}, {"manifest_sha256", result.manifest_sha256},
             {"test_start_ns", std::to_string(run.value().splits.test.start_ns)}, {"test_end_ns", std::to_string(run.value().splits.test.end_ns)},

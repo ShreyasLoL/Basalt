@@ -12,10 +12,17 @@ common::Result<SandboxDataset> sandbox_dataset(const economy::RuntimeSnapshot& s
     if (!parsed) return Result::failure(parsed.error());
     SandboxDataset dataset{snapshot.genesis.world_id, snapshot.revision, snapshot.genesis.seed,
         instrument_id, snapshot.genesis.currency, exported.value().history_truncated,
-        persistence::HistoryStore::sha256(exported.value().csv), exported.value().csv, {}};
+        persistence::HistoryStore::sha256(exported.value().csv), exported.value().csv, 0, {}};
     dataset.events.reserve(parsed.value().size());
     constexpr std::int64_t interval = 60'000'000'000LL;
+    std::optional<std::int64_t> previous_open;
     for (const auto& bar : parsed.value()) {
+        if (previous_open) {
+            if (bar.open_time_ns <= *previous_open || (bar.open_time_ns - *previous_open) % interval != 0)
+                return Result::failure({"HISTORY_TIME", "Sandbox candle times are not aligned to virtual minutes"});
+            dataset.empty_intervals_between_bars += static_cast<std::uint64_t>((bar.open_time_ns - *previous_open) / interval - 1);
+        }
+        previous_open = bar.open_time_ns;
         const auto close = common::checked_add(bar.open_time_ns, interval - 1);
         if (!close) return Result::failure({"HISTORY_TIME", "Sandbox bar end exceeds the research time range"});
         BacktestEvent item{};

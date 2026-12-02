@@ -290,6 +290,26 @@ TEST(BacktestEngineTest, RunsOnFinalizedSandboxExecutionsWithSyntheticProvenance
     EXPECT_EQ(backtest::run_sandbox_baseline(too_short, 1).error().code, "RESEARCH_INSUFFICIENT_BARS");
 }
 
+TEST(BacktestEngineTest, SandboxDatasetCountsIntervalsWithoutExecutions) {
+    economy::GenesisConfig genesis{1, "gap-world", 42, 100, "BSC", 2, 1000, 1, "ORE", 1, 10,
+        {{1, 1000, 0}, {2, 0, 10}}};
+    auto initial = economy::World::create(genesis);
+    ASSERT_TRUE(initial);
+    economy::WorldRuntime world(std::move(initial.value()));
+    for (std::uint64_t i = 0; i < 6; ++i) {
+        if (i != 2) {
+            ASSERT_TRUE(world.submit(2, i * 2 + 1, Side::Sell, 50, 1));
+            ASSERT_TRUE(world.submit(1, i * 2 + 2, Side::Buy, 50, 1));
+        }
+        for (int step = 0; step < 60; ++step) ASSERT_TRUE(world.step());
+    }
+    const auto data = backtest::sandbox_dataset(world.snapshot(), 1);
+    ASSERT_TRUE(data);
+    EXPECT_EQ(data.value().events.size(), 5U);
+    EXPECT_EQ(data.value().empty_intervals_between_bars, 1U);
+    EXPECT_EQ(data.value().events[2].open_time_ns - data.value().events[1].open_time_ns, 120'000'000'000LL);
+}
+
 TEST(BacktestEngineTest, FillsOnlyAtTheNextBarOpenAndReplaysDeterministically) {
     auto settings = config();
     strategy::StrategyConfig strategy_config{};

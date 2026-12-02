@@ -464,6 +464,7 @@ TEST_F(HttpServerTest, SandboxResearchUsesFinalizedTradesWithoutMutatingWorld) {
     EXPECT_EQ(result.at("world_revision"), before.revision);
     EXPECT_EQ(result.at("bar_count"), 5);
     EXPECT_EQ(result.at("test_bar_count"), 3);
+    EXPECT_EQ(result.at("empty_intervals_between_bars"), 0);
     EXPECT_EQ(result.at("strategy"), "SMA_CROSSOVER");
     EXPECT_TRUE(result.at("valid").get<bool>());
     ASSERT_EQ(result.at("equity_curve").size(), 4U);
