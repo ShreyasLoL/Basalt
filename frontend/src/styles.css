@@ -549,3 +549,7 @@ td small { font-size: 10px; }
 
 .sandbox-research { grid-column: 1 / -1; }
 .sandbox-research [role="status"] { overflow-wrap: anywhere; }
+
+.sandbox-equity-chart { margin: 1rem 0; }
+.sandbox-equity-chart svg { display: block; width: 100%; height: 10rem; overflow: visible; }
+.sandbox-equity-chart figcaption { margin-top: .5rem; color: var(--muted); font-size: .8rem; }

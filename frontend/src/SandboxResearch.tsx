@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { fetchOptional } from "./api";
+import { SandboxEquityChart, type EquityPoint } from "./SandboxEquityChart";
 
-type EquityPoint = { time_ns: string; equity_research_units: string };
 type Fill = { execution_id: string; order_id: string; time_ns: string; side: "BUY" | "SELL"; price_research_units: string; quantity: string; fee_research_units: string };
 type Signal = { event_sequence: string; time_ns: string; signal_id: string; reason: string; side: "BUY" | "SELL"; quantity: string; reference_price_research_units: string; approved: boolean; risk_code: string };
 type Metric = { name: string; value: string | null; status: string; units: string; amount_research_units: string | null };
@@ -115,6 +115,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
           <details><summary>Test equity path ({researchResult.equity_curve.length} points)</summary>
             <p>Virtual time in nanoseconds; equity uses research units ({numberFormat.format(researchResult.price_scale)} per {researchResult.currency}).</p>
             {researchResult.equity_curve.length === 0 ? <p>No equity points are available.</p> : <>
+              <SandboxEquityChart points={researchResult.equity_curve} currency={researchResult.currency} scale={researchResult.price_scale} />
               <div className="table-scroll" role="region" aria-label="Test equity path" tabIndex={0}><table><thead><tr><th scope="col">Virtual time (ns)</th><th scope="col">Equity (research units)</th></tr></thead><tbody>{researchResult.equity_curve.slice(equityPage * 10, equityPage * 10 + 10).map((point, index) => <tr key={equityPage * 10 + index}><td>{point.time_ns}</td><td>{point.equity_research_units}</td></tr>)}</tbody></table></div>
               <p><button disabled={equityPage === 0} onClick={() => setEquityPage(page => page - 1)}>Previous equity points</button> Page {equityPage + 1} of {Math.ceil(researchResult.equity_curve.length / 10)} <button disabled={(equityPage + 1) * 10 >= researchResult.equity_curve.length} onClick={() => setEquityPage(page => page + 1)}>Next equity points</button></p>
             </>}

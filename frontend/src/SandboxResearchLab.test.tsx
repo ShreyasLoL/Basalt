@@ -38,6 +38,8 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   expect(createObjectURL.mock.calls[0][0]).toBeInstanceOf(Blob);
   expect(download).toHaveBeenCalledOnce();
   download.mockRestore();
+  fireEvent.click(screen.getByText("Test equity path (2 points)"));
+  expect(screen.getByRole("img", { name: /Synthetic test equity from 10000000 to 10001/ })).toBeInTheDocument();
   fireEvent.click(screen.getByText("Test analytics"));
   expect(screen.getByRole("region", { name: "Synthetic test analytics" })).toHaveTextContent("Profit FactorUnavailableratioNO_GROSS_LOSSES");
   fireEvent.click(screen.getByText("Reproducibility manifest"));
