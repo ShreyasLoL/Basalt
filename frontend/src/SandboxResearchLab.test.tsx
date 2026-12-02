@@ -38,6 +38,10 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   expect(createObjectURL.mock.calls[0][0]).toBeInstanceOf(Blob);
   expect(download).toHaveBeenCalledOnce();
   download.mockRestore();
+  fireEvent.change(screen.getByLabelText("Synthetic fee (basis points per fill)"), { target: { value: "10" } });
+  expect(screen.getByText(/Inputs have changed/)).toHaveTextContent("displayed and downloadable result uses the previous settings");
+  fireEvent.change(screen.getByLabelText("Synthetic fee (basis points per fill)"), { target: { value: "0" } });
+  expect(screen.queryByText(/Inputs have changed/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByText("Test equity path (2 points)"));
   expect(screen.getByRole("img", { name: /Synthetic test equity from 10000000 to 10001/ })).toBeInTheDocument();
   fireEvent.click(screen.getByText("Test analytics"));

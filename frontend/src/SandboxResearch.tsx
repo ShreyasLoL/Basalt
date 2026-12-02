@@ -82,6 +82,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
       try { link.click(); } finally { link.remove(); window.setTimeout(() => revoke(objectUrl), 1000); }
     } catch { setDownloadError("Could not prepare the research result download."); }
   }
+  const inputsChanged = researchResult !== null && (fast !== String(researchResult.fast_period) || slow !== String(researchResult.slow_period) || orderQuantity !== String(researchResult.order_quantity) || slippage !== String(researchResult.slippage_ticks) || fee !== String(researchResult.fee_basis_points));
   const outcome = researchResult?.valid ? testReturn(researchResult.initial_cash_research_units, researchResult.final_equity_research_units) : null;
   return (
       <section className="panel sandbox-research" aria-labelledby="sandbox-research-title">
@@ -98,7 +99,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
         {!periodsValid && <p role="alert">Periods must satisfy 1 ≤ fast &lt; slow ≤ 1000.</p>}
         <button className="subtle-button" disabled={researchBusy || !instrumentId || !periodsValid || !quantityValid || !slippageValid || !feeValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
         {researchError && <p role="alert">{researchError}</p>}
-        {researchResult && <div role="status"><p>Instrument {researchResult.instrument_id} · world revision {numberFormat.format(researchResult.world_revision)} · {researchResult.bar_count} finalized bars · {researchResult.test_bar_count} test bars · {researchResult.history_truncated ? "Earlier history omitted" : "Retained history complete"}</p>
+        {researchResult && <div role="status">{inputsChanged && <p>Inputs have changed. The displayed and downloadable result uses the previous settings shown below; run again to use the new inputs.</p>}<p>Instrument {researchResult.instrument_id} · world revision {numberFormat.format(researchResult.world_revision)} · {researchResult.bar_count} finalized bars · {researchResult.test_bar_count} test bars · {researchResult.history_truncated ? "Earlier history omitted" : "Retained history complete"}</p>
           {researchResult.slow_period > researchResult.test_bar_count && <p>The slow period exceeds the test split; the strategy cannot warm up within this run.</p>}
           <p>{researchResult.valid ? "Run valid" : `Run invalid: ${researchResult.invalid_reason}`} · Test executions {numberFormat.format(researchResult.execution_count)} · Final test equity {researchResult.final_equity_research_units ?? "unavailable"} research units ({numberFormat.format(researchResult.price_scale)} per {researchResult.currency}).</p>
           {outcome && <p>Test-period equity change: {outcome.change} research units · {outcome.percent} (rounded to two decimal places).</p>}
