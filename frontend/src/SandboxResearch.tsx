@@ -62,6 +62,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   const [archiveError, setArchiveError] = useState("");
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archivePage, setArchivePage] = useState(0);
+  const [pendingRemoval, setPendingRemoval] = useState("");
   const archivePath = `/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/research/runs`;
   const [fast, setFast] = useState("1");
   const [slow, setSlow] = useState("2");
@@ -111,6 +112,17 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
     } catch (cause) { setArchiveError(cause instanceof Error ? cause.message : "Saved run unavailable."); }
     finally { setArchiveBusy(false); }
   }
+  async function removeSavedRun(id: string) {
+    setArchiveBusy(true); setArchiveError("");
+    try {
+      const response = await fetchOptional<{ deleted_run_id: string }>(`${archivePath}/${id}`, { method: "DELETE", body: "{}" });
+      if (!response || response.deleted_run_id !== id) throw new Error("The archive did not confirm which run was removed.");
+      setSavedRuns(runs => runs?.filter(run => run.id !== id) ?? null);
+      setArchivePage(0); setPendingRemoval("");
+      if (savedRunId === id) setSavedRunId("");
+    } catch (cause) { setArchiveError(cause instanceof Error ? cause.message : "Could not remove saved run."); }
+    finally { setArchiveBusy(false); }
+  }
   async function verifyResult() {
     if (!researchResult) return;
     setVerifying(true); setIntegrityMessage("");
@@ -156,7 +168,8 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
         <details><summary>Saved research runs</summary><p>Saved runs include their exact synthetic dataset and results. Saving is separate from the world checkpoint.</p>
           <button type="button" disabled={archiveBusy || researchBusy || verifying} onClick={() => void listSavedRuns()}>{archiveBusy ? "Loading saved runs…" : "Refresh saved runs"}</button>
           {archiveError && <p role="alert">{archiveError}</p>}
-          {savedRuns && (savedRuns.length === 0 ? <p>No saved runs for this market. Select “Save this run locally” when starting a baseline.</p> : <><div className="table-scroll" role="region" aria-label="Saved research runs" tabIndex={0}><table><thead><tr><th scope="col">World revision</th><th scope="col">Run ID (SHA-256)</th><th scope="col">Action</th></tr></thead><tbody>{savedRuns.slice(archivePage * 10, archivePage * 10 + 10).map(run => <tr key={run.id}><td>{numberFormat.format(run.world_revision)}</td><td>{run.id}</td><td><button type="button" disabled={archiveBusy || researchBusy || verifying} onClick={() => void openSavedRun(run.id)}>Open run</button></td></tr>)}</tbody></table></div><p><button type="button" disabled={archivePage === 0 || archiveBusy} onClick={() => setArchivePage(page => page - 1)}>Previous saved runs</button> Page {archivePage + 1} of {Math.ceil(savedRuns.length / 10)} <button type="button" disabled={(archivePage + 1) * 10 >= savedRuns.length || archiveBusy} onClick={() => setArchivePage(page => page + 1)}>Next saved runs</button></p></>)}
+          {savedRuns && (savedRuns.length === 0 ? <p>No saved runs for this market. Select “Save this run locally” when starting a baseline.</p> : <><div className="table-scroll" role="region" aria-label="Saved research runs" tabIndex={0}><table><thead><tr><th scope="col">World revision</th><th scope="col">Run ID (SHA-256)</th><th scope="col">Action</th></tr></thead><tbody>{savedRuns.slice(archivePage * 10, archivePage * 10 + 10).map(run => <tr key={run.id}><td>{numberFormat.format(run.world_revision)}</td><td>{run.id}</td><td><button type="button" disabled={archiveBusy || researchBusy || verifying} onClick={() => void openSavedRun(run.id)}>Open run</button> <button type="button" disabled={archiveBusy || researchBusy || verifying} onClick={() => setPendingRemoval(run.id)}>Remove run</button></td></tr>)}</tbody></table></div><p><button type="button" disabled={archivePage === 0 || archiveBusy} onClick={() => setArchivePage(page => page - 1)}>Previous saved runs</button> Page {archivePage + 1} of {Math.ceil(savedRuns.length / 10)} <button type="button" disabled={(archivePage + 1) * 10 >= savedRuns.length || archiveBusy} onClick={() => setArchivePage(page => page + 1)}>Next saved runs</button></p></>)}
+          {pendingRemoval && <div role="group" aria-label="Confirm saved run removal"><p>Remove saved run {pendingRemoval}? This cannot be undone. Download it first if you want a copy.</p><button type="button" disabled={archiveBusy} onClick={() => void removeSavedRun(pendingRemoval)}>Confirm removal</button> <button type="button" disabled={archiveBusy} onClick={() => setPendingRemoval("")}>Keep run</button></div>}
         </details>
         {researchError && <p role="alert">{researchError}</p>}
         {researchResult && <div role="status">{inputsChanged && <p>Inputs have changed. The displayed and downloadable result uses the previous settings shown below; run again to use the new inputs.</p>}<p>Instrument {researchResult.instrument_id} · world revision {numberFormat.format(researchResult.world_revision)} · {researchResult.bar_count} finalized bars · {researchResult.test_bar_count} test bars · {researchResult.history_truncated ? "Earlier history omitted" : "Retained history complete"}</p>

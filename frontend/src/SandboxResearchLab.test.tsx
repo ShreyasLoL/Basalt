@@ -78,6 +78,7 @@ it("saves a run and reopens it from the local archive", async () => {
   const result = { environment: "SANDBOX", world_id: "custom-world", instrument_id: 1, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 5, test_bar_count: 3, empty_intervals_between_bars: 0, equity_curve: [], fills: [], signals: [], metrics: [], execution_count: 0, valid: true, invalid_reason: "", history_truncated: false, manifest_json: "{}", manifest_sha256: "manifest", dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "dataset", output_sha256: "output", total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10000000", warnings: [] };
   const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const path = String(url);
+    if (init?.method === "DELETE") return Response.json({ deleted_run_id: id });
     if (init?.method === "POST") return Response.json({ ...result, saved_run_id: id });
     if (path.endsWith(`/research/runs/${id}`)) return Response.json(result);
     if (path.endsWith("/research/runs")) return Response.json({ world_id: "custom-world", runs: [{ id, instrument_id: 1, world_revision: 31 }] });
@@ -95,4 +96,11 @@ it("saves a run and reopens it from the local archive", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Open run" }));
   await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).endsWith(`/research/runs/${id}`))).toBe(true));
   expect(await screen.findByText(/Instrument 1.*world revision 31/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Remove run" }));
+  fireEvent.click(screen.getByRole("button", { name: "Keep run" }));
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Remove run" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+  expect(await screen.findByText(/No saved runs for this market/)).toBeInTheDocument();
+  expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith(`/research/runs/${id}`) && init?.method === "DELETE")).toBe(true);
 });

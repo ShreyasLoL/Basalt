@@ -432,6 +432,27 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         response.set_content(loaded.value(), "application/json");
     });
+    server_.Delete(R"(/api/v1/sandbox/worlds/([^/]+)/research/runs/([0-9a-f]{64}))", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
+        const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxPause);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        if (!sandbox_ || !research_archive_) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_UNAVAILABLE", "Saved research runs are unavailable"); return; }
+        const auto world_id = sandbox_->status().world_id;
+        if (request.matches[1].str() != world_id) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return; }
+        const auto id = request.matches[2].str();
+        const auto loaded = research_archive_->load(id);
+        if (!loaded) { send_v1_error(response, request, loaded.error().code == "RESEARCH_NOT_FOUND" ? 404 : 503, loaded.error().code, loaded.error().message); return; }
+        try {
+            const auto bundle = json::parse(loaded.value());
+            if (bundle.at("environment") != "SANDBOX" || bundle.at("world_id") != world_id) {
+                send_v1_error(response, request, 404, "RESEARCH_NOT_FOUND", "Research run was not found"); return;
+            }
+        } catch (const std::exception&) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_CORRUPT", "Research archive contains an invalid bundle"); return; }
+        const auto removed = research_archive_->remove(id);
+        if (!removed) { send_v1_error(response, request, removed.error().code == "RESEARCH_NOT_FOUND" ? 404 : 503, removed.error().code, removed.error().message); return; }
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"deleted_run_id", id}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.csv)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         std::uint64_t instrument = 0;

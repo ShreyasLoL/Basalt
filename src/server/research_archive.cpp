@@ -104,6 +104,16 @@ common::Result<Json> read_archive(const std::filesystem::path& path) {
         return common::Result<Json>::success(std::move(items));
     } catch (const std::exception&) { return fail<Json>("RESEARCH_ARCHIVE_CORRUPT", "Research archive failed integrity validation"); }
 }
+common::Result<void> write_archive(const std::filesystem::path& path, const Json& archive) {
+    const auto bytes = archive.dump();
+    if (bytes.size() > max_archive) return fail<void>("RESEARCH_ARCHIVE_FULL", "Research archive has reached its size limit");
+    auto temporary = path; temporary += ".tmp";
+    std::error_code ec;
+    const auto temp_status = std::filesystem::symlink_status(temporary, ec);
+    if ((ec && ec != std::errc::no_such_file_or_directory) || (!ec && std::filesystem::exists(temp_status)))
+        return fail<void>("RESEARCH_ARCHIVE_TEMP", "Research archive temporary file already exists or cannot be inspected");
+    return persistence::detail::atomic_replace(path, bytes);
+}
 }
 
 ResearchArchive::ResearchArchive(std::filesystem::path directory) : directory_(std::move(directory)) {}
@@ -123,14 +133,7 @@ common::Result<std::string> ResearchArchive::save(std::string_view bundle) {
     if (archive.value().size() >= max_runs) return fail<std::string>("RESEARCH_ARCHIVE_FULL", "Research archive has reached its run limit");
     archive.value().push_back({{"id", id}, {"bundle", std::string(bundle)}});
     std::sort(archive.value().begin(), archive.value().end(), [](const Json& a, const Json& b) { return a["id"] < b["id"]; });
-    const auto bytes = archive.value().dump();
-    if (bytes.size() > max_archive) return fail<std::string>("RESEARCH_ARCHIVE_FULL", "Research archive has reached its size limit");
-    auto temporary = path; temporary += ".tmp";
-    std::error_code ec;
-    const auto temp_status = std::filesystem::symlink_status(temporary, ec);
-    if ((ec && ec != std::errc::no_such_file_or_directory) || (!ec && std::filesystem::exists(temp_status)))
-        return fail<std::string>("RESEARCH_ARCHIVE_TEMP", "Research archive temporary file already exists or cannot be inspected");
-    auto written = persistence::detail::atomic_replace(path, bytes);
+    auto written = write_archive(path, archive.value());
     if (!written) return common::Result<std::string>::failure(written.error());
     return common::Result<std::string>::success(id);
 }
@@ -159,5 +162,22 @@ common::Result<std::string> ResearchArchive::load(std::string_view id) {
     if (!archive) return common::Result<std::string>::failure(archive.error());
     for (const auto& item : archive.value()) if (item["id"].get_ref<const std::string&>() == id) return common::Result<std::string>::success(item["bundle"].get<std::string>());
     return fail<std::string>("RESEARCH_NOT_FOUND", "Research run was not found");
+}
+common::Result<void> ResearchArchive::remove(std::string_view id) {
+    if (!valid_id(id)) return fail<void>("RESEARCH_ID", "Invalid research run ID");
+    std::lock_guard guard(process_mutex);
+    auto directory = directory_.empty() ? economy::default_world_directory() : common::Result<std::filesystem::path>::success(directory_);
+    if (!directory) return common::Result<void>::failure(directory.error());
+    ArchiveLock lock(directory.value() / "research-runs-v1.lock");
+    if (!lock.acquired()) return fail<void>("RESEARCH_ARCHIVE_BUSY", "Research archive is unavailable or locked");
+    const auto path = directory.value() / "research-runs-v1.json";
+    auto archive = read_archive(path);
+    if (!archive) return common::Result<void>::failure(archive.error());
+    const auto found = std::find_if(archive.value().begin(), archive.value().end(), [&](const Json& item) {
+        return item["id"].get_ref<const std::string&>() == id;
+    });
+    if (found == archive.value().end()) return fail<void>("RESEARCH_NOT_FOUND", "Research run was not found");
+    archive.value().erase(found);
+    return write_archive(path, archive.value());
 }
 } // namespace basalt::server

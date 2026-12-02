@@ -80,6 +80,17 @@ TEST(ResearchArchiveTest, PersistsDeduplicatesAndRejectsCorruptionWithoutOverwri
         const auto still_present = reopened.load(id);
         ASSERT_TRUE(still_present); EXPECT_EQ(still_present.value(), "{\"result\":1}");
         EXPECT_TRUE(std::filesystem::remove(temporary));
+        const auto second = reopened.save("another run");
+        ASSERT_TRUE(second);
+        {
+            basalt::persistence::detail::ScopedStorageFailure failure(basalt::persistence::detail::StorageFailurePoint::Rename);
+            EXPECT_FALSE(reopened.remove(second.value()));
+        }
+        EXPECT_TRUE(reopened.load(second.value()));
+        EXPECT_TRUE(std::filesystem::remove(temporary));
+        EXPECT_TRUE(reopened.remove(second.value()));
+        EXPECT_FALSE(reopened.load(second.value()));
+        EXPECT_TRUE(reopened.load(id));
     }
     Json altered;
     { std::ifstream in(archive_path); in >> altered; }
@@ -507,11 +518,24 @@ TEST_F(ResearchArchiveHttpTest, SavesAndRetrievesAnActualRunWithoutChangingWorld
     EXPECT_EQ(basalt::persistence::HistoryStore::sha256(retrieved->body), id);
     basalt::server::ResearchArchive reopened(directory);
     ASSERT_TRUE(reopened.load(id)); EXPECT_EQ(reopened.load(id).value(), retrieved->body);
+    const auto foreign = reopened.save(R"({"environment":"SANDBOX","world_id":"foreign","instrument_id":1,"world_revision":1})");
+    ASSERT_TRUE(foreign);
+    const auto denied_foreign = cli.Delete(base + "/research/runs/" + foreign.value(), "{}", "application/json");
+    ASSERT_TRUE(denied_foreign); EXPECT_EQ(denied_foreign->status, 404);
+    EXPECT_TRUE(reopened.load(foreign.value()));
     EXPECT_EQ(sandbox->snapshot().revision, revision);
     const auto wrong_world = cli.Get("/api/v1/sandbox/worlds/other/research/runs/" + id);
     ASSERT_TRUE(wrong_world); EXPECT_EQ(wrong_world->status, 404);
     const auto bad_save = cli.Post(base + "/markets/1/research/baseline", R"({"save":"yes"})", "application/json");
     ASSERT_TRUE(bad_save); EXPECT_EQ(bad_save->status, 400);
+    const auto denied = cli.Delete("/api/v1/sandbox/worlds/other/research/runs/" + id, "{}", "application/json");
+    ASSERT_TRUE(denied); EXPECT_EQ(denied->status, 404);
+    const auto deleted = cli.Delete(base + "/research/runs/" + id, "{}", "application/json");
+    ASSERT_TRUE(deleted); ASSERT_EQ(deleted->status, 200);
+    EXPECT_EQ(Json::parse(deleted->body).at("deleted_run_id"), id);
+    const auto missing = cli.Get(base + "/research/runs/" + id);
+    ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
+    EXPECT_EQ(sandbox->snapshot().revision, revision);
 }
 
 class ConfiguredCorsHttpServerTest : public HttpServerTest {

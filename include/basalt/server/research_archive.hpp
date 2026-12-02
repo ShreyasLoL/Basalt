@@ -18,6 +18,7 @@ public:
     [[nodiscard]] common::Result<std::string> save(std::string_view bundle);
     [[nodiscard]] common::Result<std::vector<ResearchArchiveEntry>> list();
     [[nodiscard]] common::Result<std::string> load(std::string_view id);
+    [[nodiscard]] common::Result<void> remove(std::string_view id);
 private:
     std::filesystem::path directory_;
 };
