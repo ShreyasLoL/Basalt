@@ -499,6 +499,8 @@ TEST_F(HttpServerTest, SandboxResearchReturnsActualSimulatedFillsAndEquity) {
     ASSERT_TRUE(slipped); ASSERT_EQ(slipped->status, 200) << slipped->body;
     const auto with_slippage = Json::parse(slipped->body);
     EXPECT_EQ(with_slippage.at("slippage_ticks"), 2);
+    EXPECT_EQ(with_slippage.at("slippage_cost_research_units"), "200");
+    EXPECT_EQ(with_slippage.at("total_fees_research_units"), "0");
     ASSERT_EQ(with_slippage.at("fills").size(), 1U);
     EXPECT_EQ(with_slippage.at("fills").front().at("price_research_units"), "5200");
     const auto fee_run = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"fee_basis_points":100})", "application/json");
@@ -507,6 +509,8 @@ TEST_F(HttpServerTest, SandboxResearchReturnsActualSimulatedFillsAndEquity) {
     ASSERT_EQ(with_fee.at("fills").size(), 1U);
     EXPECT_EQ(with_fee.at("fills").front().at("fee_research_units"), "50");
     EXPECT_EQ(with_fee.at("fee_basis_points"), 100);
+    EXPECT_EQ(with_fee.at("total_fees_research_units"), "50");
+    EXPECT_EQ(with_fee.at("slippage_cost_research_units"), "0");
     EXPECT_EQ(with_fee.at("final_equity_research_units"), "9999950");
     bool found_fee_impact = false, found_profit_factor = false;
     for (const auto& metric : with_fee.at("metrics")) {

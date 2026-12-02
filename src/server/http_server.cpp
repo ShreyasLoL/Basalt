@@ -381,6 +381,8 @@ void HttpServer::register_routes() {
             {"manifest_json", result.manifest_json}, {"manifest_sha256", result.manifest_sha256},
             {"test_start_ns", std::to_string(run.value().splits.test.start_ns)}, {"test_end_ns", std::to_string(run.value().splits.test.end_ns)},
             {"valid", result.valid}, {"invalid_reason", result.invalid_reason}, {"execution_count", result.execution_count},
+            {"total_fees_research_units", std::to_string(result.total_fees_micro)},
+            {"slippage_cost_research_units", std::to_string(result.absolute_slippage_micro)},
             {"final_equity_research_units", std::move(final_equity)}, {"equity_curve", std::move(equity_curve)},
             {"fills", std::move(fills)}, {"signals", std::move(signals)}, {"metrics", std::move(metrics)}, {"warnings", result.warnings}});
     });
