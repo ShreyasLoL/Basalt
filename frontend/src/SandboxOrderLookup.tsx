@@ -4,7 +4,9 @@ import { fetchOptional } from "./api";
 type Receipt = { world_id: string; participant_id: number; order_id: number; instrument_id: number; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; durable: boolean };
 const positive = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 type WorkingOrder = { order_id: number; participant_id: number; remaining_quantity: number };
-export function SandboxOrderLookup({ worldId, currency, revision, workingOrders }: { worldId: string; currency: string; revision: number; workingOrders: WorkingOrder[] }) {
+type RetainedTrade = { trade_id: number; buy_order_id?: number; sell_order_id?: number; price: number; quantity: number };
+type MarketHistory = { instrument_id?: number; trades: RetainedTrade[]; trades_truncated: boolean };
+export function SandboxOrderLookup({ worldId, currency, revision, workingOrders, markets }: { worldId: string; currency: string; revision: number; workingOrders: WorkingOrder[]; markets: MarketHistory[] }) {
   const [participant, setParticipant] = useState("");
   const [order, setOrder] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -25,6 +27,10 @@ export function SandboxOrderLookup({ worldId, currency, revision, workingOrders 
     finally { setBusy(false); }
   }
   const working = receipt ? workingOrders.find(item => item.order_id === receipt.order_id && item.participant_id === receipt.participant_id) : undefined;
+  const history = receipt ? markets.find(item => item.instrument_id === receipt.instrument_id) : undefined;
+  const hasOrderIds = history?.trades.every(trade => trade && [trade.buy_order_id, trade.sell_order_id, trade.trade_id, trade.price, trade.quantity].every(value => Number.isSafeInteger(value) && value! > 0)) ?? false;
+  const executions = receipt && history && hasOrderIds ? history.trades.filter(trade => (receipt.side === "BUY" ? trade.buy_order_id : trade.sell_order_id) === receipt.order_id) : [];
+  const retainedQuantity = executions.reduce((total, trade) => total + BigInt(trade.quantity), 0n);
   return <section className="panel" aria-labelledby="sandbox-order-lookup-title">
     <h2 id="sandbox-order-lookup-title">Accepted order lookup</h2>
     <p>Look up an accepted order by its participant and order IDs. This receipt records the original request; it does not report current fill or cancellation status.</p>
@@ -36,6 +42,8 @@ export function SandboxOrderLookup({ worldId, currency, revision, workingOrders 
     {error && <p role="alert">{error}</p>}
     {receipt && <div role="status"><p>Order {receipt.order_id} · Participant {receipt.participant_id} · Instrument {receipt.instrument_id} · Accepted at world revision {receipt.accepted_revision}</p>
       <p>Working-book observation at revision {revision}: {working ? `working, ${working.remaining_quantity} units remaining` : "not present; terminal status is unavailable"}.</p>
+      {history && hasOrderIds ? <><p>Retained executions at revision {revision}: {executions.length} · Retained filled quantity {retainedQuantity.toString()}.{history.trades_truncated ? " Older executions are omitted; this is not the total filled quantity." : ""}</p>
+        {executions.length > 0 && <div className="table-scroll" role="region" aria-label="Retained order executions" tabIndex={0}><table><thead><tr><th>Trade</th><th>Price ({currency} minor units)</th><th>Quantity</th></tr></thead><tbody>{executions.map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.price}</td><td>{trade.quantity}</td></tr>)}</tbody></table></div>}</> : <p>Order-linked execution history is unavailable in this snapshot.</p>}
       <p>{receipt.origin === "MANUAL" ? "Manual" : "Participant"} · {receipt.side} LIMIT · {receipt.quantity} units at {receipt.price} {currency} minor units · {receipt.durable ? "Checkpoint-backed" : "Volatile world"}</p></div>}
   </section>;
 }
