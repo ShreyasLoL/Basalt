@@ -29,6 +29,14 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   expect(screen.getByText(/Seed 42.*SMA periods 1, 2.*Test virtual time/)).toHaveTextContent("[120, 300)");
   expect(screen.getByText(/Test-period equity change/)).toHaveTextContent("-9989999 research units · -99.90%");
   expect(screen.getByText(/Dataset SHA-256: dataset/)).toBeInTheDocument();
+  const createObjectURL = vi.fn((_blob: Blob) => "blob:test-result");
+  vi.stubGlobal("URL", { createObjectURL, revokeObjectURL: vi.fn() });
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  fireEvent.click(screen.getByRole("button", { name: "Download research result JSON" }));
+  expect(createObjectURL).toHaveBeenCalledOnce();
+  expect(createObjectURL.mock.calls[0][0]).toBeInstanceOf(Blob);
+  expect(download).toHaveBeenCalledOnce();
+  download.mockRestore();
   fireEvent.click(screen.getByText("Reproducibility manifest"));
   expect(screen.getByText(/Manifest SHA-256: manifest-hash/)).toBeInTheDocument();
   fireEvent.click(screen.getByText("Strategy signals (1)"));

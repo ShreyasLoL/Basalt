@@ -31,6 +31,7 @@ function testReturn(initial: string, final: string | null): { change: string; pe
 export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { worldId: string; instrumentId?: number; symbol: string; currency: string }) {
   const [researchResult, setResearchResult] = useState<ResearchResult | null>(null);
   const [researchError, setResearchError] = useState("");
+  const [downloadError, setDownloadError] = useState("");
   const [researchBusy, setResearchBusy] = useState(false);
   const [fast, setFast] = useState("1");
   const [slow, setSlow] = useState("2");
@@ -45,7 +46,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   const [fillPage, setFillPage] = useState(0);
   const [signalPage, setSignalPage] = useState(0);
   async function runResearch(instrument: number) {
-    setResearchBusy(true); setResearchError(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
+    setResearchBusy(true); setResearchError(""); setDownloadError(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
     try {
       const result = await fetchOptional<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee) }) });
       if (!safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== worldId || result.instrument_id !== instrument ||
@@ -64,6 +65,20 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
       setResearchResult(result);
     } catch (cause) { setResearchError(cause instanceof Error ? cause.message : "Research run unavailable."); }
     finally { setResearchBusy(false); }
+  }
+  function downloadResult() {
+    if (!researchResult) return;
+    setDownloadError("");
+    try {
+      const blob = new Blob([JSON.stringify(researchResult, null, 2)], { type: "application/json" });
+      const objectUrl = URL.createObjectURL(blob);
+      const revoke = URL.revokeObjectURL.bind(URL);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = `basalt-sandbox-research-${researchResult.instrument_id}-revision-${researchResult.world_revision}.json`;
+      document.body.appendChild(link);
+      try { link.click(); } finally { link.remove(); window.setTimeout(() => revoke(objectUrl), 1000); }
+    } catch { setDownloadError("Could not prepare the research result download."); }
   }
   const outcome = researchResult?.valid ? testReturn(researchResult.initial_cash_research_units, researchResult.final_equity_research_units) : null;
   return (
@@ -88,6 +103,8 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
           <p>Seed {researchResult.seed} · SMA periods {researchResult.fast_period}, {researchResult.slow_period} · Order quantity {researchResult.order_quantity} · Slippage {researchResult.slippage_ticks} ticks · Fee {researchResult.fee_basis_points} basis points per fill · Initial test cash {researchResult.initial_cash_research_units} research units · Test virtual time [{researchResult.test_start_ns}, {researchResult.test_end_ns}) ns.</p>
           <p>Dataset SHA-256: {researchResult.dataset_sha256} · Output SHA-256: {researchResult.output_sha256 || "unavailable"}</p>
           {researchResult.warnings.length > 0 && <p>Warnings: {researchResult.warnings.join("; ")}</p>}
+          <p><button type="button" className="subtle-button" onClick={downloadResult}>Download research result JSON</button> The file contains synthetic results and the full manifest; it is not saved as a server-side run.</p>
+          {downloadError && <p role="alert">{downloadError}</p>}
           <details><summary>Reproducibility manifest</summary><p>Manifest SHA-256: {researchResult.manifest_sha256 || "unavailable"}</p><pre className="table-scroll" tabIndex={0}>{researchResult.manifest_json || "Manifest unavailable"}</pre></details>
           <details><summary>Test equity path ({researchResult.equity_curve.length} points)</summary>
             <p>Virtual time in nanoseconds; equity uses research units ({numberFormat.format(researchResult.price_scale)} per {researchResult.currency}).</p>
