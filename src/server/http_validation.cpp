@@ -169,6 +169,25 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
         break;
     }
     case MutationBodySchema::SandboxPause: break;
+    case MutationBodySchema::SandboxImportCancel:
+    case MutationBodySchema::SandboxImportChunk: {
+        const auto& hash = body.at("sha256");
+        if (!hash.is_string() || hash.get_ref<const std::string&>().size() != 64 ||
+            !std::all_of(hash.get_ref<const std::string&>().begin(), hash.get_ref<const std::string&>().end(),
+                [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }))
+            return invalid("INVALID_FIELD", "sha256 must be a lowercase SHA-256 digest");
+        if (schema == MutationBodySchema::SandboxImportChunk) {
+            std::uint64_t total = 0, offset = 0;
+            if (!unsigned_range(body.at("total"), 1, 4U * 1024U * 1024U, total) ||
+                !unsigned_range(body.at("offset"), 0, total, offset))
+                return invalid("INVALID_FIELD", "Invalid import size or offset");
+            const auto& hex = body.at("hex");
+            if (!hex.is_string() || hex.get_ref<const std::string&>().empty() || hex.get_ref<const std::string&>().size() > 32768 ||
+                hex.get_ref<const std::string&>().size() % 2 != 0)
+                return invalid("INVALID_FIELD", "Invalid import chunk");
+        }
+        break;
+    }
     case MutationBodySchema::SandboxResearch: {
         if (body.contains("save") && !body.at("save").is_boolean())
             return invalid("INVALID_FIELD", "save must be a boolean");
@@ -226,13 +245,9 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
 
 } // namespace
 
-MutationBodyValidation validate_mutation_body(const std::string_view text,
-                                               const MutationBodySchema schema) {
-    const bool allow_empty = schema != MutationBodySchema::Order && schema != MutationBodySchema::SandboxOrder && schema != MutationBodySchema::SandboxCancel && schema != MutationBodySchema::SandboxPlay;
+MutationBodyValidation parse_json_object(const std::string_view text) {
     Json body;
-    if (text.empty() && allow_empty) {
-        body = Json::object();
-    } else {
+    {
         if (!json_depth_within_limit(text))
             return invalid("JSON_TOO_DEEP", "JSON request exceeds the maximum nesting depth");
         bool duplicate = false;
@@ -251,6 +266,19 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
         if (duplicate) return invalid("DUPLICATE_FIELD", "Request contains duplicate object fields");
         if (!body.is_object()) return invalid("INVALID_SCHEMA", "Request body must be a JSON object");
     }
+    return {std::move(body), nullptr, nullptr};
+}
+
+MutationBodyValidation validate_mutation_body(const std::string_view text,
+                                               const MutationBodySchema schema) {
+    const bool allow_empty = schema != MutationBodySchema::Order && schema != MutationBodySchema::SandboxOrder && schema != MutationBodySchema::SandboxCancel && schema != MutationBodySchema::SandboxPlay;
+    Json body;
+    if (text.empty() && allow_empty) body = Json::object();
+    else {
+        auto parsed = parse_json_object(text);
+        if (!parsed) return parsed;
+        body = std::move(parsed.body);
+    }
 
     static constexpr std::array<std::string_view, 0> no_fields{};
     static constexpr std::array<std::string_view, 3> order_required{"side", "type", "quantity"};
@@ -260,6 +288,8 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
     static constexpr std::array<std::string_view, 1> sandbox_cancel{"participant_id"};
     static constexpr std::array<std::string_view, 1> sandbox_play{"speed"};
     static constexpr std::array<std::string_view, 7> research_allowed{"fast_period", "slow_period", "order_quantity", "slippage_ticks", "fee_basis_points", "initial_cash_units", "save"};
+    static constexpr std::array<std::string_view, 4> import_chunk{"sha256", "total", "offset", "hex"};
+    static constexpr std::array<std::string_view, 1> import_cancel{"sha256"};
     static constexpr std::array<std::string_view, 1> step_allowed{"count"};
     static constexpr std::array<std::string_view, 1> reset_allowed{"seed_demo"};
     static constexpr std::array<std::string_view, 3> benchmark_allowed{"profile", "order_count", "compare_baseline"};
@@ -284,6 +314,8 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
         break;
     case MutationBodySchema::SandboxPause: break;
     case MutationBodySchema::SandboxResearch: allowed = research_allowed; break;
+    case MutationBodySchema::SandboxImportChunk: required = import_chunk; allowed = import_chunk; break;
+    case MutationBodySchema::SandboxImportCancel: required = import_cancel; allowed = import_cancel; break;
     case MutationBodySchema::Step:
         allowed = step_allowed;
         break;

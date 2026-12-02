@@ -389,7 +389,7 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/web/legacy.js" BASALT_WEB_LEGACY_JS)
 configure_file(src/server/embedded_ui.hpp.in
                "${CMAKE_CURRENT_BINARY_DIR}/generated/basalt_embedded_ui.hpp" @ONLY)
 
-add_library(basalt_http STATIC src/server/http_server.cpp src/server/http_errors.cpp src/server/research_archive.cpp
+add_library(basalt_http STATIC src/server/http_server.cpp src/server/http_errors.cpp src/server/research_archive.cpp src/server/research_import.cpp
                               src/server/http_validation.cpp)
 target_include_directories(basalt_http PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
                            PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")

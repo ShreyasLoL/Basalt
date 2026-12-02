@@ -218,6 +218,40 @@ common::Result<json> replay_saved_research(const json& bundle, const std::string
         if (!replayed) return Result::failure(replayed.error());
         const auto& result = replayed.value().result;
         const auto replay_manifest = json::parse(result.manifest_json);
+        json equity = json::array(), fills = json::array(), signals = json::array(), metrics = json::array();
+        for (const auto& point : result.equity_curve)
+            equity.push_back({{"time_ns", std::to_string(point.time_ns)}, {"equity_research_units", std::to_string(point.equity_micro)}});
+        for (const auto& fill : result.fills)
+            fills.push_back({{"execution_id", std::to_string(fill.execution_id)}, {"order_id", std::to_string(fill.order_id)},
+                {"time_ns", std::to_string(fill.time_ns)}, {"side", fill.side == trading::Side::Buy ? "BUY" : "SELL"},
+                {"price_research_units", std::to_string(fill.price_micro)}, {"quantity", std::to_string(fill.quantity)}, {"fee_research_units", std::to_string(fill.fee_micro)}});
+        for (const auto& signal : result.signals)
+            signals.push_back({{"event_sequence", std::to_string(signal.event_sequence)}, {"time_ns", std::to_string(signal.event_time_ns)},
+                {"signal_id", signal.signal_id}, {"reason", signal.reason}, {"side", signal.side == trading::Side::Buy ? "BUY" : "SELL"},
+                {"quantity", std::to_string(signal.quantity)}, {"reference_price_research_units", std::to_string(signal.reference_price_micro)},
+                {"approved", signal.approved}, {"risk_code", signal.risk_code}});
+        for (const auto& metric : result.analytics.metrics) {
+            if (metric.name != "Total Return" && metric.name != "Maximum Drawdown" && metric.name != "Win Rate" &&
+                metric.name != "Profit Factor" && metric.name != "Trade Count" && metric.name != "Fee Impact") continue;
+            metrics.push_back({{"name", metric.name}, {"value", metric.value ? json(json(*metric.value).dump()) : json(nullptr)},
+                {"status", metric.status}, {"units", metric.units},
+                {"amount_research_units", metric.amount_micro ? json(std::to_string(*metric.amount_micro)) : json(nullptr)}});
+        }
+        json final_equity = nullptr;
+        if (!result.equity_curve.empty()) final_equity = std::to_string(result.equity_curve.back().equity_micro);
+        const auto& replay_data = replayed.value().dataset;
+        const auto& split = replayed.value().splits.test;
+        const auto test_count = std::count_if(replay_data.events.begin(), replay_data.events.end(), [&](const auto& event) {
+            return event.close_time_ns >= split.start_ns && event.close_time_ns < split.end_ns;
+        });
+        const bool displayed_results_match = bundle.at("valid") == result.valid && bundle.at("invalid_reason") == result.invalid_reason &&
+            bundle.at("execution_count") == result.execution_count && bundle.at("total_fees_research_units") == std::to_string(result.total_fees_micro) &&
+            bundle.at("slippage_cost_research_units") == std::to_string(result.absolute_slippage_micro) &&
+            bundle.at("final_equity_research_units") == final_equity && bundle.at("equity_curve") == equity && bundle.at("fills") == fills &&
+            bundle.at("signals") == signals && bundle.at("metrics") == metrics && bundle.at("warnings") == json(result.warnings) &&
+            bundle.at("bar_count") == replay_data.events.size() && bundle.at("test_bar_count") == test_count &&
+            bundle.at("empty_intervals_between_bars") == replay_data.empty_intervals_between_bars &&
+            bundle.at("test_start_ns") == std::to_string(split.start_ns) && bundle.at("test_end_ns") == std::to_string(split.end_ns);
         bool assumptions_match = true;
         for (const auto* key : {"strategy", "dataset", "instrument", "event_range", "timezone", "exchange_calendar", "seed",
                                 "initial_cash_micro", "initial_positions", "allow_short", "fee_schedule", "execution", "risk_limits", "split",
@@ -225,7 +259,7 @@ common::Result<json> replay_saved_research(const json& bundle, const std::string
             assumptions_match = assumptions_match && manifest.at(key) == replay_manifest.at(key);
         return Result::success(json{{"schema_version", 1}, {"world_id", world_id}, {"instrument_id", instrument},
             {"input_events_match", result.input_event_sha256 == input_hash}, {"output_match", result.output_sha256 == output_hash},
-            {"manifest_match", result.manifest_sha256 == manifest_hash}, {"assumptions_match", assumptions_match},
+            {"manifest_match", result.manifest_sha256 == manifest_hash}, {"assumptions_match", assumptions_match}, {"displayed_results_match", displayed_results_match},
             {"original_output_sha256", output_hash}, {"replay_output_sha256", result.output_sha256},
             {"original_manifest_sha256", manifest_hash}, {"replay_manifest_sha256", result.manifest_sha256},
             {"valid", result.valid}, {"invalid_reason", result.invalid_reason}});
@@ -498,6 +532,70 @@ void HttpServer::register_routes() {
         } catch (const std::exception&) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_CORRUPT", "Research archive contains an invalid bundle"); return; }
         response.set_header("Cache-Control", "no-store");
         response.set_content(loaded.value(), "application/json");
+    });
+    server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/research/import/chunk)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
+        const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxImportChunk);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        if (!sandbox_ || !research_archive_) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_UNAVAILABLE", "Saved research runs are unavailable"); return; }
+        const auto world_id = sandbox_->status().world_id;
+        if (request.matches[1].str() != world_id) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return; }
+        const auto& body = validated.body;
+        std::lock_guard import_guard(research_import_request_mutex_);
+        const auto hash = body.at("sha256").get<std::string>();
+        auto progress = research_import_.append(world_id, hash, body.at("total").get<std::size_t>(),
+            body.at("offset").get<std::size_t>(), body.at("hex").get<std::string>());
+        if (!progress) { send_v1_error(response, request, progress.error().code == "RESEARCH_IMPORT_BUSY" ? 409 : 400, progress.error().code, progress.error().message); return; }
+        response.set_header("Cache-Control", "no-store");
+        if (progress.value().completed_bytes.empty()) {
+            send_json(response, json{{"schema_version", 1}, {"received", progress.value().received}, {"complete", false}}); return;
+        }
+        std::unique_lock lock(sandbox_research_mutex_, std::try_to_lock);
+        if (!lock.owns_lock()) { send_v1_error(response, request, 429, "RESEARCH_BUSY", "A Sandbox research run is already in progress"); return; }
+        auto parsed = detail::parse_json_object(progress.value().completed_bytes);
+        if (!parsed) {
+            research_import_.discard(world_id, hash);
+            send_v1_error(response, request, 422, parsed.code, parsed.message); return;
+        }
+        auto& bundle = parsed.body;
+        try {
+            constexpr std::uint64_t max_safe_integer = 9'007'199'254'740'991ULL;
+            if (!bundle.at("instrument_id").is_number_unsigned() || bundle.at("instrument_id").get<std::uint64_t>() > max_safe_integer ||
+                !bundle.at("world_revision").is_number_unsigned() || bundle.at("world_revision").get<std::uint64_t>() > max_safe_integer ||
+                !bundle.at("valid").is_boolean() || !bundle.at("equity_curve").is_array() || !bundle.at("fills").is_array() ||
+                !bundle.at("signals").is_array() || !bundle.at("metrics").is_array() || !bundle.at("warnings").is_array())
+                throw std::runtime_error("invalid bundle");
+            auto replay = replay_saved_research(bundle, world_id);
+            if (!replay) {
+                research_import_.discard(world_id, hash);
+                send_v1_error(response, request, 422, replay.error().code, replay.error().message); return;
+            }
+            bundle.erase("saved_run_id");
+            bundle["imported"] = true;
+            bundle["imported_file_sha256"] = hash;
+            auto saved = research_archive_->save(bundle.dump());
+            if (!saved) { send_v1_error(response, request, 503, saved.error().code, saved.error().message); return; }
+            research_import_.discard(world_id, hash);
+            send_json(response, json{{"schema_version", 1}, {"received", progress.value().received}, {"complete", true},
+                {"saved_run_id", saved.value()}, {"instrument_id", bundle.at("instrument_id")}, {"input_events_match", replay.value().at("input_events_match")},
+                {"output_match", replay.value().at("output_match")}, {"assumptions_match", replay.value().at("assumptions_match")},
+                {"displayed_results_match", replay.value().at("displayed_results_match")}});
+        } catch (const std::exception&) {
+            research_import_.discard(world_id, hash);
+            send_v1_error(response, request, 422, "RESEARCH_IMPORT_INVALID", "Imported research bundle has invalid fields");
+        }
+    });
+    server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/research/import/cancel)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
+        const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxImportCancel);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        if (!sandbox_ || !research_archive_) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_UNAVAILABLE", "Saved research runs are unavailable"); return; }
+        const auto world_id = sandbox_->status().world_id;
+        if (request.matches[1].str() != world_id) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return; }
+        std::lock_guard import_guard(research_import_request_mutex_);
+        const auto cancelled = research_import_.discard(world_id, validated.body.at("sha256").get<std::string>());
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"cancelled", cancelled}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/research/runs/([0-9a-f]{64})/replay)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;

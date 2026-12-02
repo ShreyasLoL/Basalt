@@ -6,7 +6,7 @@
 
 namespace basalt::server::detail {
 
-enum class MutationBodySchema { Order, SandboxOrder, SandboxCancel, SandboxPlay, SandboxPause, SandboxResearch, Step, Reset, Benchmark };
+enum class MutationBodySchema { Order, SandboxOrder, SandboxCancel, SandboxPlay, SandboxPause, SandboxResearch, SandboxImportChunk, SandboxImportCancel, Step, Reset, Benchmark };
 
 struct MutationBodyValidation {
     nlohmann::json body{};
@@ -15,6 +15,9 @@ struct MutationBodyValidation {
 
     [[nodiscard]] explicit operator bool() const noexcept { return code == nullptr; }
 };
+
+// Bounded-depth, duplicate-key-safe parser for untrusted imported JSON.
+[[nodiscard]] MutationBodyValidation parse_json_object(std::string_view text);
 
 // Shared by the HTTP handlers and the libFuzzer target so parser and schema
 // checks run against the same production validation boundary.

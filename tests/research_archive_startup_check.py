@@ -71,11 +71,31 @@ with tempfile.TemporaryDirectory(prefix='basalt-research-startup-') as temporary
         assert hashlib.sha256(stored).hexdigest() == run_id
         assert json.loads(stored) == result
         replay = post('/research/runs/' + run_id + '/replay', {})
-        assert replay['input_events_match'] and replay['output_match'] and replay['assumptions_match'] and replay['manifest_match']
+        assert replay['input_events_match'] and replay['output_match'] and replay['assumptions_match'] and replay['displayed_results_match'] and replay['manifest_match']
         assert replay['original_output_sha256'] == result['output_sha256']
+        exported = json.dumps(result, indent=2).encode() + b' ' * 70000
+        exported_hash = hashlib.sha256(exported).hexdigest()
+        for offset in range(0, len(exported), 16384):
+            chunk = exported[offset:offset + 16384]
+            imported = post('/research/import/chunk', {'sha256': exported_hash, 'total': len(exported),
+                                                       'offset': offset, 'hex': chunk.hex()})
+            assert imported['received'] == offset + len(chunk)
+        assert imported['complete'] and imported['input_events_match'] and imported['output_match'] and imported['displayed_results_match']
+        imported_id = imported['saved_run_id']
+        with urllib.request.urlopen(base + '/research/runs/' + imported_id, timeout=5) as response:
+            imported_bundle = json.load(response)
+        assert imported_bundle['imported'] and imported_bundle['imported_file_sha256'] == exported_hash
+        assert post('/research/runs/' + imported_id + '/replay', {})['output_match']
         with urllib.request.urlopen(base, timeout=5) as response:
             assert json.load(response)['revision'] == 0
     finally:
         process.terminate()
         process.wait(timeout=10)
-print('PASS: saved synthetic research run replays after server restart independently of volatile world')
+    process = start()
+    try:
+        with urllib.request.urlopen(base + '/research/runs/' + imported_id, timeout=5) as response:
+            assert json.load(response)['imported_file_sha256'] == exported_hash
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+print('PASS: saved and imported synthetic research runs replay and survive server restarts')

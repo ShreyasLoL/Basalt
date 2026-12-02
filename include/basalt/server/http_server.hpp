@@ -5,6 +5,7 @@
 #include "basalt/platform/platform_runner.hpp"
 #include "basalt/server/simulation_facade.hpp"
 #include "basalt/economy/runtime.hpp"
+#include "basalt/server/research_import.hpp"
 
 #include <httplib.h>
 
@@ -51,11 +52,13 @@ private:
     platform::PlatformRunner* platform_runner_{};
     economy::SandboxRuntime* sandbox_{};
     ResearchArchive* research_archive_{};
+    ResearchImportBuffer research_import_{};
     bench::BenchmarkRunner benchmark_runner_{};
     mutable std::mutex simulation_rng_mutex_{};
     std::mt19937_64 simulation_rng_{42};
     std::mutex benchmark_rate_mutex_{};
     std::mutex sandbox_research_mutex_{};
+    std::mutex research_import_request_mutex_{};
     std::deque<std::chrono::steady_clock::time_point> benchmark_request_times_{};
 
     void register_routes();

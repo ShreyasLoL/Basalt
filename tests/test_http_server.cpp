@@ -3,6 +3,7 @@
 #include "basalt/server/request_guard.hpp"
 #include "basalt/server/simulation_facade.hpp"
 #include "basalt/server/research_archive.hpp"
+#include "basalt/server/research_import.hpp"
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/paced_world.hpp"
 #include "basalt/economy/checkpoint.hpp"
@@ -44,6 +45,26 @@ namespace {
 
 using basalt::server::validate_request_origin;
 using Json = nlohmann::json;
+
+TEST(ResearchImportTest, RejectsOutOfOrderAlteredAndCorruptChunks) {
+    basalt::server::ResearchImportBuffer upload;
+    const std::string bytes = "hello";
+    const auto hash = basalt::persistence::HistoryStore::sha256(bytes);
+    EXPECT_FALSE(upload.append("world", hash, 5, 1, "65"));
+    auto first = upload.append("world", hash, 5, 0, "6865");
+    ASSERT_TRUE(first); EXPECT_EQ(first.value().received, 2U); EXPECT_TRUE(first.value().completed_bytes.empty());
+    EXPECT_TRUE(upload.append("world", hash, 5, 0, "6865"));
+    EXPECT_FALSE(upload.append("world", hash, 5, 0, "6866"));
+    EXPECT_FALSE(upload.append("world", hash, 5, 4, "6f"));
+    EXPECT_FALSE(upload.append("another", hash, 5, 0, "68"));
+    auto complete = upload.append("world", hash, 5, 2, "6c6c6f");
+    ASSERT_TRUE(complete); EXPECT_EQ(complete.value().completed_bytes, bytes);
+    upload.discard("world", hash);
+    auto wrong = upload.append("world", std::string(64, '0'), 1, 0, "61");
+    ASSERT_FALSE(wrong); EXPECT_EQ(wrong.error().code, "RESEARCH_IMPORT_HASH");
+    EXPECT_FALSE(upload.append("world", hash, 5, 0, "GG"));
+    EXPECT_FALSE(upload.append("world", hash, basalt::server::ResearchImportBuffer::max_bytes + 1, 0, "61"));
+}
 
 TEST(ResearchArchiveTest, PersistsDeduplicatesAndRejectsCorruptionWithoutOverwriting) {
     const auto dir = std::filesystem::temp_directory_path() /
@@ -535,8 +556,76 @@ TEST_F(ResearchArchiveHttpTest, SavesAndRetrievesAnActualRunWithoutChangingWorld
     EXPECT_TRUE(replayed.at("input_events_match").get<bool>());
     EXPECT_TRUE(replayed.at("output_match").get<bool>());
     EXPECT_TRUE(replayed.at("assumptions_match").get<bool>());
+    EXPECT_TRUE(replayed.at("displayed_results_match").get<bool>());
     EXPECT_TRUE(replayed.at("manifest_match").get<bool>());
     EXPECT_EQ(sandbox->snapshot().revision, revision + 1);
+    auto export_bundle = result;
+    export_bundle["saved_run_id"] = "untrusted old id";
+    const auto exported = export_bundle.dump(2);
+    const auto exported_hash = basalt::persistence::HistoryStore::sha256(exported);
+    const auto hex = [](std::string_view bytes) {
+        static constexpr char digits[] = "0123456789abcdef";
+        std::string out; out.reserve(bytes.size() * 2);
+        for (const unsigned char byte : bytes) { out.push_back(digits[byte >> 4]); out.push_back(digits[byte & 15]); }
+        return out;
+    };
+    const auto import_chunk = [&](std::size_t offset, std::string_view bytes) {
+        const auto body = Json{{"sha256", exported_hash}, {"total", exported.size()}, {"offset", offset}, {"hex", hex(bytes)}}.dump();
+        return cli.Post(base + "/research/import/chunk", body, "application/json");
+    };
+    const auto split = exported.size() / 2;
+    ASSERT_LE(split, basalt::server::ResearchImportBuffer::max_chunk);
+    ASSERT_LE(exported.size() - split, basalt::server::ResearchImportBuffer::max_chunk);
+    const auto partial = import_chunk(0, std::string_view(exported).substr(0, split));
+    ASSERT_TRUE(partial); ASSERT_EQ(partial->status, 200);
+    EXPECT_FALSE(Json::parse(partial->body).at("complete").get<bool>());
+    const auto retry = import_chunk(0, std::string_view(exported).substr(0, split));
+    ASSERT_TRUE(retry); ASSERT_EQ(retry->status, 200);
+    const auto imported = import_chunk(split, std::string_view(exported).substr(split));
+    ASSERT_TRUE(imported); ASSERT_EQ(imported->status, 200) << imported->body;
+    const auto imported_response = Json::parse(imported->body);
+    EXPECT_TRUE(imported_response.at("complete").get<bool>());
+    EXPECT_TRUE(imported_response.at("output_match").get<bool>());
+    EXPECT_TRUE(imported_response.at("displayed_results_match").get<bool>());
+    const auto imported_id = imported_response.at("saved_run_id").get<std::string>();
+    const auto imported_data = reopened.load(imported_id);
+    ASSERT_TRUE(imported_data);
+    const auto imported_bundle = Json::parse(imported_data.value());
+    EXPECT_TRUE(imported_bundle.at("imported").get<bool>());
+    EXPECT_EQ(imported_bundle.at("imported_file_sha256"), exported_hash);
+    EXPECT_FALSE(imported_bundle.contains("saved_run_id"));
+    const auto imported_replay = cli.Post(base + "/research/runs/" + imported_id + "/replay", "{}", "application/json");
+    ASSERT_TRUE(imported_replay); EXPECT_EQ(imported_replay->status, 200);
+    auto forged = result;
+    forged["final_equity_research_units"] = "1";
+    const auto forged_bytes = forged.dump();
+    const auto forged_hash = basalt::persistence::HistoryStore::sha256(forged_bytes);
+    std::string forged_response_body;
+    for (std::size_t offset = 0; offset < forged_bytes.size(); offset += basalt::server::ResearchImportBuffer::max_chunk) {
+        const auto chunk = std::string_view(forged_bytes).substr(offset, basalt::server::ResearchImportBuffer::max_chunk);
+        const auto body = Json{{"sha256", forged_hash}, {"total", forged_bytes.size()}, {"offset", offset}, {"hex", hex(chunk)}}.dump();
+        const auto forged_response = cli.Post(base + "/research/import/chunk", body, "application/json");
+        ASSERT_TRUE(forged_response); ASSERT_EQ(forged_response->status, 200) << forged_response->body;
+        forged_response_body = forged_response->body;
+    }
+    const auto forged_result = Json::parse(forged_response_body);
+    EXPECT_TRUE(forged_result.at("output_match").get<bool>());
+    EXPECT_FALSE(forged_result.at("displayed_results_match").get<bool>());
+    const std::string duplicated = R"({"world_id":"test-world","world_id":"other"})";
+    const auto duplicate_request = Json{{"sha256", basalt::persistence::HistoryStore::sha256(duplicated)}, {"total", duplicated.size()}, {"offset", 0}, {"hex", hex(duplicated)}}.dump();
+    const auto rejected_import = cli.Post(base + "/research/import/chunk", duplicate_request, "application/json");
+    ASSERT_TRUE(rejected_import); EXPECT_EQ(rejected_import->status, 422);
+    const std::string pending = "unfinished";
+    const auto pending_hash = basalt::persistence::HistoryStore::sha256(pending);
+    const auto pending_request = Json{{"sha256", pending_hash}, {"total", pending.size()}, {"offset", 0}, {"hex", hex("un")}}.dump();
+    const auto pending_response = cli.Post(base + "/research/import/chunk", pending_request, "application/json");
+    ASSERT_TRUE(pending_response); ASSERT_EQ(pending_response->status, 200);
+    const auto cancel_request = Json{{"sha256", pending_hash}}.dump();
+    const auto cancelled = cli.Post(base + "/research/import/cancel", cancel_request, "application/json");
+    ASSERT_TRUE(cancelled); ASSERT_EQ(cancelled->status, 200);
+    EXPECT_TRUE(Json::parse(cancelled->body).at("cancelled").get<bool>());
+    const auto repeated_cancel = cli.Post(base + "/research/import/cancel", cancel_request, "application/json");
+    ASSERT_TRUE(repeated_cancel); EXPECT_FALSE(Json::parse(repeated_cancel->body).at("cancelled").get<bool>());
     auto altered = result;
     altered["dataset_csv"] = altered.at("dataset_csv").get<std::string>() + "corruption";
     const auto altered_id = reopened.save(altered.dump());
