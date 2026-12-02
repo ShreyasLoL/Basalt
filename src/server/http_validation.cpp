@@ -122,8 +122,8 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
                 return invalid("INVALID_FIELD", "instrument_id must be positive");
             if (!unsigned_range(body.at("participant_id"), 1, UINT64_MAX, participant) ||
                 !unsigned_range(body.at("id"), 1, UINT64_MAX, id) || !body.contains("price") ||
-                !body.at("type").is_string() || body.at("type") != "LIMIT")
-                return invalid("INVALID_FIELD", "Sandbox requires participant_id, id and a LIMIT price");
+                !body.at("type").is_string() || (body.at("type") != "LIMIT" && body.at("type") != "MARKET"))
+                return invalid("INVALID_FIELD", "Sandbox requires participant_id, id and a LIMIT price or MARKET protection price");
         }
         if (body.contains("id")) {
             std::uint64_t id = 0;
@@ -149,6 +149,10 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
             std::int64_t price = 0;
             if (!signed_range(body.at("price"), 1, basalt::MAX_ORDER_PRICE, price))
                 return invalid("INVALID_FIELD", "price must be an integer between 1 and 1000000000000");
+        } else if (schema == MutationBodySchema::SandboxOrder) {
+            std::int64_t price = 0;
+            if (!signed_range(body.at("price"), 1, basalt::MAX_ORDER_PRICE, price))
+                return invalid("INVALID_FIELD", "MARKET orders require a positive protection price");
         } else if (body.contains("price")) {
             std::int64_t price = 0;
             if (!signed_range(body.at("price"), 0, 0, price))

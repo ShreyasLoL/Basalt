@@ -283,6 +283,8 @@ void send_sandbox_command_error(httplib::Response& response, const httplib::Requ
                                 const common::Error& error) {
     if (error.code == "WORLD_RUNNING" || error.code == "ORDER_CAPACITY" || error.code == "JOURNAL_FULL") {
         send_v1_error(response, request, 409, error.code, error.message);
+    } else if (error.code == "PROTECTED_ORDER_UNAVAILABLE") {
+        send_v1_error(response, request, 503, error.code, "Protected orders are unavailable in this runtime");
     } else if (error.code == "ORDER_REJECTED" || error.code == "ARITHMETIC_OVERFLOW" || error.code == "INVALID_SPEED") {
         send_v1_error(response, request, 400, error.code, error.message);
     } else {
@@ -890,13 +892,13 @@ void HttpServer::register_routes() {
         if (!order) { send_v1_error(response, request, 404, "ORDER_NOT_FOUND", "Accepted order was not found"); return; }
         send_json(response, json{{"schema_version", 1}, {"world_id", request.matches[1].str()},
             {"participant_id", participant}, {"order_id", id}, {"instrument_id", order->command.instrument_id == 0 ? sandbox_->status().primary_instrument_id : order->command.instrument_id}, {"accepted_revision", order->accepted_revision},
-            {"side", order->command.side == Side::Buy ? "BUY" : "SELL"}, {"type", "LIMIT"},
+            {"side", order->command.side == Side::Buy ? "BUY" : "SELL"}, {"type", order->command.kind == economy::WorldCommandKind::SubmitProtected ? "MARKET" : "LIMIT"},
             {"price", order->command.price}, {"quantity", order->command.quantity},
             {"origin", order->autonomous ? "PARTICIPANT" : "MANUAL"},
             {"current_status", std::string(to_string(order->current_status))}, {"cumulative_filled", order->cumulative_filled},
             {"cancelled_quantity", order->current_status == OrderStatus::Cancelled ? order->command.quantity - order->cumulative_filled : 0},
             {"observed_revision", order->observed_revision},
-            {"cancellation_reason", order->self_trade_prevented ? json("SELF_TRADE_PREVENTION") : json(nullptr)}, {"durable", sandbox_->durable()}});
+            {"cancellation_reason", order->self_trade_prevented ? json("SELF_TRADE_PREVENTION") : order->command.kind == economy::WorldCommandKind::SubmitProtected && order->current_status == OrderStatus::Cancelled ? json("UNFILLED_IMMEDIATE") : json(nullptr)}, {"durable", sandbox_->durable()}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/(play|pause))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
@@ -947,13 +949,15 @@ void HttpServer::register_routes() {
         static_cast<void>(parse_side(body.at("side").get<std::string>(), side));
         std::uint64_t instrument = 0;
         if (body.contains("instrument_id")) static_cast<void>(json_unsigned_value(body.at("instrument_id"), instrument));
-        const auto result = sandbox_->submit_instrument(instrument, participant, id, side, price, quantity);
+        const bool market = body.at("type") == "MARKET";
+        const auto result = market ? sandbox_->submit_protected(instrument, participant, id, side, price, quantity)
+                                   : sandbox_->submit_instrument(instrument, participant, id, side, price, quantity);
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         const bool stp_cancelled = !result.value().stp_cancellations.empty();
         send_json(response, json{{"schema_version", 1}, {"order_id", id},
             {"instrument_id", result.value().instrument_id}, {"status", std::string(to_string(stp_cancelled ? OrderStatus::Cancelled : result.value().status))},
             {"filled_quantity", result.value().filled_quantity}, {"remaining_quantity", stp_cancelled ? 0 : result.value().remaining_quantity},
-            {"cancellation_reason", stp_cancelled ? json("SELF_TRADE_PREVENTION") : json(nullptr)}});
+            {"cancellation_reason", stp_cancelled ? json("SELF_TRADE_PREVENTION") : market && result.value().status == OrderStatus::Cancelled ? json("UNFILLED_IMMEDIATE") : json(nullptr)}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+)/cancel)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;

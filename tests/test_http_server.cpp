@@ -1054,7 +1054,7 @@ TEST_F(HttpServerTest, SandboxOrdersSettleThroughGuardedWorldCommands) {
     EXPECT_EQ(Json::parse(lookup->body).at("origin"), "MANUAL");
     const auto wrong_owner = cli.Get(path + "/11?participant_id=2");
     ASSERT_TRUE(wrong_owner); EXPECT_EQ(wrong_owner->status, 404);
-    auto invalid = post(R"({"participant_id":1,"id":12,"side":"BUY","type":"MARKET","price":1,"quantity":1})");
+    auto invalid = post(R"({"participant_id":1,"id":12,"side":"BUY","type":"MARKET","quantity":1})");
     ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
     auto unknown = cli.Post("/api/v1/sandbox/worlds/other/orders", R"({"participant_id":1,"id":12,"side":"BUY","type":"LIMIT","price":1,"quantity":1})", "application/json");
     ASSERT_TRUE(unknown); EXPECT_EQ(unknown->status, 404);
@@ -1080,6 +1080,47 @@ TEST_F(HttpServerTest, SandboxOrdersSettleThroughGuardedWorldCommands) {
     auto cancel = cli.Post(path + "/13/cancel", R"({"participant_id":2})", "application/json");
     ASSERT_TRUE(cancel); EXPECT_EQ(cancel->status, 200);
     EXPECT_EQ(sandbox->snapshot().accounts.at(2).reserved_assets, 0U);
+}
+
+TEST_F(HttpServerTest, ProtectedMarketOrdersCancelRemainderAndExposeReceipt) {
+    auto cli = client();
+    const std::string base = "/api/v1/sandbox/worlds/test-world/orders";
+    const auto sell = cli.Post(base, R"({"participant_id":2,"id":1,"side":"SELL","type":"LIMIT","price":40,"quantity":2})", "application/json");
+    ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200);
+    const std::string command = R"({"participant_id":1,"id":2,"side":"BUY","type":"MARKET","price":50,"quantity":4})";
+    const auto buy = cli.Post(base, command, "application/json");
+    ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200) << buy->body;
+    const auto result = Json::parse(buy->body);
+    EXPECT_EQ(result.at("status"), "CANCELLED");
+    EXPECT_EQ(result.at("filled_quantity"), 2);
+    EXPECT_EQ(result.at("remaining_quantity"), 0);
+    EXPECT_EQ(result.at("cancellation_reason"), "UNFILLED_IMMEDIATE");
+    const auto retry = cli.Post(base, command, "application/json");
+    ASSERT_TRUE(retry); EXPECT_EQ(Json::parse(retry->body), result);
+    const auto conflict = cli.Post(base, R"({"participant_id":1,"id":2,"side":"BUY","type":"LIMIT","price":50,"quantity":4})", "application/json");
+    ASSERT_TRUE(conflict); EXPECT_EQ(conflict->status, 400);
+    const auto receipt = cli.Get(base + "/2?participant_id=1");
+    ASSERT_TRUE(receipt); ASSERT_EQ(receipt->status, 200);
+    const auto detail = Json::parse(receipt->body);
+    EXPECT_EQ(detail.at("type"), "MARKET");
+    EXPECT_EQ(detail.at("price"), 50);
+    EXPECT_EQ(detail.at("cancelled_quantity"), 2);
+    EXPECT_EQ(detail.at("cancellation_reason"), "UNFILLED_IMMEDIATE");
+    const auto snapshot = sandbox->snapshot();
+    EXPECT_EQ(snapshot.accounts.at(1).cash, 920);
+    EXPECT_EQ(snapshot.accounts.at(1).reserved_cash, 0);
+    EXPECT_EQ(snapshot.accounts.at(2).cash, 80);
+    EXPECT_TRUE(sandbox->integrity().ledger_ok);
+    EXPECT_TRUE(sandbox->integrity().exchange_ok);
+    const auto own_sell = cli.Post(base, R"({"participant_id":1,"id":3,"side":"SELL","type":"LIMIT","price":45,"quantity":1})", "application/json");
+    ASSERT_TRUE(own_sell); ASSERT_EQ(own_sell->status, 200);
+    const auto self = cli.Post(base, R"({"participant_id":1,"id":4,"side":"BUY","type":"MARKET","price":50,"quantity":1})", "application/json");
+    ASSERT_TRUE(self); ASSERT_EQ(self->status, 200);
+    EXPECT_EQ(Json::parse(self->body).at("cancellation_reason"), "SELF_TRADE_PREVENTION");
+    const auto self_receipt = cli.Get(base + "/4?participant_id=1");
+    ASSERT_TRUE(self_receipt); ASSERT_EQ(self_receipt->status, 200);
+    EXPECT_EQ(Json::parse(self_receipt->body).at("cancellation_reason"), "SELF_TRADE_PREVENTION");
+    EXPECT_EQ(sandbox->snapshot().accounts.at(1).reserved_cash, 0);
 }
 
 TEST_F(HttpServerTest, SandboxManualStepAdvancesVirtualTime) {

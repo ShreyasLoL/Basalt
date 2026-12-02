@@ -178,9 +178,24 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         assert sum(a['assets'] for a in small_restored['accounts']) == 10
         with urllib.request.urlopen(url + '/genesis.json', timeout=5) as response:
             assert response.headers['X-Basalt-Genesis-SHA256'] == fingerprint and response.read() == genesis_bytes
+        protected = post({'participant_id':1,'id':3,'side':'BUY','type':'MARKET','price':55,'quantity':2})
+        assert protected['status'] == 'CANCELLED' and protected['filled_quantity'] == 1
+        assert protected['remaining_quantity'] == 0 and protected['cancellation_reason'] == 'UNFILLED_IMMEDIATE'
+        with urllib.request.urlopen(url, timeout=5) as response: protected_state = json.load(response)
+        assert protected_state['accounts'][0]['cash'] == 800 and protected_state['accounts'][0]['reserved_cash'] == 0
+        assert protected_state['accounts'][1]['cash'] == 200 and protected_state['accounts'][1]['reserved_assets'] == 0
     finally:
         proc.terminate(); proc.wait(timeout=10)
-    print('PASS: configurable two-participant settlement, conservation and restart')
+    proc, protected_restored = custom_run()
+    try:
+        assert protected_restored['revision'] == 3 and protected_restored['accounts'] == protected_state['accounts']
+        with urllib.request.urlopen(url + '/orders/3?participant_id=1', timeout=5) as response: receipt = json.load(response)
+        assert receipt['type'] == 'MARKET' and receipt['cancelled_quantity'] == 1 and receipt['cancellation_reason'] == 'UNFILLED_IMMEDIATE'
+        assert sum(a['cash'] for a in protected_restored['accounts']) == 1000
+        assert sum(a['assets'] for a in protected_restored['accounts']) == 10
+    finally:
+        proc.terminate(); proc.wait(timeout=10)
+    print('PASS: configurable settlement, protected orders, conservation and restart')
 
 
     if os.name == 'nt':
