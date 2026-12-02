@@ -1,8 +1,10 @@
 #include "basalt/economy/default_genesis.hpp"
+#include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/runtime.hpp"
 #include <charconv>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <string_view>
 
@@ -18,14 +20,27 @@ bool parse_count(const char* text, std::uint64_t maximum, std::uint64_t& value) 
 std::int64_t elapsed_ns(Clock::time_point start) {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
 }
+
+struct TemporaryCheckpoint {
+    std::filesystem::path directory;
+    ~TemporaryCheckpoint() {
+        if (directory.empty()) return;
+        std::error_code error;
+        std::filesystem::remove(directory / "world.bcp.tmp", error);
+        std::filesystem::remove(directory / "world.bcp", error);
+        std::filesystem::remove(directory / "world.bcp.lock", error);
+        std::filesystem::remove(directory, error);
+    }
+};
 }
 
 int main(int argc, char** argv) {
-    std::uint64_t steps = 200, pairs = 1000, snapshots = 100;
-    if (argc > 4 || (argc > 1 && !parse_count(argv[1], 10000, steps)) ||
+    std::uint64_t steps = 200, pairs = 1000, snapshots = 100, durable_steps = 0;
+    if (argc > 5 || (argc > 1 && !parse_count(argv[1], 10000, steps)) ||
         (argc > 2 && !parse_count(argv[2], 20000, pairs)) ||
-        (argc > 3 && !parse_count(argv[3], 10000, snapshots))) {
-        std::cerr << "Usage: basalt_world_bench [steps:1..10000] [settled_pairs:1..20000] [snapshots:1..10000]\n";
+        (argc > 3 && !parse_count(argv[3], 10000, snapshots)) ||
+        (argc > 4 && !parse_count(argv[4], 200, durable_steps))) {
+        std::cerr << "Usage: basalt_world_bench [steps:1..10000] [settled_pairs:1..20000] [snapshots:1..10000] [durable_steps:1..200]\n";
         return 2;
     }
     auto population = basalt::economy::World::create(basalt::economy::default_genesis());
@@ -79,5 +94,38 @@ int main(int argc, char** argv) {
               << "World snapshots: " << snapshots << ", elapsed ns: " << snapshot_ns << ", revision sum: " << snapshot_revision_sum << '\n'
               << "Settled order pairs: " << pairs << ", submissions: " << pairs * 2 << ", elapsed ns: " << settlement_ns << '\n'
               << "Settlement includes reservations, matching, bilateral settlement, invariant checks and journal updates.\n"
-              << "No persistence, HTTP, serialization or browser time is included. Results are not exchange latency claims.\n";
+              << "Above measurements exclude persistence, HTTP, serialization and browser time. Results are not exchange latency claims.\n";
+    if (durable_steps != 0) {
+        TemporaryCheckpoint temporary;
+        std::error_code error;
+        const auto root = std::filesystem::temp_directory_path(error);
+        if (error) { std::cerr << "Temporary directory unavailable\n"; return 1; }
+        const auto nonce = static_cast<std::uint64_t>(Clock::now().time_since_epoch().count());
+        for (unsigned attempt = 0; attempt < 100; ++attempt) {
+            const auto candidate = root / ("basalt-world-bench-" + std::to_string(nonce) + "-" + std::to_string(attempt));
+            if (std::filesystem::create_directory(candidate, error)) { temporary.directory = candidate; break; }
+            if (error && error != std::errc::file_exists) break;
+            error.clear();
+        }
+        if (temporary.directory.empty()) { std::cerr << "Could not create isolated benchmark directory\n"; return 1; }
+        const auto path = temporary.directory / "world.bcp";
+        auto opened = basalt::economy::DurableWorld::open(path, basalt::economy::default_genesis(), 20);
+        if (!opened) { std::cerr << "Durable world creation failed\n"; return 1; }
+        auto durable = std::move(opened.value());
+        start = Clock::now();
+        for (std::uint64_t i = 0; i < durable_steps; ++i)
+            if (!durable->step()) { std::cerr << "Durable step failed at " << i << '\n'; return 1; }
+        const auto durable_ns = elapsed_ns(start);
+        const auto revision = durable->status().revision;
+        durable.reset();
+        start = Clock::now();
+        auto recovered = basalt::economy::DurableWorld::open(path, basalt::economy::default_genesis());
+        const auto recovery_ns = elapsed_ns(start);
+        if (!recovered || recovered.value()->status().revision != revision ||
+            !recovered.value()->integrity().ledger_ok || !recovered.value()->integrity().exchange_ok) {
+            std::cerr << "Durable recovery or integrity failed\n"; return 1;
+        }
+        std::cout << "Durable scheduled steps: " << durable_steps << ", elapsed ns: " << durable_ns
+                  << "; checkpoint reopening and replay ns: " << recovery_ns << "; recovered revision: " << revision << '\n';
+    }
 }
