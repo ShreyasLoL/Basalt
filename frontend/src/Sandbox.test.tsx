@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Sandbox } from "./Sandbox";
 import { SandboxControlBar } from "./SandboxControlBar";
 import { SandboxChart, aggregateBars } from "./SandboxChart";
+import { SANDBOX_CHANGED } from "./sandboxSignals";
 vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, CandlestickSeries: {},
   createChart: () => ({ addSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() }) }));
 const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", issued_cash: 800, issued_assets: 4, durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 0, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
@@ -296,6 +297,81 @@ it("shows the revision of an authoritative integrity check", async () => {
   render(<Sandbox />);
   fireEvent.click(await screen.findByRole("button", { name: "Check ledger and exchange integrity" }));
   expect(await screen.findByText(/Integrity at revision 1: ledger passed; exchange and reservations passed/)).toHaveTextContent("World revision has since changed.");
+});
+
+it("discards pending commands and integrity results when the active world changes", async () => {
+  let worldId = "sandbox-default";
+  let finishOrder!: (value: Response) => void;
+  let finishNewOrder!: (value: Response) => void;
+  let finishIntegrity!: (value: Response) => void;
+  const orderResponse = new Promise<Response>(resolve => { finishOrder = resolve; });
+  const newOrderResponse = new Promise<Response>(resolve => { finishNewOrder = resolve; });
+  const integrityResponse = new Promise<Response>(resolve => { finishIntegrity = resolve; });
+  const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return String(url).includes("world-new") ? newOrderResponse : orderResponse;
+    if (String(url).endsWith("/integrity")) return integrityResponse;
+    return Response.json({ ...snapshot, world_id: worldId });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
+  fireEvent.change(screen.getByLabelText("Receipt order ID"), { target: { value: "99" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check ledger and exchange integrity" }));
+  worldId = "world-new";
+  fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" }));
+  expect(await screen.findByRole("heading", { name: /world-new/ })).toBeInTheDocument();
+  expect(screen.getByLabelText("Order ID")).toHaveValue("");
+  expect(screen.getByLabelText("Receipt order ID")).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Submit limit order" })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "43" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  await act(async () => {
+    finishOrder(Response.json({ order_id: 42, status: "FILLED", filled_quantity: 2, remaining_quantity: 0 }));
+    finishIntegrity(Response.json({ world_id: "sandbox-default", revision: 2, ledger_ok: true, exchange_ok: true }));
+  });
+  expect(screen.queryByText(/Order 42 · FILLED/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Integrity at revision/)).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Submit limit order" })).toBeDisabled();
+  await act(async () => finishNewOrder(Response.json({ order_id: 43, status: "NEW", filled_quantity: 0, remaining_quantity: 1 })));
+  expect(await screen.findByText(/Order 43 · NEW/)).toBeInTheDocument();
+  expect(fetcher.mock.calls.some(([url]) => String(url).startsWith("/api/v1/sandbox/worlds/sandbox-default/"))).toBe(true);
+});
+
+it("preserves the ticket draft across a temporary outage of the same world", async () => {
+  let online = true;
+  vi.stubGlobal("fetch", vi.fn(async () => online ? Response.json(snapshot) : Response.json({ message: "Offline" }, { status: 503 })));
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "3" } });
+  online = false;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+  online = true;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" }));
+  expect(await screen.findByLabelText("Order ID")).toHaveValue("42");
+  expect(screen.getByLabelText("Quantity")).toHaveValue("3");
+});
+
+it("does not show an old world's control error after switching worlds", async () => {
+  let worldId = "sandbox-default";
+  let finish!: (value: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST" ? pending : Response.json({ environment: "SANDBOX", world_id: worldId, scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["PLAY", "STEP"] })));
+  render(<SandboxControlBar />);
+  fireEvent.change(await screen.findByLabelText("Speed"), { target: { value: "10" } });
+  fireEvent.click(screen.getByRole("button", { name: "Play" }));
+  worldId = "world-new";
+  act(() => window.dispatchEvent(new Event(SANDBOX_CHANGED)));
+  expect(await screen.findByText("world-new")).toBeInTheDocument();
+  expect(screen.getByLabelText("Speed")).toHaveValue("1");
+  expect(screen.getByRole("button", { name: "Play" })).toBeEnabled();
+  await act(async () => finish(Response.json({ message: "Old world rejected" }, { status: 503 })));
+  expect(screen.queryByText("Old world rejected")).not.toBeInTheDocument();
 });
 
 it("computes displayed depth imbalance and handles an empty book", async () => {

@@ -22,6 +22,8 @@ export function SandboxControlBar() {
   const [error, setError] = useState("");
   const [commandError, setCommandError] = useState("");
   const sequence = useRef(0);
+  const activeWorld = useRef<string | null>(null);
+  const commandSequence = useRef(0);
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     try {
@@ -33,9 +35,18 @@ export function SandboxControlBar() {
           (next.observed_speed_milli != null && (!Number.isSafeInteger(next.observed_speed_milli) || next.observed_speed_milli < 0)) ||
           !Array.isArray(next.controls) || (next.clock_mode !== "RUNNING" && next.clock_mode !== "PAUSED"))
         throw new Error("Sandbox status cannot be displayed safely.");
-      if (request === sequence.current) { setStatus(next); setError(""); }
+      if (request === sequence.current) {
+        if (activeWorld.current !== next.world_id) {
+          activeWorld.current = next.world_id; ++commandSequence.current;
+          setBusy(false); setCommandError(""); setSpeed(String(next.speed));
+        }
+        setStatus(next); setError("");
+      }
     } catch (cause) {
-      if (request === sequence.current) { setStatus(null); setError(cause instanceof Error ? cause.message : "Sandbox status unavailable."); }
+      if (request === sequence.current) {
+        activeWorld.current = null; ++commandSequence.current; setBusy(false); setCommandError("");
+        setStatus(null); setError(cause instanceof Error ? cause.message : "Sandbox status unavailable.");
+      }
     }
   }, []);
   useEffect(() => {
@@ -43,17 +54,19 @@ export function SandboxControlBar() {
     void refresh();
     const timer = window.setInterval(changed, 1000);
     window.addEventListener(SANDBOX_CHANGED, changed);
-    return () => { ++sequence.current; window.clearInterval(timer); window.removeEventListener(SANDBOX_CHANGED, changed); };
+    return () => { ++sequence.current; ++commandSequence.current; window.clearInterval(timer); window.removeEventListener(SANDBOX_CHANGED, changed); };
   }, [refresh]);
   useEffect(() => { if (status) setSpeed(String(status.speed)); }, [status?.speed]);
   async function command(action: "play" | "pause" | "step") {
+    const worldId = activeWorld.current, request = ++commandSequence.current;
     setBusy(true); setCommandError("");
     try {
       if (!status) throw new Error("Sandbox status unavailable.");
       await fetchOptional(`/api/v1/sandbox/worlds/${encodeURIComponent(status.world_id)}/${action}`, { method: "POST", body: JSON.stringify(action === "play" ? { speed: Number(speed) } : {}) });
+      if (request !== commandSequence.current || worldId !== activeWorld.current) return;
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
-    } catch (cause) { setCommandError(cause instanceof Error ? cause.message : "Sandbox command failed."); }
-    finally { setBusy(false); }
+    } catch (cause) { if (request === commandSequence.current && worldId === activeWorld.current) setCommandError(cause instanceof Error ? cause.message : "Sandbox command failed."); }
+    finally { if (request === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
   }
   return <section className="sandbox-control-bar" aria-label="Sandbox world controls">
     {!status ? <div role="status">{error || "Loading Sandbox status…"} {error && <button className="text-button" onClick={() => void refresh()}>Retry</button>}</div> : <>
