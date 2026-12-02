@@ -436,10 +436,10 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"world_id", report.world_id}, {"revision", report.revision},
             {"ledger_ok", report.ledger_ok}, {"exchange_ok", report.exchange_ok}});
     });
-    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/status)", [this](const httplib::Request& request, httplib::Response& response) {
+    server_.Get(R"(/api/v1/sandbox/(?:worlds/([^/]+)|active)/status)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         const auto status = sandbox_->status();
-        if (request.matches[1].str() != status.world_id) {
+        if (request.matches[1].matched && request.matches[1].str() != status.world_id) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
         json observed_speed = nullptr;
@@ -457,13 +457,13 @@ void HttpServer::register_routes() {
             {"clock_mode", status.running ? "RUNNING" : "PAUSED"}, {"speed", status.speed},
             {"pacing_error", status.pacing_error}, {"pacing_error_message", status.pacing_error_message}, {"observed_speed_milli", std::move(observed_speed)}, {"controls", std::move(controls)}});
     });
-    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+))", [this](const httplib::Request& request, httplib::Response& response) {
+    server_.Get(R"(/api/v1/sandbox/(?:worlds/([^/]+)|active))", [this](const httplib::Request& request, httplib::Response& response) {
         if (sandbox_ == nullptr) {
             send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected");
             return;
         }
         const auto snapshot = sandbox_->snapshot();
-        if (request.matches[1].str() != snapshot.genesis.world_id) {
+        if (request.matches[1].matched && request.matches[1].str() != snapshot.genesis.world_id) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found");
             return;
         }

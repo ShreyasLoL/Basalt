@@ -73,7 +73,7 @@ describe("BASALT workstation", () => {
     window.history.replaceState(null, "", "/");
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url === "/api/v1/sandbox/worlds/sandbox-default") return jsonResponse({
+      if (url === "/api/v1/sandbox/active") return jsonResponse({
         environment: "SANDBOX", world_id: "sandbox-default", revision: 1, virtual_time_ns: 1,
         currency: "BSC", asset_symbol: "ORE", durable: false, bars_truncated: false, trades_truncated: false,
         accounts: [], bids: [], asks: [], working_orders: [], trades: [], bars: [],
@@ -98,7 +98,7 @@ describe("BASALT workstation", () => {
   it("keeps the chosen environment while navigating shared system workspaces", async () => {
     window.history.replaceState(null, "", "/");
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/v1/sandbox/worlds/sandbox-default") return jsonResponse({
+      if (String(input) === "/api/v1/sandbox/active") return jsonResponse({
         environment: "SANDBOX", world_id: "sandbox-default", revision: 1, virtual_time_ns: 1,
         currency: "BSC", asset_symbol: "ORE", durable: false, bars_truncated: false, trades_truncated: false,
         accounts: [], bids: [], asks: [], working_orders: [], trades: [], bars: [],

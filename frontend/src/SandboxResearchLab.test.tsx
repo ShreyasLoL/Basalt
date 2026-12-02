@@ -64,3 +64,9 @@ it("does not offer a research run for an unavailable world", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("World unavailable");
   expect(screen.queryByRole("button", { name: "Run Sandbox baseline" })).not.toBeInTheDocument();
 });
+it("discovers markets in a custom world", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "custom-world", currency: "BSC", instrument_id: 1, asset_symbol: "ORE" })));
+  render(<SandboxResearchLab />);
+  expect(await screen.findByLabelText("Sandbox market")).toHaveValue("1");
+  expect(screen.getByText(/synthetic candles for ORE/)).toBeInTheDocument();
+});

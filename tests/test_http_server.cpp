@@ -742,6 +742,9 @@ TEST_F(HttpServerTest, LightweightStatusMatchesCommittedWorldAndRejectsOtherWorl
     const auto response = cli.Get("/api/v1/sandbox/worlds/test-world/status");
     ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
     const auto body = Json::parse(response->body);
+    const auto active = cli.Get("/api/v1/sandbox/active/status");
+    ASSERT_TRUE(active); ASSERT_EQ(active->status, 200);
+    EXPECT_EQ(Json::parse(active->body).at("world_id"), "test-world");
     const auto state = sandbox->snapshot();
     EXPECT_EQ(body.at("environment"), "SANDBOX");
     EXPECT_EQ(body.at("world_id"), "test-world");
@@ -764,6 +767,9 @@ TEST_F(HttpServerTest, SandboxSnapshotUsesItsOwnWorldAndCommittedState) {
     ASSERT_TRUE(sandbox->submit(2, 1, basalt::Side::Sell, 50, 4));
     ASSERT_TRUE(sandbox->submit(1, 2, basalt::Side::Buy, 60, 4));
     auto cli = client();
+    const auto active = cli.Get("/api/v1/sandbox/active");
+    ASSERT_TRUE(active); ASSERT_EQ(active->status, 200);
+    EXPECT_EQ(Json::parse(active->body).at("world_id"), "test-world");
     const auto response = cli.Get("/api/v1/sandbox/worlds/test-world");
     ASSERT_TRUE(response);
     ASSERT_EQ(response->status, 200);

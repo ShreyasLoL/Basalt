@@ -5,7 +5,7 @@ import { SANDBOX_CHANGED } from "./sandboxSignals";
 type WorldStatus = { environment: string; world_id: string; scenario_name: string; seed: string;
   virtual_time_ns: number; revision: number; durable: boolean; clock_mode: "RUNNING" | "PAUSED";
   speed: number; participant_count?: number; pacing_error: string; pacing_error_message?: string; observed_speed_milli?: number | null; controls: string[] };
-const path = "/api/v1/sandbox/worlds/sandbox-default";
+const activePath = "/api/v1/sandbox/active";
 
 function virtualTime(nanoseconds: number): string {
   const seconds = Math.floor(nanoseconds / 1_000_000_000);
@@ -25,8 +25,8 @@ export function SandboxControlBar() {
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     try {
-      const next = await fetchOptional<WorldStatus>(path + "/status");
-      if (next.environment !== "SANDBOX" || typeof next.world_id !== "string" || typeof next.seed !== "string" ||
+      const next = await fetchOptional<WorldStatus>(activePath + "/status");
+      if (next.environment !== "SANDBOX" || typeof next.world_id !== "string" || !/^[A-Za-z0-9_-]+$/.test(next.world_id) || typeof next.seed !== "string" ||
           typeof next.scenario_name !== "string" || !Number.isSafeInteger(next.revision) || !Number.isSafeInteger(next.speed) ||
           !Number.isSafeInteger(next.virtual_time_ns) || next.virtual_time_ns < 0 ||
           (next.participant_count !== undefined && (!Number.isSafeInteger(next.participant_count) || next.participant_count < 0)) ||
@@ -49,7 +49,8 @@ export function SandboxControlBar() {
   async function command(action: "play" | "pause" | "step") {
     setBusy(true); setCommandError("");
     try {
-      await fetchOptional(path + "/" + action, { method: "POST", body: JSON.stringify(action === "play" ? { speed: Number(speed) } : {}) });
+      if (!status) throw new Error("Sandbox status unavailable.");
+      await fetchOptional(`/api/v1/sandbox/worlds/${encodeURIComponent(status.world_id)}/${action}`, { method: "POST", body: JSON.stringify(action === "play" ? { speed: Number(speed) } : {}) });
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
     } catch (cause) { setCommandError(cause instanceof Error ? cause.message : "Sandbox command failed."); }
     finally { setBusy(false); }

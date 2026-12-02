@@ -20,7 +20,7 @@ type WorldIndex = { index_id: number; name: string; base_value: string; company_
 type WorldEvent = { event_id: number; name: string; instrument_id: number; start_step: number; duration_steps: number; reference_delta_ticks: number; cadence_multiplier?: number; jitter_ticks?: number; status: string };
 type SandboxSnapshot = { world_id: string; environment: string; revision: number; virtual_time_ns: number; currency: string;
   asset_symbol: string; tick_size?: number; max_order_price?: number; max_order_quantity?: number; book_depth_limit?: number; issued_cash?: number; issued_assets?: number; accepted_order_count?: number; accepted_order_capacity?: number; command_capacity?: number; journal_entry_count?: number; journal_entry_capacity?: number; scenario_name?: string; instrument_id?: number; additional_markets?: Market[]; companies?: Company[]; sectors?: Sector[]; indices?: WorldIndex[]; events?: WorldEvent[]; durable: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; pacing_error_message?: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
-const path = "/api/v1/sandbox/worlds/sandbox-default";
+const activePath = "/api/v1/sandbox/active";
 const numberFormat = new Intl.NumberFormat();
 
 function safeNumbers(value: unknown): boolean {
@@ -32,6 +32,7 @@ function safeNumbers(value: unknown): boolean {
 
 export function Sandbox() {
   const [world, setWorld] = useState<SandboxSnapshot | null>(null);
+  const path = world ? `/api/v1/sandbox/worlds/${encodeURIComponent(world.world_id)}` : activePath;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [participant, setParticipant] = useState("1");
@@ -50,8 +51,8 @@ export function Sandbox() {
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
     try {
-      const result = await fetchOptional<SandboxSnapshot>(path);
-      if (!safeNumbers(result) || result.environment !== "SANDBOX" || (result.events !== undefined && !Array.isArray(result.events)) || (result.indices !== undefined && !Array.isArray(result.indices)) || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
+      const result = await fetchOptional<SandboxSnapshot>(activePath);
+      if (!safeNumbers(result) || result.environment !== "SANDBOX" || typeof result.world_id !== "string" || !/^[A-Za-z0-9_-]+$/.test(result.world_id) || (result.events !== undefined && !Array.isArray(result.events)) || (result.indices !== undefined && !Array.isArray(result.indices)) || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
       if (sequence !== requestSequence.current) return;
       setWorld(result); setError("");
     } catch (cause) { if (sequence === requestSequence.current) { setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }

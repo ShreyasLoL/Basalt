@@ -7,6 +7,32 @@ vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, Candlestic
   createChart: () => ({ addSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() }) }));
 const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", issued_cash: 800, issued_assets: 4, durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 0, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it("routes orders and exports to the discovered custom world", async () => {
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "NEW" } : { ...snapshot, world_id: "custom-world" }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  expect(await screen.findByText(/custom-world/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Download initial genesis configuration" })).toHaveAttribute("href", "/api/v1/sandbox/worlds/custom-world/genesis.json");
+  fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url) === "/api/v1/sandbox/worlds/custom-world/orders" && init?.method === "POST")).toBe(true));
+});
+it("rejects a world ID that could change the request path", async () => {
+  const fetcher = vi.fn(async () => Response.json({ ...snapshot, world_id: "../other" }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+it("sends clock commands to the discovered custom world", async () => {
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {} : { environment: "SANDBOX", world_id: "custom-world", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxControlBar />);
+  fireEvent.click(await screen.findByRole("button", { name: "Advance one second" }));
+  await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url) === "/api/v1/sandbox/worlds/custom-world/step" && init?.method === "POST")).toBe(true));
+});
 it("shows Sandbox state and submits an order", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "CANCELLED", filled_quantity: 1, remaining_quantity: 0, cancellation_reason: "SELF_TRADE_PREVENTION" } : snapshot));
   vi.stubGlobal("fetch", fetcher);
