@@ -4,7 +4,6 @@
 #include "basalt/economy/price_freshness.hpp"
 #include <limits>
 #include <optional>
-#include <numeric>
 
 namespace basalt::economy {
 
@@ -99,6 +98,34 @@ struct IndexObservation {
     std::size_t unknown_age_companies{};
 };
 
+namespace detail {
+// Exact floor(a*b/divisor), using a two-word product and long division. The
+// intermediate product may exceed 64 bits even when the quotient does not.
+[[nodiscard]] inline std::optional<std::uint64_t> multiply_divide_floor(
+    const std::uint64_t a, const std::uint64_t b, const std::uint64_t divisor) noexcept {
+    if (divisor == 0) return std::nullopt;
+    if (a == 0 || b == 0) return std::uint64_t{0};
+    if (a <= std::numeric_limits<std::uint64_t>::max() / b) return a * b / divisor;
+    constexpr std::uint64_t mask = 0xffffffffULL;
+    const auto a0 = a & mask, a1 = a >> 32, b0 = b & mask, b1 = b >> 32;
+    const auto p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+    const auto middle = (p00 >> 32) + (p01 & mask) + (p10 & mask);
+    const auto low = (middle << 32) | (p00 & mask);
+    const auto high = p11 + (p01 >> 32) + (p10 >> 32) + (middle >> 32);
+    if (high >= divisor) return std::nullopt;
+    std::uint64_t remainder = high, quotient = 0;
+    for (int bit = 63; bit >= 0; --bit) {
+        const bool carry = (remainder >> 63) != 0;
+        remainder = (remainder << 1) | ((low >> bit) & 1U);
+        if (carry || remainder >= divisor) {
+            remainder -= divisor;
+            quotient |= std::uint64_t{1} << bit;
+        }
+    }
+    return quotient;
+}
+} // namespace detail
+
 // Fixed constituents and share counts: sum(last trade * issued shares), divided by
 // sum(genesis fundamental reference * issued shares), times the configured base.
 // All constituents must have traded. Integer division rounds down; no rebalancing.
@@ -135,11 +162,8 @@ struct IndexObservation {
         else if (overflow) item.status = "OVERFLOW";
         else if (missing) item.status = "MISSING_PRICES";
         else {
-            auto numerator = current, denominator = reference, scale = definition.base_value;
-            const auto first = std::gcd(numerator, denominator); numerator /= first; denominator /= first;
-            const auto second = std::gcd(scale, denominator); scale /= second; denominator /= second;
-            if (scale != 0 && numerator > max / scale) item.status = "OVERFLOW";
-            else { item.value = numerator * scale / denominator; item.status = "AVAILABLE"; }
+            item.value = detail::multiply_divide_floor(current, definition.base_value, reference);
+            item.status = item.value ? "AVAILABLE" : "OVERFLOW";
         }
         result.push_back(std::move(item));
     }

@@ -378,6 +378,63 @@ TEST(EconomyCompanies, IndexRoundsDownAndReportsOverflow) {
     EXPECT_EQ(result[0].status, "OVERFLOW");
 }
 
+TEST(EconomyCompanies, IndexComputesLargeIntermediateProductsWithoutFalseOverflow) {
+    auto config = valid_genesis();
+    config.version = 4;
+    config.issued_cash = 30'000'000'000LL;
+    config.tick_size = 3;
+    config.issued_assets = 1'000'000'001ULL;
+    config.allocations = {{1, config.issued_cash, 0}, {2, 0, config.issued_assets}};
+    config.additional_instruments = {{2, "COPPER", 7, 1'000'000'003ULL, {{2, 1'000'000'003ULL}}}};
+    config.companies = {{1, "First", "Sector", 1, 3'000'000'001U}, {2, "Second", "Sector", 2, 1'300'000'001U}};
+    config.indices = {{1, "Large index", 10000, {1, 2}}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial) << initial.error().message;
+    WorldRuntime world(std::move(initial.value()));
+    ASSERT_TRUE(world.submit(2, 1, basalt::Side::Sell, 9'000'000'006LL, 1));
+    ASSERT_TRUE(world.submit(1, 2, basalt::Side::Buy, 9'000'000'006LL, 1));
+    ASSERT_TRUE(world.submit_instrument(2, 2, 3, basalt::Side::Sell, 9'100'000'007LL, 1));
+    ASSERT_TRUE(world.submit_instrument(2, 1, 4, basalt::Side::Buy, 9'100'000'007LL, 1));
+    const auto snapshot = world.snapshot();
+    const auto index = observe_indices(config.indices, observe_companies(snapshot));
+    ASSERT_EQ(index.size(), 1U);
+    EXPECT_EQ(index[0].status, "AVAILABLE");
+    ASSERT_TRUE(index[0].value);
+    EXPECT_EQ(*index[0].value, 10000U);
+    EXPECT_TRUE(world.integrity().ledger_ok);
+    auto replayed = WorldRuntime::replay(world.journal());
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(observe_indices(config.indices, observe_companies(replayed.value()->snapshot()))[0].value, index[0].value);
+    constexpr auto max = std::numeric_limits<std::uint64_t>::max();
+    EXPECT_EQ(detail::multiply_divide_floor(max, max, max), max);
+    EXPECT_EQ(detail::multiply_divide_floor(max, 2, max), 2U);
+    EXPECT_FALSE(detail::multiply_divide_floor(max, max, max - 1));
+    EXPECT_FALSE(detail::multiply_divide_floor(1, 1, 0));
+    // Expected values were calculated with arbitrary-precision integer arithmetic.
+    const std::uint64_t cases[][4] = {
+        {13452006007463192159ULL, 3396758712695604532ULL, 17905047085192307018ULL, 2551974222222127642ULL},
+        {11779078857161681859ULL, 10736878703714320593ULL, 13092028272521791647ULL, 9660118226010374641ULL},
+        {6525481354559065474ULL, 5621828027872811978ULL, 14751121906571634479ULL, 2486938566894925162ULL},
+        {8210646622684721362ULL, 14051901005578343147ULL, 17793746984432387460ULL, 6484030240212628267ULL},
+        {10241617500907633778ULL, 8528512954364335552ULL, 14363453501420738805ULL, 6081111866411206413ULL},
+        {16896237134652740254ULL, 17105831518866046995ULL, 17858067615817547327ULL, 16184516261556678040ULL},
+        {3237505378071700303ULL, 5472844253516858241ULL, 7253772735942898600ULL, 2442641002014583488ULL},
+        {11110605534278714966ULL, 867325043464912521ULL, 17408327619438486000ULL, 553557276643821241ULL},
+    };
+    for (const auto& example : cases)
+        EXPECT_EQ(detail::multiply_divide_floor(example[0], example[1], example[2]), example[3]);
+    std::uint64_t state = 42;
+    for (int i = 0; i < 2000; ++i) {
+        state = state * 6364136223846793005ULL + 1;
+        const auto a = state % 1'000'000'000ULL;
+        state = state * 6364136223846793005ULL + 1;
+        const auto b = state % 1'000'000'000ULL;
+        state = state * 6364136223846793005ULL + 1;
+        const auto divisor = state % 1'000'000'000ULL + 1;
+        EXPECT_EQ(detail::multiply_divide_floor(a, b, divisor), a * b / divisor);
+    }
+}
+
 TEST(EconomyCompanies, SectorTotalsRequireAllConstituentPricesAndCheckOverflow) {
     std::vector<CompanyObservation> companies{
         {{1, "First", "Materials", 1, 50}, 10, 50, 40, 400, false, {}},
