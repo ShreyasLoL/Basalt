@@ -4,7 +4,7 @@ import { fetchOptional } from "./api";
 type Receipt = { world_id: string; participant_id: number; order_id: number; instrument_id: number; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT" | "MARKET"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; current_status: string; cancellation_reason: string | null; cumulative_filled: number; cancelled_quantity: number; observed_revision: number; durable: boolean };
 const positive = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 type WorkingOrder = { order_id: number; participant_id: number; remaining_quantity: number };
-type RetainedTrade = { trade_id: number; buy_order_id?: number; sell_order_id?: number; price: number; quantity: number };
+type RetainedTrade = { trade_id: number; buy_order_id?: number; sell_order_id?: number; price: number; quantity: number; buyer_fee_minor?: string };
 type MarketHistory = { instrument_id?: number; trades: RetainedTrade[]; trades_truncated: boolean };
 export function SandboxOrderLookup({ worldId, currency, revision, workingOrders, markets }: { worldId: string; currency: string; revision: number; workingOrders: WorkingOrder[]; markets: MarketHistory[] }) {
   const [participant, setParticipant] = useState("");
@@ -31,6 +31,8 @@ export function SandboxOrderLookup({ worldId, currency, revision, workingOrders,
   const hasOrderIds = history?.trades.every(trade => trade && [trade.buy_order_id, trade.sell_order_id, trade.trade_id, trade.price, trade.quantity].every(value => Number.isSafeInteger(value) && value! > 0)) ?? false;
   const executions = receipt && history && hasOrderIds ? history.trades.filter(trade => (receipt.side === "BUY" ? trade.buy_order_id : trade.sell_order_id) === receipt.order_id) : [];
   const retainedQuantity = executions.reduce((total, trade) => total + BigInt(trade.quantity), 0n);
+  const retainedFees = executions.every(trade => typeof trade.buyer_fee_minor === "string" && /^\d+$/.test(trade.buyer_fee_minor))
+    ? executions.reduce((total, trade) => total + BigInt(trade.buyer_fee_minor!), 0n) : null;
   return <section className="panel" aria-labelledby="sandbox-order-lookup-title">
     <h2 id="sandbox-order-lookup-title">Accepted order lookup</h2>
     <p>Look up an accepted order by its participant and order IDs. This receipt records the original request and its latest committed lifecycle state.</p>
@@ -44,7 +46,8 @@ export function SandboxOrderLookup({ worldId, currency, revision, workingOrders,
       <p>Lifecycle at revision {receipt.observed_revision}: {receipt.current_status.replaceAll("_", " ")} · Cumulative filled {receipt.cumulative_filled} of {receipt.quantity} units.{receipt.current_status === "CANCELLED" ? ` Cancelled quantity ${receipt.cancelled_quantity}.` : ""}{receipt.cancellation_reason === "SELF_TRADE_PREVENTION" ? " Remainder cancelled by self-trade prevention." : receipt.cancellation_reason === "UNFILLED_IMMEDIATE" ? " Unfilled quantity cancelled immediately." : ""}</p>
       <p>Working-book observation at revision {revision}: {working ? `working, ${working.remaining_quantity} units remaining` : "not present; see the lifecycle observation above"}.</p>
       {history && hasOrderIds ? <><p>Retained executions at revision {revision}: {executions.length} · Retained filled quantity {retainedQuantity.toString()}.{history.trades_truncated ? " Older executions are omitted; this is not the total filled quantity." : ""}</p>
-        {executions.length > 0 && <div className="table-scroll" role="region" aria-label="Retained order executions" tabIndex={0}><table><thead><tr><th>Trade</th><th>Price ({currency} minor units)</th><th>Quantity</th></tr></thead><tbody>{executions.map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.price}</td><td>{trade.quantity}</td></tr>)}</tbody></table></div>}</> : <p>Order-linked execution history is unavailable in this snapshot.</p>}
+        {receipt.side === "BUY" && <p>Buyer fees in retained executions: {retainedFees === null ? "Unavailable" : `${retainedFees} ${currency} minor units`}.{history.trades_truncated ? " Older execution fees may be omitted." : ""}</p>}
+        {executions.length > 0 && <div className="table-scroll" role="region" aria-label="Retained order executions" tabIndex={0}><table><thead><tr><th>Trade</th><th>Price ({currency} minor units)</th><th>Quantity</th><th>Buyer fee ({currency} minor units)</th></tr></thead><tbody>{executions.map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.price}</td><td>{trade.quantity}</td><td>{typeof trade.buyer_fee_minor === "string" && /^\d+$/.test(trade.buyer_fee_minor) ? trade.buyer_fee_minor : "Unavailable"}</td></tr>)}</tbody></table></div>}</> : <p>Order-linked execution history is unavailable in this snapshot.</p>}
       <p>{receipt.origin === "MANUAL" ? "Manual" : "Participant"} · {receipt.side} {receipt.type === "MARKET" ? "protected market" : "LIMIT"} · {receipt.quantity} units {receipt.type === "MARKET" ? "with protection" : "at"} {receipt.price} {currency} minor units · {receipt.durable ? "Checkpoint-backed" : "Volatile world"}</p></div>}
   </section>;
 }

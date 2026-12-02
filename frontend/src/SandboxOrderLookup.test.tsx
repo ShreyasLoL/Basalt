@@ -14,7 +14,7 @@ it("shows protected market cancellation and protection price", async () => {
 it("retrieves accepted order lifecycle and compares the working book", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL) => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 2, accepted_revision: 17, side: "BUY", type: "LIMIT", price: 50, quantity: 4, origin: "MANUAL", current_status: "PARTIALLY_FILLED", cancellation_reason: null, cancelled_quantity: 0, cumulative_filled: 2, observed_revision: 18, durable: true }));
   vi.stubGlobal("fetch", fetcher);
-  const { rerender } = render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={19} workingOrders={[{ order_id: 42, participant_id: 1, remaining_quantity: 2 }]} markets={[{ instrument_id: 2, trades_truncated: true, trades: [{ trade_id: 4, buy_order_id: 42, sell_order_id: 9, price: 45, quantity: 2 }] }]} />);
+  const { rerender } = render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={19} workingOrders={[{ order_id: 42, participant_id: 1, remaining_quantity: 2 }]} markets={[{ instrument_id: 2, trades_truncated: true, trades: [{ trade_id: 4, buy_order_id: 42, sell_order_id: 9, price: 45, quantity: 2, buyer_fee_minor: "2" }] }]} />);
   fireEvent.change(screen.getByLabelText("Receipt participant ID"), { target: { value: "1" } });
   fireEvent.change(screen.getByLabelText("Receipt order ID"), { target: { value: "42" } });
   fireEvent.click(screen.getByRole("button", { name: "Find order receipt" }));
@@ -23,6 +23,7 @@ it("retrieves accepted order lifecycle and compares the working book", async () 
   expect(screen.getByText(/Working-book observation at revision 19/)).toHaveTextContent("working, 2 units remaining");
   expect(screen.getByText(/Retained executions at revision 19/)).toHaveTextContent("Retained filled quantity 2. Older executions are omitted");
   expect(screen.getByRole("region", { name: "Retained order executions" })).toHaveTextContent("4452");
+  expect(screen.getByText(/Buyer fees in retained executions/)).toHaveTextContent("2 BSC minor units. Older execution fees may be omitted.");
   rerender(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={20} workingOrders={[]} markets={[]} />);
   expect(screen.getByText(/Working-book observation at revision 20/)).toHaveTextContent("not present; see the lifecycle observation above");
   expect(fetcher.mock.calls[0][0]).toBe("/api/v1/sandbox/worlds/sandbox-default/orders/42?participant_id=1");
