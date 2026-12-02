@@ -696,6 +696,31 @@ protected:
         return {"http://localhost:5173"};
     }
 };
+TEST_F(HttpServerTest, SandboxInstancePreconditionRejectsStaleRequestsBeforeMutation) {
+    auto cli = client();
+    const std::string base = "/api/v1/sandbox/worlds/test-world";
+    const auto active = cli.Get("/api/v1/sandbox/active");
+    const auto status = cli.Get("/api/v1/sandbox/active/status");
+    ASSERT_TRUE(active); ASSERT_TRUE(status);
+    const auto instance = Json::parse(active->body).at("instance_id").get<std::string>();
+    EXPECT_EQ(instance.size(), 32U);
+    EXPECT_EQ(Json::parse(status->body).at("instance_id"), instance);
+    auto stale_id = instance;
+    stale_id[0] = stale_id[0] == '0' ? '1' : '0';
+    const httplib::Headers stale{{"X-Basalt-Instance", stale_id}};
+    const auto read = cli.Get(base + "/integrity", stale);
+    ASSERT_TRUE(read); EXPECT_EQ(read->status, 409);
+    const auto order = cli.Post(base + "/orders", stale, R"({"participant_id":1,"id":123,"side":"BUY","type":"LIMIT","price":1,"quantity":1})", "application/json");
+    ASSERT_TRUE(order); EXPECT_EQ(order->status, 409);
+    EXPECT_EQ(Json::parse(order->body).at("code"), "SANDBOX_INSTANCE_CHANGED");
+    EXPECT_EQ(sandbox->status().revision, 0U);
+    const auto accepted = cli.Post(base + "/orders", httplib::Headers{{"X-Basalt-Instance", instance}}, R"({"participant_id":1,"id":123,"side":"BUY","type":"LIMIT","price":1,"quantity":1})", "application/json");
+    ASSERT_TRUE(accepted); EXPECT_EQ(accepted->status, 200);
+    EXPECT_EQ(sandbox->status().revision, 1U);
+    const auto duplicate = cli.Get(base + "/integrity", httplib::Headers{{"X-Basalt-Instance", instance}, {"X-Basalt-Instance", instance}});
+    ASSERT_TRUE(duplicate); EXPECT_EQ(duplicate->status, 400);
+}
+
 TEST_F(HttpServerTest, SandboxExportsImmutableGenesisConfiguration) {
     auto cli = client();
     ASSERT_TRUE(sandbox->submit(2, 1, basalt::Side::Sell, 50, 1));
@@ -1586,7 +1611,7 @@ TEST_F(HttpServerTest, PreflightAllowsOnlyAllowlistedOrigins) {
     EXPECT_EQ(allowed->get_header_value("Access-Control-Allow-Origin"), origin());
     EXPECT_NE(allowed->get_header_value("Access-Control-Allow-Methods").find("POST"), std::string::npos);
     EXPECT_EQ(allowed->get_header_value("Access-Control-Allow-Headers"),
-              "Content-Type, X-Request-ID, Idempotency-Key");
+              "Content-Type, X-Request-ID, Idempotency-Key, X-Basalt-Instance");
 
     const auto localhost = cli.Options("/api/orders", httplib::Headers{
         {"Origin", "http://localhost:" + std::to_string(port)}, {"Access-Control-Request-Method", "POST"}});

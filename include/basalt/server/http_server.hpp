@@ -43,7 +43,9 @@ public:
     [[nodiscard]] int port() const noexcept { return port_; }
 
 private:
+    [[nodiscard]] static std::string make_instance_id();
     int port_;
+    const std::string instance_id_{make_instance_id()};
     std::string bind_address_{"127.0.0.1"};
     std::vector<std::string> cors_allowed_origins_{};
     std::chrono::steady_clock::time_point start_time_{std::chrono::steady_clock::now()};

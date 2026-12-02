@@ -21,6 +21,7 @@
 #include <cctype>
 #include <fstream>
 #include <initializer_list>
+#include <iomanip>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -43,7 +44,7 @@ common::Logger& http_logger() {
 // explicitly configured origins; preflight responses add the method/header list.
 void set_preflight_headers(httplib::Response& response) {
     response.set_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-    response.set_header("Access-Control-Allow-Headers", "Content-Type, X-Request-ID, Idempotency-Key");
+    response.set_header("Access-Control-Allow-Headers", "Content-Type, X-Request-ID, Idempotency-Key, X-Basalt-Instance");
     response.set_header("Access-Control-Max-Age", "600");
 }
 
@@ -351,6 +352,14 @@ json trade_json(const trading::ExecutionFill& fill) {
 
 } // namespace
 
+std::string HttpServer::make_instance_id() {
+    std::random_device entropy;
+    std::ostringstream value;
+    value << std::hex << std::setfill('0');
+    for (int i = 0; i < 4; ++i) value << std::setw(8) << static_cast<std::uint32_t>(entropy());
+    return value.str();
+}
+
 HttpServer::HttpServer(const int port) : port_(port) {
     if (port_ < 1 || port_ > 65535) throw std::invalid_argument("Port must be between 1 and 65535");
     register_routes();
@@ -387,8 +396,8 @@ std::string HttpServer::ui_html() {
 }
 
 bool HttpServer::guard_request(const httplib::Request& request, httplib::Response& response) const {
-    constexpr std::array<const char*, 5> unique_security_headers{
-        "Host", "Origin", "Content-Type", "Content-Length", "Transfer-Encoding"};
+    constexpr std::array<const char*, 6> unique_security_headers{
+        "Host", "Origin", "Content-Type", "Content-Length", "Transfer-Encoding", "X-Basalt-Instance"};
     for (const char* name : unique_security_headers) {
         if (request.headers.count(name) > 1) {
             send_json(response, json{{"error", "AMBIGUOUS_HEADERS"},
@@ -409,6 +418,12 @@ bool HttpServer::guard_request(const httplib::Request& request, httplib::Respons
         return false;
     }
     if (origin) response.set_header("Access-Control-Allow-Origin", std::string(*origin));
+    if (request.path.starts_with("/api/v1/sandbox/worlds/") && request.has_header("X-Basalt-Instance") &&
+        request.get_header_value("X-Basalt-Instance") != instance_id_) {
+        send_json(response, json{{"error", "SANDBOX_INSTANCE_CHANGED"}, {"code", "SANDBOX_INSTANCE_CHANGED"},
+                                 {"message", "The Sandbox instance changed; refresh before retrying"}}, 409);
+        return false;
+    }
     return true;
 }
 
@@ -703,7 +718,7 @@ void HttpServer::register_routes() {
         if (status.observed_speed_milli) observed_speed = *status.observed_speed_milli;
         json controls = json::array({"STEP"});
         if (status.playback_supported) { controls.push_back("PLAY"); controls.push_back("PAUSE"); }
-        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", status.world_id},
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", status.world_id}, {"instance_id", instance_id_},
             {"scenario_name", status.scenario_name}, {"seed", std::to_string(status.seed)},
             {"primary_instrument_id", status.primary_instrument_id},
             {"revision", status.revision}, {"virtual_time_ns", status.virtual_time_ns},
@@ -875,7 +890,7 @@ void HttpServer::register_routes() {
                 {"working_orders", std::move(market_orders)}, {"market_totals", encode_totals(market.market_totals)}});
         }
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
-            {"world_id", snapshot.genesis.world_id}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
+            {"world_id", snapshot.genesis.world_id}, {"instance_id", instance_id_}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
             {"virtual_time_ns", snapshot.virtual_time_ns}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
             {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
             {"command_capacity", snapshot.command_capacity}, {"journal_entry_count", snapshot.journal_entry_count},

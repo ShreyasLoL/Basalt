@@ -222,6 +222,15 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     proc, restored_fees = custom_run()
     try:
         assert restored_fees['accounts'] == fee_state['accounts'] and restored_fees['trades'] == fee_state['trades']
+        assert len(fee_state['instance_id']) == 32 and restored_fees['instance_id'] != fee_state['instance_id']
+        stale_order = urllib.request.Request(url + '/orders', json.dumps({'participant_id': 1, 'id': 9, 'side': 'BUY', 'type': 'LIMIT', 'price': 1, 'quantity': 1}).encode(),
+            {'Content-Type': 'application/json', 'X-Basalt-Instance': fee_state['instance_id']}, method='POST')
+        try:
+            urllib.request.urlopen(stale_order, timeout=5)
+            raise AssertionError('stale instance command was accepted')
+        except urllib.error.HTTPError as error:
+            assert error.code == 409 and json.load(error)['code'] == 'SANDBOX_INSTANCE_CHANGED'
+        with urllib.request.urlopen(url, timeout=5) as response: assert json.load(response)['revision'] == restored_fees['revision']
         assert restored_fees['market_totals'] == fee_state['market_totals']
         with urllib.request.urlopen(url + '/orders/2?participant_id=1', timeout=5) as response: restored_receipt = json.load(response)
         assert restored_receipt['cumulative_buyer_fee_minor'] == fee_receipt['cumulative_buyer_fee_minor']
