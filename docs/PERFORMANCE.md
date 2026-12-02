@@ -6,6 +6,12 @@ Capture eleven monotonic timestamps without changing business state: T0 frame re
 
 For local book benchmarks, pre-generate all commands, reserve latency buffers, warm up, time only command execution, then compute p50/p90/p95/p99/p99.9 and throughput. Keep workload seed, compiler/version/flags, OS, CPU, thread configuration, operation count, book depth, implementation and result hash. Validate equal trades, cancels and final snapshots for vector/map/arena books. Report actual measurements and rerun on target hardware; numbers are not guarantees.
 
+## Sandbox world benchmark
+
+Build the Release target `basalt_world_bench` and run `basalt_world_bench 200 1000 100`. Its three bounded arguments are measured scheduler steps, bilateral settled order pairs, and snapshots. A default 100-participant, 12-instrument volatile world receives 20 unmeasured warm-up steps; scheduler timing includes participant decisions and any resulting exchange activity. Snapshot timing copies the resulting world state. A separate two-account world alternates inventory through one real settlement per pair; that timing includes both submissions, reservations, matching, settlement, invariant checks and in-memory journal updates. Both worlds' integrity is checked outside the measured intervals. The program does not measure persistence, serialization, network, HTTP or browser rendering; no result should be described as exchange or network latency. Use repeated runs on the target machine for comparisons.
+
+One local Windows x64 run on 2026-12-02, using Clang, Ninja and CMake Release with the arguments above, measured 469,195,800 ns for 200 scheduler steps, 5,917,100 ns for 100 snapshots, and 61,737,500 ns for 1,000 settled order pairs. This is a single unpinned run with no CPU model recorded, not a performance guarantee or an isolated matching-engine benchmark.
+
 ## Twelve deterministic workloads
 
 1. Balanced buy/sell flow.
