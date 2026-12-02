@@ -179,6 +179,9 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
         std::uint64_t slippage = 0;
         if (body.contains("slippage_ticks") && !unsigned_range(body.at("slippage_ticks"), 0, 10, slippage))
             return invalid("INVALID_FIELD", "slippage_ticks must be an integer between 0 and 10");
+        std::uint64_t fee = 0;
+        if (body.contains("fee_basis_points") && !unsigned_range(body.at("fee_basis_points"), 0, 1000, fee))
+            return invalid("INVALID_FIELD", "fee_basis_points must be an integer between 0 and 1000");
         break;
     }
     case MutationBodySchema::Step:
@@ -241,7 +244,7 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
     static constexpr std::array<std::string_view, 7> sandbox_order_allowed{"participant_id", "id", "side", "type", "price", "quantity", "instrument_id"};
     static constexpr std::array<std::string_view, 1> sandbox_cancel{"participant_id"};
     static constexpr std::array<std::string_view, 1> sandbox_play{"speed"};
-    static constexpr std::array<std::string_view, 4> research_allowed{"fast_period", "slow_period", "order_quantity", "slippage_ticks"};
+    static constexpr std::array<std::string_view, 5> research_allowed{"fast_period", "slow_period", "order_quantity", "slippage_ticks", "fee_basis_points"};
     static constexpr std::array<std::string_view, 1> step_allowed{"count"};
     static constexpr std::array<std::string_view, 1> reset_allowed{"seed_demo"};
     static constexpr std::array<std::string_view, 3> benchmark_allowed{"profile", "order_count", "compare_baseline"};

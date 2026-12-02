@@ -499,6 +499,15 @@ TEST_F(HttpServerTest, SandboxResearchReturnsActualSimulatedFillsAndEquity) {
     EXPECT_EQ(with_slippage.at("slippage_ticks"), 2);
     ASSERT_EQ(with_slippage.at("fills").size(), 1U);
     EXPECT_EQ(with_slippage.at("fills").front().at("price_research_units"), "5200");
+    const auto fee_run = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"fee_basis_points":100})", "application/json");
+    ASSERT_TRUE(fee_run); ASSERT_EQ(fee_run->status, 200) << fee_run->body;
+    const auto with_fee = Json::parse(fee_run->body);
+    ASSERT_EQ(with_fee.at("fills").size(), 1U);
+    EXPECT_EQ(with_fee.at("fills").front().at("fee_research_units"), "50");
+    EXPECT_EQ(with_fee.at("fee_basis_points"), 100);
+    EXPECT_EQ(with_fee.at("final_equity_research_units"), "9999950");
+    const auto invalid_fee = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"fee_basis_points":1001})", "application/json");
+    ASSERT_TRUE(invalid_fee); EXPECT_EQ(invalid_fee->status, 400);
     const auto invalid_slippage = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"slippage_ticks":11})", "application/json");
     ASSERT_TRUE(invalid_slippage); EXPECT_EQ(invalid_slippage->status, 400);
     EXPECT_EQ(result.at("equity_curve").back().at("equity_research_units"), result.at("final_equity_research_units"));

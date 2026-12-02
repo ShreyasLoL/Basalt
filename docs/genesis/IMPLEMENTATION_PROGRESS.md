@@ -175,3 +175,5 @@ H06 LOOKUP: self-trade prevention cause is now returned with accepted-order life
 J09 UPDATE: Sandbox SMA research now accepts order quantities from 1 to 100, with bounded validation in the API and engine and the chosen value in the reproducibility manifest. Risk and bar liquidity may limit execution. Two HTTP integration tests, 62 frontend tests and production build passed.
 
 J09 UPDATE: research market fills support configurable adverse slippage from zero to ten ticks, with zero fees still explicit. HTTP integration verified a two-tick increase in an actual fill and rejected an out-of-range setting; 62 frontend tests and production build passed.
+
+J09 UPDATE: Sandbox research supports an explicit synthetic per-fill fee rate of 0-1000 basis points through the existing fee schedule. HTTP integration verified the actual fee and final-equity deduction, plus validation; 62 frontend tests and production build passed. This is a symmetric illustrative fee, not a real venue schedule.

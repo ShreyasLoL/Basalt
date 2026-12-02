@@ -37,7 +37,7 @@ common::Result<SandboxDataset> sandbox_dataset(const economy::RuntimeSnapshot& s
     }
     return Result::success(std::move(dataset));
 }
-common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnapshot& snapshot, std::uint64_t instrument_id, std::uint32_t fast_period, std::uint32_t slow_period, std::uint32_t order_quantity, std::uint32_t slippage_ticks) {
+common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnapshot& snapshot, std::uint64_t instrument_id, std::uint32_t fast_period, std::uint32_t slow_period, std::uint32_t order_quantity, std::uint32_t slippage_ticks, std::uint32_t fee_basis_points) {
     using Result = common::Result<SandboxBaseline>;
     if (fast_period == 0 || fast_period >= slow_period || slow_period > 1000)
         return Result::failure({"RESEARCH_CONFIG", "SMA periods must satisfy 1 <= fast < slow <= 1000"});
@@ -45,6 +45,8 @@ common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnaps
         return Result::failure({"RESEARCH_CONFIG", "Order quantity must be between 1 and 100"});
     if (slippage_ticks > 10)
         return Result::failure({"RESEARCH_CONFIG", "Slippage must be between 0 and 10 ticks"});
+    if (fee_basis_points > 1000)
+        return Result::failure({"RESEARCH_CONFIG", "Fee must be between 0 and 1000 basis points"});
     auto dataset = sandbox_dataset(snapshot, instrument_id);
     if (!dataset) return Result::failure(dataset.error());
     const auto count = dataset.value().events.size();
@@ -81,6 +83,11 @@ common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnaps
     config.execution.model = trading::PaperExecutionModel::BarApproximation;
     config.execution.tick_size_micro = scaled_tick.value();
     config.execution.slippage_ticks = slippage_ticks; config.execution.participation_bps = 10'000;
+    if (fee_basis_points > 0) {
+        config.execution.fee_schedule.schedule_id = "SANDBOX_SYNTHETIC_FEE";
+        config.execution.fee_schedule.source = "user_configured_synthetic_assumption";
+        config.execution.fee_schedule.components.push_back({trading::FeeComponentKind::Other, fee_basis_points, fee_basis_points, 0, 0, false});
+    }
     config.half_spread_micro = 0; config.splits = splits; config.selected_split = DataSplit::Test;
     config.bar_interval_ns = 60'000'000'000ULL;
     strategy::StrategyConfig strategy_config{};
