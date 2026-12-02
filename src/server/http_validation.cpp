@@ -11,6 +11,7 @@
 #include <initializer_list>
 #include <optional>
 #include <span>
+#include <set>
 #include <string>
 
 namespace basalt::server::detail {
@@ -232,11 +233,20 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
     } else {
         if (!json_depth_within_limit(text))
             return invalid("JSON_TOO_DEEP", "JSON request exceeds the maximum nesting depth");
+        bool duplicate = false;
+        std::array<std::set<std::string>, maximum_json_depth + 1> keys;
         try {
-            body = Json::parse(text);
+            const auto callback = [&](int depth, Json::parse_event_t event, Json& value) {
+                if (event == Json::parse_event_t::object_start) keys.at(static_cast<std::size_t>(depth)).clear();
+                if (event == Json::parse_event_t::key && !keys.at(static_cast<std::size_t>(depth - 1)).insert(value.get<std::string>()).second)
+                    duplicate = true;
+                return true;
+            };
+            body = Json::parse(text, callback);
         } catch (const Json::exception&) {
             return invalid("INVALID_JSON", "Request body must be valid JSON");
         }
+        if (duplicate) return invalid("DUPLICATE_FIELD", "Request contains duplicate object fields");
         if (!body.is_object()) return invalid("INVALID_SCHEMA", "Request body must be a JSON object");
     }
 

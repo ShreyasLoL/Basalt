@@ -51,3 +51,5 @@ Sandbox baseline `dataset_csv` contains the exact finalized virtual-time candle 
 Research result fee and adverse slippage totals are exact research-unit strings. Fees are charged separately; slippage is already included in simulated fill prices.
 
 Research `empty_intervals_between_bars` counts virtual one-minute intervals without executions between the first and last exported candles. Empty minutes are omitted, so the next-bar fill may occur more than one minute later; the count does not cover time outside the exported range.
+
+Mutation bodies reject duplicate object keys with `DUPLICATE_FIELD`, including equivalent escaped key spellings, before commands or research runs are applied.

@@ -558,6 +558,21 @@ TEST_F(HttpServerTest, SandboxResearchReturnsActualSimulatedFillsAndEquity) {
     EXPECT_EQ(sandbox->snapshot().accounts.at(1).cash, before.accounts.at(1).cash);
 }
 
+TEST_F(HttpServerTest, SandboxRejectsDuplicateMutationFieldsWithoutChangingWorld) {
+    auto cli = client();
+    const auto before = sandbox->snapshot();
+    const auto order = cli.Post("/api/v1/sandbox/worlds/test-world/orders",
+        R"({"participant_id":2,"id":1,"side":"BUY","s\u0069de":"SELL","type":"LIMIT","price":50,"quantity":1})", "application/json");
+    ASSERT_TRUE(order); EXPECT_EQ(order->status, 400);
+    EXPECT_EQ(Json::parse(order->body).at("code"), "DUPLICATE_FIELD");
+    const auto research = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline",
+        R"({"initial_cash_units":1,"initial_cash_units":1000})", "application/json");
+    ASSERT_TRUE(research); EXPECT_EQ(research->status, 400);
+    EXPECT_EQ(Json::parse(research->body).at("code"), "DUPLICATE_FIELD");
+    EXPECT_EQ(sandbox->snapshot().revision, before.revision);
+    EXPECT_EQ(sandbox->snapshot().accounts.at(1).cash, before.accounts.at(1).cash);
+}
+
 TEST_F(HttpServerTest, SandboxOrderReceiptReportsSelfTradeCancellation) {
     auto cli = client();
     const std::string base = "/api/v1/sandbox/worlds/test-world";

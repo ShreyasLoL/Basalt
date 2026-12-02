@@ -199,3 +199,5 @@ J09 CHART AND SETTINGS: synthetic test equity is charted against virtual time us
 J09 CAPITAL: Sandbox research accepts 1-1,000,000 whole currency units of initial cash, with bounded API/engine validation and reproducibility manifest. HTTP tests verify fee-adjusted equity with one unit of starting cash and no fill for an underfunded 100-unit order. All 65 frontend tests and production build passed.
 
 J09 DATA GAPS: Sandbox research reports empty virtual-minute intervals between exported candles and explains that next-bar execution may occur after a gap. A native test creates an actual minute with no trade; 13 backtest tests, two HTTP tests, 65 frontend tests and production build passed. Leading/trailing periods outside the exported range are not counted.
+
+K05 VALIDATION: the shared HTTP mutation parser rejects duplicate decoded object keys rather than silently accepting the last value. Loopback tests cover an escaped duplicate order side, conflicting research capital and unchanged world state. The full 43-test HTTP suite passed.
