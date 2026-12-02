@@ -66,10 +66,17 @@ export function Sandbox() {
     const interval = window.setInterval(() => void refresh(), 1000);
     return () => window.clearInterval(interval);
   }, [world?.clock_mode, refresh]);
-  async function command(url: string, body: object) {
+  async function command(url: string, body: object, kind: "submit" | "cancel") {
     setBusy(true); setMessage("");
-    try { await fetchOptional(url, { method: "POST", body: JSON.stringify(body) }); setMessage("Command accepted."); window.dispatchEvent(new Event(SANDBOX_CHANGED)); }
-    catch (cause) { setMessage(cause instanceof Error ? cause.message : "Command failed."); }
+    try {
+      const result = await fetchOptional<{ order_id?: number; status?: string; filled_quantity?: number; remaining_quantity?: number }>(url, { method: "POST", body: JSON.stringify(body) });
+      window.dispatchEvent(new Event(SANDBOX_CHANGED));
+      if (result && Number.isSafeInteger(result.order_id) && result.order_id! > 0 && typeof result.status === "string" && /^[A-Z_]+$/.test(result.status)) {
+        const quantities = kind === "submit" && Number.isSafeInteger(result.filled_quantity) && result.filled_quantity! >= 0 && Number.isSafeInteger(result.remaining_quantity) && result.remaining_quantity! >= 0
+          ? ` · Filled ${numberFormat.format(result.filled_quantity!)} · Remaining ${numberFormat.format(result.remaining_quantity!)}` : "";
+        setMessage(`Order ${numberFormat.format(result.order_id!)} · ${result.status.replaceAll("_", " ")}${quantities}`);
+      } else setMessage("Command received; refresh the world to inspect its outcome.");
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Command failed."); }
     finally { setBusy(false); }
   }
   async function checkIntegrity() {
@@ -89,7 +96,7 @@ export function Sandbox() {
     const tick = selected ? selected.tick_size : world?.tick_size;
     if (tick !== undefined && values[2] % tick !== 0) { setMessage(`Price must be a multiple of ${numberFormat.format(tick)} minor units.`); return; }
     if ((world?.max_order_price !== undefined && values[2] > world.max_order_price) || (world?.max_order_quantity !== undefined && values[3] > world.max_order_quantity)) { setMessage("Price or quantity exceeds the exchange limit."); return; }
-    void command(path + "/orders", { participant_id: values[0], id: values[1], side, type: "LIMIT", price: values[2], quantity: values[3], ...(selected ? { instrument_id: selected.instrument_id } : {}) });
+    void command(path + "/orders", { participant_id: values[0], id: values[1], side, type: "LIMIT", price: values[2], quantity: values[3], ...(selected ? { instrument_id: selected.instrument_id } : {}) }, "submit");
   }
   const selectedMarket = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
   const market = selectedMarket ?? world;
@@ -142,6 +149,7 @@ export function Sandbox() {
     <PageHeader title="Economy Sandbox" subtitle="A separate local world. Prices and holdings below come from its exchange and ledger." action={<button className="subtle-button" onClick={() => void refresh()}>Refresh Sandbox</button>} />
     {error && <div role="alert" className="connection-banner">{error} <button className="text-button" onClick={() => void refresh()}>Retry</button></div>}
     {!world && !error && <p role="status">Loading Sandbox world…</p>}
+    {message && <p role="status" className="connection-banner">{message}</p>}
     {world && market && <div className="sandbox-workstation">
       <section className="panel sandbox-overview"><h2>{world.world_id} · {market.asset_symbol}</h2>{(world.additional_markets?.length ?? 0) > 0 && <label>Market <select value={selectedMarket ? selectedInstrument : "primary"} onChange={event => setSelectedInstrument(event.target.value)}><option value="primary">{world.asset_symbol}</option>{world.additional_markets?.map(item => <option key={item.instrument_id} value={item.instrument_id}>{item.asset_symbol}</option>)}</select></label>}<p>Scenario {world.scenario_name ?? "normal"} · Revision {numberFormat.format(world.revision)} · Virtual time {numberFormat.format(world.virtual_time_ns)} ns · {world.durable ? "Checkpoint-backed" : "Volatile: resets on restart"}</p>
         {selectedCompany && <p>{selectedCompany.name} · {selectedCompany.sector} · Shares {selectedCompany.outstanding_shares} · Fundamental reference {numberFormat.format(selectedCompany.fundamental_reference)} · Last trade {selectedCompany.last_trade_price === null ? "unavailable" : numberFormat.format(selectedCompany.last_trade_price)} · Price freshness {selectedCompany.price_freshness?.toLowerCase() ?? "unavailable"} · Market capitalization {selectedCompany.market_cap_minor === null ? (selectedCompany.market_cap_status === "OVERFLOW" ? "exceeds supported range" : "unavailable until first trade") : `${selectedCompany.market_cap_minor} ${world.currency} minor units`}</p>}
@@ -215,12 +223,12 @@ export function Sandbox() {
         {cashShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this limit order exceeds available cash by {numberFormat.format(cashShortfall)} {world.currency} minor units.</span>}
         {assetShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this order exceeds available {market.asset_symbol} by {numberFormat.format(assetShortfall)} {assetShortfall === 1n ? "unit" : "units"}.</span>}
         <span>Balances reflect the last snapshot; the exchange validates reservations when an order is submitted.</span>
-      </div>{message && <p role="status">{message}</p>}</section>
+      </div></section>
       <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · Retained execution volume: {retainedVolume === undefined ? "unavailable" : numberFormat.format(retainedVolume)} · Retained notional: {retainedNotional === undefined ? "unavailable" : numberFormat.format(retainedNotional)} {world.currency} minor units</p><p>Volume and notional sum the retained executions for this market{market.trades_truncated ? "; earlier executions are excluded" : ""}.</p>
         <h3>Price levels</h3><p>Displayed-depth imbalance: {imbalance} (bid quantity minus ask quantity, divided by total displayed quantity).</p><p>Aggregated quantity at each price{world.book_depth_limit === undefined ? "; depth limit unavailable" : ` · up to ${numberFormat.format(world.book_depth_limit)} levels per side`}.</p>
         <div className="sandbox-depth"><div><h4>Bids</h4>{market.bids.length === 0 ? <p>No bids.</p> : <div className="table-scroll" role="region" aria-label="Bid depth" tabIndex={0}><table><thead><tr><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.bids.map(level => <tr key={level.price}><td>{numberFormat.format(level.price)}</td><td>{numberFormat.format(level.quantity)}</td></tr>)}</tbody></table></div>}</div>
         <div><h4>Asks</h4>{market.asks.length === 0 ? <p>No asks.</p> : <div className="table-scroll" role="region" aria-label="Ask depth" tabIndex={0}><table><thead><tr><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.asks.map(level => <tr key={level.price}><td>{numberFormat.format(level.price)}</td><td>{numberFormat.format(level.quantity)}</td></tr>)}</tbody></table></div>}</div></div>
-        <h3>Working orders</h3>{market.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{market.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id })}>Cancel</button></td></tr>)}</tbody></table></div>}</section>
+        <h3>Working orders</h3>{market.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{market.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id }, "cancel")}>Cancel</button></td></tr>)}</tbody></table></div>}</section>
       <section className="panel sandbox-executions"><h2>Committed executions</h2>{(market.trades_truncated || market.trades.length > 100) && <p>Showing the latest {Math.min(100, market.trades.length)} retained executions; older executions are not shown.</p>}{market.trades.length === 0 ? <p>No executions yet. Crossing participant orders create trades.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox executions"><table><thead><tr><th>Trade</th><th>Buyer</th><th>Seller</th><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.trades.slice(-100).reverse().map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.buyer_account_id}</td><td>{trade.seller_account_id}</td><td>{trade.price}</td><td>{trade.quantity}</td></tr>)}</tbody></table></div>}</section>
       <div className="sandbox-chart"><SandboxChart bars={market.bars} truncated={market.bars_truncated} currency={world.currency} virtualTimeNs={world.virtual_time_ns} />
         <div className="sandbox-export"><p>Research export contains finalized one-minute Sandbox candles with virtual timestamps shifted by 2 ns for research compatibility. Prices use 10,000 research units per {world.currency}; precision must be exact.{market.bars_truncated ? " Older candles are unavailable." : ""}</p>
