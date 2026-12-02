@@ -666,7 +666,8 @@ void HttpServer::register_routes() {
         const bool stp_cancelled = !result.value().stp_cancellations.empty();
         send_json(response, json{{"schema_version", 1}, {"order_id", id},
             {"instrument_id", result.value().instrument_id}, {"status", std::string(to_string(stp_cancelled ? OrderStatus::Cancelled : result.value().status))},
-            {"filled_quantity", result.value().filled_quantity}, {"remaining_quantity", stp_cancelled ? 0 : result.value().remaining_quantity}});
+            {"filled_quantity", result.value().filled_quantity}, {"remaining_quantity", stp_cancelled ? 0 : result.value().remaining_quantity},
+            {"cancellation_reason", stp_cancelled ? json("SELF_TRADE_PREVENTION") : json(nullptr)}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+)/cancel)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;

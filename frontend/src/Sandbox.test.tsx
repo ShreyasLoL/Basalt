@@ -8,7 +8,7 @@ vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, Candlestic
 const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", issued_cash: 800, issued_assets: 4, durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 0, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("shows Sandbox state and submits an order", async () => {
-  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "PARTIALLY_FILLED", filled_quantity: 1, remaining_quantity: 1 } : snapshot));
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "CANCELLED", filled_quantity: 1, remaining_quantity: 0, cancellation_reason: "SELF_TRADE_PREVENTION" } : snapshot));
   vi.stubGlobal("fetch", fetcher);
   render(<Sandbox />);
   expect(await screen.findByText(/sandbox-default/)).toBeInTheDocument();
@@ -29,7 +29,7 @@ it("shows Sandbox state and submits an order", async () => {
   expect(screen.getByText("Maximum limit expenditure: 100 BSC minor units")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
   await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/orders") && init?.method === "POST")).toBe(true));
-  expect(await screen.findByText("Order 42 · PARTIALLY FILLED · Filled 1 · Remaining 1")).toBeInTheDocument();
+  expect(await screen.findByText("Order 42 · CANCELLED · Filled 1 · Remaining 0 · Remaining quantity cancelled by self-trade prevention")).toBeInTheDocument();
   const call = fetcher.mock.calls.find(([url, init]) => String(url).endsWith("/orders") && init?.method === "POST");
   expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ participant_id: 1, id: 42, price: 50, quantity: 2, type: "LIMIT" });
 });

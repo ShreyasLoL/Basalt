@@ -70,12 +70,13 @@ export function Sandbox() {
   async function command(url: string, body: object, kind: "submit" | "cancel") {
     setBusy(true); setMessage("");
     try {
-      const result = await fetchOptional<{ order_id?: number; status?: string; filled_quantity?: number; remaining_quantity?: number }>(url, { method: "POST", body: JSON.stringify(body) });
+      const result = await fetchOptional<{ order_id?: number; status?: string; filled_quantity?: number; remaining_quantity?: number; cancellation_reason?: string | null }>(url, { method: "POST", body: JSON.stringify(body) });
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
       if (result && Number.isSafeInteger(result.order_id) && result.order_id! > 0 && typeof result.status === "string" && /^[A-Z_]+$/.test(result.status)) {
         const quantities = kind === "submit" && Number.isSafeInteger(result.filled_quantity) && result.filled_quantity! >= 0 && Number.isSafeInteger(result.remaining_quantity) && result.remaining_quantity! >= 0
           ? ` · Filled ${numberFormat.format(result.filled_quantity!)} · Remaining ${numberFormat.format(result.remaining_quantity!)}` : "";
-        setMessage(`Order ${numberFormat.format(result.order_id!)} · ${result.status.replaceAll("_", " ")}${quantities}`);
+        const reason = result.cancellation_reason === "SELF_TRADE_PREVENTION" ? " · Remaining quantity cancelled by self-trade prevention" : "";
+        setMessage(`Order ${numberFormat.format(result.order_id!)} · ${result.status.replaceAll("_", " ")}${quantities}${reason}`);
       } else setMessage("Command received; refresh the world to inspect its outcome.");
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Command failed."); }
     finally { setBusy(false); }

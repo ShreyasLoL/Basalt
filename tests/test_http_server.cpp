@@ -497,6 +497,7 @@ TEST_F(HttpServerTest, SandboxOrderReceiptReportsSelfTradeCancellation) {
     ASSERT_TRUE(response); ASSERT_EQ(response->status, 200) << response->body;
     const auto result = Json::parse(response->body);
     EXPECT_EQ(result.at("status"), "CANCELLED");
+    EXPECT_EQ(result.at("cancellation_reason"), "SELF_TRADE_PREVENTION");
     EXPECT_EQ(result.at("filled_quantity"), 1);
     EXPECT_EQ(result.at("remaining_quantity"), 0);
     const auto receipt = cli.Get(base + "/orders/4?participant_id=1");
