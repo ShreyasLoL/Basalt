@@ -6,7 +6,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("runs the chosen synthetic market and identifies the snapshot", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {
     environment: "SANDBOX", world_id: "sandbox-default", instrument_id: 2, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 10, test_bar_count: 2,
-    equity_curve: [{ time_ns: "120", equity_research_units: "10000000" }, { time_ns: "300", equity_research_units: "10001" }], fills: [{ execution_id: "1", order_id: "2", time_ns: "180", side: "BUY", price_research_units: "5000", quantity: "1", fee_research_units: "0" }], execution_count: 1, valid: true, invalid_reason: "", history_truncated: true, dataset_sha256: "dataset", output_sha256: "output", final_equity_research_units: "10001", warnings: []
+    equity_curve: [{ time_ns: "120", equity_research_units: "10000000" }, { time_ns: "300", equity_research_units: "10001" }], fills: [{ execution_id: "1", order_id: "2", time_ns: "180", side: "BUY", price_research_units: "5000", quantity: "1", fee_research_units: "0" }], signals: [{ event_sequence: "4", time_ns: "120", signal_id: "sig", reason: "crossover", side: "BUY", quantity: "1", reference_price_research_units: "5000", approved: true, risk_code: "ACCEPTED" }], execution_count: 1, valid: true, invalid_reason: "", history_truncated: true, dataset_sha256: "dataset", output_sha256: "output", final_equity_research_units: "10001", warnings: []
   } : { environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instrument_id: 1, asset_symbol: "AAA", additional_markets: [{ instrument_id: 2, asset_symbol: "BBB" }] }));
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxResearchLab />);
@@ -16,6 +16,8 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   expect(await screen.findByText(/Instrument 2.*world revision 31/)).toHaveTextContent("Earlier history omitted");
   expect(screen.getByText(/Seed 42.*SMA periods 1, 2.*Test virtual time/)).toHaveTextContent("[120, 300)");
   expect(screen.getByText(/Dataset SHA-256: dataset/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Strategy signals (1)"));
+  expect(screen.getByRole("region", { name: "Strategy signals" })).toHaveTextContent("Approved (ACCEPTED)");
   fireEvent.click(screen.getByText("Simulated test executions (1)"));
   expect(screen.getByRole("region", { name: "Simulated test executions" })).toHaveTextContent("BUY");
   await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/markets/2/research/baseline") && init?.method === "POST")).toBe(true));

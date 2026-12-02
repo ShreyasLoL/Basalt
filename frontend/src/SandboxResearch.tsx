@@ -3,10 +3,11 @@ import { fetchOptional } from "./api";
 
 type EquityPoint = { time_ns: string; equity_research_units: string };
 type Fill = { execution_id: string; order_id: string; time_ns: string; side: "BUY" | "SELL"; price_research_units: string; quantity: string; fee_research_units: string };
+type Signal = { event_sequence: string; time_ns: string; signal_id: string; reason: string; side: "BUY" | "SELL"; quantity: string; reference_price_research_units: string; approved: boolean; risk_code: string };
 type ResearchResult = { environment: string; world_id: string; world_revision: number; instrument_id: number; currency: string;
   seed: string; source: string; strategy: string; fast_period: number; slow_period: number; order_quantity: number; price_scale: number; cost_model: string; execution_model: string; test_start_ns: string; test_end_ns: string; bar_count: number; test_bar_count: number; history_truncated: boolean;
   dataset_sha256: string; output_sha256: string; valid: boolean; invalid_reason: string; execution_count: number;
-  final_equity_research_units: string | null; initial_cash_research_units: string; equity_curve: EquityPoint[]; fills: Fill[]; warnings: string[] };
+  final_equity_research_units: string | null; initial_cash_research_units: string; equity_curve: EquityPoint[]; fills: Fill[]; signals: Signal[]; warnings: string[] };
 
 const numberFormat = new Intl.NumberFormat();
 function safeNumbers(value: unknown): boolean {
@@ -22,8 +23,9 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   const [researchBusy, setResearchBusy] = useState(false);
   const [equityPage, setEquityPage] = useState(0);
   const [fillPage, setFillPage] = useState(0);
+  const [signalPage, setSignalPage] = useState(0);
   async function runResearch(instrument: number) {
-    setResearchBusy(true); setResearchError(""); setResearchResult(null); setEquityPage(0); setFillPage(0);
+    setResearchBusy(true); setResearchError(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
     try {
       const result = await fetchOptional<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: "{}" });
       if (!safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== worldId || result.instrument_id !== instrument ||
@@ -36,6 +38,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
           (result.final_equity_research_units !== null && typeof result.final_equity_research_units !== "string") ||
           !Array.isArray(result.equity_curve) || !result.equity_curve.every(point => point && typeof point.time_ns === "string" && /^\d+$/.test(point.time_ns) && typeof point.equity_research_units === "string" && /^-?\d+$/.test(point.equity_research_units)) ||
           !Array.isArray(result.fills) || result.fills.length !== result.execution_count || !result.fills.every(fill => fill && ["BUY", "SELL"].includes(fill.side) && [fill.execution_id, fill.order_id, fill.time_ns, fill.price_research_units, fill.quantity, fill.fee_research_units].every(value => typeof value === "string" && /^\d+$/.test(value))) ||
+          !Array.isArray(result.signals) || !result.signals.every(signal => signal && ["BUY", "SELL"].includes(signal.side) && typeof signal.approved === "boolean" && [signal.signal_id, signal.reason, signal.risk_code].every(value => typeof value === "string") && [signal.event_sequence, signal.time_ns, signal.quantity, signal.reference_price_research_units].every(value => typeof value === "string" && /^\d+$/.test(value))) ||
           !Array.isArray(result.warnings) || !result.warnings.every(warning => typeof warning === "string"))
         throw new Error("Research result cannot be displayed safely.");
       setResearchResult(result);
@@ -58,6 +61,13 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
             {researchResult.equity_curve.length === 0 ? <p>No equity points are available.</p> : <>
               <div className="table-scroll" role="region" aria-label="Test equity path" tabIndex={0}><table><thead><tr><th scope="col">Virtual time (ns)</th><th scope="col">Equity (research units)</th></tr></thead><tbody>{researchResult.equity_curve.slice(equityPage * 10, equityPage * 10 + 10).map((point, index) => <tr key={equityPage * 10 + index}><td>{point.time_ns}</td><td>{point.equity_research_units}</td></tr>)}</tbody></table></div>
               <p><button disabled={equityPage === 0} onClick={() => setEquityPage(page => page - 1)}>Previous equity points</button> Page {equityPage + 1} of {Math.ceil(researchResult.equity_curve.length / 10)} <button disabled={(equityPage + 1) * 10 >= researchResult.equity_curve.length} onClick={() => setEquityPage(page => page + 1)}>Next equity points</button></p>
+            </>}
+          </details>
+          <details><summary>Strategy signals ({researchResult.signals.length})</summary>
+            {researchResult.signals.length === 0 ? <p>The strategy produced no signals in the test split.</p> : <>
+              <p>Signals are evaluated by the research risk engine before any simulated order; a signal is not an execution.</p>
+              <div className="table-scroll" role="region" aria-label="Strategy signals" tabIndex={0}><table><thead><tr><th scope="col">Virtual time (ns)</th><th scope="col">Side</th><th scope="col">Quantity</th><th scope="col">Reference price</th><th scope="col">Decision</th><th scope="col">Reason</th></tr></thead><tbody>{researchResult.signals.slice(signalPage * 10, signalPage * 10 + 10).map((signal, index) => <tr key={signalPage * 10 + index}><td>{signal.time_ns}</td><td>{signal.side}</td><td>{signal.quantity}</td><td>{signal.reference_price_research_units}</td><td>{signal.approved ? "Approved" : "Rejected"} ({signal.risk_code})</td><td>{signal.reason}</td></tr>)}</tbody></table></div>
+              <p><button disabled={signalPage === 0} onClick={() => setSignalPage(page => page - 1)}>Previous signals</button> Page {signalPage + 1} of {Math.ceil(researchResult.signals.length / 10)} <button disabled={(signalPage + 1) * 10 >= researchResult.signals.length} onClick={() => setSignalPage(page => page + 1)}>Next signals</button></p>
             </>}
           </details>
           <details><summary>Simulated test executions ({researchResult.fills.length})</summary>

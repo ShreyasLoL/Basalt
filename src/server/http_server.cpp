@@ -350,6 +350,12 @@ void HttpServer::register_routes() {
                 {"time_ns", std::to_string(fill.time_ns)}, {"side", fill.side == trading::Side::Buy ? "BUY" : "SELL"},
                 {"price_research_units", std::to_string(fill.price_micro)}, {"quantity", std::to_string(fill.quantity)},
                 {"fee_research_units", std::to_string(fill.fee_micro)}});
+        json signals = json::array();
+        for (const auto& signal : result.signals)
+            signals.push_back({{"event_sequence", std::to_string(signal.event_sequence)}, {"time_ns", std::to_string(signal.event_time_ns)},
+                {"signal_id", signal.signal_id}, {"reason", signal.reason}, {"side", signal.side == trading::Side::Buy ? "BUY" : "SELL"},
+                {"quantity", std::to_string(signal.quantity)}, {"reference_price_research_units", std::to_string(signal.reference_price_micro)},
+                {"approved", signal.approved}, {"risk_code", signal.risk_code}});
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", run.value().dataset.world_id},
             {"world_revision", run.value().dataset.world_revision}, {"seed", std::to_string(run.value().dataset.seed)},
@@ -362,7 +368,7 @@ void HttpServer::register_routes() {
             {"test_start_ns", std::to_string(run.value().splits.test.start_ns)}, {"test_end_ns", std::to_string(run.value().splits.test.end_ns)},
             {"valid", result.valid}, {"invalid_reason", result.invalid_reason}, {"execution_count", result.execution_count},
             {"final_equity_research_units", std::move(final_equity)}, {"equity_curve", std::move(equity_curve)},
-            {"fills", std::move(fills)}, {"warnings", result.warnings}});
+            {"fills", std::move(fills)}, {"signals", std::move(signals)}, {"warnings", result.warnings}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.csv)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }

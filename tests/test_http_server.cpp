@@ -463,6 +463,10 @@ TEST_F(HttpServerTest, SandboxResearchReturnsActualSimulatedFillsAndEquity) {
     ASSERT_TRUE(result.at("valid").get<bool>());
     ASSERT_EQ(result.at("fills").size(), 1U);
     EXPECT_EQ(result.at("execution_count"), 1);
+    ASSERT_FALSE(result.at("signals").empty());
+    EXPECT_EQ(result.at("signals").front().at("side"), "BUY");
+    EXPECT_TRUE(result.at("signals").front().at("approved").get<bool>());
+    EXPECT_EQ(result.at("signals").front().at("risk_code"), "ACCEPTED");
     const auto& fill = result.at("fills").front();
     EXPECT_EQ(fill.at("side"), "BUY");
     EXPECT_EQ(fill.at("price_research_units"), "5000");
