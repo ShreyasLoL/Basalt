@@ -522,6 +522,10 @@ TEST_F(FeeSandboxHttpTest, ExposesFeePolicyReservationsAndTransferredExecutionFe
     EXPECT_EQ(body.at("fee_recipient_participant_id"), "3");
     EXPECT_EQ(body.at("trades").at(0).at("buyer_fee_minor"), "1");
     EXPECT_EQ(body.at("trades").at(0).at("fee_recipient_participant_id"), "3");
+    EXPECT_EQ(body.at("market_totals").at("execution_count"), "1");
+    EXPECT_EQ(body.at("market_totals").at("volume"), "1");
+    EXPECT_EQ(body.at("market_totals").at("notional_minor"), "50");
+    EXPECT_EQ(body.at("market_totals").at("buyer_fees_minor"), "1");
     EXPECT_EQ(sandbox->snapshot().accounts.at(3).cash, 1);
     EXPECT_TRUE(sandbox->integrity().ledger_ok);
 }

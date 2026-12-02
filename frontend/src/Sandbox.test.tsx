@@ -87,6 +87,13 @@ it("includes the conservative buyer fee reserve in the ticket", async () => {
   expect(screen.getByRole("region", { name: "Sandbox executions" })).toHaveTextContent("Buyer fee (minor units)");
   expect(screen.getByRole("region", { name: "Sandbox executions" })).toHaveTextContent("50413");
 });
+it("distinguishes lifetime totals from retained history and reports overflow", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, trades_truncated: true,
+    market_totals: { execution_count: "1001", volume: "5004", notional_minor: null, buyer_fees_minor: "19" } })));
+  render(<Sandbox />);
+  expect(await screen.findByText(/Since genesis: executions/)).toHaveTextContent("executions 1,001 · Volume 5,004 · Notional exceeds supported range BSC minor units · Buyer fees assessed 19 BSC minor units");
+  expect(screen.getByText(/Volume and notional sum the retained executions/)).toHaveTextContent("earlier executions are excluded");
+});
 it("reports cash and inventory shortfalls from the current snapshot without blocking submission", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { status: "NEW" } : snapshot));
   vi.stubGlobal("fetch", fetcher);

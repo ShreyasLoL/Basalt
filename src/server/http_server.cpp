@@ -830,6 +830,13 @@ void HttpServer::register_routes() {
             {"price", order.price}, {"initial_quantity", order.initial_quantity},
             {"remaining_quantity", order.remaining_quantity}, {"reserved_cash", order.reserved_cash},
             {"reserved_assets", order.reserved_assets}}; };
+        const auto encode_totals = [](const economy::MarketTotals& totals) {
+            const auto exact = [](const std::optional<std::uint64_t>& value) -> json {
+                return value ? json(std::to_string(*value)) : json(nullptr);
+            };
+            return json{{"execution_count", exact(totals.execution_count)}, {"volume", exact(totals.volume)},
+                {"notional_minor", exact(totals.notional_minor)}, {"buyer_fees_minor", exact(totals.buyer_fees_minor)}};
+        };
         for (const auto& order : snapshot.working_orders)
             if (order.instrument_id == snapshot.genesis.instrument_id) orders.push_back(encode_order(order));
         json additional_markets = json::array();
@@ -856,7 +863,7 @@ void HttpServer::register_routes() {
                 {"bids", std::move(market_bids)}, {"asks", std::move(market_asks)},
                 {"trades", std::move(market_trades)}, {"trades_truncated", market.trades_truncated},
                 {"bars", std::move(market_bars)}, {"bars_truncated", market.bars_truncated},
-                {"working_orders", std::move(market_orders)}});
+                {"working_orders", std::move(market_orders)}, {"market_totals", encode_totals(market.market_totals)}});
         }
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
             {"world_id", snapshot.genesis.world_id}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
@@ -875,6 +882,7 @@ void HttpServer::register_routes() {
             {"book_depth_limit", economy::ExchangeWorld::book_depth_limit},
             {"max_order_price", MAX_ORDER_PRICE}, {"max_order_quantity", MAX_ORDER_QUANTITY},
             {"issued_assets", snapshot.genesis.issued_assets},
+            {"market_totals", encode_totals(snapshot.market_totals)},
             {"accounts", std::move(accounts)}, {"additional_markets", std::move(additional_markets)}, {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"working_orders", std::move(orders)},
             {"trades", std::move(trades)}, {"trades_truncated", snapshot.trades_truncated},
             {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
