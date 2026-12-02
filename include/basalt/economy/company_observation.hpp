@@ -15,6 +15,8 @@ struct CompanyObservation {
     std::optional<std::uint64_t> market_cap;
     bool market_cap_overflow{};
     std::optional<std::uint64_t> price_age;
+    std::optional<Price> previous_trade_price;
+    std::optional<Price> last_trade_change;
 };
 
 struct MarketBreadth {
@@ -63,9 +65,13 @@ struct MarketBreadth {
             const auto market = snapshot.additional_markets.find(company.instrument_id);
             trades = market == snapshot.additional_markets.end() ? nullptr : &market->second.trades;
         }
-        CompanyObservation item{company, shares, tick * static_cast<Price>(company.fundamental_ticks), {}, {}, false, {}};
+        CompanyObservation item{company, shares, tick * static_cast<Price>(company.fundamental_ticks), {}, {}, false, {}, {}, {}};
         if (trades && !trades->empty()) {
             item.last_trade_price = trades->back().trade.price;
+            if (trades->size() >= 2) {
+                item.previous_trade_price = (*trades)[trades->size() - 2].trade.price;
+                item.last_trade_change = *item.last_trade_price - *item.previous_trade_price;
+            }
             item.price_age = price_age_ns(snapshot.virtual_time_ns, trades->back().trade.timestamp_ns);
             const auto price = static_cast<std::uint64_t>(*item.last_trade_price);
             if (price != 0 && shares > std::numeric_limits<std::uint64_t>::max() / price)

@@ -50,6 +50,8 @@ Order lookup also returns `cumulative_buyer_fee_minor` as an exact decimal strin
 
 The world snapshot's `market_breadth` counts companies whose latest committed execution price rose, fell, or remained unchanged compared with their immediately preceding execution. `unavailable` counts companies with fewer than two retained executions. This is an execution-to-execution observation, not a daily or session return. `stale` and `unknown_age` count directional observations whose latest execution is older than five virtual minutes or has an indeterminate age; these are included in the directional counts. All values come from the same snapshot revision.
 
+Each company also exposes `previous_trade_price` and signed `last_trade_change_minor` for the same comparison. Both are null until the company's market has at least two executions; the change is expressed in currency minor units and inherits the latest trade's reported freshness.
+
 Order submission returns `cancellation_reason: "SELF_TRADE_PREVENTION"` when the incoming remainder is cancelled by self-trade prevention, or `"UNFILLED_IMMEDIATE"` when a protected market order has unfilled quantity. The immediate response reports any executed quantity and zero working remainder in either case. Checkpoints containing protected orders use journal schema 3; existing schema 1 and 2 checkpoints continue to load.
 
 Sandbox baseline responses include selected nonannualized test analytics. `value` is a decimal string or null, `status` explains unavailable values, and `amount_research_units` is an exact integer string or null. Annualized metrics and legacy INR-labelled amounts are not exposed for virtual Sandbox data.

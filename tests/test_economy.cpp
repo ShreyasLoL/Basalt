@@ -842,6 +842,13 @@ TEST(EconomyCompanies, BreadthComparesCommittedExecutionsAndDisclosesMissingAndS
     ASSERT_TRUE(world.submit(1, 4, basalt::Side::Buy, 50, 1));
     auto snapshot = world.snapshot();
     auto breadth = observe_market_breadth(snapshot);
+    const auto companies = observe_companies(snapshot);
+    ASSERT_EQ(companies.size(), 2U);
+    ASSERT_TRUE(companies[0].previous_trade_price);
+    ASSERT_TRUE(companies[0].last_trade_change);
+    EXPECT_EQ(*companies[0].previous_trade_price, 40);
+    EXPECT_EQ(*companies[0].last_trade_change, 10);
+    EXPECT_FALSE(companies[1].last_trade_change);
     EXPECT_EQ(breadth.rising, 1U);
     EXPECT_EQ(breadth.unavailable, 1U);
     snapshot.virtual_time_ns += 301'000'000'000LL;

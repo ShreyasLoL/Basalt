@@ -14,6 +14,14 @@ it("labels execution-based market breadth and incomplete observations", async ()
   expect(screen.getByText(/Rising 2/)).toHaveTextContent("Falling 1 · Unchanged 0 · Unavailable 3 · Stale 1 · Unknown age 0");
   expect(screen.getByText(/Each company compares/)).toHaveTextContent("not a daily return");
 });
+it("shows the last execution change in market watch", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, companies: [{ name: "Ore Works", sector: "Materials", instrument_id: 1, outstanding_shares: "4", fundamental_reference: 45, last_trade_price: 50, previous_trade_price: 47, last_trade_change_minor: 3, market_cap_minor: "200", market_cap_status: "AVAILABLE", price_freshness: "FRESH" }] })));
+  render(<Sandbox />);
+  const watch = await screen.findByRole("region", { name: "Sandbox market watch" });
+  expect(watch).toHaveTextContent("Last change");
+  expect(watch).toHaveTextContent("+3");
+  expect(screen.getByText(/Last change compares/)).toHaveTextContent("two latest executions");
+});
 it("routes orders and exports to the discovered custom world", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "NEW" } : { ...snapshot, world_id: "custom-world" }));
   vi.stubGlobal("fetch", fetcher);
@@ -329,7 +337,9 @@ it("qualifies market-watch last prices with the reported freshness", async () =>
   const company = { name: "Basalt", sector: "Materials", instrument_id: 1, outstanding_shares: "4", fundamental_reference: 50, last_trade_price: 50, market_cap_minor: "200", market_cap_status: "AVAILABLE", price_freshness: "STALE" };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, companies: [company] })));
   render(<Sandbox />);
-  expect(await screen.findByRole("region", { name: "Sandbox market watch" })).toHaveTextContent("50stale");
+  const watch = await screen.findByRole("region", { name: "Sandbox market watch" });
+  expect(watch).toHaveTextContent("50");
+  expect(watch).toHaveTextContent("stale");
 });
 
 it("warns when encoded journal entries near capacity", async () => {

@@ -15,7 +15,7 @@ type MarketTotals = { execution_count: string | null; volume: string | null; not
 type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number };
 type Trade = { trade_id: number; buy_order_id?: number; sell_order_id?: number; price: number; quantity: number; buyer_account_id: string; seller_account_id: string; buyer_fee_minor?: string; fee_recipient_participant_id?: string | null };
 type Market = { instrument_id: number; asset_symbol: string; tick_size?: number; issued_assets?: number; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[]; trades_truncated: boolean; bars: SandboxBar[]; bars_truncated: boolean; market_totals?: MarketTotals };
-type Company = { name: string; sector: string; instrument_id: number; outstanding_shares: string; fundamental_reference: number; last_trade_price: number | null; market_cap_minor: string | null; market_cap_status: string; price_freshness?: string };
+type Company = { name: string; sector: string; instrument_id: number; outstanding_shares: string; fundamental_reference: number; last_trade_price: number | null; previous_trade_price?: number | null; last_trade_change_minor?: number | null; market_cap_minor: string | null; market_cap_status: string; price_freshness?: string };
 type Sector = { sector: string; company_count: number; priced_companies: number; stale_companies?: number; unknown_age_companies?: number; market_cap_minor: string | null; market_cap_status: string };
 type WorldIndex = { index_id: number; name: string; base_value: string; company_ids: number[]; priced_companies: number; stale_companies?: number; unknown_age_companies?: number; value: string | null; status: string };
 type MarketBreadth = { method: string; rising: number; falling: number; unchanged: number; unavailable: number; stale: number; unknown_age: number };
@@ -182,13 +182,14 @@ export function Sandbox() {
       </section>
       <section className="panel sandbox-market-watch" aria-labelledby="sandbox-market-watch-title">
         <h2 id="sandbox-market-watch-title">Market watch</h2>
-        <p>Best prices and the latest committed execution at revision {numberFormat.format(world.revision)}. Empty books and untraded markets remain unavailable.</p>
-        <div className="table-scroll" role="region" aria-label="Sandbox market watch" tabIndex={0}><table><thead><tr><th>Market</th><th>Best bid</th><th>Best ask</th><th>Spread</th><th>Last trade</th><th>Trade freshness</th><th>Inspect</th></tr></thead><tbody>
+        <p>Best prices and the latest committed execution at revision {numberFormat.format(world.revision)}. Last change compares the two latest executions in {world.currency} minor units. Empty books and markets without two trades remain unavailable.</p>
+        <div className="table-scroll" role="region" aria-label="Sandbox market watch" tabIndex={0}><table><thead><tr><th>Market</th><th>Best bid</th><th>Best ask</th><th>Spread</th><th>Last trade</th><th>Last change</th><th>Trade freshness</th><th>Inspect</th></tr></thead><tbody>
           {[{ ...world, key: "primary" }, ...(world.additional_markets ?? []).map(item => ({ ...item, key: String(item.instrument_id) }))].map(item => {
             const bid = item.bids[0]?.price, ask = item.asks[0]?.price, last = item.trades.at(-1)?.price;
             const instrumentId = item.key === "primary" ? world.instrument_id : Number(item.key);
-            const freshness = world.companies?.find(company => company.instrument_id === instrumentId)?.price_freshness;
-            return <tr key={item.key}><th scope="row">{item.asset_symbol}</th><td>{bid === undefined ? "—" : numberFormat.format(bid)}</td><td>{ask === undefined ? "—" : numberFormat.format(ask)}</td><td>{bid === undefined || ask === undefined ? "—" : numberFormat.format(ask - bid)}</td><td>{last === undefined ? "—" : numberFormat.format(last)}</td><td>{last === undefined ? "No trade" : freshness ? freshness.toLowerCase().replaceAll("_", " ") : "Unavailable"}</td><td><button aria-label={`View ${item.asset_symbol} market`} aria-pressed={(selectedMarket ? selectedInstrument : "primary") === item.key} onClick={() => setSelectedInstrument(item.key)}>View</button></td></tr>;
+            const company = world.companies?.find(company => company.instrument_id === instrumentId);
+            const freshness = company?.price_freshness, change = company?.last_trade_change_minor;
+            return <tr key={item.key}><th scope="row">{item.asset_symbol}</th><td>{bid === undefined ? "—" : numberFormat.format(bid)}</td><td>{ask === undefined ? "—" : numberFormat.format(ask)}</td><td>{bid === undefined || ask === undefined ? "—" : numberFormat.format(ask - bid)}</td><td>{last === undefined ? "—" : numberFormat.format(last)}</td><td>{typeof change !== "number" || !Number.isSafeInteger(change) ? "—" : `${change > 0 ? "+" : ""}${numberFormat.format(change)}`}</td><td>{last === undefined ? "No trade" : freshness ? freshness.toLowerCase().replaceAll("_", " ") : "Unavailable"}</td><td><button aria-label={`View ${item.asset_symbol} market`} aria-pressed={(selectedMarket ? selectedInstrument : "primary") === item.key} onClick={() => setSelectedInstrument(item.key)}>View</button></td></tr>;
           })}
         </tbody></table></div>
       </section>

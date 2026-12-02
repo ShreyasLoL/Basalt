@@ -752,6 +752,9 @@ void HttpServer::register_routes() {
         for (const auto& item : company_observations) {
             json last_price = nullptr, market_cap = nullptr;
             if (item.last_trade_price) last_price = *item.last_trade_price;
+            json previous_price = nullptr, last_change = nullptr;
+            if (item.previous_trade_price) previous_price = *item.previous_trade_price;
+            if (item.last_trade_change) last_change = *item.last_trade_change;
             if (item.market_cap) market_cap = std::to_string(*item.market_cap);
             json price_age = nullptr;
             if (item.price_age) price_age = std::to_string(*item.price_age);
@@ -761,6 +764,7 @@ void HttpServer::register_routes() {
                 {"sector", item.company.sector}, {"instrument_id", item.company.instrument_id},
                 {"outstanding_shares", std::to_string(item.outstanding_shares)},
                 {"fundamental_reference", item.fundamental_reference}, {"last_trade_price", std::move(last_price)},
+                {"previous_trade_price", std::move(previous_price)}, {"last_trade_change_minor", std::move(last_change)},
                 {"price_age_ns", std::move(price_age)}, {"price_freshness", freshness},
                 {"price_stale_after_ns", std::to_string(economy::price_stale_after_ns)},
                 {"market_cap_minor", std::move(market_cap)}, {"market_cap_status", item.market_cap ? "AVAILABLE" :

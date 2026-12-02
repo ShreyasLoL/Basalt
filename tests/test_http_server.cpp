@@ -899,6 +899,10 @@ TEST_F(MultiAssetSandboxHttpTest, BreadthReflectsTwoRealSecondaryMarketExecution
     EXPECT_EQ(breadth.at("falling"), 0);
     EXPECT_EQ(breadth.at("unavailable"), 1);
     EXPECT_EQ(breadth.at("stale"), 0);
+    const auto company = Json::parse(response->body).at("companies").at(1);
+    EXPECT_EQ(company.at("previous_trade_price"), 40);
+    EXPECT_EQ(company.at("last_trade_price"), 42);
+    EXPECT_EQ(company.at("last_trade_change_minor"), 2);
 }
 
 TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings) {
