@@ -1,0 +1,38 @@
+import { useState, type FormEvent } from "react";
+import { fetchOptional } from "./api";
+
+type Receipt = { world_id: string; participant_id: number; order_id: number; instrument_id: number; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; durable: boolean };
+const positive = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
+export function SandboxOrderLookup({ worldId, currency }: { worldId: string; currency: string }) {
+  const [participant, setParticipant] = useState("");
+  const [order, setOrder] = useState("");
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function lookup(event: FormEvent) {
+    event.preventDefault();
+    if (!positive(participant) || !positive(order) || busy) { setError("Enter positive IDs within the safe integer range."); return; }
+    setBusy(true); setReceipt(null); setError("");
+    try {
+      const result = await fetchOptional<Receipt>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/orders/${order}?participant_id=${participant}`);
+      if (!result || result.world_id !== worldId || result.participant_id !== Number(participant) || result.order_id !== Number(order) ||
+          ![result.instrument_id, result.price, result.quantity].every(value => Number.isSafeInteger(value) && value > 0) ||
+          !Number.isSafeInteger(result.accepted_revision) || result.accepted_revision < 0 ||
+          !["BUY", "SELL"].includes(result.side) || result.type !== "LIMIT" || !["MANUAL", "PARTICIPANT"].includes(result.origin) || typeof result.durable !== "boolean") throw new Error("Order receipt cannot be displayed safely.");
+      setReceipt(result);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Order lookup unavailable."); }
+    finally { setBusy(false); }
+  }
+  return <section className="panel" aria-labelledby="sandbox-order-lookup-title">
+    <h2 id="sandbox-order-lookup-title">Accepted order lookup</h2>
+    <p>Look up an accepted order by its participant and order IDs. This receipt records the original request; it does not report current fill or cancellation status.</p>
+    <form className="ticket-form" onSubmit={event => void lookup(event)}>
+      <label>Receipt participant ID<input inputMode="numeric" disabled={busy} value={participant} onChange={event => { setParticipant(event.target.value); setReceipt(null); setError(""); }} required /></label>
+      <label>Receipt order ID<input inputMode="numeric" disabled={busy} value={order} onChange={event => { setOrder(event.target.value); setReceipt(null); setError(""); }} required /></label>
+      <button className="subtle-button" disabled={busy}>{busy ? "Looking up…" : "Find order receipt"}</button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    {receipt && <div role="status"><p>Order {receipt.order_id} · Participant {receipt.participant_id} · Instrument {receipt.instrument_id} · Accepted at world revision {receipt.accepted_revision}</p>
+      <p>{receipt.origin === "MANUAL" ? "Manual" : "Participant"} · {receipt.side} LIMIT · {receipt.quantity} units at {receipt.price} {currency} minor units · {receipt.durable ? "Checkpoint-backed" : "Volatile world"}</p></div>}
+  </section>;
+}

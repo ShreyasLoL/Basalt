@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { fetchOptional } from "./api";
 import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
+import { SandboxOrderLookup } from "./SandboxOrderLookup";
 import { SandboxResearch } from "./SandboxResearch";
 import { SANDBOX_CHANGED } from "./sandboxSignals";
 
@@ -224,6 +225,7 @@ export function Sandbox() {
         {assetShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this order exceeds available {market.asset_symbol} by {numberFormat.format(assetShortfall)} {assetShortfall === 1n ? "unit" : "units"}.</span>}
         <span>Balances reflect the last snapshot; the exchange validates reservations when an order is submitted.</span>
       </div></section>
+      <SandboxOrderLookup worldId={world.world_id} currency={world.currency} />
       <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · Retained execution volume: {retainedVolume === undefined ? "unavailable" : numberFormat.format(retainedVolume)} · Retained notional: {retainedNotional === undefined ? "unavailable" : numberFormat.format(retainedNotional)} {world.currency} minor units</p><p>Volume and notional sum the retained executions for this market{market.trades_truncated ? "; earlier executions are excluded" : ""}.</p>
         <h3>Price levels</h3><p>Displayed-depth imbalance: {imbalance} (bid quantity minus ask quantity, divided by total displayed quantity).</p><p>Aggregated quantity at each price{world.book_depth_limit === undefined ? "; depth limit unavailable" : ` · up to ${numberFormat.format(world.book_depth_limit)} levels per side`}.</p>
         <div className="sandbox-depth"><div><h4>Bids</h4>{market.bids.length === 0 ? <p>No bids.</p> : <div className="table-scroll" role="region" aria-label="Bid depth" tabIndex={0}><table><thead><tr><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.bids.map(level => <tr key={level.price}><td>{numberFormat.format(level.price)}</td><td>{numberFormat.format(level.quantity)}</td></tr>)}</tbody></table></div>}</div>
