@@ -85,6 +85,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-research-startup-') as temporary
         with urllib.request.urlopen(base + '/research/runs/' + imported_id, timeout=5) as response:
             imported_bundle = json.load(response)
         assert imported_bundle['imported'] and imported_bundle['imported_file_sha256'] == exported_hash
+        assert imported_bundle['import_check']['displayed_results_match']
         assert post('/research/runs/' + imported_id + '/replay', {})['output_match']
         with urllib.request.urlopen(base, timeout=5) as response:
             assert json.load(response)['revision'] == 0
@@ -94,7 +95,9 @@ with tempfile.TemporaryDirectory(prefix='basalt-research-startup-') as temporary
     process = start()
     try:
         with urllib.request.urlopen(base + '/research/runs/' + imported_id, timeout=5) as response:
-            assert json.load(response)['imported_file_sha256'] == exported_hash
+            restored = json.load(response)
+            assert restored['imported_file_sha256'] == exported_hash
+            assert restored['import_check']['displayed_results_match']
     finally:
         process.terminate()
         process.wait(timeout=10)

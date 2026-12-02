@@ -573,6 +573,9 @@ void HttpServer::register_routes() {
             bundle.erase("saved_run_id");
             bundle["imported"] = true;
             bundle["imported_file_sha256"] = hash;
+            bundle["import_check"] = {{"input_events_match", replay.value().at("input_events_match")},
+                {"output_match", replay.value().at("output_match")}, {"assumptions_match", replay.value().at("assumptions_match")},
+                {"displayed_results_match", replay.value().at("displayed_results_match")}};
             auto saved = research_archive_->save(bundle.dump());
             if (!saved) { send_v1_error(response, request, 503, saved.error().code, saved.error().message); return; }
             research_import_.discard(world_id, hash);

@@ -593,6 +593,7 @@ TEST_F(ResearchArchiveHttpTest, SavesAndRetrievesAnActualRunWithoutChangingWorld
     const auto imported_bundle = Json::parse(imported_data.value());
     EXPECT_TRUE(imported_bundle.at("imported").get<bool>());
     EXPECT_EQ(imported_bundle.at("imported_file_sha256"), exported_hash);
+    EXPECT_TRUE(imported_bundle.at("import_check").at("displayed_results_match").get<bool>());
     EXPECT_FALSE(imported_bundle.contains("saved_run_id"));
     const auto imported_replay = cli.Post(base + "/research/runs/" + imported_id + "/replay", "{}", "application/json");
     ASSERT_TRUE(imported_replay); EXPECT_EQ(imported_replay->status, 200);
@@ -611,6 +612,9 @@ TEST_F(ResearchArchiveHttpTest, SavesAndRetrievesAnActualRunWithoutChangingWorld
     const auto forged_result = Json::parse(forged_response_body);
     EXPECT_TRUE(forged_result.at("output_match").get<bool>());
     EXPECT_FALSE(forged_result.at("displayed_results_match").get<bool>());
+    const auto forged_stored = reopened.load(forged_result.at("saved_run_id").get<std::string>());
+    ASSERT_TRUE(forged_stored);
+    EXPECT_FALSE(Json::parse(forged_stored.value()).at("import_check").at("displayed_results_match").get<bool>());
     const std::string duplicated = R"({"world_id":"test-world","world_id":"other"})";
     const auto duplicate_request = Json{{"sha256", basalt::persistence::HistoryStore::sha256(duplicated)}, {"total", duplicated.size()}, {"offset", 0}, {"hex", hex(duplicated)}}.dump();
     const auto rejected_import = cli.Post(base + "/research/import/chunk", duplicate_request, "application/json");
