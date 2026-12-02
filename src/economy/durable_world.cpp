@@ -101,6 +101,8 @@ common::Result<AdvancedOrderResult> DurableWorld::submit_protected(std::uint64_t
 }
 common::Result<void> DurableWorld::cancel(std::uint64_t participant, OrderId id) {
     std::lock_guard lock(mutex_);
+    const auto validation = world_->validate_cancel(participant, id);
+    if (!validation) return validation;
     auto staged = world_->clone();
     auto result = staged->cancel(participant, id);
     if (!result) return result;

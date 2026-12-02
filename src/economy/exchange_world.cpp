@@ -73,6 +73,10 @@ std::vector<TradeBar> ExchangeWorld::bars(std::uint64_t instrument) const {
 bool ExchangeWorld::bars_truncated() const noexcept { return bars_truncated(state_->world.genesis().instrument_id); }
 bool ExchangeWorld::bars_truncated(std::uint64_t instrument) const noexcept { return state_->bars_truncated.contains(instrument); }
 const OrderReceipt* ExchangeWorld::receipt(OrderId id) const noexcept { return state_->receipt(id); }
+bool ExchangeWorld::can_cancel(std::uint64_t participant, OrderId id) const noexcept {
+    const auto found = state_->working.find(id);
+    return found != state_->working.end() && found->second.participant == participant;
+}
 std::size_t ExchangeWorld::accepted_order_count() const noexcept { return state_->receipt_count; }
 std::vector<WorkingOrderView> ExchangeWorld::working_orders() const {
     std::vector<WorkingOrderView> orders;
@@ -264,8 +268,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
 }
 
 common::Result<void> ExchangeWorld::cancel(std::uint64_t participant, OrderId id) {
-    auto found = state_->working.find(id);
-    if (found == state_->working.end() || found->second.participant != participant)
+    if (!can_cancel(participant, id))
         return common::Result<void>::failure(error("Order not owned or not working"));
     auto staged = std::make_unique<State>(*state_);
     const auto reservation = staged->world.reservations().at(id);

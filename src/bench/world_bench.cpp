@@ -125,6 +125,11 @@ int main(int argc, char** argv) {
             if (!durable->submit(1, retry_id, basalt::Side::Buy, 1, 1)) { std::cerr << "Order retry failed\n"; return 1; }
         const auto retries_ns = elapsed_ns(start);
         if (durable->status().revision != revision) { std::cerr << "Order retry changed the world\n"; return 1; }
+        start = Clock::now();
+        for (std::uint64_t i = 0; i < retry_count; ++i)
+            if (durable->cancel(2, retry_id)) { std::cerr << "Invalid cancellation was accepted\n"; return 1; }
+        const auto rejected_cancel_ns = elapsed_ns(start);
+        if (durable->status().revision != revision) { std::cerr << "Invalid cancellation changed the world\n"; return 1; }
         // Reproduce the former clone-before-retry work on an equivalent volatile
         // world; no persistence was performed for retries in either path.
         auto reference_initial = basalt::economy::World::create(basalt::economy::default_genesis());
@@ -139,6 +144,12 @@ int main(int argc, char** argv) {
             if (!staged->submit(1, retry_id, basalt::Side::Buy, 1, 1)) { std::cerr << "Retry reference failed\n"; return 1; }
         }
         const auto reference_ns = elapsed_ns(start);
+        start = Clock::now();
+        for (std::uint64_t i = 0; i < retry_count; ++i) {
+            auto staged = reference.clone();
+            if (staged->cancel(2, retry_id)) { std::cerr << "Invalid reference cancellation was accepted\n"; return 1; }
+        }
+        const auto cancel_reference_ns = elapsed_ns(start);
         durable.reset();
         start = Clock::now();
         auto recovered = basalt::economy::DurableWorld::open(path, basalt::economy::default_genesis());
@@ -150,6 +161,8 @@ int main(int argc, char** argv) {
         std::cout << "Durable scheduled steps: " << durable_steps << ", elapsed ns: " << durable_ns
                   << "; checkpoint reopening and replay ns: " << recovery_ns << "; recovered revision: " << revision << '\n'
                   << "Idempotent durable order retries: " << retry_count << ", elapsed ns: " << retries_ns << '\n'
-                  << "Clone-before-retry reference: " << retry_count << ", elapsed ns: " << reference_ns << '\n';
+                  << "Clone-before-retry reference: " << retry_count << ", elapsed ns: " << reference_ns << '\n'
+                  << "Rejected durable cancellations: " << retry_count << ", elapsed ns: " << rejected_cancel_ns << '\n'
+                  << "Clone-before-cancellation reference: " << retry_count << ", elapsed ns: " << cancel_reference_ns << '\n';
     }
 }

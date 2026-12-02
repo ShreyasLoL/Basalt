@@ -2008,6 +2008,10 @@ TEST(EconomyRuntime, AlternatingCommandsRespectJournalEntryLimit) {
     ASSERT_FALSE(full);
     EXPECT_EQ(full.error().message, "World journal entry limit reached");
     EXPECT_TRUE(runtime.submit(1, 1, basalt::Side::Buy, 1, 1));
+    const auto invalid_cancel = runtime.cancel(1, 999999);
+    ASSERT_FALSE(invalid_cancel);
+    EXPECT_EQ(invalid_cancel.error().code, "JOURNAL_FULL");
+    EXPECT_EQ(invalid_cancel.error().message, "World journal entry limit reached");
     EXPECT_EQ(runtime.status().revision, WorldRuntime::max_journal_entries);
 }
 
@@ -2377,6 +2381,10 @@ TEST(EconomyDurableWorld, PersistsAcceptedCommandsAndDoesNotPublishFailedWrite) 
     ASSERT_TRUE(retry);
     EXPECT_EQ(retry.value().filled_quantity, 3U);
     EXPECT_FALSE(opened.value()->submit(1, 2, basalt::Side::Buy, 51, 3));
+    const auto wrong_owner = opened.value()->cancel(1, 1);
+    ASSERT_FALSE(wrong_owner);
+    EXPECT_EQ(wrong_owner.error().code, "ORDER_REJECTED");
+    EXPECT_EQ(wrong_owner.error().message, "Order not owned or not working");
     EXPECT_FALSE(opened.value()->cancel(2, 1));
     EXPECT_EQ(opened.value()->snapshot().revision, 3U);
     EXPECT_EQ(opened.value()->snapshot().accounts.at(2).reserved_assets, 2U);

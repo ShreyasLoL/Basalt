@@ -81,6 +81,7 @@ public:
     [[nodiscard]] bool bars_truncated() const noexcept;
     [[nodiscard]] bool bars_truncated(std::uint64_t instrument) const noexcept;
     [[nodiscard]] const OrderReceipt* receipt(OrderId id) const noexcept;
+    [[nodiscard]] bool can_cancel(std::uint64_t participant, OrderId id) const noexcept;
     [[nodiscard]] std::size_t accepted_order_count() const noexcept;
     [[nodiscard]] std::vector<WorkingOrderView> working_orders() const;
     [[nodiscard]] std::vector<OrderId> working_order_ids(std::uint64_t participant) const;

@@ -121,6 +121,12 @@ public:
 
 // Owns one world; commands and value snapshots share a single serialization boundary.
 class WorldRuntime : public SandboxRuntime {
+    [[nodiscard]] common::Result<void> validate_cancel_locked(std::uint64_t participant, OrderId id) const {
+        if (revision_ >= max_commands) return common::Result<void>::failure({"JOURNAL_FULL", "World transition limit reached"});
+        if (journal_.size() >= max_journal_entries) return common::Result<void>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
+        if (!exchange_.can_cancel(participant, id)) return common::Result<void>::failure({"ORDER_REJECTED", "Order not owned or not working"});
+        return common::Result<void>::success();
+    }
     [[nodiscard]] std::optional<common::Result<AdvancedOrderResult>> existing_order_locked(
         std::uint64_t instrument, std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity, bool immediate) const {
         if (instrument == 0) instrument = exchange_.ownership().genesis().instrument_id;
@@ -138,6 +144,12 @@ public:
     }
     WorldRuntime(const WorldRuntime&) = delete;
     WorldRuntime& operator=(const WorldRuntime&) = delete;
+
+    // Durable callers hold their serialization lock across this check and staging.
+    [[nodiscard]] common::Result<void> validate_cancel(std::uint64_t participant, OrderId id) const {
+        std::lock_guard lock(mutex_);
+        return validate_cancel_locked(participant, id);
+    }
 
     // Resolve an already accepted command without cloning or mutating the world.
     [[nodiscard]] std::optional<common::Result<AdvancedOrderResult>> existing_order(
@@ -309,10 +321,8 @@ public:
     }
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id) override {
         std::lock_guard lock(mutex_);
-        if (revision_ >= max_commands)
-            return common::Result<void>::failure({"JOURNAL_FULL", "World transition limit reached"});
-        if (journal_.size() >= max_journal_entries)
-            return common::Result<void>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
+        const auto validation = validate_cancel_locked(participant, id);
+        if (!validation) return validation;
         auto result = exchange_.cancel(participant, id);
         if (result) { journal_.push_back({WorldCommandKind::Cancel, participant, id}); ++revision_; }
         return result;
