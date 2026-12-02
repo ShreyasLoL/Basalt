@@ -30,5 +30,5 @@ struct SandboxBaseline {
                                                                    std::uint64_t instrument_id,
                                                                    std::uint32_t fast_period = 1, std::uint32_t slow_period = 2,
                                                                    std::uint32_t order_quantity = 1, std::uint32_t slippage_ticks = 0,
-                                                                   std::uint32_t fee_basis_points = 0);
+                                                                   std::uint32_t fee_basis_points = 0, std::uint32_t initial_cash_units = 1000);
 }

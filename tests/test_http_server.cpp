@@ -536,6 +536,18 @@ TEST_F(HttpServerTest, SandboxResearchReturnsActualSimulatedFillsAndEquity) {
         if (metric.at("name") == "Profit Factor") { found_profit_factor = true; EXPECT_TRUE(metric.at("value").is_null()); EXPECT_EQ(metric.at("status"), "NO_GROSS_LOSSES"); }
     }
     EXPECT_TRUE(found_fee_impact); EXPECT_TRUE(found_profit_factor);
+    const auto small_cash = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"fee_basis_points":100,"initial_cash_units":1})", "application/json");
+    ASSERT_TRUE(small_cash); ASSERT_EQ(small_cash->status, 200) << small_cash->body;
+    const auto small_result = Json::parse(small_cash->body);
+    EXPECT_EQ(small_result.at("initial_cash_research_units"), "10000");
+    EXPECT_EQ(small_result.at("final_equity_research_units"), "9950");
+    const auto underfunded = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"order_quantity":100,"initial_cash_units":1})", "application/json");
+    ASSERT_TRUE(underfunded); ASSERT_EQ(underfunded->status, 200) << underfunded->body;
+    const auto underfunded_result = Json::parse(underfunded->body);
+    EXPECT_EQ(underfunded_result.at("execution_count"), 0);
+    EXPECT_EQ(underfunded_result.at("final_equity_research_units"), "10000");
+    const auto invalid_cash = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"initial_cash_units":0})", "application/json");
+    ASSERT_TRUE(invalid_cash); EXPECT_EQ(invalid_cash->status, 400);
     const auto invalid_fee = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"fee_basis_points":1001})", "application/json");
     ASSERT_TRUE(invalid_fee); EXPECT_EQ(invalid_fee->status, 400);
     const auto invalid_slippage = cli.Post("/api/v1/sandbox/worlds/test-world/markets/1/research/baseline", R"({"slippage_ticks":11})", "application/json");

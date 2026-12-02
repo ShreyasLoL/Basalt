@@ -39,6 +39,8 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   const [orderQuantity, setOrderQuantity] = useState("1");
   const [slippage, setSlippage] = useState("0");
   const [fee, setFee] = useState("0");
+  const [initialCash, setInitialCash] = useState("1000");
+  const initialCashValid = /^[1-9]\d*$/.test(initialCash) && Number(initialCash) <= 1_000_000;
   const feeValid = /^(0|[1-9]\d*)$/.test(fee) && Number(fee) <= 1000;
   const slippageValid = /^(0|[1-9]\d*)$/.test(slippage) && Number(slippage) <= 10;
   const quantityValid = /^[1-9]\d*$/.test(orderQuantity) && Number(orderQuantity) <= 100;
@@ -49,12 +51,12 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   async function runResearch(instrument: number) {
     setResearchBusy(true); setResearchError(""); setDownloadError(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
     try {
-      const result = await fetchOptional<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee) }) });
+      const result = await fetchOptional<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash) }) });
       if (!safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== worldId || result.instrument_id !== instrument ||
           ![result.world_revision, result.bar_count, result.test_bar_count, result.execution_count].every(value => Number.isSafeInteger(value) && value >= 0) ||
           typeof result.valid !== "boolean" || typeof result.history_truncated !== "boolean" || typeof result.dataset_sha256 !== "string" ||
           typeof result.dataset_csv !== "string" || !result.dataset_csv.startsWith("open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n") || typeof result.output_sha256 !== "string" || typeof result.manifest_json !== "string" || typeof result.manifest_sha256 !== "string" || result.currency !== currency || typeof result.invalid_reason !== "string" ||
-          result.fast_period !== Number(fast) || result.slow_period !== Number(slow) || result.order_quantity !== Number(orderQuantity) || result.slippage_ticks !== Number(slippage) || result.fee_basis_points !== Number(fee) || result.source !== "SYNTHETIC_VIRTUAL_TIME" || result.strategy !== "SMA_CROSSOVER" || result.cost_model !== (Number(fee) > 0 ? "SYNTHETIC_BPS_FEES_FIXED_TICK_SLIPPAGE" : Number(slippage) === 0 ? "ZERO_FEES_ZERO_SLIPPAGE" : "ZERO_FEES_FIXED_TICK_SLIPPAGE") || result.execution_model !== "NEXT_BAR_OPEN" ||
+          result.fast_period !== Number(fast) || result.slow_period !== Number(slow) || result.order_quantity !== Number(orderQuantity) || result.slippage_ticks !== Number(slippage) || result.fee_basis_points !== Number(fee) || result.initial_cash_research_units !== (BigInt(initialCash) * 10000n).toString() || result.source !== "SYNTHETIC_VIRTUAL_TIME" || result.strategy !== "SMA_CROSSOVER" || result.cost_model !== (Number(fee) > 0 ? "SYNTHETIC_BPS_FEES_FIXED_TICK_SLIPPAGE" : Number(slippage) === 0 ? "ZERO_FEES_ZERO_SLIPPAGE" : "ZERO_FEES_FIXED_TICK_SLIPPAGE") || result.execution_model !== "NEXT_BAR_OPEN" ||
           ![result.fast_period, result.slow_period, result.order_quantity, result.price_scale].every(value => Number.isSafeInteger(value) && value > 0) ||
           ![result.seed, result.test_start_ns, result.test_end_ns, result.initial_cash_research_units, result.total_fees_research_units, result.slippage_cost_research_units].every(value => typeof value === "string" && /^\d+$/.test(value)) ||
           (result.final_equity_research_units !== null && typeof result.final_equity_research_units !== "string") ||
@@ -82,22 +84,24 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
       try { link.click(); } finally { link.remove(); window.setTimeout(() => revoke(objectUrl), 1000); }
     } catch { setDownloadError("Could not prepare the research result download."); }
   }
-  const inputsChanged = researchResult !== null && (fast !== String(researchResult.fast_period) || slow !== String(researchResult.slow_period) || orderQuantity !== String(researchResult.order_quantity) || slippage !== String(researchResult.slippage_ticks) || fee !== String(researchResult.fee_basis_points));
+  const inputsChanged = researchResult !== null && (fast !== String(researchResult.fast_period) || slow !== String(researchResult.slow_period) || orderQuantity !== String(researchResult.order_quantity) || slippage !== String(researchResult.slippage_ticks) || fee !== String(researchResult.fee_basis_points) || !initialCashValid || BigInt(initialCash) * 10000n !== BigInt(researchResult.initial_cash_research_units));
   const outcome = researchResult?.valid ? testReturn(researchResult.initial_cash_research_units, researchResult.final_equity_research_units) : null;
   return (
       <section className="panel sandbox-research" aria-labelledby="sandbox-research-title">
         <h2 id="sandbox-research-title">Sandbox research baseline</h2>
-        <p>Run a separate SMA crossover backtest on finalized one-minute synthetic candles for {symbol}. Only the final portion is used as the test split; the strategy is not trained. It starts with 1,000 {currency}, uses the selected order size and next-bar-open fills, applies the selected synthetic fee rate to each fill and adverse slippage to market orders. This is an illustrative simulation, not a forecast.</p>
+        <p>Run a separate SMA crossover backtest on finalized one-minute synthetic candles for {symbol}. Only the final portion is used as the test split; the strategy is not trained. It starts with the selected cash in {currency}, uses the selected order size and next-bar-open fills, applies the selected synthetic fee rate to each fill and adverse slippage to market orders. This is an illustrative simulation, not a forecast.</p>
         <label>Fast SMA period <input type="number" min="1" max="999" disabled={researchBusy} value={fast} onChange={event => setFast(event.target.value)} /></label>
         <label>Slow SMA period <input type="number" min="2" max="1000" disabled={researchBusy} value={slow} onChange={event => setSlow(event.target.value)} /></label>
         <label>Order quantity <input type="number" min="1" max="100" disabled={researchBusy} value={orderQuantity} onChange={event => setOrderQuantity(event.target.value)} /></label>
         <label>Adverse slippage (ticks) <input type="number" min="0" max="10" disabled={researchBusy} value={slippage} onChange={event => setSlippage(event.target.value)} /></label>
         <label>Synthetic fee (basis points per fill) <input type="number" min="0" max="1000" disabled={researchBusy} value={fee} onChange={event => setFee(event.target.value)} /></label>
+        <label>Initial cash ({currency} units) <input type="number" min="1" max="1000000" disabled={researchBusy} value={initialCash} onChange={event => setInitialCash(event.target.value)} /></label>
+        {!initialCashValid && <p role="alert">Initial cash must be a whole number from 1 to 1,000,000 currency units.</p>}
         {!feeValid && <p role="alert">Fee must be a whole number from 0 to 1000 basis points.</p>}
         {!slippageValid && <p role="alert">Slippage must be a whole number from 0 to 10 ticks.</p>}
         {!quantityValid && <p role="alert">Order quantity must be a whole number from 1 to 100.</p>}
         {!periodsValid && <p role="alert">Periods must satisfy 1 ≤ fast &lt; slow ≤ 1000.</p>}
-        <button className="subtle-button" disabled={researchBusy || !instrumentId || !periodsValid || !quantityValid || !slippageValid || !feeValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
+        <button className="subtle-button" disabled={researchBusy || !instrumentId || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
         {researchError && <p role="alert">{researchError}</p>}
         {researchResult && <div role="status">{inputsChanged && <p>Inputs have changed. The displayed and downloadable result uses the previous settings shown below; run again to use the new inputs.</p>}<p>Instrument {researchResult.instrument_id} · world revision {numberFormat.format(researchResult.world_revision)} · {researchResult.bar_count} finalized bars · {researchResult.test_bar_count} test bars · {researchResult.history_truncated ? "Earlier history omitted" : "Retained history complete"}</p>
           {researchResult.slow_period > researchResult.test_bar_count && <p>The slow period exceeds the test split; the strategy cannot warm up within this run.</p>}

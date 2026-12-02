@@ -12,6 +12,9 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   render(<SandboxResearchLab />);
   fireEvent.change(await screen.findByLabelText("Sandbox market"), { target: { value: "2" } });
   expect(screen.getByText(/synthetic candles for BBB/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Initial cash (BSC units)"), { target: { value: "0" } });
+  expect(screen.getByRole("button", { name: "Run Sandbox baseline" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Initial cash (BSC units)"), { target: { value: "1000" } });
   fireEvent.change(screen.getByLabelText("Synthetic fee (basis points per fill)"), { target: { value: "1001" } });
   expect(screen.getByRole("button", { name: "Run Sandbox baseline" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Synthetic fee (basis points per fill)"), { target: { value: "0" } });

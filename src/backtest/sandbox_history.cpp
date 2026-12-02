@@ -37,7 +37,7 @@ common::Result<SandboxDataset> sandbox_dataset(const economy::RuntimeSnapshot& s
     }
     return Result::success(std::move(dataset));
 }
-common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnapshot& snapshot, std::uint64_t instrument_id, std::uint32_t fast_period, std::uint32_t slow_period, std::uint32_t order_quantity, std::uint32_t slippage_ticks, std::uint32_t fee_basis_points) {
+common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnapshot& snapshot, std::uint64_t instrument_id, std::uint32_t fast_period, std::uint32_t slow_period, std::uint32_t order_quantity, std::uint32_t slippage_ticks, std::uint32_t fee_basis_points, std::uint32_t initial_cash_units) {
     using Result = common::Result<SandboxBaseline>;
     if (fast_period == 0 || fast_period >= slow_period || slow_period > 1000)
         return Result::failure({"RESEARCH_CONFIG", "SMA periods must satisfy 1 <= fast < slow <= 1000"});
@@ -47,6 +47,8 @@ common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnaps
         return Result::failure({"RESEARCH_CONFIG", "Slippage must be between 0 and 10 ticks"});
     if (fee_basis_points > 1000)
         return Result::failure({"RESEARCH_CONFIG", "Fee must be between 0 and 1000 basis points"});
+    if (initial_cash_units == 0 || initial_cash_units > 1'000'000)
+        return Result::failure({"RESEARCH_CONFIG", "Initial cash must be between 1 and 1000000 currency units"});
     auto dataset = sandbox_dataset(snapshot, instrument_id);
     if (!dataset) return Result::failure(dataset.error());
     const auto count = dataset.value().events.size();
@@ -78,7 +80,7 @@ common::Result<SandboxBaseline> run_sandbox_baseline(const economy::RuntimeSnaps
     config.instrument.id = instrument_id;
     config.instrument.symbol = symbol; config.instrument.display_symbol = symbol;
     config.instrument.segment = "SIM"; config.instrument.tick_size_micro = scaled_tick.value(); config.instrument.lot_size = 1;
-    config.account_id = 1; config.strategy_id = 1; config.initial_cash_micro = 1000 * common::PRICE_SCALE;
+    config.account_id = 1; config.strategy_id = 1; config.initial_cash_micro = static_cast<std::int64_t>(initial_cash_units) * common::PRICE_SCALE;
     config.timezone = "VIRTUAL"; config.exchange_calendar = "SANDBOX-VIRTUAL"; config.seed = snapshot.genesis.seed;
     config.execution.model = trading::PaperExecutionModel::BarApproximation;
     config.execution.tick_size_micro = scaled_tick.value();

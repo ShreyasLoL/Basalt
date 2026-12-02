@@ -340,7 +340,8 @@ void HttpServer::register_routes() {
         const auto quantity = validated.body.value("order_quantity", 1U);
         const auto slippage = validated.body.value("slippage_ticks", 0U);
         const auto fee = validated.body.value("fee_basis_points", 0U);
-        auto run = backtest::run_sandbox_baseline(snapshot, instrument, fast, slow, quantity, slippage, fee);
+        const auto initial_cash = validated.body.value("initial_cash_units", 1000U);
+        auto run = backtest::run_sandbox_baseline(snapshot, instrument, fast, slow, quantity, slippage, fee, initial_cash);
         if (!run) { send_v1_error(response, request, run.error().code == "INSTRUMENT_NOT_FOUND" ? 404 : 422, run.error().code, run.error().message); return; }
         const auto& result = run.value().result;
         json final_equity = nullptr;
@@ -376,7 +377,7 @@ void HttpServer::register_routes() {
             {"world_revision", run.value().dataset.world_revision}, {"seed", std::to_string(run.value().dataset.seed)},
             {"instrument_id", instrument}, {"currency", run.value().dataset.currency}, {"source", "SYNTHETIC_VIRTUAL_TIME"},
             {"strategy", "SMA_CROSSOVER"}, {"fast_period", fast}, {"slow_period", slow}, {"order_quantity", quantity},
-            {"initial_cash_research_units", std::to_string(1000 * common::PRICE_SCALE)}, {"price_scale", common::PRICE_SCALE},
+            {"initial_cash_research_units", std::to_string(static_cast<std::int64_t>(initial_cash) * common::PRICE_SCALE)}, {"price_scale", common::PRICE_SCALE},
             {"cost_model", fee == 0 ? (slippage == 0 ? "ZERO_FEES_ZERO_SLIPPAGE" : "ZERO_FEES_FIXED_TICK_SLIPPAGE") : "SYNTHETIC_BPS_FEES_FIXED_TICK_SLIPPAGE"}, {"slippage_ticks", slippage}, {"fee_basis_points", fee}, {"execution_model", "NEXT_BAR_OPEN"},
             {"bar_count", run.value().dataset.events.size()}, {"test_bar_count", test_count}, {"history_truncated", run.value().dataset.history_truncated},
             {"dataset_sha256", run.value().dataset.csv_sha256}, {"dataset_csv", run.value().dataset.csv}, {"output_sha256", result.output_sha256},
