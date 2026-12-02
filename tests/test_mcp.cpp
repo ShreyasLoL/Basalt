@@ -75,6 +75,21 @@ protected:
     }
 };
 
+TEST_F(McpTest, RejectsDuplicateKeysAndExcessiveNestingWithoutExecuting) {
+    initialize();
+    const auto duplicate = Json::parse(server->process_line(R"({"jsonrpc":"2.0","id":1,"method":"ping","m\u0065thod":"shutdown"})"));
+    EXPECT_EQ(duplicate.at("error").at("code"), -32600);
+    const auto nested = std::string(R"({"jsonrpc":"2.0","id":2,"method":"ping","params":)") + std::string(33, '[') + "0" + std::string(33, ']') + "}";
+    const auto too_deep = Json::parse(server->process_line(nested));
+    EXPECT_EQ(too_deep.at("error").at("code"), -32600);
+    const auto nested_duplicate = Json::parse(server->process_line(R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_system_health","arguments":{"x":1,"x":2}}})"));
+    EXPECT_EQ(nested_duplicate.at("error").at("code"), -32600);
+    const auto valid = send({{"jsonrpc", "2.0"}, {"id", 4}, {"method", "ping"}, {"params", {{"text", std::string(100, '[')}}}});
+    EXPECT_TRUE(valid.contains("result"));
+    const auto boundary = std::string(R"({"jsonrpc":"2.0","id":5,"method":"ping","params":)") + std::string(31, '[') + "0" + std::string(31, ']') + "}";
+    EXPECT_TRUE(Json::parse(server->process_line(boundary)).contains("result"));
+}
+
 TEST_F(McpTest, NegotiatesLifecycleAndDiscoversFourteenClosedTools) {
     auto before_initialize = send({{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}});
     ASSERT_TRUE(before_initialize.contains("error"));

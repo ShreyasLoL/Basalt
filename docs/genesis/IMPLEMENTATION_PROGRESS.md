@@ -201,3 +201,5 @@ J09 CAPITAL: Sandbox research accepts 1-1,000,000 whole currency units of initia
 J09 DATA GAPS: Sandbox research reports empty virtual-minute intervals between exported candles and explains that next-bar execution may occur after a gap. A native test creates an actual minute with no trade; 13 backtest tests, two HTTP tests, 65 frontend tests and production build passed. Leading/trailing periods outside the exported range are not counted.
 
 K05 VALIDATION: the shared HTTP mutation parser rejects duplicate decoded object keys rather than silently accepting the last value. Loopback tests cover an escaped duplicate order side, conflicting research capital and unchanged world state. The full 43-test HTTP suite passed.
+
+H09/K05 MCP BOUNDARY: isolated MCP frames now reject duplicate decoded object keys and nesting beyond 32 levels before dispatch; quoted bracket characters and the depth boundary remain supported. All 14 MCP tests passed, with targeted boundary verification after the final test addition. MCP remains isolated from the active Sandbox.

@@ -56,6 +56,22 @@ using SteadyClock = std::chrono::steady_clock;
 using ToolProperties = std::map<std::string, Json, std::less<>>;
 
 constexpr std::size_t MAX_FRAME_BYTES = 256U * 1024U;
+constexpr std::size_t MAX_FRAME_DEPTH = 32;
+
+bool frame_depth_allowed(std::string_view text) {
+    std::size_t depth = 0;
+    bool in_string = false, escaped = false;
+    for (char ch : text) {
+        if (in_string) {
+            if (escaped) escaped = false;
+            else if (ch == '\\') escaped = true;
+            else if (ch == '"') in_string = false;
+        } else if (ch == '"') in_string = true;
+        else if (ch == '{' || ch == '[') { if (++depth > MAX_FRAME_DEPTH) return false; }
+        else if ((ch == '}' || ch == ']') && depth > 0) --depth;
+    }
+    return true;
+}
 constexpr std::size_t MAX_AUDIT_BYTES = 1024U * 1024U;
 constexpr std::size_t MAX_AUDIT_LINE_BYTES = 16U * 1024U;
 constexpr std::size_t MAX_INLINE_BARS = 1000;
@@ -634,9 +650,20 @@ struct McpServer::Impl {
 
     Json process(const std::string& line) {
         if (line.size() > MAX_FRAME_BYTES) return json_rpc_error(nullptr, -32600, "Request frame exceeds the fixed size limit.");
+        if (!frame_depth_allowed(line)) return json_rpc_error(nullptr, -32600, "Request nesting exceeds the fixed limit.");
         Json request;
-        try { request = Json::parse(line); }
-        catch (const std::exception&) { return json_rpc_error(nullptr, -32700, "Parse error."); }
+        bool duplicate = false;
+        std::array<std::set<std::string>, MAX_FRAME_DEPTH + 1> keys;
+        try {
+            const auto callback = [&](int depth, Json::parse_event_t event, Json& value) {
+                if (event == Json::parse_event_t::object_start) keys.at(static_cast<std::size_t>(depth)).clear();
+                if (event == Json::parse_event_t::key && !keys.at(static_cast<std::size_t>(depth - 1)).insert(value.get<std::string>()).second)
+                    duplicate = true;
+                return true;
+            };
+            request = Json::parse(line, callback);
+        } catch (const std::exception&) { return json_rpc_error(nullptr, -32700, "Parse error."); }
+        if (duplicate) return json_rpc_error(nullptr, -32600, "Request contains duplicate object fields.");
         if (!request.is_object() || !request.contains("jsonrpc") || !request["jsonrpc"].is_string() ||
             request["jsonrpc"].get<std::string>() != "2.0" ||
             !request.contains("method") || !request["method"].is_string())
