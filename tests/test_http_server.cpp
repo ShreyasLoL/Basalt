@@ -448,6 +448,7 @@ protected:
     [[nodiscard]] virtual bool autonomous_demo() const { return false; }
     [[nodiscard]] virtual bool multi_asset() const { return false; }
     [[nodiscard]] virtual bool scenario_event() const { return false; }
+    [[nodiscard]] virtual bool charge_fees() const { return false; }
     [[nodiscard]] virtual basalt::server::ResearchArchive* configured_archive() const { return nullptr; }
 
     void SetUp() override {
@@ -458,6 +459,12 @@ protected:
         basalt::economy::GenesisConfig genesis{1, "test-world", 42, 1, "BSC", 2,
             1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
         genesis.autonomous_demo = autonomous_demo();
+        if (charge_fees()) {
+            genesis.version = 6;
+            genesis.allocations.push_back({3, 0, 0});
+            genesis.buyer_fee_bps = 100;
+            genesis.fee_recipient_participant_id = 3;
+        }
         if (multi_asset()) {
             genesis.version = 4;
             genesis.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
@@ -494,6 +501,30 @@ protected:
 
     [[nodiscard]] std::string origin() const { return "http://127.0.0.1:" + std::to_string(port); }
 };
+
+class FeeSandboxHttpTest : public HttpServerTest {
+protected:
+    [[nodiscard]] bool charge_fees() const override { return true; }
+};
+
+TEST_F(FeeSandboxHttpTest, ExposesFeePolicyReservationsAndTransferredExecutionFee) {
+    auto cli = client();
+    const std::string base = "/api/v1/sandbox/worlds/test-world";
+    const auto buy = cli.Post(base + "/orders", R"({"participant_id":1,"id":1,"side":"BUY","type":"LIMIT","price":50,"quantity":2})", "application/json");
+    ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200);
+    EXPECT_EQ(sandbox->snapshot().accounts.at(1).reserved_cash, 102);
+    const auto sell = cli.Post(base + "/orders", R"({"participant_id":2,"id":2,"side":"SELL","type":"MARKET","price":40,"quantity":1})", "application/json");
+    ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200);
+    const auto response = cli.Get(base);
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    const auto body = Json::parse(response->body);
+    EXPECT_EQ(body.at("buyer_fee_bps"), 100);
+    EXPECT_EQ(body.at("fee_recipient_participant_id"), "3");
+    EXPECT_EQ(body.at("trades").at(0).at("buyer_fee_minor"), "1");
+    EXPECT_EQ(body.at("trades").at(0).at("fee_recipient_participant_id"), "3");
+    EXPECT_EQ(sandbox->snapshot().accounts.at(3).cash, 1);
+    EXPECT_TRUE(sandbox->integrity().ledger_ok);
+}
 
 class ResearchArchiveHttpTest : public HttpServerTest {
 protected:

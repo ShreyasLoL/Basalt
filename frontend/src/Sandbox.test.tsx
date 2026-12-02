@@ -77,6 +77,16 @@ it("submits a protected market order with an explicit maximum price", async () =
   fireEvent.change(screen.getByLabelText("Side"), { target: { value: "SELL" } });
   expect(screen.getByLabelText("Minimum sell price in BSC minor units")).toBeInTheDocument();
 });
+it("includes the conservative buyer fee reserve in the ticket", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, buyer_fee_bps: 100, fee_recipient_participant_id: "3", trades: [{ ...snapshot.trades[0], buyer_fee_minor: "1", fee_recipient_participant_id: "3" }] })));
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
+  expect(screen.getByText("Maximum limit expenditure: 102 BSC minor units")).toBeInTheDocument();
+  expect(screen.getByText(/Buyers pay 100 basis points per execution/)).toHaveTextContent("participant 3");
+  expect(screen.getByRole("region", { name: "Sandbox executions" })).toHaveTextContent("Buyer fee (minor units)");
+  expect(screen.getByRole("region", { name: "Sandbox executions" })).toHaveTextContent("50413");
+});
 it("reports cash and inventory shortfalls from the current snapshot without blocking submission", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { status: "NEW" } : snapshot));
   vi.stubGlobal("fetch", fetcher);

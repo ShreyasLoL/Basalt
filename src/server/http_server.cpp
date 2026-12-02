@@ -816,6 +816,7 @@ void HttpServer::register_routes() {
         for (const auto& level : snapshot.book.asks) asks.push_back({{"price", level.price}, {"quantity", level.total_volume}});
         for (const auto& execution : snapshot.trades) trades.push_back({{"trade_id", execution.trade.trade_id},
             {"price", execution.trade.price}, {"quantity", execution.trade.quantity},
+            {"buyer_fee_minor", std::to_string(execution.buyer_fee_minor)}, {"fee_recipient_participant_id", execution.fee_recipient_participant_id ? json(std::to_string(execution.fee_recipient_participant_id)) : json(nullptr)},
             {"buy_order_id", execution.trade.buy_order_id}, {"sell_order_id", execution.trade.sell_order_id},
             {"buyer_account_id", execution.buyer_account_id}, {"seller_account_id", execution.seller_account_id},
             {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"},
@@ -840,6 +841,7 @@ void HttpServer::register_routes() {
             for (const auto& level : market.book.asks) market_asks.push_back({{"price", level.price}, {"quantity", level.total_volume}});
             for (const auto& execution : market.trades) market_trades.push_back({{"trade_id", execution.trade.trade_id},
                 {"price", execution.trade.price}, {"quantity", execution.trade.quantity},
+                {"buyer_fee_minor", std::to_string(execution.buyer_fee_minor)}, {"fee_recipient_participant_id", execution.fee_recipient_participant_id ? json(std::to_string(execution.fee_recipient_participant_id)) : json(nullptr)},
                 {"buy_order_id", execution.trade.buy_order_id}, {"sell_order_id", execution.trade.sell_order_id},
                 {"buyer_account_id", execution.buyer_account_id}, {"seller_account_id", execution.seller_account_id},
                 {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"},
@@ -868,6 +870,7 @@ void HttpServer::register_routes() {
             {"participants", std::move(participants)}, {"companies", std::move(companies)}, {"sectors", std::move(sectors)}, {"indices", std::move(indices)}, {"events", std::move(events)},
             {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
             {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
+            {"buyer_fee_bps", snapshot.genesis.buyer_fee_bps}, {"fee_recipient_participant_id", snapshot.genesis.fee_recipient_participant_id ? json(std::to_string(snapshot.genesis.fee_recipient_participant_id)) : json(nullptr)},
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"tick_size", snapshot.genesis.tick_size},
             {"book_depth_limit", economy::ExchangeWorld::book_depth_limit},
             {"max_order_price", MAX_ORDER_PRICE}, {"max_order_quantity", MAX_ORDER_QUANTITY},

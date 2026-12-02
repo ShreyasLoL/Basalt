@@ -197,6 +197,34 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         proc.terminate(); proc.wait(timeout=10)
     print('PASS: configurable settlement, protected orders, conservation and restart')
 
+    custom_path = pathlib.Path(directory) / 'fee-genesis.json'
+    custom_checkpoint = pathlib.Path(directory) / 'fee-world.bcp'
+    fee_genesis = dict(small)
+    fee_genesis.update({'version': 6, 'allocations': [[1, 1000, 0], [2, 0, 10], [3, 0, 0]],
+                        'buyer_fee_bps': 100, 'fee_recipient_participant_id': 3})
+    custom_path.write_text(json.dumps(fee_genesis), encoding='utf-8')
+    proc, _ = custom_run()
+    try:
+        post({'participant_id':2,'id':1,'side':'SELL','type':'LIMIT','price':40,'quantity':2})
+        result = post({'participant_id':1,'id':2,'side':'BUY','type':'MARKET','price':50,'quantity':3})
+        assert result['filled_quantity'] == 2 and result['status'] == 'CANCELLED'
+        with urllib.request.urlopen(url, timeout=5) as response: fee_state = json.load(response)
+        assert fee_state['buyer_fee_bps'] == 100 and fee_state['fee_recipient_participant_id'] == '3'
+        assert [a['cash'] for a in fee_state['accounts']] == [919, 80, 1]
+        assert fee_state['accounts'][0]['reserved_cash'] == 0
+        assert fee_state['trades'][0]['buyer_fee_minor'] == '1'
+        assert fee_state['trades'][0]['fee_recipient_participant_id'] == '3'
+    finally:
+        proc.terminate(); proc.wait(timeout=10)
+    proc, restored_fees = custom_run()
+    try:
+        assert restored_fees['accounts'] == fee_state['accounts'] and restored_fees['trades'] == fee_state['trades']
+        assert sum(a['cash'] for a in restored_fees['accounts']) == 1000
+        assert sum(a['assets'] for a in restored_fees['accounts']) == 10
+    finally:
+        proc.terminate(); proc.wait(timeout=10)
+    print('PASS: configured fees transfer to recipient and survive restart')
+
 
     if os.name == 'nt':
         private_parent = pathlib.Path(directory) / 'private-parent'
