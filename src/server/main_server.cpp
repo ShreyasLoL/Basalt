@@ -149,9 +149,7 @@ int main(int argc, char** argv) {
         contents.resize(static_cast<std::size_t>(input.gcount()));
         if (input.bad()) { std::cerr << "Could not read Sandbox genesis file\n"; return 2; }
         auto parsed = basalt::economy::parse_genesis_json(contents);
-        if (!parsed || parsed.value().world_id != "sandbox-default") {
-            std::cerr << "Invalid Sandbox genesis; world_id must be sandbox-default\n"; return 2;
-        }
+        if (!parsed) { std::cerr << "Invalid Sandbox genesis\n"; return 2; }
         genesis = std::move(parsed.value());
         explicit_genesis = basalt::economy::serialize_genesis_json(genesis);
     }

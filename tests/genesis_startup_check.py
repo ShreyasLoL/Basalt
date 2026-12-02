@@ -103,6 +103,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     custom_path = pathlib.Path(directory) / 'custom.json'
     custom_checkpoint = pathlib.Path(directory) / 'custom.bcp'
     custom = json.loads(subprocess.check_output([str(exe), '--print-sandbox-genesis'], timeout=10))
+    custom['world_id'] = 'custom-world'
     custom['seed'] = 314159
     custom['participants'][0][3] = 51
     custom_path.write_text(json.dumps(custom), encoding='utf-8')
@@ -113,18 +114,22 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         for _ in range(100):
             if process.poll() is not None: raise RuntimeError(process.stderr.read().decode())
             try:
-                with urllib.request.urlopen(url, timeout=1) as response: return process, json.load(response)
+                with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/v1/sandbox/active', timeout=1) as response: return process, json.load(response)
             except (OSError, urllib.error.URLError): time.sleep(.05)
         process.terminate(); process.wait(); raise RuntimeError('custom genesis startup timeout')
     proc, state = custom_run()
     try:
-        assert state['participants'][0]['reference_ticks'] == 51 and state['revision'] == 0
-        with urllib.request.urlopen(url + '/status', timeout=1) as response:
-            assert json.load(response)['seed'] == '314159'
+        assert state['world_id'] == 'custom-world' and state['participants'][0]['reference_ticks'] == 51 and state['revision'] == 0
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/v1/sandbox/active/status', timeout=1) as response:
+            status = json.load(response)
+            assert status['seed'] == '314159' and status['world_id'] == 'custom-world'
+        step = urllib.request.Request(f'http://127.0.0.1:{port}/api/v1/sandbox/worlds/custom-world/step', b'{}', {'Content-Type': 'application/json'}, method='POST')
+        with urllib.request.urlopen(step, timeout=5) as response:
+            assert response.status == 200
     finally:
         proc.terminate(); proc.wait(timeout=10)
     proc, state = custom_run()
-    try: assert state['participants'][0]['reference_ticks'] == 51
+    try: assert state['world_id'] == 'custom-world' and state['revision'] == 1 and state['participants'][0]['reference_ticks'] == 51
     finally: proc.terminate(); proc.wait(timeout=10)
     original_checkpoint = custom_checkpoint.read_bytes()
     custom['participants'][0][3] = 52
