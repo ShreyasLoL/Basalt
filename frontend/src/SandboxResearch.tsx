@@ -17,6 +17,17 @@ function safeNumbers(value: unknown): boolean {
   return true;
 }
 
+function testReturn(initial: string, final: string | null): { change: string; percent: string } | null {
+  if (!/^\d+$/.test(initial) || !final || !/^-?\d+$/.test(final)) return null;
+  const start = BigInt(initial);
+  if (start === 0n) return null;
+  const change = BigInt(final) - start;
+  const absolute = change < 0n ? -change : change;
+  const hundredths = (absolute * 10000n + start / 2n) / start;
+  const sign = change < 0n ? "-" : change > 0n ? "+" : "";
+  return { change: `${sign}${absolute}`, percent: `${sign}${hundredths / 100n}.${String(hundredths % 100n).padStart(2, "0")}%` };
+}
+
 export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { worldId: string; instrumentId?: number; symbol: string; currency: string }) {
   const [researchResult, setResearchResult] = useState<ResearchResult | null>(null);
   const [researchError, setResearchError] = useState("");
@@ -48,6 +59,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
     } catch (cause) { setResearchError(cause instanceof Error ? cause.message : "Research run unavailable."); }
     finally { setResearchBusy(false); }
   }
+  const outcome = researchResult?.valid ? testReturn(researchResult.initial_cash_research_units, researchResult.final_equity_research_units) : null;
   return (
       <section className="panel sandbox-research" aria-labelledby="sandbox-research-title">
         <h2 id="sandbox-research-title">Sandbox research baseline</h2>
@@ -60,6 +72,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
         {researchResult && <div role="status"><p>Instrument {researchResult.instrument_id} · world revision {numberFormat.format(researchResult.world_revision)} · {researchResult.bar_count} finalized bars · {researchResult.test_bar_count} test bars · {researchResult.history_truncated ? "Earlier history omitted" : "Retained history complete"}</p>
           {researchResult.slow_period > researchResult.test_bar_count && <p>The slow period exceeds the test split; the strategy cannot warm up within this run.</p>}
           <p>{researchResult.valid ? "Run valid" : `Run invalid: ${researchResult.invalid_reason}`} · Test executions {numberFormat.format(researchResult.execution_count)} · Final test equity {researchResult.final_equity_research_units ?? "unavailable"} research units ({numberFormat.format(researchResult.price_scale)} per {researchResult.currency}).</p>
+          {outcome && <p>Test-period equity change: {outcome.change} research units · {outcome.percent} (rounded to two decimal places).</p>}
           <p>Seed {researchResult.seed} · SMA periods {researchResult.fast_period}, {researchResult.slow_period} · Order quantity {researchResult.order_quantity} · Initial test cash {researchResult.initial_cash_research_units} research units · Test virtual time [{researchResult.test_start_ns}, {researchResult.test_end_ns}) ns.</p>
           <p>Dataset SHA-256: {researchResult.dataset_sha256} · Output SHA-256: {researchResult.output_sha256 || "unavailable"}</p>
           {researchResult.warnings.length > 0 && <p>Warnings: {researchResult.warnings.join("; ")}</p>}
