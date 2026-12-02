@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { fetchOptional } from "./api";
 import { SandboxEquityChart, type EquityPoint } from "./SandboxEquityChart";
+import { verifyResearchIntegrity } from "./researchIntegrity";
 
 type Fill = { execution_id: string; order_id: string; time_ns: string; side: "BUY" | "SELL"; price_research_units: string; quantity: string; fee_research_units: string };
 type Signal = { event_sequence: string; time_ns: string; signal_id: string; reason: string; side: "BUY" | "SELL"; quantity: string; reference_price_research_units: string; approved: boolean; risk_code: string };
@@ -33,6 +34,8 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   const [researchResult, setResearchResult] = useState<ResearchResult | null>(null);
   const [researchError, setResearchError] = useState("");
   const [downloadError, setDownloadError] = useState("");
+  const [integrityMessage, setIntegrityMessage] = useState("");
+  const [verifying, setVerifying] = useState(false);
   const [researchBusy, setResearchBusy] = useState(false);
   const [fast, setFast] = useState("1");
   const [slow, setSlow] = useState("2");
@@ -49,7 +52,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
   const [fillPage, setFillPage] = useState(0);
   const [signalPage, setSignalPage] = useState(0);
   async function runResearch(instrument: number) {
-    setResearchBusy(true); setResearchError(""); setDownloadError(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
+    setResearchBusy(true); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
     try {
       const result = await fetchOptional<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash) }) });
       if (!safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== worldId || result.instrument_id !== instrument ||
@@ -69,6 +72,15 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
       setResearchResult(result);
     } catch (cause) { setResearchError(cause instanceof Error ? cause.message : "Research run unavailable."); }
     finally { setResearchBusy(false); }
+  }
+  async function verifyResult() {
+    if (!researchResult) return;
+    setVerifying(true); setIntegrityMessage("");
+    try {
+      const checks = await verifyResearchIntegrity(researchResult);
+      setIntegrityMessage(`Dataset hash ${checks.dataset ? "matches" : "does not match"}; manifest hash ${checks.manifest ? "matches" : "does not match"}.`);
+    } catch (cause) { setIntegrityMessage(cause instanceof Error ? cause.message : "Hash verification failed."); }
+    finally { setVerifying(false); }
   }
   function downloadResult() {
     if (!researchResult) return;
@@ -101,7 +113,7 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
         {!slippageValid && <p role="alert">Slippage must be a whole number from 0 to 10 ticks.</p>}
         {!quantityValid && <p role="alert">Order quantity must be a whole number from 1 to 100.</p>}
         {!periodsValid && <p role="alert">Periods must satisfy 1 ≤ fast &lt; slow ≤ 1000.</p>}
-        <button className="subtle-button" disabled={researchBusy || !instrumentId || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
+        <button className="subtle-button" disabled={researchBusy || verifying || !instrumentId || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
         {researchError && <p role="alert">{researchError}</p>}
         {researchResult && <div role="status">{inputsChanged && <p>Inputs have changed. The displayed and downloadable result uses the previous settings shown below; run again to use the new inputs.</p>}<p>Instrument {researchResult.instrument_id} · world revision {numberFormat.format(researchResult.world_revision)} · {researchResult.bar_count} finalized bars · {researchResult.test_bar_count} test bars · {researchResult.history_truncated ? "Earlier history omitted" : "Retained history complete"}</p>
           <p>Empty one-minute intervals between the first and last exported candles: {numberFormat.format(researchResult.empty_intervals_between_bars)}. This does not count time outside the exported range.</p>
@@ -111,6 +123,8 @@ export function SandboxResearch({ worldId, instrumentId, symbol, currency }: { w
           <p>Test execution costs: fees {researchResult.total_fees_research_units} research units · adverse slippage {researchResult.slippage_cost_research_units} research units. Slippage is included in fill prices; fees are charged separately.</p>
           <p>Seed {researchResult.seed} · SMA periods {researchResult.fast_period}, {researchResult.slow_period} · Order quantity {researchResult.order_quantity} · Slippage {researchResult.slippage_ticks} ticks · Fee {researchResult.fee_basis_points} basis points per fill · Initial test cash {researchResult.initial_cash_research_units} research units · Test virtual time [{researchResult.test_start_ns}, {researchResult.test_end_ns}) ns.</p>
           <p>Dataset SHA-256: {researchResult.dataset_sha256} · Output SHA-256: {researchResult.output_sha256 || "unavailable"}</p>
+          <p><button type="button" className="subtle-button" disabled={verifying || researchBusy} onClick={() => void verifyResult()}>{verifying ? "Verifying hashes…" : "Verify dataset and manifest hashes"}</button> Hashes check content consistency, not the source or the correctness of the results.</p>
+          {integrityMessage && <p>{integrityMessage}</p>}
           {researchResult.warnings.length > 0 && <p>Warnings: {researchResult.warnings.join("; ")}</p>}
           <p><button type="button" className="subtle-button" onClick={downloadResult}>Download research result JSON</button> The file contains the exact synthetic candle CSV, results and full manifest; it is not saved as a server-side run.</p>
           {downloadError && <p role="alert">{downloadError}</p>}

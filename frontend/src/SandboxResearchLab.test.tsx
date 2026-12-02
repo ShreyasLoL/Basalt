@@ -34,6 +34,9 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   expect(screen.getByText(/Empty one-minute intervals/)).toHaveTextContent("candles: 1");
   expect(screen.getByText(/Test-period equity change/)).toHaveTextContent("-9989999 research units · -99.90%");
   expect(screen.getByText(/Dataset SHA-256: dataset/)).toBeInTheDocument();
+  vi.stubGlobal("crypto", {});
+  fireEvent.click(screen.getByRole("button", { name: "Verify dataset and manifest hashes" }));
+  expect(await screen.findByText("SHA-256 verification is unavailable in this browser.")).toBeInTheDocument();
   const createObjectURL = vi.fn((_blob: Blob) => "blob:test-result");
   vi.stubGlobal("URL", { createObjectURL, revokeObjectURL: vi.fn() });
   const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
