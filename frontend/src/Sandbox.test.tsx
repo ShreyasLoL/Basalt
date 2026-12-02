@@ -403,10 +403,12 @@ it("keeps newer clock status when an older revision arrives", async () => {
 });
 
 it("does not revert a pause when an older pacing generation has the same revision", async () => {
-  let generation = "2", clock = "PAUSED";
+  let generation: string | undefined = "2", clock = "PAUSED";
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", instance_id: "a".repeat(32), pacing_generation: generation, scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 5, durable: false, clock_mode: clock, speed: 1, pacing_error: "", controls: ["PLAY", "PAUSE"] })));
   render(<SandboxControlBar />);
   expect(await screen.findByText("Paused")).toBeInTheDocument();
+  generation = undefined;
+  await act(async () => window.dispatchEvent(new Event(SANDBOX_CHANGED)));
   generation = "1"; clock = "RUNNING";
   await act(async () => window.dispatchEvent(new Event(SANDBOX_CHANGED)));
   expect(screen.getByText("Paused")).toBeInTheDocument();

@@ -38,8 +38,8 @@ export function SandboxControlBar() {
         throw new Error("Sandbox status cannot be displayed safely.");
       if (request === sequence.current) {
         const scope = sandboxScope(next.world_id, next.instance_id);
-        if (next.instance_id && lastRevision.current?.scope === scope && (next.revision < lastRevision.current.revision || (next.pacing_generation !== undefined && lastRevision.current.pacing !== undefined && BigInt(next.pacing_generation) < BigInt(lastRevision.current.pacing)))) return;
-        lastRevision.current = { scope, revision: next.revision, pacing: next.pacing_generation };
+        if (next.instance_id && lastRevision.current?.scope === scope && (next.revision < lastRevision.current.revision || (lastRevision.current.pacing !== undefined && (next.pacing_generation === undefined || BigInt(next.pacing_generation) < BigInt(lastRevision.current.pacing))))) return;
+        lastRevision.current = { scope, revision: next.revision, pacing: next.pacing_generation ?? (lastRevision.current?.scope === scope ? lastRevision.current.pacing : undefined) };
         if (activeWorld.current !== scope) {
           activeWorld.current = scope; ++commandSequence.current;
           setBusy(false); setCommandError(""); setSpeed(String(next.speed));
