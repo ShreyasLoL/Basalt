@@ -9,7 +9,7 @@
 
 namespace basalt::economy {
 
-enum class WorldCommandKind { Submit, Cancel, Step };
+enum class WorldCommandKind { Submit, Cancel, Step, SubmitProtected };
 struct WorldCommand {
     WorldCommandKind kind{};
     std::uint64_t participant{};
@@ -100,6 +100,9 @@ public:
     virtual ~SandboxRuntime() = default;
     [[nodiscard]] virtual common::Result<AdvancedOrderResult> submit(std::uint64_t, OrderId, Side, Price, Quantity) = 0;
     [[nodiscard]] virtual common::Result<AdvancedOrderResult> submit_instrument(std::uint64_t, std::uint64_t, OrderId, Side, Price, Quantity) = 0;
+    [[nodiscard]] virtual common::Result<AdvancedOrderResult> submit_protected(std::uint64_t, std::uint64_t, OrderId, Side, Price, Quantity) {
+        return common::Result<AdvancedOrderResult>::failure({"PROTECTED_ORDER_UNAVAILABLE", "Protected orders are unavailable in this runtime"});
+    }
     [[nodiscard]] virtual common::Result<void> cancel(std::uint64_t, OrderId) = 0;
     [[nodiscard]] virtual common::Result<void> step() = 0;
     [[nodiscard]] virtual RuntimeSnapshot snapshot() const = 0;
@@ -128,10 +131,18 @@ public:
     }
     [[nodiscard]] common::Result<AdvancedOrderResult> submit_instrument(std::uint64_t instrument, std::uint64_t participant,
         OrderId id, Side side, Price limit, Quantity quantity) override {
+        return submit_instrument_kind(instrument, participant, id, side, limit, quantity, false);
+    }
+    [[nodiscard]] common::Result<AdvancedOrderResult> submit_protected(std::uint64_t instrument, std::uint64_t participant,
+        OrderId id, Side side, Price protection, Quantity quantity) override {
+        return submit_instrument_kind(instrument, participant, id, side, protection, quantity, true);
+    }
+    [[nodiscard]] common::Result<AdvancedOrderResult> submit_instrument_kind(std::uint64_t instrument, std::uint64_t participant,
+        OrderId id, Side side, Price limit, Quantity quantity, bool immediate) {
         std::lock_guard lock(mutex_);
         if (instrument == 0) instrument = exchange_.ownership().genesis().instrument_id;
         if (const auto* receipt = exchange_.receipt(id)) {
-            if (receipt->instrument_id != instrument || receipt->participant != participant || receipt->side != side || receipt->price != limit || receipt->quantity != quantity)
+            if (receipt->instrument_id != instrument || receipt->participant != participant || receipt->side != side || receipt->price != limit || receipt->quantity != quantity || receipt->immediate != immediate)
                 return common::Result<AdvancedOrderResult>::failure({"ORDER_REJECTED", "Order ID was already used with different parameters"});
             return common::Result<AdvancedOrderResult>::success(receipt->result);
         }
@@ -139,8 +150,8 @@ public:
             return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World transition limit reached"});
         if (journal_.size() >= max_journal_entries)
             return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
-        auto result = exchange_.submit_instrument(instrument, participant, id, side, limit, quantity, static_cast<TimestampNs>(virtual_time_ns_), revision_ + 1, false);
-        if (result) { journal_.push_back({WorldCommandKind::Submit, participant, id, side, limit, quantity,
+        auto result = exchange_.submit_instrument(instrument, participant, id, side, limit, quantity, static_cast<TimestampNs>(virtual_time_ns_), revision_ + 1, false, immediate);
+        if (result) { journal_.push_back({immediate ? WorldCommandKind::SubmitProtected : WorldCommandKind::Submit, participant, id, side, limit, quantity,
             instrument == exchange_.ownership().genesis().instrument_id ? 0 : instrument}); ++revision_; }
         return result;
     }
@@ -319,7 +330,7 @@ public:
         const auto* receipt = exchange_.receipt(id);
         if (!receipt || receipt->participant != participant) return std::nullopt;
         if (receipt->accepted_revision == 0) return std::nullopt;
-        return AcceptedOrder{{WorldCommandKind::Submit, participant, id, receipt->side, receipt->price, receipt->quantity,
+        return AcceptedOrder{{receipt->immediate ? WorldCommandKind::SubmitProtected : WorldCommandKind::Submit, participant, id, receipt->side, receipt->price, receipt->quantity,
             receipt->instrument_id == exchange_.ownership().genesis().instrument_id ? 0 : receipt->instrument_id},
             receipt->accepted_revision, receipt->autonomous, receipt->cumulative_filled, receipt->current_status,
             revision_, !receipt->result.stp_cancellations.empty()};
@@ -352,6 +363,9 @@ public:
                 switch (command.kind) {
                 case WorldCommandKind::Submit:
                     accepted = static_cast<bool>(runtime->submit_instrument(command.instrument_id, command.participant, command.id, command.side, command.price, command.quantity));
+                    break;
+                case WorldCommandKind::SubmitProtected:
+                    accepted = static_cast<bool>(runtime->submit_protected(command.instrument_id, command.participant, command.id, command.side, command.price, command.quantity));
                     break;
                 case WorldCommandKind::Cancel:
                     accepted = static_cast<bool>(runtime->cancel(command.participant, command.id));

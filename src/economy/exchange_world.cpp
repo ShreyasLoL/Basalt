@@ -124,7 +124,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t particip
 }
 
 common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64_t instrument, std::uint64_t participant,
-    OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns, std::uint64_t accepted_revision, bool autonomous) {
+    OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns, std::uint64_t accepted_revision, bool autonomous, bool immediate) {
     using Result = common::Result<AdvancedOrderResult>;
     const auto& genesis = state_->world.genesis();
     Price tick = 0;
@@ -148,7 +148,7 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
     request.id = id;
     request.instrument_id = instrument;
     request.side = side;
-    request.type = AdvancedOrderType::Limit;
+    request.type = immediate ? AdvancedOrderType::Ioc : AdvancedOrderType::Limit;
     request.price = limit;
     request.quantity = quantity;
     request.account_id = std::to_string(participant);
@@ -200,8 +200,8 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
             ++bar.trade_count;
         }
     }
-    // Cancel-newest is the only permitted STP policy: release the incoming remainder.
-    if (!result.stp_cancellations.empty()) {
+    // IOC and cancel-newest STP both release any unmatched incoming reservation.
+    if (immediate || !result.stp_cancellations.empty()) {
         auto incoming = staged->working.find(id);
         if (incoming != staged->working.end()) {
             const auto reserved = staged->world.reservations().at(id);
@@ -210,7 +210,11 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
             staged->working.erase(incoming);
         }
     }
-    staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument, result.filled_quantity, result.stp_cancellations.empty() ? result.status : OrderStatus::Cancelled, accepted_revision, autonomous});
+    if (immediate && result.remaining_quantity != 0) {
+        result.status = OrderStatus::Cancelled;
+        result.remaining_quantity = 0;
+    }
+    staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument, result.filled_quantity, result.stp_cancellations.empty() ? result.status : OrderStatus::Cancelled, accepted_revision, autonomous, immediate});
     if (!consistent(*staged))
         return Result::failure(error("Post-trade invariant failed"));
     state_.swap(staged);

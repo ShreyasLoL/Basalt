@@ -85,6 +85,18 @@ common::Result<AdvancedOrderResult> DurableWorld::submit_instrument(std::uint64_
     world_.swap(staged);
     return result;
 }
+common::Result<AdvancedOrderResult> DurableWorld::submit_protected(std::uint64_t instrument, std::uint64_t participant,
+    OrderId id, Side side, Price protection, Quantity quantity) {
+    std::lock_guard lock(mutex_);
+    const auto committed_revision = world_->status().revision;
+    auto staged = world_->clone();
+    auto result = staged->submit_protected(instrument, participant, id, side, protection, quantity);
+    if (!result || staged->status().revision == committed_revision) return result;
+    auto saved = save_checkpoint(*staged, path_);
+    if (!saved) return common::Result<AdvancedOrderResult>::failure(saved.error());
+    world_.swap(staged);
+    return result;
+}
 common::Result<void> DurableWorld::cancel(std::uint64_t participant, OrderId id) {
     std::lock_guard lock(mutex_);
     auto staged = world_->clone();

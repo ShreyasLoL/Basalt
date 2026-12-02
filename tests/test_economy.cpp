@@ -293,6 +293,157 @@ TEST(EconomyCompanies, IndexUsesCommittedCapitalizationAndRequiresAllPrices) {
     EXPECT_EQ(observe_indices(recovered.genesis.indices, observe_companies(recovered))[0].value, observation.value);
 }
 
+TEST(EconomyRuntime, ProtectedImmediateOrdersSettleAndReleaseUnfilledReservations) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime world(std::move(initial.value()));
+    ASSERT_TRUE(world.submit(2, 1, basalt::Side::Sell, 40, 2));
+    ASSERT_TRUE(world.submit(2, 2, basalt::Side::Sell, 60, 3));
+    const auto buy = world.submit_protected(0, 1, 3, basalt::Side::Buy, 50, 4);
+    ASSERT_TRUE(buy);
+    EXPECT_EQ(buy.value().filled_quantity, 2U);
+    EXPECT_EQ(buy.value().remaining_quantity, 0U);
+    EXPECT_EQ(buy.value().status, basalt::OrderStatus::Cancelled);
+    auto snapshot = world.snapshot();
+    EXPECT_EQ(snapshot.accounts.at(1).cash, 920);
+    EXPECT_EQ(snapshot.accounts.at(1).reserved_cash, 0);
+    EXPECT_EQ(snapshot.accounts.at(1).asset_quantity, 2U);
+    EXPECT_EQ(snapshot.accounts.at(2).cash, 80);
+    EXPECT_EQ(snapshot.accounts.at(2).asset_quantity, 8U);
+    EXPECT_EQ(snapshot.accounts.at(2).reserved_assets, 3U);
+    ASSERT_EQ(snapshot.working_orders.size(), 1U);
+    EXPECT_EQ(snapshot.working_orders[0].id, 2U);
+    const auto receipt = world.accepted_order(1, 3);
+    ASSERT_TRUE(receipt);
+    EXPECT_EQ(receipt->command.kind, WorldCommandKind::SubmitProtected);
+    EXPECT_EQ(receipt->current_status, basalt::OrderStatus::Cancelled);
+    EXPECT_EQ(receipt->cumulative_filled, 2U);
+    const auto revision = snapshot.revision;
+    EXPECT_TRUE(world.submit_protected(0, 1, 3, basalt::Side::Buy, 50, 4));
+    EXPECT_FALSE(world.submit(1, 3, basalt::Side::Buy, 50, 4));
+    EXPECT_EQ(world.snapshot().revision, revision);
+    const auto empty = world.submit_protected(0, 1, 4, basalt::Side::Buy, 50, 1);
+    ASSERT_TRUE(empty); EXPECT_EQ(empty.value().status, basalt::OrderStatus::Cancelled);
+    EXPECT_EQ(world.snapshot().accounts.at(1).reserved_cash, 0);
+    ASSERT_TRUE(world.submit(1, 5, basalt::Side::Sell, 45, 1));
+    const auto self = world.submit_protected(0, 1, 6, basalt::Side::Buy, 50, 1);
+    ASSERT_TRUE(self); EXPECT_EQ(self.value().status, basalt::OrderStatus::Cancelled);
+    EXPECT_FALSE(self.value().stp_cancellations.empty());
+    EXPECT_EQ(world.snapshot().accounts.at(1).reserved_cash, 0);
+    ASSERT_TRUE(world.submit(2, 7, basalt::Side::Sell, 42, 1));
+    const auto partial_self = world.submit_protected(0, 1, 8, basalt::Side::Buy, 50, 2);
+    ASSERT_TRUE(partial_self);
+    EXPECT_EQ(partial_self.value().filled_quantity, 1U);
+    EXPECT_EQ(partial_self.value().status, basalt::OrderStatus::Cancelled);
+    EXPECT_FALSE(partial_self.value().stp_cancellations.empty());
+    EXPECT_EQ(world.snapshot().accounts.at(1).reserved_cash, 0);
+    EXPECT_TRUE(world.integrity().ledger_ok);
+    EXPECT_TRUE(world.integrity().exchange_ok);
+    auto replayed = WorldRuntime::replay(world.journal());
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(replayed.value()->snapshot().accounts.at(1).cash, world.snapshot().accounts.at(1).cash);
+    EXPECT_EQ(replayed.value()->accepted_order(1, 3)->command.kind, WorldCommandKind::SubmitProtected);
+    const auto path = std::filesystem::temp_directory_path() /
+        ("basalt-protected-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".bcp");
+    ASSERT_TRUE(save_checkpoint(world, path));
+    auto restored = load_checkpoint(path);
+    ASSERT_TRUE(restored) << restored.error().message;
+    EXPECT_EQ(restored.value()->accepted_order(1, 3)->cumulative_filled, 2U);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).reserved_cash, 0);
+    basalt::persistence::CheckpointStore store(path);
+    const auto stored = store.load();
+    ASSERT_TRUE(stored);
+    auto document = nlohmann::json::parse(stored.value().state_blob);
+    EXPECT_EQ(document.at("schema_version"), 3);
+    document["schema_version"] = 2;
+    auto forged = stored.value(); forged.state_blob = document.dump();
+    ASSERT_TRUE(store.save(forged));
+    EXPECT_FALSE(load_checkpoint(path));
+    ASSERT_TRUE(store.save(stored.value()));
+    EXPECT_TRUE(load_checkpoint(path));
+    EXPECT_TRUE(std::filesystem::remove(path));
+}
+
+TEST(EconomyRuntime, ProtectedSellHonorsMinimumAndReleasesUnfilledInventory) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime world(std::move(initial.value()));
+    ASSERT_TRUE(world.submit(1, 1, basalt::Side::Buy, 60, 2));
+    ASSERT_TRUE(world.submit(1, 2, basalt::Side::Buy, 40, 3));
+    const auto sell = world.submit_protected(0, 2, 3, basalt::Side::Sell, 50, 4);
+    ASSERT_TRUE(sell);
+    EXPECT_EQ(sell.value().filled_quantity, 2U);
+    EXPECT_EQ(sell.value().status, basalt::OrderStatus::Cancelled);
+    EXPECT_EQ(sell.value().remaining_quantity, 0U);
+    const auto snapshot = world.snapshot();
+    EXPECT_EQ(snapshot.accounts.at(1).cash, 880);
+    EXPECT_EQ(snapshot.accounts.at(1).reserved_cash, 120);
+    EXPECT_EQ(snapshot.accounts.at(2).cash, 120);
+    EXPECT_EQ(snapshot.accounts.at(2).asset_quantity, 8U);
+    EXPECT_EQ(snapshot.accounts.at(2).reserved_assets, 0U);
+    ASSERT_EQ(snapshot.working_orders.size(), 1U);
+    EXPECT_EQ(snapshot.working_orders[0].id, 2U);
+    const auto revision = snapshot.revision;
+    EXPECT_FALSE(world.submit_protected(0, 1, 4, basalt::Side::Buy, 500, 2));
+    EXPECT_FALSE(world.submit_protected(0, 2, 5, basalt::Side::Sell, 50, 9));
+    EXPECT_EQ(world.snapshot().revision, revision);
+    EXPECT_TRUE(world.integrity().ledger_ok);
+    EXPECT_TRUE(world.integrity().exchange_ok);
+}
+
+TEST(EconomyRuntime, ProtectedBuySettlesMultipleCounterpartiesAtRestingPrices) {
+    auto config = valid_genesis();
+    config.allocations = {{1, 1000, 0}, {2, 0, 5}, {3, 0, 5}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime world(std::move(initial.value()));
+    ASSERT_TRUE(world.submit(2, 1, basalt::Side::Sell, 40, 2));
+    ASSERT_TRUE(world.submit(3, 2, basalt::Side::Sell, 45, 3));
+    const auto buy = world.submit_protected(0, 1, 3, basalt::Side::Buy, 45, 6);
+    ASSERT_TRUE(buy);
+    EXPECT_EQ(buy.value().filled_quantity, 5U);
+    EXPECT_EQ(buy.value().status, basalt::OrderStatus::Cancelled);
+    ASSERT_EQ(buy.value().trades.size(), 2U);
+    EXPECT_EQ(buy.value().trades[0].trade.price, 40);
+    EXPECT_EQ(buy.value().trades[1].trade.price, 45);
+    const auto state = world.snapshot();
+    EXPECT_EQ(state.accounts.at(1).cash, 785);
+    EXPECT_EQ(state.accounts.at(1).asset_quantity, 5U);
+    EXPECT_EQ(state.accounts.at(1).reserved_cash, 0);
+    EXPECT_EQ(state.accounts.at(2).cash, 80);
+    EXPECT_EQ(state.accounts.at(3).cash, 135);
+    EXPECT_TRUE(world.integrity().ledger_ok);
+    EXPECT_TRUE(world.integrity().exchange_ok);
+    auto replayed = WorldRuntime::replay(world.journal());
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(replayed.value()->snapshot().accounts.at(3).cash, 135);
+}
+
+TEST(EconomyRuntime, ProtectedOrdersUseTheSelectedInstrumentAndItsTickSize) {
+    auto config = valid_genesis();
+    config.version = 2;
+    config.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime world(std::move(initial.value()));
+    ASSERT_TRUE(world.submit_instrument(2, 2, 1, basalt::Side::Sell, 40, 2));
+    EXPECT_FALSE(world.submit_protected(2, 1, 2, basalt::Side::Buy, 41, 3));
+    const auto buy = world.submit_protected(2, 1, 2, basalt::Side::Buy, 42, 3);
+    ASSERT_TRUE(buy);
+    EXPECT_EQ(buy.value().filled_quantity, 2U);
+    EXPECT_EQ(buy.value().status, basalt::OrderStatus::Cancelled);
+    const auto state = world.snapshot();
+    EXPECT_EQ(state.accounts.at(1).asset_quantity, 0U);
+    EXPECT_EQ(state.accounts.at(1).additional_assets.at(2).quantity, 7U);
+    EXPECT_EQ(state.accounts.at(2).additional_assets.at(2).quantity, 13U);
+    EXPECT_EQ(state.accounts.at(1).reserved_cash, 0);
+    EXPECT_TRUE(world.integrity().ledger_ok);
+    auto replayed = WorldRuntime::replay(world.journal());
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(replayed.value()->accepted_order(1, 2)->command.instrument_id, 2U);
+    EXPECT_EQ(replayed.value()->snapshot().accounts.at(1).additional_assets.at(2).quantity, 7U);
+}
+
 TEST(EconomyGenesis, CompaniesReferenceUniqueIssuedInstruments) {
     auto config = default_genesis();
     ASSERT_EQ(config.companies.size(), 12U);
@@ -1964,6 +2115,41 @@ TEST(EconomyDurableWorld, RejectsDirectoryAsCheckpointWithoutReplacingIt) {
     auto lock = path; lock += ".lock";
     EXPECT_TRUE(std::filesystem::remove(lock));
     EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(EconomyDurableWorld, ProtectedOrderPublishesOnlyAfterCheckpointAndSurvivesRecovery) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-protected-durable-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto opened = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(opened);
+    ASSERT_TRUE(opened.value()->submit(2, 1, basalt::Side::Sell, 40, 2));
+    const auto before = opened.value()->snapshot();
+    auto temp = path; temp += ".tmp";
+    ASSERT_TRUE(std::filesystem::create_directory(temp));
+    EXPECT_FALSE(opened.value()->submit_protected(0, 1, 2, basalt::Side::Buy, 50, 4));
+    EXPECT_EQ(opened.value()->snapshot().revision, before.revision);
+    EXPECT_EQ(opened.value()->snapshot().accounts.at(1).cash, 1000);
+    EXPECT_FALSE(opened.value()->accepted_order(1, 2));
+    ASSERT_TRUE(std::filesystem::remove(temp));
+    const auto accepted = opened.value()->submit_protected(0, 1, 2, basalt::Side::Buy, 50, 4);
+    ASSERT_TRUE(accepted); EXPECT_EQ(accepted.value().filled_quantity, 2U);
+    EXPECT_EQ(accepted.value().status, basalt::OrderStatus::Cancelled);
+    opened.value().reset();
+    auto restored = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).cash, 920);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).reserved_cash, 0);
+    const auto receipt = restored.value()->accepted_order(1, 2);
+    ASSERT_TRUE(receipt); EXPECT_EQ(receipt->command.kind, WorldCommandKind::SubmitProtected);
+    EXPECT_EQ(receipt->cumulative_filled, 2U);
+    EXPECT_TRUE(restored.value()->integrity().ledger_ok);
+    restored.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    auto lock_path = path; lock_path += ".lock";
+    EXPECT_TRUE(std::filesystem::remove(lock_path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 

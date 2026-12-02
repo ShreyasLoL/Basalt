@@ -1,6 +1,7 @@
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/persistence/checkpoint.hpp"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <limits>
 #include <map>
 #include <set>
@@ -199,8 +200,11 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         commands.push_back(std::move(command));
     }
     Json genesis = encode_genesis(g);
+    const bool protected_orders = std::any_of(journal.commands.begin(), journal.commands.end(), [](const auto& command) {
+        return command.kind == WorldCommandKind::SubmitProtected;
+    });
     return persistence::CheckpointStore(path).save({sequence, format,
-        Json{{"schema_version", 2}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
+        Json{{"schema_version", protected_orders ? 3 : 2}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
 }
 common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesystem::path& path) {
     using Result = common::Result<std::unique_ptr<WorldRuntime>>;
@@ -210,7 +214,7 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
     try {
         const auto document = Json::parse(stored.value().state_blob);
         const auto schema = u64(document.at("schema_version"));
-        if (schema != 1 && schema != 2) throw std::invalid_argument("schema");
+        if (schema != 1 && schema != 2 && schema != 3) throw std::invalid_argument("schema");
         const auto& j = document.at("genesis");
         auto g = parse_genesis(j);
         const auto& commands = document.at("commands");
@@ -219,7 +223,7 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
         WorldJournal journal{std::move(g), {}};
         std::uint64_t expanded = 0;
         for (const auto& c : commands) {
-            if (schema == 2 && c.is_array() && c.size() == 2) {
+            if (schema >= 2 && c.is_array() && c.size() == 2) {
                 const auto count = u64(c[1]);
                 if (u64(c[0]) != static_cast<std::uint64_t>(WorldCommandKind::Step) || count == 0 ||
                     count > WorldRuntime::max_commands - expanded) throw std::invalid_argument("step run");
@@ -231,7 +235,7 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
             }
             if (!c.is_array() || (c.size() != 6 && c.size() != 7) || expanded >= WorldRuntime::max_commands) throw std::invalid_argument("command");
             const auto kind = u64(c[0]), side = u64(c[3]);
-            if (kind > 2 || side > 1 || (c.size() == 7 && (kind != 0 || u64(c[6]) == 0)))
+            if (kind > (schema >= 3 ? 3U : 2U) || side > 1 || (c.size() == 7 && ((kind != 0 && kind != 3) || u64(c[6]) == 0)))
                 throw std::invalid_argument("enum or instrument");
             journal.commands.push_back({static_cast<WorldCommandKind>(kind), u64(c[1]), u64(c[2]),
                 static_cast<Side>(side), i64(c[4]), u64(c[5]), c.size() == 7 ? u64(c[6]) : 0});
