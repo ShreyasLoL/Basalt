@@ -100,6 +100,51 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         assert rejected.returncode == 2
     print('PASS: scenario and seed startup and mismatches preserve checkpoint')
 
+    custom_path = pathlib.Path(directory) / 'custom.json'
+    custom_checkpoint = pathlib.Path(directory) / 'custom.bcp'
+    custom = json.loads(subprocess.check_output([str(exe), '--print-sandbox-genesis'], timeout=10))
+    custom['seed'] = 314159
+    custom['participants'][0][3] = 51
+    custom_path.write_text(json.dumps(custom), encoding='utf-8')
+    def custom_run():
+        process = subprocess.Popen([str(exe), '--port', str(port), '--sandbox-checkpoint', str(custom_checkpoint),
+            '--sandbox-genesis', str(custom_path), '--sandbox-warmup', '0'], stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        for _ in range(100):
+            if process.poll() is not None: raise RuntimeError(process.stderr.read().decode())
+            try:
+                with urllib.request.urlopen(url, timeout=1) as response: return process, json.load(response)
+            except (OSError, urllib.error.URLError): time.sleep(.05)
+        process.terminate(); process.wait(); raise RuntimeError('custom genesis startup timeout')
+    proc, state = custom_run()
+    try:
+        assert state['participants'][0]['reference_ticks'] == 51 and state['revision'] == 0
+        with urllib.request.urlopen(url + '/status', timeout=1) as response:
+            assert json.load(response)['seed'] == '314159'
+    finally:
+        proc.terminate(); proc.wait(timeout=10)
+    proc, state = custom_run()
+    try: assert state['participants'][0]['reference_ticks'] == 51
+    finally: proc.terminate(); proc.wait(timeout=10)
+    original_checkpoint = custom_checkpoint.read_bytes()
+    custom['participants'][0][3] = 52
+    custom_path.write_text(json.dumps(custom), encoding='utf-8')
+    mismatch = subprocess.run([str(exe), '--port', str(port), '--sandbox-checkpoint', str(custom_checkpoint),
+        '--sandbox-genesis', str(custom_path)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    assert mismatch.returncode != 0 and b'different genesis' in mismatch.stderr
+    assert custom_checkpoint.read_bytes() == original_checkpoint
+    invalid_path = pathlib.Path(directory) / 'invalid-genesis.json'
+    invalid_path.write_text('{"version":1,"version":2}', encoding='utf-8')
+    invalid_checkpoint = pathlib.Path(directory) / 'invalid-genesis.bcp'
+    rejected = subprocess.run([str(exe), '--sandbox-checkpoint', str(invalid_checkpoint), '--sandbox-genesis', str(invalid_path)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    assert rejected.returncode == 2 and not invalid_checkpoint.exists()
+    conflict = subprocess.run([str(exe), '--sandbox-volatile', '--sandbox-genesis', str(custom_path), '--sandbox-seed', '1'],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    assert conflict.returncode == 2
+    print('PASS: explicit genesis startup, recovery, validation and mismatch preservation')
+
     if os.name == 'nt':
         private_parent = pathlib.Path(directory) / 'private-parent'
         private_parent.mkdir()

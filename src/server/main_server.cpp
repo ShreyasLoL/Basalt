@@ -1,4 +1,5 @@
 #include "basalt/economy/default_genesis.hpp"
+#include "basalt/economy/checkpoint.hpp"
 #include "basalt/server/http_server.hpp"
 #include "basalt/server/mcp_server.hpp"
 #include "basalt/platform/platform_runner.hpp"
@@ -11,6 +12,7 @@
 #include <charconv>
 #include <iostream>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,6 +34,10 @@ bool parse_port(const std::string_view text, int& port) {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--print-sandbox-genesis") {
+        std::cout << basalt::economy::serialize_genesis_json(basalt::economy::default_genesis()) << '\n';
+        return 0;
+    }
     bool mcp_stdio = false;
     for (int i = 1; i < argc; ++i) {
         if (std::string_view(argv[i]) == "--mcp-stdio") mcp_stdio = true;
@@ -58,6 +64,7 @@ int main(int argc, char** argv) {
     basalt::common::AppConfig config = std::move(loaded_config).value();
     int port = static_cast<int>(config.port);
     std::optional<std::filesystem::path> sandbox_checkpoint;
+    std::optional<std::filesystem::path> sandbox_genesis;
     bool sandbox_volatile = false;
     std::optional<std::string> scenario;
     std::optional<std::uint64_t> sandbox_seed;
@@ -65,7 +72,9 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--help" || argument == "-h") {
-            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] [--sandbox-scenario NAME] [--sandbox-seed UINT64] [--sandbox-warmup 0-200] | basalt_server --mcp-stdio\n"
+            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] [--sandbox-scenario NAME | --sandbox-genesis PATH] [--sandbox-seed UINT64] [--sandbox-warmup 0-200] | basalt_server --mcp-stdio\n"
+                         "Use --print-sandbox-genesis to write the default configuration to stdout.\n"
+                         "Explicit genesis cannot be combined with scenario or seed overrides.\n"
                          "By default Sandbox uses a verified private directory. An explicit checkpoint requires a trusted private directory.\n";
             return 0;
         }
@@ -92,6 +101,8 @@ int main(int argc, char** argv) {
                 return 2;
             }
             sandbox_seed = value;
+        } else if (argument == "--sandbox-genesis" && i + 1 < argc && !sandbox_genesis) {
+            sandbox_genesis = std::filesystem::path(argv[++i]);
         } else if (argument == "--sandbox-scenario" && i + 1 < argc && !scenario) {
             scenario = argv[++i];
         } else if (argument == "--sandbox-volatile" && !sandbox_volatile && !sandbox_checkpoint) {
@@ -110,6 +121,10 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (sandbox_genesis && (scenario || sandbox_seed)) {
+        std::cerr << "Explicit genesis cannot be combined with scenario or seed overrides\n";
+        return 2;
+    }
     config.port = static_cast<std::uint32_t>(port);
     basalt::platform::PlatformRunner platform;
     const auto session = platform.run(12);
@@ -125,6 +140,21 @@ int main(int argc, char** argv) {
     }
     auto genesis = std::move(*selected_genesis);
     if (sandbox_seed) genesis.seed = *sandbox_seed;
+    std::optional<std::string> explicit_genesis;
+    if (sandbox_genesis) {
+        std::ifstream input(*sandbox_genesis, std::ios::binary);
+        if (!input) { std::cerr << "Could not read Sandbox genesis file\n"; return 2; }
+        std::string contents(4U * 1024U * 1024U + 1, '\0');
+        input.read(contents.data(), static_cast<std::streamsize>(contents.size()));
+        contents.resize(static_cast<std::size_t>(input.gcount()));
+        if (input.bad()) { std::cerr << "Could not read Sandbox genesis file\n"; return 2; }
+        auto parsed = basalt::economy::parse_genesis_json(contents);
+        if (!parsed || parsed.value().world_id != "sandbox-default") {
+            std::cerr << "Invalid Sandbox genesis; world_id must be sandbox-default\n"; return 2;
+        }
+        genesis = std::move(parsed.value());
+        explicit_genesis = basalt::economy::serialize_genesis_json(genesis);
+    }
     std::unique_ptr<basalt::economy::SandboxRuntime> sandbox;
     basalt::economy::WarmupReport warmup_report;
     if (!sandbox_checkpoint && !sandbox_volatile) {
@@ -136,6 +166,10 @@ int main(int argc, char** argv) {
         auto opened = basalt::economy::DurableWorld::open(*sandbox_checkpoint, std::move(genesis), warmup.value_or(20), &warmup_report);
         if (!opened) {
             std::cerr << "Sandbox checkpoint could not be opened or recovered: " << opened.error().code << '\n';
+            return 1;
+        }
+        if (explicit_genesis && basalt::economy::serialize_genesis_json(opened.value()->snapshot().genesis) != *explicit_genesis) {
+            std::cerr << "Existing Sandbox belongs to a different genesis; use a new checkpoint or volatile mode\n";
             return 1;
         }
         if (scenario && opened.value()->snapshot().genesis.scenario_name != *scenario) {

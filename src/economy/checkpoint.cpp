@@ -2,6 +2,8 @@
 #include "basalt/persistence/checkpoint.hpp"
 #include <nlohmann/json.hpp>
 #include <limits>
+#include <map>
+#include <set>
 
 namespace basalt::economy {
 namespace {
@@ -18,58 +20,7 @@ std::int64_t i64(const Json& value) {
         throw std::invalid_argument("integer overflow");
     return value.get<std::int64_t>();
 }
-}
-common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path) {
-    const auto journal = world.journal();
-    const auto& g = journal.genesis;
-    if (g.allocations.size() > 10000)
-        return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
-    Json allocations = Json::array(), commands = Json::array(), participants = Json::array(), instruments = Json::array(), companies = Json::array(), indices = Json::array(), events = Json::array();
-    for (const auto& event : g.events) events.push_back({event.event_id, event.name, event.instrument_id, event.start_step, event.duration_steps, event.reference_delta_ticks, event.cadence_multiplier, event.jitter_ticks});
-    for (const auto& index : g.indices) indices.push_back({index.index_id, index.name, index.base_value, index.company_ids});
-    for (const auto& company : g.companies) companies.push_back({company.company_id, company.name, company.sector, company.instrument_id, company.fundamental_ticks});
-    for (const auto& instrument : g.additional_instruments) {
-        Json holdings = Json::array();
-        for (const auto& a : instrument.allocations) holdings.push_back({a.participant_id, a.quantity});
-        instruments.push_back({{"instrument_id", instrument.instrument_id}, {"symbol", instrument.symbol},
-            {"tick_size", instrument.tick_size}, {"issued_assets", instrument.issued_assets}, {"allocations", std::move(holdings)}});
-    }
-    for (const auto& p : g.participants) {
-        Json participant = {p.participant_id, p.interval_steps, p.phase, p.reference_ticks, p.inventory_limit, static_cast<unsigned>(p.strategy)};
-        if (p.instrument_id != 0) participant.push_back(p.instrument_id);
-        participants.push_back(std::move(participant));
-    }
-    for (const auto& a : g.allocations) allocations.push_back({a.participant_id, a.cash, a.asset_quantity});
-    std::uint64_t sequence = 0;
-    for (const auto& c : journal.commands) {
-        sequence += c.repeat;
-        if (c.kind == WorldCommandKind::Step) {
-            commands.push_back({static_cast<int>(WorldCommandKind::Step), c.repeat});
-            continue;
-        }
-        Json command = {static_cast<int>(c.kind), c.participant, c.id, static_cast<int>(c.side), c.price, c.quantity};
-        if (c.instrument_id != 0) command.push_back(c.instrument_id);
-        commands.push_back(std::move(command));
-    }
-    Json genesis{{"version", g.version}, {"world_id", g.world_id}, {"seed", g.seed},
-        {"start_time_ns", g.start_time_ns}, {"currency", g.currency}, {"currency_decimals", g.currency_decimals},
-        {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
-        {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
-        {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version},
-        {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}, {"indices", std::move(indices)}, {"events", std::move(events)}, {"scenario_name", g.scenario_name}};
-    return persistence::CheckpointStore(path).save({sequence, format,
-        Json{{"schema_version", 2}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
-}
-common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesystem::path& path) {
-    using Result = common::Result<std::unique_ptr<WorldRuntime>>;
-    const auto stored = persistence::CheckpointStore(path).load();
-    if (!stored) return Result::failure(stored.error());
-    if (stored.value().state_hash != format) return Result::failure({"WORLD_CHECKPOINT_VERSION", "Unsupported world checkpoint format"});
-    try {
-        const auto document = Json::parse(stored.value().state_blob);
-        const auto schema = u64(document.at("schema_version"));
-        if (schema != 1 && schema != 2) throw std::invalid_argument("schema");
-        const auto& j = document.at("genesis");
+GenesisConfig parse_genesis(const Json& j) {
         GenesisConfig g;
         const auto version = u64(j.at("version"));
         const auto decimals = u64(j.at("currency_decimals"));
@@ -162,13 +113,109 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
             }
         }
         const auto& allocations = j.at("allocations");
-        const auto& commands = document.at("commands");
-        if (!allocations.is_array() || allocations.size() > 10000 || !commands.is_array() || commands.size() > WorldRuntime::max_journal_entries ||
-            stored.value().event_sequence > WorldRuntime::max_commands) throw std::invalid_argument("invalid bounds");
+        if (!allocations.is_array() || allocations.size() > 10000) throw std::invalid_argument("allocations");
         for (const auto& a : allocations) {
             if (!a.is_array() || a.size() != 3) throw std::invalid_argument("allocation");
             g.allocations.push_back({u64(a[0]), i64(a[1]), u64(a[2])});
         }
+        return g;
+}
+
+}
+common::Result<GenesisConfig> parse_genesis_json(std::string_view text) {
+    using Result = common::Result<GenesisConfig>;
+    if (text.empty() || text.size() > 4U * 1024U * 1024U)
+        return Result::failure({"GENESIS_INVALID", "Genesis JSON is empty or exceeds 4 MiB"});
+    try {
+        std::map<int, std::set<std::string>> keys;
+        const auto callback = [&](int depth, Json::parse_event_t event, Json& value) {
+            if (depth > 64) throw std::invalid_argument("genesis nesting exceeds limit");
+            if (event == Json::parse_event_t::object_start) keys[depth].clear();
+            if (event == Json::parse_event_t::key && !keys[depth - 1].insert(value.get<std::string>()).second)
+                throw std::invalid_argument("duplicate genesis key");
+            return true;
+        };
+        const auto j = Json::parse(text, callback);
+        if (!j.is_object()) throw std::invalid_argument("genesis object required");
+        static const std::set<std::string> allowed{"version", "world_id", "seed", "start_time_ns", "currency", "currency_decimals", "issued_cash", "instrument_id", "asset_symbol", "tick_size", "issued_assets", "allocations", "autonomous_demo", "participant_model_version", "participants", "additional_instruments", "companies", "indices", "events", "scenario_name"};
+        for (auto it = j.begin(); it != j.end(); ++it)
+            if (!allowed.contains(it.key())) throw std::invalid_argument("unknown genesis field");
+        if (j.contains("additional_instruments") && j.at("additional_instruments").is_array()) {
+            static const std::set<std::string> instrument_allowed{"instrument_id", "symbol", "tick_size", "issued_assets", "allocations"};
+            for (const auto& instrument : j.at("additional_instruments")) {
+                if (!instrument.is_object()) throw std::invalid_argument("instrument object required");
+                for (auto it = instrument.begin(); it != instrument.end(); ++it)
+                    if (!instrument_allowed.contains(it.key())) throw std::invalid_argument("unknown instrument field");
+            }
+        }
+        auto config = parse_genesis(j);
+        auto world = World::create(config);
+        if (!world) return Result::failure(world.error());
+        return Result::success(std::move(config));
+    } catch (const std::exception&) {
+        return Result::failure({"GENESIS_INVALID", "Genesis JSON is invalid"});
+    }
+}
+static Json encode_genesis(const GenesisConfig& g) {
+    Json allocations = Json::array(), participants = Json::array(), instruments = Json::array(), companies = Json::array(), indices = Json::array(), events = Json::array();
+    for (const auto& event : g.events) events.push_back({event.event_id, event.name, event.instrument_id, event.start_step, event.duration_steps, event.reference_delta_ticks, event.cadence_multiplier, event.jitter_ticks});
+    for (const auto& index : g.indices) indices.push_back({index.index_id, index.name, index.base_value, index.company_ids});
+    for (const auto& company : g.companies) companies.push_back({company.company_id, company.name, company.sector, company.instrument_id, company.fundamental_ticks});
+    for (const auto& instrument : g.additional_instruments) {
+        Json holdings = Json::array();
+        for (const auto& a : instrument.allocations) holdings.push_back({a.participant_id, a.quantity});
+        instruments.push_back({{"instrument_id", instrument.instrument_id}, {"symbol", instrument.symbol},
+            {"tick_size", instrument.tick_size}, {"issued_assets", instrument.issued_assets}, {"allocations", std::move(holdings)}});
+    }
+    for (const auto& p : g.participants) {
+        Json participant = {p.participant_id, p.interval_steps, p.phase, p.reference_ticks, p.inventory_limit, static_cast<unsigned>(p.strategy)};
+        if (p.instrument_id != 0) participant.push_back(p.instrument_id);
+        participants.push_back(std::move(participant));
+    }
+    for (const auto& a : g.allocations) allocations.push_back({a.participant_id, a.cash, a.asset_quantity});
+    return Json{{"version", g.version}, {"world_id", g.world_id}, {"seed", g.seed},
+        {"start_time_ns", g.start_time_ns}, {"currency", g.currency}, {"currency_decimals", g.currency_decimals},
+        {"issued_cash", g.issued_cash}, {"instrument_id", g.instrument_id}, {"asset_symbol", g.asset_symbol},
+        {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
+        {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version},
+        {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}, {"indices", std::move(indices)}, {"events", std::move(events)}, {"scenario_name", g.scenario_name}};
+}
+std::string serialize_genesis_json(const GenesisConfig& config) { return encode_genesis(config).dump(); }
+common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path) {
+    const auto journal = world.journal();
+    const auto& g = journal.genesis;
+    if (g.allocations.size() > 10000)
+        return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
+    Json commands = Json::array();
+    std::uint64_t sequence = 0;
+    for (const auto& c : journal.commands) {
+        sequence += c.repeat;
+        if (c.kind == WorldCommandKind::Step) {
+            commands.push_back({static_cast<int>(WorldCommandKind::Step), c.repeat});
+            continue;
+        }
+        Json command = {static_cast<int>(c.kind), c.participant, c.id, static_cast<int>(c.side), c.price, c.quantity};
+        if (c.instrument_id != 0) command.push_back(c.instrument_id);
+        commands.push_back(std::move(command));
+    }
+    Json genesis = encode_genesis(g);
+    return persistence::CheckpointStore(path).save({sequence, format,
+        Json{{"schema_version", 2}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
+}
+common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesystem::path& path) {
+    using Result = common::Result<std::unique_ptr<WorldRuntime>>;
+    const auto stored = persistence::CheckpointStore(path).load();
+    if (!stored) return Result::failure(stored.error());
+    if (stored.value().state_hash != format) return Result::failure({"WORLD_CHECKPOINT_VERSION", "Unsupported world checkpoint format"});
+    try {
+        const auto document = Json::parse(stored.value().state_blob);
+        const auto schema = u64(document.at("schema_version"));
+        if (schema != 1 && schema != 2) throw std::invalid_argument("schema");
+        const auto& j = document.at("genesis");
+        auto g = parse_genesis(j);
+        const auto& commands = document.at("commands");
+        if (!commands.is_array() || commands.size() > WorldRuntime::max_journal_entries ||
+            stored.value().event_sequence > WorldRuntime::max_commands) throw std::invalid_argument("invalid bounds");
         WorldJournal journal{std::move(g), {}};
         std::uint64_t expanded = 0;
         for (const auto& c : commands) {

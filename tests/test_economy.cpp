@@ -33,6 +33,28 @@ static GenesisConfig valid_genesis() {
             {{1, 1000, 0}, {2, 0, 10}}};
 }
 
+TEST(EconomyGenesis, ParsesAndValidatesExplicitGenesisJson) {
+    const std::string document = R"({"version":1,"world_id":"world-1","seed":42,"start_time_ns":100,"currency":"BSC","currency_decimals":2,"issued_cash":1000,"instrument_id":1,"asset_symbol":"ORE","tick_size":1,"issued_assets":10,"allocations":[[1,1000,0],[2,0,10]]})";
+    const auto parsed = parse_genesis_json(document);
+    ASSERT_TRUE(parsed) << parsed.error().message;
+    EXPECT_EQ(parsed.value().seed, 42U);
+    EXPECT_EQ(parsed.value().allocations.size(), 2U);
+    const auto default_json = serialize_genesis_json(default_genesis());
+    const auto roundtrip = parse_genesis_json(default_json);
+    ASSERT_TRUE(roundtrip) << roundtrip.error().message;
+    EXPECT_EQ(serialize_genesis_json(roundtrip.value()), default_json);
+    auto invalid = nlohmann::json::parse(document);
+    invalid["issued_cash"] = 999;
+    EXPECT_FALSE(parse_genesis_json(invalid.dump()));
+    invalid = nlohmann::json::parse(document); invalid["participant_model_verison"] = 1;
+    EXPECT_FALSE(parse_genesis_json(invalid.dump()));
+    EXPECT_FALSE(parse_genesis_json(R"({"version":1,"version":2})"));
+    EXPECT_FALSE(parse_genesis_json(std::string(70, '[') + "0" + std::string(70, ']')));
+    EXPECT_FALSE(parse_genesis_json("[]"));
+    EXPECT_FALSE(parse_genesis_json("{"));
+    EXPECT_FALSE(parse_genesis_json(std::string(4U * 1024U * 1024U + 1, ' ')));
+}
+
 TEST(EconomyGenesis, DefaultPopulationHasSixStrategiesAndAllocatedSupply) {
     auto config = default_genesis();
     ASSERT_EQ(config.allocations.size(), 100U);
