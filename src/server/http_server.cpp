@@ -747,6 +747,7 @@ void HttpServer::register_routes() {
                 {"price_stale_after_ns", std::to_string(economy::price_stale_after_ns)}});
         }
         const auto company_observations = economy::observe_companies(snapshot);
+        const auto breadth = economy::observe_market_breadth(snapshot);
         json companies = json::array();
         for (const auto& item : company_observations) {
             json last_price = nullptr, market_cap = nullptr;
@@ -875,6 +876,7 @@ void HttpServer::register_routes() {
             {"autonomous_demo", snapshot.genesis.autonomous_demo},
             {"participant_model_version", snapshot.genesis.participant_model_version},
             {"participants", std::move(participants)}, {"companies", std::move(companies)}, {"sectors", std::move(sectors)}, {"indices", std::move(indices)}, {"events", std::move(events)},
+            {"market_breadth", {{"method", "LAST_TWO_EXECUTIONS"}, {"rising", breadth.rising}, {"falling", breadth.falling}, {"unchanged", breadth.unchanged}, {"unavailable", breadth.unavailable}, {"stale", breadth.stale}, {"unknown_age", breadth.unknown_age}}},
             {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
             {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
             {"buyer_fee_bps", snapshot.genesis.buyer_fee_bps}, {"fee_recipient_participant_id", snapshot.genesis.fee_recipient_participant_id ? json(std::to_string(snapshot.genesis.fee_recipient_participant_id)) : json(nullptr)},

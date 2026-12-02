@@ -881,12 +881,34 @@ protected:
     [[nodiscard]] bool multi_asset() const override { return true; }
 };
 
+TEST_F(MultiAssetSandboxHttpTest, BreadthReflectsTwoRealSecondaryMarketExecutions) {
+    auto cli = client();
+    const std::string base = "/api/v1/sandbox/worlds/test-world";
+    for (const auto* body : {
+        R"({"participant_id":2,"id":1,"instrument_id":2,"side":"SELL","type":"LIMIT","price":40,"quantity":1})",
+        R"({"participant_id":1,"id":2,"instrument_id":2,"side":"BUY","type":"LIMIT","price":40,"quantity":1})",
+        R"({"participant_id":2,"id":3,"instrument_id":2,"side":"SELL","type":"LIMIT","price":42,"quantity":1})",
+        R"({"participant_id":1,"id":4,"instrument_id":2,"side":"BUY","type":"LIMIT","price":42,"quantity":1})"}) {
+        const auto response = cli.Post(base + "/orders", body, "application/json");
+        ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    }
+    const auto response = cli.Get(base);
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    const auto breadth = Json::parse(response->body).at("market_breadth");
+    EXPECT_EQ(breadth.at("rising"), 1);
+    EXPECT_EQ(breadth.at("falling"), 0);
+    EXPECT_EQ(breadth.at("unavailable"), 1);
+    EXPECT_EQ(breadth.at("stale"), 0);
+}
+
 TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings) {
     auto cli = client();
     const std::string base = "/api/v1/sandbox/worlds/test-world";
     auto before = cli.Get(base);
     ASSERT_TRUE(before); ASSERT_EQ(before->status, 200);
     EXPECT_EQ(Json::parse(before->body).at("companies").at(1).at("market_cap_status"), "NO_TRADE");
+    EXPECT_EQ(Json::parse(before->body).at("market_breadth").at("unavailable"), 2);
+    EXPECT_EQ(Json::parse(before->body).at("market_breadth").at("method"), "LAST_TWO_EXECUTIONS");
     EXPECT_EQ(Json::parse(before->body).at("indices").at(0).at("status"), "MISSING_PRICES");
     EXPECT_EQ(Json::parse(before->body).at("sectors").at(1).at("market_cap_status"), "MISSING_PRICES");
     auto sell = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"instrument_id":2,"side":"SELL","type":"LIMIT","price":40,"quantity":4})", "application/json");
@@ -916,6 +938,7 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     EXPECT_EQ(body.at("max_order_price"), basalt::MAX_ORDER_PRICE);
     EXPECT_EQ(body.at("max_order_quantity"), basalt::MAX_ORDER_QUANTITY);
     EXPECT_EQ(body.at("companies").at(1).at("market_cap_minor"), "800");
+    EXPECT_EQ(body.at("market_breadth").at("unavailable"), 2);
     EXPECT_EQ(body.at("companies").at(1).at("fundamental_reference"), 50);
     EXPECT_EQ(body.at("companies").at(1).at("price_freshness"), "FRESH");
     EXPECT_EQ(body.at("companies").at(1).at("price_age_ns"), "0");

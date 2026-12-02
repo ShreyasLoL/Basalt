@@ -17,6 +17,32 @@ struct CompanyObservation {
     std::optional<std::uint64_t> price_age;
 };
 
+struct MarketBreadth {
+    std::size_t rising{}, falling{}, unchanged{}, unavailable{}, stale{}, unknown_age{};
+};
+
+// Compare each company's last two committed executions, not quotes or session returns.
+[[nodiscard]] inline MarketBreadth observe_market_breadth(const RuntimeSnapshot& snapshot) {
+    MarketBreadth result;
+    for (const auto& company : snapshot.genesis.companies) {
+        const std::vector<InstrumentTrade>* trades = &snapshot.trades;
+        if (company.instrument_id != snapshot.genesis.instrument_id) {
+            const auto market = snapshot.additional_markets.find(company.instrument_id);
+            trades = market == snapshot.additional_markets.end() ? nullptr : &market->second.trades;
+        }
+        if (!trades || trades->size() < 2) { ++result.unavailable; continue; }
+        const auto& latest = trades->back().trade;
+        const auto previous = (*trades)[trades->size() - 2].trade.price;
+        if (latest.price > previous) ++result.rising;
+        else if (latest.price < previous) ++result.falling;
+        else ++result.unchanged;
+        const auto age = price_age_ns(snapshot.virtual_time_ns, latest.timestamp_ns);
+        if (!age) ++result.unknown_age;
+        else if (*age > price_stale_after_ns) ++result.stale;
+    }
+    return result;
+}
+
 // Prices are sourced only from actual committed executions. No quote or
 // fundamental reference substitutes for an unavailable trade price.
 [[nodiscard]] inline std::vector<CompanyObservation> observe_companies(const RuntimeSnapshot& snapshot) {

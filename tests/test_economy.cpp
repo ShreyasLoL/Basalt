@@ -826,6 +826,38 @@ TEST(EconomyCompanies, ValuationRequiresActualExecutionAndTracksEachMarket) {
     EXPECT_TRUE(observations[1].market_cap_overflow);
 }
 
+TEST(EconomyCompanies, BreadthComparesCommittedExecutionsAndDisclosesMissingAndStalePrices) {
+    auto config = valid_genesis();
+    config.version = 3;
+    config.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
+    config.companies = {{1, "Ore Works", "Materials", 1, 75}, {2, "Copper Labs", "Technology", 2, 25}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime world(std::move(initial.value()));
+    EXPECT_EQ(observe_market_breadth(world.snapshot()).unavailable, 2U);
+    ASSERT_TRUE(world.submit(2, 1, basalt::Side::Sell, 40, 1));
+    ASSERT_TRUE(world.submit(1, 2, basalt::Side::Buy, 40, 1));
+    EXPECT_EQ(observe_market_breadth(world.snapshot()).unavailable, 2U);
+    ASSERT_TRUE(world.submit(2, 3, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(world.submit(1, 4, basalt::Side::Buy, 50, 1));
+    auto snapshot = world.snapshot();
+    auto breadth = observe_market_breadth(snapshot);
+    EXPECT_EQ(breadth.rising, 1U);
+    EXPECT_EQ(breadth.unavailable, 1U);
+    snapshot.virtual_time_ns += 301'000'000'000LL;
+    EXPECT_EQ(observe_market_breadth(snapshot).stale, 1U);
+    snapshot.virtual_time_ns = 0;
+    snapshot.trades.back().trade.timestamp_ns = 1;
+    EXPECT_EQ(observe_market_breadth(snapshot).unknown_age, 1U);
+    snapshot.trades.back().trade.price = 30;
+    EXPECT_EQ(observe_market_breadth(snapshot).falling, 1U);
+    snapshot.trades.back().trade.price = 40;
+    EXPECT_EQ(observe_market_breadth(snapshot).unchanged, 1U);
+    auto replayed = WorldRuntime::replay(world.journal());
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(observe_market_breadth(replayed.value()->snapshot()).rising, 1U);
+}
+
 TEST(EconomyGenesis, AdditionalAssetsRequireExplicitConservedAllocations) {
     auto config = valid_genesis();
     config.version = 2;
@@ -1149,6 +1181,31 @@ TEST(EconomyExchange, MatchesAndSettlesPartialOrdersAndReleasesExcess) {
     EXPECT_TRUE(exchange.working_orders().empty());
     EXPECT_EQ(exchange.ownership().accounts().at(1).reserved_cash, 0);
     EXPECT_TRUE(exchange.ownership().verify_invariants());
+}
+
+TEST(EconomyExchange, PostSettlementFailureDoesNotPublishAnyStagedState) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    ExchangeWorld exchange(std::move(initial.value()));
+    ASSERT_TRUE(exchange.submit(2, 1, basalt::Side::Sell, 40, 1, 120'000'000'000ULL));
+    ASSERT_TRUE(exchange.submit(1, 2, basalt::Side::Buy, 40, 1, 120'000'000'000ULL));
+    ASSERT_TRUE(exchange.submit(2, 3, basalt::Side::Sell, 50, 2, 120'000'000'000ULL));
+    const auto before = exchange.ownership().accounts();
+    const auto failed = exchange.submit(1, 4, basalt::Side::Buy, 50, 2, 60'000'000'000ULL);
+    EXPECT_FALSE(failed);
+    EXPECT_EQ(exchange.ownership().accounts().at(1).cash, before.at(1).cash);
+    EXPECT_EQ(exchange.ownership().accounts().at(1).asset_quantity, before.at(1).asset_quantity);
+    EXPECT_EQ(exchange.ownership().accounts().at(2).cash, before.at(2).cash);
+    EXPECT_EQ(exchange.ownership().accounts().at(2).reserved_assets, before.at(2).reserved_assets);
+    EXPECT_EQ(exchange.recent_trades().size(), 1U);
+    EXPECT_EQ(exchange.market_totals(1).execution_count, 1U);
+    EXPECT_EQ(exchange.receipt(4), nullptr);
+    ASSERT_NE(exchange.receipt(3), nullptr);
+    EXPECT_EQ(exchange.receipt(3)->cumulative_filled, 0U);
+    ASSERT_TRUE(exchange.verify_invariants());
+    ASSERT_TRUE(exchange.submit(1, 4, basalt::Side::Buy, 50, 2, 120'000'000'000ULL));
+    EXPECT_EQ(exchange.recent_trades().size(), 2U);
+    EXPECT_TRUE(exchange.verify_invariants());
 }
 
 TEST(EconomyExchange, RejectsInsufficientAndSelfTradeWithoutLosingOwnership) {
