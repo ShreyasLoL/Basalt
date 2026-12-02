@@ -1,6 +1,7 @@
 #include "basalt/economy/default_genesis.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/server/http_server.hpp"
+#include "basalt/server/research_archive.hpp"
 #include "basalt/server/mcp_server.hpp"
 #include "basalt/platform/platform_runner.hpp"
 #include "basalt/economy/durable_world.hpp"
@@ -189,7 +190,8 @@ int main(int argc, char** argv) {
         sandbox = std::move(world);
     }
     basalt::economy::PacedWorld paced(std::move(sandbox));
-    basalt::server::HttpServer server(config, &platform, &paced);
+    basalt::server::ResearchArchive research_archive({});
+    basalt::server::HttpServer server(config, &platform, &paced, &research_archive);
     std::cout << "Sandbox warm-up: " << warmup_report.steps << " steps in " << warmup_report.elapsed_ms << " ms\n";
     std::cout << "Sandbox storage: " << (paced.durable() ? "checkpoint" : "volatile") << '\n';
     std::cout << "BASALT serving http://" << config.bind_address << ':' << port << "\n";

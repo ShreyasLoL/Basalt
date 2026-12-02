@@ -18,13 +18,16 @@
 
 namespace basalt::server {
 
+class ResearchArchive;
+
 class HttpServer {
 public:
     explicit HttpServer(int port = 8080);
     // The optional platform read model is non-owning and must outlive the server.
     explicit HttpServer(const common::AppConfig& config,
                         platform::PlatformRunner* platform_runner = nullptr,
-                        economy::SandboxRuntime* sandbox = nullptr);
+                        economy::SandboxRuntime* sandbox = nullptr,
+                        ResearchArchive* research_archive = nullptr);
     HttpServer(const HttpServer&) = delete;
     HttpServer& operator=(const HttpServer&) = delete;
 
@@ -47,6 +50,7 @@ private:
     SimulationFacade simulation_{};
     platform::PlatformRunner* platform_runner_{};
     economy::SandboxRuntime* sandbox_{};
+    ResearchArchive* research_archive_{};
     bench::BenchmarkRunner benchmark_runner_{};
     mutable std::mutex simulation_rng_mutex_{};
     std::mt19937_64 simulation_rng_{42};

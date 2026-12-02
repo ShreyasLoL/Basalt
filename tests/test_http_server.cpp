@@ -2,10 +2,12 @@
 #include "basalt/server/http_errors.hpp"
 #include "basalt/server/request_guard.hpp"
 #include "basalt/server/simulation_facade.hpp"
+#include "basalt/server/research_archive.hpp"
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/paced_world.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/persistence/history.hpp"
+#include "../src/persistence/storage_io.hpp"
 
 #include <gtest/gtest.h>
 #include <httplib.h>
@@ -24,6 +26,7 @@
 #include <string_view>
 #include <thread>
 #include <filesystem>
+#include <fstream>
 #include <chrono>
 #include <vector>
 
@@ -41,6 +44,56 @@ namespace {
 
 using basalt::server::validate_request_origin;
 using Json = nlohmann::json;
+
+TEST(ResearchArchiveTest, PersistsDeduplicatesAndRejectsCorruptionWithoutOverwriting) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-research-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto archive_path = dir / "research-runs-v1.json";
+    std::string id;
+    {
+        basalt::server::ResearchArchive archive(dir);
+        auto saved = archive.save("{\"result\":1}");
+        ASSERT_TRUE(saved); id = saved.value();
+        EXPECT_EQ(id.size(), 64U);
+        auto duplicate = archive.save("{\"result\":1}");
+        ASSERT_TRUE(duplicate); EXPECT_EQ(duplicate.value(), id);
+        auto listed = archive.list(); ASSERT_TRUE(listed); EXPECT_EQ(listed.value().size(), 1U);
+        EXPECT_FALSE(archive.load("../other"));
+    }
+    {
+        basalt::server::ResearchArchive reopened(dir);
+        const auto loaded = reopened.load(id);
+        ASSERT_TRUE(loaded); EXPECT_EQ(loaded.value(), "{\"result\":1}");
+        const auto temporary = dir / "research-runs-v1.json.tmp";
+        { std::ofstream out(temporary); out << "existing user data"; }
+        const auto blocked = reopened.save("another run");
+        ASSERT_FALSE(blocked); EXPECT_EQ(blocked.error().code, "RESEARCH_ARCHIVE_TEMP");
+        std::ifstream in(temporary); std::string preserved; std::getline(in, preserved);
+        EXPECT_EQ(preserved, "existing user data"); in.close();
+        EXPECT_TRUE(std::filesystem::remove(temporary));
+        {
+            basalt::persistence::detail::ScopedStorageFailure failure(basalt::persistence::detail::StorageFailurePoint::Rename);
+            const auto failed_write = reopened.save("another run");
+            ASSERT_FALSE(failed_write);
+        }
+        const auto still_present = reopened.load(id);
+        ASSERT_TRUE(still_present); EXPECT_EQ(still_present.value(), "{\"result\":1}");
+        EXPECT_TRUE(std::filesystem::remove(temporary));
+    }
+    Json altered;
+    { std::ifstream in(archive_path); in >> altered; }
+    altered[0]["bundle"] = "tampered";
+    { std::ofstream out(archive_path, std::ios::trunc); out << altered.dump(); }
+    basalt::server::ResearchArchive corrupt(dir);
+    const auto failed = corrupt.save("another run");
+    ASSERT_FALSE(failed); EXPECT_EQ(failed.error().code, "RESEARCH_ARCHIVE_CORRUPT");
+    std::ifstream in(archive_path); std::string preserved; std::getline(in, preserved);
+    EXPECT_EQ(preserved, altered.dump()); in.close();
+    EXPECT_TRUE(std::filesystem::remove(archive_path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "research-runs-v1.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
 
 constexpr int kPort = 8080;
 constexpr std::optional<std::string_view> kNone = std::nullopt;
@@ -363,6 +416,7 @@ protected:
     [[nodiscard]] virtual bool autonomous_demo() const { return false; }
     [[nodiscard]] virtual bool multi_asset() const { return false; }
     [[nodiscard]] virtual bool scenario_event() const { return false; }
+    [[nodiscard]] virtual basalt::server::ResearchArchive* configured_archive() const { return nullptr; }
 
     void SetUp() override {
         platform = std::make_unique<basalt::platform::PlatformRunner>();
@@ -387,7 +441,7 @@ protected:
         auto world = basalt::economy::World::create(std::move(genesis));
         ASSERT_TRUE(world);
         sandbox = std::make_unique<basalt::economy::WorldRuntime>(std::move(world.value()));
-        server = std::make_unique<basalt::server::HttpServer>(config, platform.get(), sandbox.get());
+        server = std::make_unique<basalt::server::HttpServer>(config, platform.get(), sandbox.get(), configured_archive());
         ASSERT_TRUE(server->bind_to_any_port());
         port = server->port();
         worker = std::thread([this] { static_cast<void>(server->run_bound()); });
@@ -408,6 +462,57 @@ protected:
 
     [[nodiscard]] std::string origin() const { return "http://127.0.0.1:" + std::to_string(port); }
 };
+
+class ResearchArchiveHttpTest : public HttpServerTest {
+protected:
+    std::filesystem::path directory;
+    std::unique_ptr<basalt::server::ResearchArchive> archive;
+    void SetUp() override {
+        directory = std::filesystem::temp_directory_path() /
+            ("basalt-http-research-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ASSERT_TRUE(std::filesystem::create_directory(directory));
+        archive = std::make_unique<basalt::server::ResearchArchive>(directory);
+        HttpServerTest::SetUp();
+    }
+    void TearDown() override {
+        HttpServerTest::TearDown();
+        std::filesystem::remove(directory / "research-runs-v1.json");
+        std::filesystem::remove(directory / "research-runs-v1.lock");
+        std::filesystem::remove(directory);
+    }
+    [[nodiscard]] basalt::server::ResearchArchive* configured_archive() const override { return archive.get(); }
+};
+
+TEST_F(ResearchArchiveHttpTest, SavesAndRetrievesAnActualRunWithoutChangingWorld) {
+    for (std::uint64_t i = 0; i < 5; ++i) {
+        ASSERT_TRUE(sandbox->submit(2, 2 * i + 1, basalt::Side::Sell, 50, 1));
+        ASSERT_TRUE(sandbox->submit(1, 2 * i + 2, basalt::Side::Buy, 50, 1));
+        for (int step = 0; step < 60; ++step) ASSERT_TRUE(sandbox->step());
+    }
+    const auto revision = sandbox->snapshot().revision;
+    auto cli = client();
+    const std::string base = "/api/v1/sandbox/worlds/test-world";
+    const auto saved = cli.Post(base + "/markets/1/research/baseline", R"({"save":true})", "application/json");
+    ASSERT_TRUE(saved); ASSERT_EQ(saved->status, 200) << saved->body;
+    auto result = Json::parse(saved->body);
+    const auto id = result.at("saved_run_id").get<std::string>();
+    result.erase("saved_run_id");
+    const auto listing = cli.Get(base + "/research/runs");
+    ASSERT_TRUE(listing); ASSERT_EQ(listing->status, 200) << listing->body;
+    const auto runs = Json::parse(listing->body).at("runs");
+    ASSERT_EQ(runs.size(), 1U); EXPECT_EQ(runs[0].at("id"), id);
+    const auto retrieved = cli.Get(base + "/research/runs/" + id);
+    ASSERT_TRUE(retrieved); ASSERT_EQ(retrieved->status, 200);
+    EXPECT_EQ(Json::parse(retrieved->body), result);
+    EXPECT_EQ(basalt::persistence::HistoryStore::sha256(retrieved->body), id);
+    basalt::server::ResearchArchive reopened(directory);
+    ASSERT_TRUE(reopened.load(id)); EXPECT_EQ(reopened.load(id).value(), retrieved->body);
+    EXPECT_EQ(sandbox->snapshot().revision, revision);
+    const auto wrong_world = cli.Get("/api/v1/sandbox/worlds/other/research/runs/" + id);
+    ASSERT_TRUE(wrong_world); EXPECT_EQ(wrong_world->status, 404);
+    const auto bad_save = cli.Post(base + "/markets/1/research/baseline", R"({"save":"yes"})", "application/json");
+    ASSERT_TRUE(bad_save); EXPECT_EQ(bad_save->status, 400);
+}
 
 class ConfiguredCorsHttpServerTest : public HttpServerTest {
 protected:

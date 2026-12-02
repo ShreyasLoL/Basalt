@@ -8,6 +8,7 @@
 #include "basalt/common/logger.hpp"
 #include "basalt/server/http_errors.hpp"
 #include "basalt/server/request_guard.hpp"
+#include "basalt/server/research_archive.hpp"
 
 #include "basalt_embedded_ui.hpp"
 #include "http_validation.hpp"
@@ -253,9 +254,9 @@ HttpServer::HttpServer(const int port) : port_(port) {
 }
 
 HttpServer::HttpServer(const common::AppConfig& config, platform::PlatformRunner* platform_runner,
-                       economy::SandboxRuntime* sandbox)
+                       economy::SandboxRuntime* sandbox, ResearchArchive* research_archive)
     : port_(static_cast<int>(config.port)), bind_address_(config.bind_address),
-      cors_allowed_origins_(config.cors_allowed_origins), platform_runner_(platform_runner), sandbox_(sandbox) {
+      cors_allowed_origins_(config.cors_allowed_origins), platform_runner_(platform_runner), sandbox_(sandbox), research_archive_(research_archive) {
     const auto validated = common::ConfigLoader::validate(config);
     if (!validated) throw std::invalid_argument(validated.error().message);
     register_routes();
@@ -325,6 +326,8 @@ void HttpServer::register_routes() {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxResearch);
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        const bool save_run = validated.body.value("save", false);
+        if (save_run && !research_archive_) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_UNAVAILABLE", "Saved research runs are unavailable"); return; }
         std::uint64_t instrument = 0;
         if (!parse_unsigned_path(request.matches[2], instrument) || instrument == 0) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive instrument ID is required"); return;
@@ -373,7 +376,7 @@ void HttpServer::register_routes() {
                 {"quantity", std::to_string(signal.quantity)}, {"reference_price_research_units", std::to_string(signal.reference_price_micro)},
                 {"approved", signal.approved}, {"risk_code", signal.risk_code}});
         response.set_header("Cache-Control", "no-store");
-        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", run.value().dataset.world_id},
+        json payload{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", run.value().dataset.world_id},
             {"world_revision", run.value().dataset.world_revision}, {"seed", std::to_string(run.value().dataset.seed)},
             {"instrument_id", instrument}, {"currency", run.value().dataset.currency}, {"source", "SYNTHETIC_VIRTUAL_TIME"},
             {"strategy", "SMA_CROSSOVER"}, {"fast_period", fast}, {"slow_period", slow}, {"order_quantity", quantity},
@@ -388,7 +391,46 @@ void HttpServer::register_routes() {
             {"total_fees_research_units", std::to_string(result.total_fees_micro)},
             {"slippage_cost_research_units", std::to_string(result.absolute_slippage_micro)},
             {"final_equity_research_units", std::move(final_equity)}, {"equity_curve", std::move(equity_curve)},
-            {"fills", std::move(fills)}, {"signals", std::move(signals)}, {"metrics", std::move(metrics)}, {"warnings", result.warnings}});
+            {"fills", std::move(fills)}, {"signals", std::move(signals)}, {"metrics", std::move(metrics)}, {"warnings", result.warnings}};
+        if (save_run) {
+            const auto saved = research_archive_->save(payload.dump());
+            if (!saved) { send_v1_error(response, request, 503, saved.error().code, saved.error().message); return; }
+            payload["saved_run_id"] = saved.value();
+        }
+        send_json(response, payload);
+    });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/research/runs)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_ || !research_archive_) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_UNAVAILABLE", "Saved research runs are unavailable"); return; }
+        const auto world_id = sandbox_->status().world_id;
+        if (request.matches[1].str() != world_id) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return; }
+        const auto entries = research_archive_->list();
+        if (!entries) { send_v1_error(response, request, 503, entries.error().code, entries.error().message); return; }
+        json runs = json::array();
+        try {
+            for (const auto& entry : entries.value()) {
+                const auto bundle = json::parse(entry.bundle);
+                if (bundle.at("environment") != "SANDBOX" || !bundle.at("world_id").is_string() ||
+                    !bundle.at("instrument_id").is_number_unsigned() || !bundle.at("world_revision").is_number_unsigned()) throw std::runtime_error("invalid bundle");
+                if (bundle.at("world_id") == world_id) runs.push_back({{"id", entry.id}, {"instrument_id", bundle.at("instrument_id")}, {"world_revision", bundle.at("world_revision")}});
+            }
+        } catch (const std::exception&) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_CORRUPT", "Research archive contains an invalid bundle"); return; }
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"world_id", world_id}, {"runs", std::move(runs)}});
+    });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/research/runs/([0-9a-f]{64}))", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_ || !research_archive_) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_UNAVAILABLE", "Saved research runs are unavailable"); return; }
+        const auto world_id = sandbox_->status().world_id;
+        if (request.matches[1].str() != world_id) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return; }
+        const auto loaded = research_archive_->load(request.matches[2].str());
+        if (!loaded) { send_v1_error(response, request, loaded.error().code == "RESEARCH_NOT_FOUND" ? 404 : 503, loaded.error().code, loaded.error().message); return; }
+        try {
+            const auto bundle = json::parse(loaded.value());
+            if (bundle.at("environment") != "SANDBOX" || bundle.at("world_id") != world_id) {
+                send_v1_error(response, request, 404, "RESEARCH_NOT_FOUND", "Research run was not found"); return;
+            }
+        } catch (const std::exception&) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_CORRUPT", "Research archive contains an invalid bundle"); return; }
+        response.set_header("Cache-Control", "no-store");
+        response.set_content(loaded.value(), "application/json");
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.csv)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
