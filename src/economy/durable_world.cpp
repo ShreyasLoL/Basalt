@@ -4,6 +4,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/file.h>
 #include <unistd.h>
 #endif
@@ -33,12 +34,21 @@ common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::file
     auto lock = std::make_unique<PathLock>();
 #ifdef _WIN32
     lock->handle = CreateFileW(lock_path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (lock->handle == INVALID_HANDLE_VALUE)
         return Result::failure({"WORLD_LOCKED", "Could not exclusively lock Sandbox checkpoint"});
+    BY_HANDLE_FILE_INFORMATION lock_info{};
+    if (GetFileType(lock->handle) != FILE_TYPE_DISK || !GetFileInformationByHandle(lock->handle, &lock_info) ||
+        (lock_info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) || lock_info.nNumberOfLinks != 1)
+        return Result::failure({"WORLD_LOCK_PATH", "Checkpoint lock must be a regular file without additional hard links"});
 #else
-    lock->handle = ::open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (lock->handle < 0 || flock(lock->handle, LOCK_EX | LOCK_NB) != 0)
+    lock->handle = ::open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
+    if (lock->handle < 0)
+        return Result::failure({"WORLD_LOCKED", "Could not exclusively lock Sandbox checkpoint"});
+    struct stat lock_info{};
+    if (fstat(lock->handle, &lock_info) != 0 || !S_ISREG(lock_info.st_mode) || lock_info.st_nlink != 1)
+        return Result::failure({"WORLD_LOCK_PATH", "Checkpoint lock must be a regular file without additional hard links"});
+    if (flock(lock->handle, LOCK_EX | LOCK_NB) != 0)
         return Result::failure({"WORLD_LOCKED", "Could not exclusively lock Sandbox checkpoint"});
 #endif
     std::error_code ec;

@@ -2382,6 +2382,46 @@ TEST(EconomyWarmup, FailedWarmupDoesNotPublishCheckpoint) {
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyDurableWorld, RejectsLinkedCheckpointLockWithoutChangingItsTarget) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-lock-link-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    const auto lock_path = dir / "world.bcp.lock";
+    const auto target = dir / "unrelated.txt";
+    { std::ofstream file(target, std::ios::binary); file << "preserve this data"; ASSERT_TRUE(file.good()); }
+    std::error_code ec;
+    std::filesystem::create_hard_link(target, lock_path, ec);
+    if (ec) {
+        std::filesystem::remove(target);
+        std::filesystem::remove(dir);
+        GTEST_SKIP() << "Hard links unavailable: " << ec.message();
+    }
+    const auto opened = DurableWorld::open(path, valid_genesis());
+    EXPECT_FALSE(opened);
+    if (!opened) EXPECT_EQ(opened.error().code, "WORLD_LOCK_PATH");
+    EXPECT_FALSE(std::filesystem::exists(path));
+    std::ifstream input(target, std::ios::binary);
+    const std::string content((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(content, "preserve this data");
+    input.close();
+    EXPECT_TRUE(std::filesystem::remove(lock_path));
+    ec.clear();
+    std::filesystem::create_symlink(target, lock_path, ec);
+    if (!ec) {
+        const auto symlinked = DurableWorld::open(path, valid_genesis());
+        EXPECT_FALSE(symlinked);
+        EXPECT_FALSE(std::filesystem::exists(path));
+        EXPECT_TRUE(std::filesystem::is_symlink(std::filesystem::symlink_status(lock_path)));
+        EXPECT_TRUE(std::filesystem::remove(lock_path));
+    }
+    { auto normal = DurableWorld::open(path, valid_genesis()); ASSERT_TRUE(normal); }
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(lock_path));
+    EXPECT_TRUE(std::filesystem::remove(target));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyDurableWorld, SecondaryInstrumentTradesSurviveRestart) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-multi-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
