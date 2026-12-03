@@ -1605,13 +1605,21 @@ TEST(SandboxHttpPrecision, EncodesLargeVirtualTimesWithoutRounding) {
 TEST(SandboxHttpPrecision, EncodesLargeOwnershipAndReservationsWithoutRounding) {
     constexpr std::int64_t cash = 1'000'000'000'000'000'001LL;
     constexpr std::uint64_t assets = std::numeric_limits<std::uint64_t>::max();
-    const basalt::economy::GenesisConfig genesis{1, "large-ownership", 42, 1, "BSC", 2,
+    basalt::economy::GenesisConfig genesis{2, "large-ownership", 42, 1, "BSC", 2,
         cash, 1, "ORE", 1, assets, {{1, cash, 0}, {2, 0, assets}}};
+    genesis.additional_instruments = {{2, "COPPER", 1, assets, {{2, assets}}}};
     auto world = basalt::economy::World::create(genesis); ASSERT_TRUE(world);
     basalt::economy::WorldRuntime runtime(std::move(world.value()));
     ASSERT_TRUE(runtime.submit(1, 1, basalt::Side::Buy, 1'000'000'000'000LL, 1'000'000));
+    auto image = basalt::economy::WorldRuntime::restore_state_image(runtime.capture_state_image()); ASSERT_TRUE(image);
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("basalt-http-large-ownership-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(directory));
+    const auto path = directory / "world.bcp";
+    ASSERT_TRUE(basalt::economy::save_checkpoint(*image.value(), path));
+    auto recovered = basalt::economy::load_checkpoint(path); ASSERT_TRUE(recovered);
     basalt::common::AppConfig config;
-    basalt::server::HttpServer server(config, nullptr, &runtime);
+    basalt::server::HttpServer server(config, nullptr, recovered.value().get());
     ASSERT_TRUE(server.bind_to_any_port());
     std::thread worker([&] { static_cast<void>(server.run_bound()); });
     server.wait_until_ready();
@@ -1626,9 +1634,13 @@ TEST(SandboxHttpPrecision, EncodesLargeOwnershipAndReservationsWithoutRounding) 
         EXPECT_EQ(body.at("accounts").at(0).at("reserved_cash"), "1000000000000000000");
         EXPECT_EQ(body.at("accounts").at(0).at("available_cash"), 1);
         EXPECT_EQ(body.at("accounts").at(1).at("assets"), "18446744073709551615");
+        EXPECT_EQ(body.at("accounts").at(1).at("additional_assets").at(0).at("assets"), "18446744073709551615");
+        EXPECT_EQ(body.at("additional_markets").at(0).at("issued_assets"), "18446744073709551615");
         EXPECT_EQ(body.at("working_orders").at(0).at("reserved_cash"), "1000000000000000000");
     } else if (snapshot) { EXPECT_EQ(snapshot->status, 200); }
     server.stop(); worker.join();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(directory));
 }
 
 TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {

@@ -34,8 +34,9 @@ it("rejects malformed exact timestamp strings", async () => {
 });
 it("shows and checks large ownership values exactly", async () => {
   const cash = "9007199254740993", assets = "18446744073709551615";
-  const account = { participant_id: 1, cash, available_cash: "9007199254740983", reserved_cash: 10, assets, reserved_assets: 2 };
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, issued_cash: cash, issued_assets: assets, accounts: [account], working_orders: [{ order_id: 17, participant_id: 1, side: "BUY", price: 1, remaining_quantity: 1, reserved_cash: "9007199254740992" }] })));
+  const account = { participant_id: 1, cash, available_cash: "9007199254740983", reserved_cash: 10, assets, reserved_assets: 2, additional_assets: [{ instrument_id: 2, assets, reserved_assets: 1 }] };
+  const market = { instrument_id: 2, asset_symbol: "COPPER", issued_assets: assets, bids: [], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, issued_cash: cash, issued_assets: assets, accounts: [account], additional_markets: [market], working_orders: [{ order_id: 17, participant_id: 1, side: "BUY", price: 1, remaining_quantity: 1, reserved_cash: "9007199254740992" }] })));
   render(<Sandbox />);
   const supply = await screen.findByRole("heading", { name: "Supply and ownership" });
   expect(supply.parentElement).toHaveTextContent(new Intl.NumberFormat().format(BigInt(cash)));
@@ -43,6 +44,9 @@ it("shows and checks large ownership values exactly", async () => {
   expect(screen.getAllByText("Supply matches")).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "Inspect participant 1" }));
   expect(screen.getByRole("region", { name: "Inspected participant holdings" })).toHaveTextContent(new Intl.NumberFormat().format(BigInt(assets) - 2n));
+  expect(screen.getByRole("region", { name: "Inspected participant holdings" })).toHaveTextContent(new Intl.NumberFormat().format(BigInt(assets) - 1n));
+  fireEvent.change(screen.getByLabelText("Market"), { target: { value: "2" } });
+  expect(screen.getAllByText("Supply matches")).toHaveLength(2);
 });
 it("rejects invalid exact ownership amounts", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts: [{ ...snapshot.accounts[0], cash: "18446744073709551616" }] })));

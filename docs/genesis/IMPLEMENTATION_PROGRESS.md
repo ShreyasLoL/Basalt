@@ -316,3 +316,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Preserved exact long-running Sandbox timestamps by emitting decimal strings above the JavaScript safe-integer threshold and using validated BigInt clock and candle arithmetic in the workstation. HTTP precision, focused frontend and real-server recovery tests pass; the full 111-test frontend suite and production build passed before the final added candle-boundary regression.
 
 - Added exact number-or-decimal-string ownership, issuance and cash-reservation encoding above JavaScript's safe integer range. The workstation validates signed cash and unsigned asset bounds and uses BigInt for balances, conservation, holdings and order shortfalls. Large-value HTTP tests, all 114 frontend tests, the production build and real-server recovery pass.
+
+- Verified full-width primary and secondary asset supplies, holdings and a large cash reservation through image checkpoint recovery and HTTP, with exact workstation conservation and available-holding display.
