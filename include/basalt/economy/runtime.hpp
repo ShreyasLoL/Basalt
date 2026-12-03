@@ -125,6 +125,18 @@ public:
 
 // Owns one world; commands and value snapshots share a single serialization boundary.
 class WorldRuntime : public SandboxRuntime {
+    [[nodiscard]] common::Result<void> validate_new_order_capacity_locked() const {
+        if (revision_ >= max_commands) return common::Result<void>::failure({"JOURNAL_FULL", "World transition limit reached"});
+        if (journal_.size() >= max_journal_entries) return common::Result<void>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
+        return common::Result<void>::success();
+    }
+    [[nodiscard]] common::Result<std::int64_t> validate_step_locked() const {
+        using Result = common::Result<std::int64_t>;
+        if (revision_ >= max_commands) return Result::failure({"JOURNAL_FULL", "World transition limit reached"});
+        if (journal_.size() >= max_journal_entries && (journal_.empty() || journal_.back().kind != WorldCommandKind::Step))
+            return Result::failure({"JOURNAL_FULL", "World journal entry limit reached"});
+        return common::checked_add(virtual_time_ns_, 1'000'000'000LL);
+    }
     [[nodiscard]] common::Result<void> validate_cancel_locked(std::uint64_t participant, OrderId id) const {
         if (revision_ >= max_commands) return common::Result<void>::failure({"JOURNAL_FULL", "World transition limit reached"});
         if (journal_.size() >= max_journal_entries) return common::Result<void>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
@@ -155,6 +167,16 @@ public:
         return validate_cancel_locked(participant, id);
     }
 
+    // These preflights do not admit a command; callers must still execute it.
+    [[nodiscard]] common::Result<void> validate_new_order_capacity() const {
+        std::lock_guard lock(mutex_);
+        return validate_new_order_capacity_locked();
+    }
+    [[nodiscard]] common::Result<std::int64_t> validate_step() const {
+        std::lock_guard lock(mutex_);
+        return validate_step_locked();
+    }
+
     // Resolve an already accepted command without cloning or mutating the world.
     [[nodiscard]] std::optional<common::Result<AdvancedOrderResult>> existing_order(
         std::uint64_t instrument, std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity, bool immediate) const {
@@ -179,10 +201,8 @@ public:
         std::lock_guard lock(mutex_);
         if (instrument == 0) instrument = exchange_.ownership().genesis().instrument_id;
         if (auto existing = existing_order_locked(instrument, participant, id, side, limit, quantity, immediate)) return std::move(*existing);
-        if (revision_ >= max_commands)
-            return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World transition limit reached"});
-        if (journal_.size() >= max_journal_entries)
-            return common::Result<AdvancedOrderResult>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
+        const auto capacity = validate_new_order_capacity_locked();
+        if (!capacity) return common::Result<AdvancedOrderResult>::failure(capacity.error());
         auto result = exchange_.submit_instrument(instrument, participant, id, side, limit, quantity, static_cast<TimestampNs>(virtual_time_ns_), revision_ + 1, false, immediate);
         if (result) { journal_.push_back({immediate ? WorldCommandKind::SubmitProtected : WorldCommandKind::Submit, participant, id, side, limit, quantity,
             instrument == exchange_.ownership().genesis().instrument_id ? 0 : instrument}); ++revision_; }
@@ -191,12 +211,7 @@ public:
     // One step is one virtual second and, if configured, one deterministic participant cycle.
     [[nodiscard]] common::Result<void> step() override {
         std::lock_guard lock(mutex_);
-        if (revision_ >= max_commands)
-            return common::Result<void>::failure({"JOURNAL_FULL", "World transition limit reached"});
-        if (journal_.size() >= max_journal_entries &&
-            (journal_.empty() || journal_.back().kind != WorldCommandKind::Step))
-            return common::Result<void>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
-        const auto next = common::checked_add(virtual_time_ns_, 1'000'000'000LL);
+        const auto next = validate_step_locked();
         if (!next) return common::Result<void>::failure(next.error());
         if (exchange_.ownership().genesis().autonomous_demo && exchange_.ownership().genesis().participant_model_version >= 3) {
             ExchangeWorld staged(exchange_);

@@ -2057,6 +2057,12 @@ TEST(EconomyRuntime, ConsecutiveStepsUseBoundedJournalAndRetainOrderRevisions) {
     const auto full = runtime.step();
     ASSERT_FALSE(full);
     EXPECT_EQ(full.error().message, "World transition limit reached");
+    const auto preflight = runtime.validate_step();
+    ASSERT_FALSE(preflight);
+    EXPECT_EQ(preflight.error().message, full.error().message);
+    const auto order_capacity = runtime.validate_new_order_capacity();
+    ASSERT_FALSE(order_capacity);
+    EXPECT_EQ(order_capacity.error().message, full.error().message);
     EXPECT_EQ(runtime.status().revision, WorldRuntime::max_commands);
     EXPECT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 50, 1));
     EXPECT_TRUE(std::filesystem::remove(path));
@@ -2075,12 +2081,36 @@ TEST(EconomyRuntime, AlternatingCommandsRespectJournalEntryLimit) {
     const auto full = runtime.step();
     ASSERT_FALSE(full);
     EXPECT_EQ(full.error().message, "World journal entry limit reached");
+    const auto preflight = runtime.validate_step();
+    ASSERT_FALSE(preflight);
+    EXPECT_EQ(preflight.error().message, full.error().message);
+    const auto order_capacity = runtime.validate_new_order_capacity();
+    ASSERT_FALSE(order_capacity);
+    EXPECT_EQ(order_capacity.error().message, full.error().message);
     EXPECT_TRUE(runtime.submit(1, 1, basalt::Side::Buy, 1, 1));
     const auto invalid_cancel = runtime.cancel(1, 999999);
     ASSERT_FALSE(invalid_cancel);
     EXPECT_EQ(invalid_cancel.error().code, "JOURNAL_FULL");
     EXPECT_EQ(invalid_cancel.error().message, "World journal entry limit reached");
     EXPECT_EQ(runtime.status().revision, WorldRuntime::max_journal_entries);
+}
+
+TEST(EconomyRuntime, FullJournalCanExtendAnExistingStepRun) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    for (std::uint64_t id = 1; id < WorldRuntime::max_journal_entries / 2; ++id) {
+        ASSERT_TRUE(runtime.submit(1, id, basalt::Side::Buy, 1, 1));
+        ASSERT_TRUE(runtime.cancel(1, id));
+    }
+    ASSERT_TRUE(runtime.submit(1, WorldRuntime::max_journal_entries / 2, basalt::Side::Buy, 1, 1));
+    ASSERT_TRUE(runtime.step());
+    EXPECT_EQ(runtime.status().journal_entry_count, WorldRuntime::max_journal_entries);
+    EXPECT_TRUE(runtime.validate_step());
+    EXPECT_FALSE(runtime.validate_new_order_capacity());
+    ASSERT_TRUE(runtime.step());
+    EXPECT_EQ(runtime.status().journal_entry_count, WorldRuntime::max_journal_entries);
+    EXPECT_EQ(runtime.journal().commands.back().repeat, 2U);
 }
 
 TEST(EconomyCheckpoint, RestoresAndDetectsCorruption) {
@@ -2378,6 +2408,65 @@ TEST(EconomyWarmup, FailedWarmupDoesNotPublishCheckpoint) {
     config.tick_size = basalt::MAX_ORDER_PRICE;
     EXPECT_FALSE(DurableWorld::open(path, config, 1));
     EXPECT_FALSE(std::filesystem::exists(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(EconomyDurableWorld, RejectsClockOverflowWithoutChangingCheckpoint) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-clock-limit-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto config = valid_genesis();
+    config.start_time_ns = std::numeric_limits<std::int64_t>::max();
+    auto opened = DurableWorld::open(path, config);
+    ASSERT_TRUE(opened);
+    const auto read = [&] { std::ifstream file(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>(file), {}); };
+    const auto before = read();
+    ASSERT_FALSE(before.empty());
+    const auto result = opened.value()->step();
+    ASSERT_FALSE(result);
+    EXPECT_EQ(opened.value()->status().revision, 0U);
+    EXPECT_EQ(read(), before);
+    opened.value().reset();
+    auto restored = DurableWorld::open(path, config);
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->status().virtual_time_ns, config.start_time_ns);
+    restored.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(EconomyDurableWorld, FullCheckpointStillRecognizesRetriesBeforeCapacityRejection) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-full-checkpoint-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(1, 1, basalt::Side::Buy, 1, 1));
+    for (std::size_t i = 1; i < WorldRuntime::max_commands; ++i) ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(save_checkpoint(runtime, path));
+    auto opened = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(opened);
+    ASSERT_TRUE(opened.value()->submit(1, 1, basalt::Side::Buy, 1, 1));
+    const auto conflicting = opened.value()->submit(1, 1, basalt::Side::Buy, 2, 1);
+    ASSERT_FALSE(conflicting); EXPECT_EQ(conflicting.error().code, "ORDER_REJECTED");
+    const auto new_order = opened.value()->submit(1, 2, basalt::Side::Buy, 1, 1);
+    ASSERT_FALSE(new_order); EXPECT_EQ(new_order.error().code, "JOURNAL_FULL");
+    const auto protected_order = opened.value()->submit_protected(1, 1, 3, basalt::Side::Buy, 1, 1);
+    ASSERT_FALSE(protected_order); EXPECT_EQ(protected_order.error().code, "JOURNAL_FULL");
+    const auto step = opened.value()->step();
+    ASSERT_FALSE(step); EXPECT_EQ(step.error().code, "JOURNAL_FULL");
+    EXPECT_EQ(opened.value()->status().revision, WorldRuntime::max_commands);
+    opened.value().reset();
+    auto restored = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->status().revision, WorldRuntime::max_commands);
+    restored.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
