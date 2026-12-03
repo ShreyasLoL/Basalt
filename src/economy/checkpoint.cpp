@@ -10,6 +10,17 @@ namespace basalt::economy {
 namespace {
 using Json = nlohmann::json;
 constexpr const char* format = "basalt-world-journal-v1";
+Json parse_bounded_json(std::string_view text) {
+    std::map<int, std::set<std::string>> keys;
+    const auto callback = [&](int depth, Json::parse_event_t event, Json& value) {
+        if (depth > 64) throw std::invalid_argument("JSON nesting exceeds limit");
+        if (event == Json::parse_event_t::object_start) keys[depth].clear();
+        if (event == Json::parse_event_t::key && !keys[depth - 1].insert(value.get<std::string>()).second)
+            throw std::invalid_argument("duplicate JSON key");
+        return true;
+    };
+    return Json::parse(text, callback);
+}
 std::uint64_t u64(const Json& value) {
     if (!value.is_number_unsigned() && (!value.is_number_integer() || value.get<std::int64_t>() < 0))
         throw std::invalid_argument("unsigned integer required");
@@ -136,15 +147,7 @@ common::Result<GenesisConfig> parse_genesis_json(std::string_view text) {
     if (text.empty() || text.size() > 4U * 1024U * 1024U)
         return Result::failure({"GENESIS_INVALID", "Genesis JSON is empty or exceeds 4 MiB"});
     try {
-        std::map<int, std::set<std::string>> keys;
-        const auto callback = [&](int depth, Json::parse_event_t event, Json& value) {
-            if (depth > 64) throw std::invalid_argument("genesis nesting exceeds limit");
-            if (event == Json::parse_event_t::object_start) keys[depth].clear();
-            if (event == Json::parse_event_t::key && !keys[depth - 1].insert(value.get<std::string>()).second)
-                throw std::invalid_argument("duplicate genesis key");
-            return true;
-        };
-        const auto j = Json::parse(text, callback);
+        const auto j = parse_bounded_json(text);
         if (!j.is_object()) throw std::invalid_argument("genesis object required");
         static const std::set<std::string> allowed{"version", "world_id", "seed", "start_time_ns", "currency", "currency_decimals", "issued_cash", "instrument_id", "asset_symbol", "tick_size", "issued_assets", "allocations", "autonomous_demo", "participant_model_version", "participants", "additional_instruments", "companies", "indices", "events", "scenario_name", "buyer_fee_bps", "fee_recipient_participant_id"};
         for (auto it = j.begin(); it != j.end(); ++it)
@@ -225,7 +228,7 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
     if (!stored) return Result::failure(stored.error());
     if (stored.value().state_hash != format) return Result::failure({"WORLD_CHECKPOINT_VERSION", "Unsupported world checkpoint format"});
     try {
-        const auto document = Json::parse(stored.value().state_blob);
+        const auto document = parse_bounded_json(stored.value().state_blob);
         const auto schema = u64(document.at("schema_version"));
         if (schema != 1 && schema != 2 && schema != 3) throw std::invalid_argument("schema");
         const auto& j = document.at("genesis");

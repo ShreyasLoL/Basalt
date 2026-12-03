@@ -2163,6 +2163,45 @@ TEST(EconomyRuntime, FullJournalCanExtendAnExistingStepRun) {
     EXPECT_EQ(runtime.journal().commands.back().repeat, 2U);
 }
 
+TEST(EconomyCheckpoint, RejectsAmbiguousOrExcessivelyNestedChecksummedJson) {
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("basalt-checkpoint-json-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(directory));
+    const auto path = directory / "world.bcp";
+    const auto genesis = serialize_genesis_json(valid_genesis());
+    const auto save = [&](const std::string& blob) {
+        return basalt::persistence::CheckpointStore(path).save({0, "basalt-world-journal-v1", blob});
+    };
+    const auto valid = "{\"schema_version\":2,\"genesis\":" + genesis + ",\"commands\":[]}";
+    ASSERT_TRUE(save(valid));
+    ASSERT_TRUE(load_checkpoint(path));
+    const auto duplicate = "{\"schema_version\":1,\"schema_vers\\u0069on\":2,\"genesis\":" + genesis + ",\"commands\":[]}";
+    ASSERT_TRUE(save(duplicate));
+    auto loaded = load_checkpoint(path);
+    ASSERT_FALSE(loaded); EXPECT_EQ(loaded.error().code, "WORLD_CHECKPOINT_INVALID");
+    auto bad_genesis = genesis;
+    bad_genesis.insert(1, "\"world_id\":\"another\",");
+    ASSERT_TRUE(save("{\"schema_version\":2,\"genesis\":" + bad_genesis + ",\"commands\":[]}"));
+    loaded = load_checkpoint(path);
+    ASSERT_FALSE(loaded); EXPECT_EQ(loaded.error().code, "WORLD_CHECKPOINT_INVALID");
+    const auto boundary = "{\"schema_version\":2,\"genesis\":" + genesis + ",\"commands\":[],\"extra\":" +
+        std::string(63, '[') + "0" + std::string(63, ']') + "}";
+    ASSERT_TRUE(save(boundary));
+    EXPECT_TRUE(load_checkpoint(path));
+    const auto deep = "{\"schema_version\":2,\"genesis\":" + genesis + ",\"commands\":[],\"extra\":" +
+        std::string(100, '[') + "0" + std::string(100, ']') + "}";
+    ASSERT_TRUE(save(deep));
+    const auto read = [&] { std::ifstream file(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>(file), {}); };
+    const auto original = read();
+    loaded = load_checkpoint(path);
+    ASSERT_FALSE(loaded); EXPECT_EQ(loaded.error().code, "WORLD_CHECKPOINT_INVALID");
+    EXPECT_EQ(read(), original);
+    ASSERT_TRUE(save(valid));
+    EXPECT_TRUE(load_checkpoint(path));
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(directory));
+}
+
 TEST(EconomyCheckpoint, RestoresAndDetectsCorruption) {
     const auto directory = std::filesystem::temp_directory_path() /
         ("basalt-economy-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
