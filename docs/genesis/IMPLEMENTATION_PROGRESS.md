@@ -302,3 +302,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Verified JSON image serialization and deterministic continuation after 1,005 autonomous steps across three seeds and scenarios, including multi-instrument ownership and exchange invariants.
 
 - Verified the compaction endpoint rejects disallowed origins and invalid bodies, produces a readable image-backed checkpoint, and preserves settlement on durable reopen; eight focused HTTP and request-guard tests pass.
+
+- Tightened schema 4 checkpoint loading to reject noncanonical genesis metadata, including checksum-valid unknown fields; eleven focused recovery and compaction tests pass.

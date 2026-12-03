@@ -1344,6 +1344,12 @@ TEST(EconomyRuntime, SnapshotBaseAndCommandTailSurviveCheckpoint) {
     ++tampered.event_sequence;
     ASSERT_TRUE(store.save(tampered));
     EXPECT_FALSE(load_checkpoint(path));
+    tampered = stored.value();
+    document = nlohmann::json::parse(tampered.state_blob);
+    document["genesis"]["unexpected"] = true;
+    tampered.state_blob = document.dump();
+    ASSERT_TRUE(store.save(tampered));
+    EXPECT_FALSE(load_checkpoint(path));
     ASSERT_TRUE(store.save(stored.value()));
     EXPECT_TRUE(load_checkpoint(path));
     EXPECT_TRUE(std::filesystem::remove(path));

@@ -541,6 +541,7 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
         if (schema == 4 && (!document.is_object() || document.size() != 4)) throw std::invalid_argument("schema fields");
         const auto& j = document.at("genesis");
         auto g = parse_genesis(j);
+        if (schema == 4 && encode_genesis(g) != j) throw std::invalid_argument("noncanonical genesis");
         const auto& commands = document.at("commands");
         if (!commands.is_array() || commands.size() > WorldRuntime::max_journal_entries ||
             stored.value().event_sequence > WorldRuntime::max_commands) throw std::invalid_argument("invalid bounds");
