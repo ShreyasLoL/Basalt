@@ -1073,6 +1073,16 @@ TEST(EconomyParticipants, MultipleSeedsAndScenariosConserveAndReplay) {
             ASSERT_EQ(market.trades.size(), other.trades.size());
             for (std::size_t i = 0; i < market.trades.size(); ++i) EXPECT_EQ(market.trades[i].trade, other.trades[i].trade);
         }
+        const auto exchange_image = runtime.capture_exchange_state();
+        auto image_initial = World::create(exchange_image.ownership.genesis);
+        ASSERT_TRUE(image_initial);
+        ExchangeWorld image_exchange(std::move(image_initial.value()));
+        const auto image_restored = image_exchange.restore_state(exchange_image);
+        ASSERT_TRUE(image_restored) << scenario;
+        EXPECT_EQ(image_exchange.accepted_order_count(), original.accepted_order_count);
+        EXPECT_EQ(image_exchange.ownership().accounts().at(1).cash, original.accounts.at(1).cash);
+        EXPECT_EQ(image_exchange.recent_trades().size(), original.trades.size());
+        EXPECT_TRUE(image_exchange.verify_invariants());
         EXPECT_TRUE(replayed.value()->integrity().exchange_ok);
     }
 }
@@ -1906,6 +1916,189 @@ TEST(EconomyRuntime, CloneStagesAnIndependentWorldWithEquivalentFuture) {
     EXPECT_EQ(a.accounts.at(2).reserved_assets, b.accounts.at(2).reserved_assets);
     ASSERT_EQ(a.trades.size(), b.trades.size());
     for (std::size_t i = 0; i < a.trades.size(); ++i) EXPECT_EQ(a.trades[i].trade, b.trades[i].trade);
+}
+
+TEST(EconomyExchangeState, RestoresTradesReceiptsAndContinuesSettlement) {
+    auto config = valid_genesis();
+    config.version = 6;
+    config.allocations.push_back({3, 0, 0});
+    config.additional_instruments = {{2, "COPPER", 1, 5, {{2, 5}}}};
+    config.buyer_fee_bps = 100;
+    config.fee_recipient_participant_id = 3;
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    ExchangeWorld original(std::move(initial.value()));
+    ASSERT_TRUE(original.submit(2, 1, basalt::Side::Sell, 50, 5, 1));
+    ASSERT_TRUE(original.submit(1, 2, basalt::Side::Buy, 50, 3, 2));
+    ASSERT_TRUE(original.submit_instrument(2, 2, 3, basalt::Side::Sell, 20, 3, 3));
+    ASSERT_TRUE(original.submit_instrument(2, 1, 4, basalt::Side::Buy, 20, 1, 4));
+    ASSERT_TRUE(original.submit(1, 5, basalt::Side::Buy, 10, 1, 5));
+    ASSERT_TRUE(original.cancel(1, 5));
+    const auto image = original.capture_state();
+    auto other = World::create(valid_genesis());
+    ASSERT_TRUE(other);
+    ExchangeWorld restored(std::move(other.value()));
+    ASSERT_TRUE(restored.restore_state(image));
+    EXPECT_EQ(restored.ownership().accounts().at(1).cash, original.ownership().accounts().at(1).cash);
+    EXPECT_EQ(restored.ownership().accounts().at(2).reserved_assets, 2U);
+    EXPECT_EQ(restored.accepted_order_count(), 5U);
+    ASSERT_TRUE(restored.receipt(5));
+    EXPECT_EQ(restored.receipt(5)->current_status, basalt::OrderStatus::Cancelled);
+    ASSERT_EQ(restored.recent_trades(2).size(), 1U);
+    EXPECT_EQ(restored.recent_trades(2).front().trade, original.recent_trades(2).front().trade);
+    EXPECT_EQ(restored.market_totals(1).buyer_fees_minor, original.market_totals(1).buyer_fees_minor);
+    const auto first = original.submit(1, 6, basalt::Side::Buy, 50, 2, 6);
+    const auto second = restored.submit(1, 6, basalt::Side::Buy, 50, 2, 6);
+    ASSERT_TRUE(first); ASSERT_TRUE(second);
+    ASSERT_EQ(first.value().trades.size(), 1U); ASSERT_EQ(second.value().trades.size(), 1U);
+    EXPECT_EQ(second.value().trades.front().trade, first.value().trades.front().trade);
+    EXPECT_EQ(restored.ownership().accounts().at(3).cash, original.ownership().accounts().at(3).cash);
+    EXPECT_TRUE(restored.verify_invariants());
+}
+
+TEST(EconomyExchangeState, RejectsTamperingWithoutChangingLiveExchange) {
+    auto config = valid_genesis();
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    ExchangeWorld source(std::move(initial.value()));
+    ASSERT_TRUE(source.submit(2, 1, basalt::Side::Sell, 50, 4));
+    ASSERT_TRUE(source.submit(1, 2, basalt::Side::Buy, 50, 2));
+    const auto good = source.capture_state();
+    auto other = World::create(config);
+    ASSERT_TRUE(other);
+    ExchangeWorld target(std::move(other.value()));
+    ASSERT_TRUE(target.submit(1, 9, basalt::Side::Buy, 10, 1));
+    const auto unchanged = [&] { return target.accepted_order_count() == 1 && target.receipt(9) && target.verify_invariants(); };
+    auto bad = good;
+    bad.engine.resting_orders.front().request.account_id = "1";
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    bad = good;
+    bad.receipts.at(2).cumulative_filled = 1;
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    bad = good;
+    bad.receipts.at(2).result.trades.front().trade.sequence = bad.receipts.at(2).result.sequence;
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    bad = good;
+    bad.trades.at(1).front().trade.price++;
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    bad = good;
+    bad.bars.at(1).front().volume++;
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    bad = good;
+    bad.totals.at(1).volume = 1;
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    bad = good;
+    bad.ownership.accounts.at(1).cash++;
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    bad = good;
+    bad.ownership.accounts.at(1).cash++;
+    bad.ownership.accounts.at(2).cash--;
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged()); // supply is unchanged but settlement is false
+    bad = good;
+    bad.ownership.accounts.at(1).asset_quantity++;
+    bad.ownership.accounts.at(2).asset_quantity--;
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    ASSERT_TRUE(target.restore_state(good));
+    EXPECT_EQ(target.accepted_order_count(), 2U);
+    EXPECT_TRUE(target.verify_invariants());
+}
+
+TEST(EconomyExchangeState, UsesOwnershipAtExchangeCreationAsOpeningBalance) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    ASSERT_TRUE(initial.value().transfer_cash(1, 2, 100));
+    ExchangeWorld source(std::move(initial.value()));
+    ASSERT_TRUE(source.submit(2, 1, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(source.submit(1, 2, basalt::Side::Buy, 50, 1));
+    const auto image = source.capture_state();
+    auto empty = World::create(valid_genesis());
+    ASSERT_TRUE(empty);
+    ExchangeWorld restored(std::move(empty.value()));
+    ASSERT_TRUE(restored.restore_state(image));
+    EXPECT_EQ(restored.ownership().accounts().at(1).cash, 850);
+    EXPECT_EQ(restored.ownership().accounts().at(2).cash, 150);
+    EXPECT_TRUE(restored.verify_invariants());
+}
+
+TEST(EconomyExchangeState, RestoresImmediateAndSelfTradeCancellation) {
+    auto config = valid_genesis();
+    config.allocations = {{1, 500, 0}, {2, 500, 5}, {3, 0, 5}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    ExchangeWorld source(std::move(initial.value()));
+    ASSERT_TRUE(source.submit(3, 1, basalt::Side::Sell, 9, 2));
+    ASSERT_TRUE(source.submit(2, 2, basalt::Side::Sell, 10, 3));
+    ASSERT_TRUE(source.submit(2, 3, basalt::Side::Buy, 10, 3));
+    ASSERT_TRUE(source.submit_instrument(1, 1, 4, basalt::Side::Buy, 1, 1, 0, 0, false, true));
+    const auto image = source.capture_state();
+    auto target_initial = World::create(config);
+    ASSERT_TRUE(target_initial);
+    ExchangeWorld target(std::move(target_initial.value()));
+    ASSERT_TRUE(target.restore_state(image));
+    ASSERT_TRUE(target.receipt(3));
+    EXPECT_EQ(target.receipt(3)->current_status, basalt::OrderStatus::Cancelled);
+    EXPECT_EQ(target.receipt(3)->cumulative_filled, 2U);
+    ASSERT_TRUE(target.receipt(4));
+    EXPECT_TRUE(target.receipt(4)->immediate);
+    EXPECT_TRUE(target.verify_invariants());
+}
+
+TEST(EconomyExchangeState, RestoresTruncatedTradeAndBarHistory) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    ExchangeWorld source(std::move(initial.value()));
+    for (std::uint64_t i = 0; i < 1001; ++i) {
+        const auto seller = i % 2 == 0 ? 2 : 1;
+        const auto buyer = i % 2 == 0 ? 1 : 2;
+        const auto time = i * 60'000'000'000ULL;
+        ASSERT_TRUE(source.submit(seller, 2 * i + 1, basalt::Side::Sell, 50, 1, time));
+        ASSERT_TRUE(source.submit(buyer, 2 * i + 2, basalt::Side::Buy, 50, 1, time));
+    }
+    const auto image = source.capture_state();
+    ASSERT_TRUE(source.trades_truncated()); ASSERT_TRUE(source.bars_truncated());
+    auto target_initial = World::create(valid_genesis());
+    ASSERT_TRUE(target_initial);
+    ExchangeWorld target(std::move(target_initial.value()));
+    ASSERT_TRUE(target.restore_state(image));
+    EXPECT_TRUE(target.trades_truncated()); EXPECT_TRUE(target.bars_truncated());
+    EXPECT_EQ(target.recent_trades().size(), 1000U);
+    EXPECT_EQ(target.bars().size(), 1000U);
+    EXPECT_EQ(target.market_totals(1).execution_count, 1001U);
+    EXPECT_EQ(target.recent_trades().front().trade, source.recent_trades().front().trade);
+    EXPECT_TRUE(target.verify_invariants());
+}
+
+TEST(EconomyExchangeState, RestoresFeeRecipientsAndOverflowedTotals) {
+    for (const std::uint64_t recipient : {1ULL, 2ULL}) {
+        auto config = valid_genesis();
+        config.version = 6; config.buyer_fee_bps = 100; config.fee_recipient_participant_id = recipient;
+        auto initial = World::create(config); ASSERT_TRUE(initial);
+        ExchangeWorld source(std::move(initial.value()));
+        ASSERT_TRUE(source.submit(2, 1, basalt::Side::Sell, 50, 1));
+        ASSERT_TRUE(source.submit(1, 2, basalt::Side::Buy, 50, 1));
+        auto other = World::create(config); ASSERT_TRUE(other);
+        ExchangeWorld restored(std::move(other.value()));
+        ASSERT_TRUE(restored.restore_state(source.capture_state()));
+        EXPECT_EQ(restored.ownership().accounts().at(1).cash, source.ownership().accounts().at(1).cash);
+        EXPECT_EQ(restored.ownership().accounts().at(2).cash, source.ownership().accounts().at(2).cash);
+    }
+    auto config = valid_genesis();
+    config.issued_cash = 1'000'000'000'000'000'000LL;
+    config.issued_assets = 1'000'000;
+    config.allocations = {{1, config.issued_cash, 0}, {2, 0, config.issued_assets}};
+    auto initial = World::create(config); ASSERT_TRUE(initial);
+    ExchangeWorld source(std::move(initial.value()));
+    for (std::uint64_t i = 0; i < 19; ++i) {
+        const auto seller = i % 2 == 0 ? 2 : 1, buyer = i % 2 == 0 ? 1 : 2;
+        ASSERT_TRUE(source.submit(seller, 2 * i + 1, basalt::Side::Sell, 1'000'000'000'000LL, 1'000'000));
+        ASSERT_TRUE(source.submit(buyer, 2 * i + 2, basalt::Side::Buy, 1'000'000'000'000LL, 1'000'000));
+    }
+    auto other = World::create(config); ASSERT_TRUE(other);
+    ExchangeWorld restored(std::move(other.value()));
+    ASSERT_TRUE(restored.restore_state(source.capture_state()));
+    EXPECT_FALSE(restored.market_totals(1).notional_minor);
+    EXPECT_EQ(restored.market_totals(1).execution_count, 19U);
+    EXPECT_TRUE(restored.verify_invariants());
 }
 
 TEST(EconomyExchange, OwnershipPreflightMatchesSubmissionWithoutChangingState) {

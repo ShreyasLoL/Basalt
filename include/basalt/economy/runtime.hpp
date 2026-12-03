@@ -420,6 +420,12 @@ public:
         return std::unique_ptr<WorldRuntime>(new WorldRuntime(exchange_, virtual_time_ns_, revision_,
                                                                journal_));
     }
+    // Captures the exchange and ownership under the runtime serialization lock.
+    // The runtime revision, clock and journal are not included in this image.
+    [[nodiscard]] ExchangeState capture_exchange_state() const {
+        std::lock_guard lock(mutex_);
+        return exchange_.capture_state();
+    }
     [[nodiscard]] WorldJournal journal() const {
         std::lock_guard lock(mutex_);
         return {exchange_.ownership().genesis(), journal_};

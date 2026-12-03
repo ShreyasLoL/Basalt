@@ -99,6 +99,232 @@ std::vector<OrderId> ExchangeWorld::working_order_ids(std::uint64_t participant)
 
 bool ExchangeWorld::verify_invariants() const { return consistent(*state_); }
 
+ExchangeState ExchangeWorld::capture_state() const {
+    ExchangeState image{};
+    image.ownership = state_->world.capture_state();
+    image.opening_accounts = *state_->opening_accounts;
+    image.engine = state_->engine.capture_state();
+    for (const auto& shard : state_->receipts)
+        if (shard) image.receipts.insert(shard->begin(), shard->end());
+    image.trades = state_->trades;
+    image.totals = state_->totals;
+    image.trades_truncated = state_->trades_truncated;
+    image.bars = state_->bars;
+    image.bars_truncated = state_->bars_truncated;
+    return image;
+}
+
+common::Result<void> ExchangeWorld::restore_state(const ExchangeState& image) {
+    using Result = common::Result<void>;
+    const auto invalid = [] { return Result::failure({"EXCHANGE_STATE_INVALID", "Exchange state is inconsistent"}); };
+    if (image.version != 1 || image.receipts.size() > accepted_order_capacity || !image.engine.stop_orders.empty()) return invalid();
+    auto ownership = World::restore_state(image.ownership);
+    WorldState opening{1, image.ownership.genesis, image.opening_accounts, {}};
+    auto opening_world = World::restore_state(opening);
+    auto ledger = World::restore_state(opening);
+    if (!ownership || !opening_world || !ledger) return invalid();
+    ExchangeWorld candidate(std::move(opening_world.value()));
+    auto& state = *candidate.state_;
+    state.world = std::move(ownership.value());
+    if (!state.engine.restore_state(image.engine)) return invalid();
+    const auto& genesis = state.world.genesis();
+    std::map<std::uint64_t, Price> ticks{{genesis.instrument_id, genesis.tick_size}};
+    for (const auto& item : genesis.additional_instruments) ticks.emplace(item.instrument_id, item.tick_size);
+    for (const auto instrument : image.engine.instruments) if (!ticks.contains(instrument)) return invalid();
+    std::array<std::shared_ptr<State::ReceiptMap>, State::receipt_shards> shards{};
+    std::set<SequenceNumber> observed_sequences;
+    for (const auto& [id, receipt] : image.receipts) {
+        const auto tick = ticks.find(receipt.instrument_id);
+        const auto& result = receipt.result;
+        if (id == 0 || !state.world.accounts().contains(receipt.participant) || tick == ticks.end() ||
+            (receipt.side != Side::Buy && receipt.side != Side::Sell) || receipt.price <= 0 || receipt.price > MAX_ORDER_PRICE ||
+            receipt.price % tick->second != 0 || receipt.quantity == 0 || receipt.quantity > MAX_ORDER_QUANTITY ||
+            receipt.cumulative_filled > receipt.quantity || result.order_id != id || result.instrument_id != receipt.instrument_id ||
+            result.initial_quantity != receipt.quantity || result.filled_quantity > receipt.cumulative_filled ||
+            result.remaining_quantity > receipt.quantity || result.sequence == 0 || result.sequence > image.engine.next_sequence ||
+            (receipt.immediate ? result.remaining_quantity != 0 : result.remaining_quantity != receipt.quantity - result.filled_quantity) ||
+            (result.status != OrderStatus::New && result.status != OrderStatus::PartiallyFilled && result.status != OrderStatus::Filled && result.status != OrderStatus::Cancelled) ||
+            (result.status == OrderStatus::New && result.filled_quantity != 0) ||
+            (result.status == OrderStatus::PartiallyFilled && (result.filled_quantity == 0 || result.filled_quantity == receipt.quantity)) ||
+            (result.status == OrderStatus::Filled && result.filled_quantity != receipt.quantity) ||
+            (result.status == OrderStatus::Cancelled && result.filled_quantity == receipt.quantity) ||
+            (receipt.immediate && result.status != OrderStatus::Filled && result.status != OrderStatus::Cancelled) ||
+            (result.status == OrderStatus::Filled && receipt.current_status != OrderStatus::Filled) ||
+            (result.status == OrderStatus::Cancelled && receipt.current_status != OrderStatus::Cancelled) ||
+            (result.stp_cancellations.size() > 1) ||
+            (!receipt.immediate && result.status == OrderStatus::Cancelled && result.stp_cancellations.empty()) ||
+            (!result.stp_cancellations.empty() && result.status !=
+                ((!receipt.immediate && result.filled_quantity != 0) ? OrderStatus::PartiallyFilled : OrderStatus::Cancelled)) ||
+            (!result.stp_cancellations.empty() && receipt.current_status != OrderStatus::Cancelled) ||
+            (receipt.current_status != OrderStatus::New && receipt.current_status != OrderStatus::PartiallyFilled && receipt.current_status != OrderStatus::Filled && receipt.current_status != OrderStatus::Cancelled) ||
+            (receipt.current_status == OrderStatus::New && receipt.cumulative_filled != 0) ||
+            (receipt.current_status == OrderStatus::PartiallyFilled && (receipt.cumulative_filled == 0 || receipt.cumulative_filled == receipt.quantity)) ||
+            (receipt.current_status == OrderStatus::Filled && receipt.cumulative_filled != receipt.quantity) ||
+            (receipt.current_status == OrderStatus::Cancelled && receipt.cumulative_filled == receipt.quantity) ||
+            !observed_sequences.insert(result.sequence).second) return invalid();
+        const auto index = State::receipt_shard(id);
+        if (!shards[index]) shards[index] = std::make_shared<State::ReceiptMap>();
+        shards[index]->emplace(id, receipt);
+    }
+    for (std::size_t i = 0; i < shards.size(); ++i) state.receipts[i] = std::move(shards[i]);
+    state.receipt_count = image.receipts.size();
+    for (const auto& item : image.engine.resting_orders) {
+        const auto& request = item.request;
+        const auto* receipt = state.receipt(request.id);
+        if (!receipt || receipt->participant == 0 || request.account_id != std::to_string(receipt->participant) ||
+            !request.participant_id.empty() || request.stp_policy != STPPolicy::CancelNewest ||
+            receipt->instrument_id != request.instrument_id || receipt->side != request.side || receipt->price != request.price ||
+            receipt->quantity != request.quantity || receipt->result.sequence != item.sequence || receipt->immediate ||
+            !state.working.emplace(request.id, WorkingOrder{receipt->participant, receipt->side, receipt->price,
+                item.remaining_quantity, receipt->instrument_id}).second) return invalid();
+    }
+    for (const auto& [id, receipt] : image.receipts) {
+        const bool working = state.working.contains(id);
+        if (working != (receipt.current_status == OrderStatus::New || receipt.current_status == OrderStatus::PartiallyFilled)) return invalid();
+    }
+    struct Accumulated { Quantity filled{}; std::uint64_t buyer_fees{}; };
+    std::map<OrderId, Accumulated> fills;
+    std::map<TradeId, InstrumentTrade> executions;
+    for (const auto& [id, receipt] : image.receipts) {
+        Quantity incoming_filled = 0;
+        SequenceNumber last_trade_sequence = receipt.result.sequence;
+        TradeId last_trade_id = 0;
+        for (const auto& cancellation : receipt.result.stp_cancellations)
+            if (!cancellation.incoming || cancellation.order_id != id || cancellation.event_sequence <= receipt.result.sequence ||
+                cancellation.event_sequence > image.engine.next_sequence || !observed_sequences.insert(cancellation.event_sequence).second) return invalid();
+        for (const auto& execution : receipt.result.trades) {
+            const auto& trade = execution.trade;
+            const auto buy = image.receipts.find(trade.buy_order_id), sell = image.receipts.find(trade.sell_order_id);
+            if (execution.instrument_id != receipt.instrument_id || trade.trade_id == 0 || trade.trade_id > image.engine.next_trade_id ||
+                trade.aggressor_order_id != id || trade.quantity == 0 || trade.price <= 0 || trade.sequence <= last_trade_sequence || trade.trade_id <= last_trade_id ||
+                trade.sequence > image.engine.next_sequence || buy == image.receipts.end() || sell == image.receipts.end() ||
+                buy->second.side != Side::Buy || sell->second.side != Side::Sell || buy->second.participant == sell->second.participant ||
+                buy->second.instrument_id != receipt.instrument_id || sell->second.instrument_id != receipt.instrument_id ||
+                trade.price > buy->second.price || trade.price < sell->second.price ||
+                trade.price != (receipt.side == Side::Buy ? sell->second.price : buy->second.price) ||
+                trade.aggressor_side != receipt.side || trade.resting_order_id != (receipt.side == Side::Buy ? trade.sell_order_id : trade.buy_order_id) ||
+                (receipt.side == Side::Buy ? trade.buy_order_id : trade.sell_order_id) != id ||
+                (receipt.side == Side::Buy ? sell->second.result.sequence : buy->second.result.sequence) >= receipt.result.sequence ||
+                execution.buyer_account_id != std::to_string(buy->second.participant) || execution.seller_account_id != std::to_string(sell->second.participant) ||
+                !execution.buyer_participant_id.empty() || !execution.seller_participant_id.empty() ||
+                trade.quantity > receipt.quantity - incoming_filled || !executions.emplace(trade.trade_id, execution).second ||
+                !observed_sequences.insert(trade.sequence).second) return invalid();
+            last_trade_sequence = trade.sequence;
+            last_trade_id = trade.trade_id;
+            const auto notional = common::checked_multiply(trade.price, static_cast<std::int64_t>(trade.quantity));
+            if (!notional) return invalid();
+            const auto fee = buyer_fee(notional.value(), genesis.buyer_fee_bps);
+            if (!fee || execution.buyer_fee_minor != fee.value() ||
+                execution.fee_recipient_participant_id != (fee.value() ? genesis.fee_recipient_participant_id : 0)) return invalid();
+            incoming_filled += trade.quantity;
+            for (const auto order_id : {trade.buy_order_id, trade.sell_order_id}) {
+                auto& total = fills[order_id];
+                const auto& order = image.receipts.at(order_id);
+                if (trade.quantity > order.quantity - total.filled) return invalid();
+                total.filled += trade.quantity;
+            }
+            auto& buyer_total = fills[trade.buy_order_id];
+            const auto unsigned_fee = static_cast<std::uint64_t>(fee.value());
+            if (unsigned_fee > std::numeric_limits<std::uint64_t>::max() - buyer_total.buyer_fees) return invalid();
+            buyer_total.buyer_fees += unsigned_fee;
+        }
+        for (const auto& cancellation : receipt.result.stp_cancellations) {
+            if (cancellation.event_sequence <= last_trade_sequence) return invalid();
+            last_trade_sequence = cancellation.event_sequence;
+        }
+        if (incoming_filled != receipt.result.filled_quantity) return invalid();
+    }
+    if (executions.size() != image.engine.next_trade_id) return invalid();
+    for (const auto& [id, receipt] : image.receipts) {
+        const auto total = fills[id];
+        if (total.filled != receipt.cumulative_filled || total.buyer_fees != receipt.cumulative_buyer_fee_minor) return invalid();
+    }
+    std::map<std::uint64_t, std::deque<InstrumentTrade>> expected_trades;
+    std::map<std::uint64_t, std::deque<TradeBar>> expected_bars;
+    std::map<std::uint64_t, MarketTotals> expected_totals;
+    std::set<std::uint64_t> expected_trade_truncation, expected_bar_truncation;
+    const auto add_total = [](std::optional<std::uint64_t>& value, std::uint64_t amount) {
+        if (value && amount > std::numeric_limits<std::uint64_t>::max() - *value) value.reset();
+        else if (value) *value += amount;
+    };
+    TradeId expected_id = 0;
+    SequenceNumber previous_trade_sequence = 0;
+    for (const auto& [id, execution] : executions) {
+        if (id != ++expected_id || execution.trade.sequence <= previous_trade_sequence) return invalid();
+        previous_trade_sequence = execution.trade.sequence;
+        const auto instrument = execution.instrument_id;
+        const auto& trade = execution.trade;
+        auto& totals = expected_totals[instrument];
+        const auto notional = common::checked_multiply(trade.price, static_cast<std::int64_t>(trade.quantity));
+        if (!notional) return invalid();
+        const auto& buyer = image.receipts.at(trade.buy_order_id);
+        const auto& seller = image.receipts.at(trade.sell_order_id);
+        if (!ledger.value().transfer_cash(buyer.participant, seller.participant, notional.value()) ||
+            !ledger.value().transfer_assets(instrument, seller.participant, buyer.participant, trade.quantity) ||
+            (execution.buyer_fee_minor > 0 && buyer.participant != execution.fee_recipient_participant_id &&
+             !ledger.value().transfer_cash(buyer.participant, execution.fee_recipient_participant_id, execution.buyer_fee_minor))) return invalid();
+        add_total(totals.execution_count, 1); add_total(totals.volume, trade.quantity);
+        add_total(totals.notional_minor, static_cast<std::uint64_t>(notional.value()));
+        add_total(totals.buyer_fees_minor, static_cast<std::uint64_t>(execution.buyer_fee_minor));
+        auto& trades = expected_trades[instrument];
+        trades.push_back(execution);
+        if (trades.size() > 1000) { trades.pop_front(); expected_trade_truncation.insert(instrument); }
+        auto& bars = expected_bars[instrument];
+        constexpr TimestampNs minute = 60'000'000'000ULL;
+        const auto bucket = (trade.timestamp_ns / minute) * minute;
+        if (bars.empty() || bars.back().start_ns != bucket) {
+            if (!bars.empty() && bucket < bars.back().start_ns) return invalid();
+            bars.push_back({bucket, trade.price, trade.price, trade.price, trade.price, trade.quantity, 1});
+            if (bars.size() > 1000) { bars.pop_front(); expected_bar_truncation.insert(instrument); }
+        } else {
+            auto& bar = bars.back();
+            if (bar.trade_count == std::numeric_limits<std::uint64_t>::max() || trade.quantity > std::numeric_limits<Quantity>::max() - bar.volume) return invalid();
+            bar.high = std::max(bar.high, trade.price); bar.low = std::min(bar.low, trade.price); bar.close = trade.price;
+            bar.volume += trade.quantity; ++bar.trade_count;
+        }
+    }
+    const auto same_trade = [](const InstrumentTrade& a, const InstrumentTrade& b) {
+        return a.instrument_id == b.instrument_id && a.trade == b.trade && a.buyer_account_id == b.buyer_account_id &&
+            a.seller_account_id == b.seller_account_id && a.buyer_participant_id == b.buyer_participant_id &&
+            a.seller_participant_id == b.seller_participant_id && a.buyer_fee_minor == b.buyer_fee_minor &&
+            a.fee_recipient_participant_id == b.fee_recipient_participant_id;
+    };
+    if (image.trades.size() != expected_trades.size() || image.bars.size() != expected_bars.size() || image.totals.size() != expected_totals.size() ||
+        image.trades_truncated != expected_trade_truncation || image.bars_truncated != expected_bar_truncation) return invalid();
+    for (const auto& [instrument, expected] : expected_trades) {
+        const auto found = image.trades.find(instrument);
+        if (found == image.trades.end() || found->second.size() != expected.size() ||
+            !std::equal(expected.begin(), expected.end(), found->second.begin(), same_trade)) return invalid();
+    }
+    for (const auto& [instrument, expected] : expected_bars) {
+        const auto found = image.bars.find(instrument);
+        if (found == image.bars.end() || found->second.size() != expected.size()) return invalid();
+        const auto same_bar = [](const TradeBar& a, const TradeBar& b) {
+            return a.start_ns == b.start_ns && a.open == b.open && a.high == b.high && a.low == b.low && a.close == b.close && a.volume == b.volume && a.trade_count == b.trade_count;
+        };
+        if (!std::equal(expected.begin(), expected.end(), found->second.begin(), same_bar)) return invalid();
+    }
+    for (const auto& [instrument, expected] : expected_totals) {
+        const auto found = image.totals.find(instrument);
+        if (found == image.totals.end() || found->second.execution_count != expected.execution_count || found->second.volume != expected.volume ||
+            found->second.notional_minor != expected.notional_minor || found->second.buyer_fees_minor != expected.buyer_fees_minor) return invalid();
+    }
+    for (const auto& [id, expected] : ledger.value().accounts()) {
+        const auto found = state.world.accounts().find(id);
+        if (found == state.world.accounts().end() || found->second.cash != expected.cash || found->second.asset_quantity != expected.asset_quantity ||
+            found->second.additional_assets.size() != expected.additional_assets.size()) return invalid();
+        for (const auto& [instrument, position] : expected.additional_assets) {
+            const auto actual = found->second.additional_assets.find(instrument);
+            if (actual == found->second.additional_assets.end() || actual->second.quantity != position.quantity) return invalid();
+        }
+    }
+    state.trades = image.trades; state.totals = image.totals; state.trades_truncated = image.trades_truncated;
+    state.bars = image.bars; state.bars_truncated = image.bars_truncated;
+    if (!consistent(state)) return invalid();
+    state_.swap(candidate.state_);
+    return Result::success();
+}
+
 bool ExchangeWorld::consistent(const State& state) {
     if (!state.world.verify_invariants() || !state.engine.verify_invariants() ||
         state.working.size() != state.world.reservations().size()) return false;
@@ -117,6 +343,9 @@ bool ExchangeWorld::consistent(const State& state) {
                 working->second.instrument != instrument || reservation->second.instrument_id != instrument ||
                 working->second.side != order.side || working->second.limit != order.price ||
                 working->second.remaining != order.remaining_quantity ||
+                receipt->instrument_id != instrument || receipt->participant != working->second.participant ||
+                receipt->side != working->second.side || receipt->price != working->second.limit ||
+                receipt->quantity != order.initial_quantity || receipt->result.order_id != order.id ||
                 reservation->second.participant_id != working->second.participant) return false;
             if (order.side == Side::Buy) {
                 const auto unit = buyer_reservation_per_unit(order.price, state.world.genesis().buyer_fee_bps);

@@ -49,6 +49,22 @@ struct WorkingOrderView {
     bool autonomous{};
 };
 
+// Complete in-memory exchange image, including bounded retained history.
+// This is not yet a persistent or authenticated wire format.
+struct ExchangeState {
+    std::uint32_t version{1};
+    WorldState ownership;
+    // Settled ownership at exchange creation; reservations must be empty.
+    std::map<std::uint64_t, Account> opening_accounts;
+    MultiInstrumentState engine;
+    std::map<OrderId, OrderReceipt> receipts;
+    std::map<std::uint64_t, std::deque<InstrumentTrade>> trades;
+    std::map<std::uint64_t, MarketTotals> totals;
+    std::set<std::uint64_t> trades_truncated;
+    std::map<std::uint64_t, std::deque<TradeBar>> bars;
+    std::set<std::uint64_t> bars_truncated;
+};
+
 // A single-threaded command boundary. Callers must serialize access.
 class ExchangeWorld {
 public:
@@ -89,12 +105,16 @@ public:
     [[nodiscard]] std::vector<WorkingOrderView> working_orders() const;
     [[nodiscard]] std::vector<OrderId> working_order_ids(std::uint64_t participant) const;
     [[nodiscard]] bool verify_invariants() const;
+    [[nodiscard]] ExchangeState capture_state() const;
+    // The live exchange remains unchanged on validation failure.
+    [[nodiscard]] common::Result<void> restore_state(const ExchangeState& image);
 private:
     struct WorkingOrder { std::uint64_t participant; Side side; Price limit; Quantity remaining; std::uint64_t instrument; };
     struct State {
-        explicit State(World value) : world(std::move(value)) {}
+        explicit State(World value) : world(std::move(value)), opening_accounts(std::make_shared<const std::map<std::uint64_t, Account>>(world.accounts())) {}
         State(const State&) = default;
         World world;
+        std::shared_ptr<const std::map<std::uint64_t, Account>> opening_accounts;
         MultiInstrumentEngine engine;
         std::map<OrderId, WorkingOrder> working;
         using ReceiptMap = std::map<OrderId, OrderReceipt>;
