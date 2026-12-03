@@ -25,6 +25,21 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         assert competitor.returncode != 0 and b'WORLD_LOCKED' in competitor.stderr
         post({'participant_id':2,'id':1,'side':'SELL','type':'LIMIT','price':50,'quantity':4})
         post({'participant_id':1,'id':2,'side':'BUY','type':'LIMIT','price':60,'quantity':4})
+        for suffix, body, headers, expected in [
+            ('/checkpoint/compact', b'{"unexpected":1}', {}, 400),
+            ('/checkpoint/compact', b'{}', {'X-Basalt-Instance': 'wrong-instance'}, 409),
+        ]:
+            rejected = urllib.request.Request(url + suffix, body, {'Content-Type':'application/json', **headers}, method='POST')
+            try:
+                urllib.request.urlopen(rejected, timeout=5)
+                raise AssertionError('invalid compaction request was accepted')
+            except urllib.error.HTTPError as error:
+                assert error.code == expected
+        compact = urllib.request.Request(url + '/checkpoint/compact', b'{}', {'Content-Type':'application/json'}, method='POST')
+        with urllib.request.urlopen(compact, timeout=10) as response:
+            assert json.load(response)['compacted'] is True
+        with urllib.request.urlopen(url, timeout=5) as response:
+            assert json.load(response)['revision'] == 2
     finally:
         proc.terminate(); proc.wait(timeout=10)
     proc, restored = run()

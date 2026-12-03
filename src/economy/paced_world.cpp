@@ -42,6 +42,13 @@ common::Result<void> PacedWorld::step() {
     if (running_) return common::Result<void>::failure({"WORLD_RUNNING", "Pause before manually stepping"});
     return world_->step();
 }
+common::Result<void> PacedWorld::compact_checkpoint() {
+    std::lock_guard lock(mutex_);
+    if (running_) return common::Result<void>::failure({"WORLD_RUNNING", "Pause before compacting the checkpoint"});
+    auto result = world_->compact_checkpoint();
+    if (!result) stop_on_uncertain_storage(result.error());
+    return result;
+}
 common::Result<void> PacedWorld::play(unsigned speed) {
     if (speed != 1 && speed != 10 && speed != 100)
         return common::Result<void>::failure({"INVALID_SPEED", "Speed must be 1, 10 or 100"});

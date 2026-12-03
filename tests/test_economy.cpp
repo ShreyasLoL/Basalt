@@ -3434,6 +3434,32 @@ TEST(EconomyDurableWorld, CompactsAndRecoversWithAtomicFailureHandling) {
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyDurableWorld, PacedCompactionRequiresPauseAndPersists) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-paced-compact-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto opened = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(opened);
+    {
+        PacedWorld paced(std::move(opened.value()));
+        ASSERT_TRUE(paced.submit(2, 1, basalt::Side::Sell, 50, 2));
+        ASSERT_TRUE(paced.play(1));
+        auto running = paced.compact_checkpoint();
+        ASSERT_FALSE(running);
+        EXPECT_EQ(running.error().code, "WORLD_RUNNING");
+        ASSERT_TRUE(paced.pause());
+        ASSERT_TRUE(paced.compact_checkpoint());
+        auto disk = load_checkpoint(path);
+        ASSERT_TRUE(disk);
+        EXPECT_TRUE(disk.value()->journal().base);
+        EXPECT_EQ(disk.value()->snapshot().revision, paced.snapshot().revision);
+    }
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyDurableWorld, RejectsDirectoryAsCheckpointWithoutReplacingIt) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-invalid-checkpoint-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

@@ -294,3 +294,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Added explicit atomic durable-world checkpoint compaction, preserving command retry semantics and storage uncertainty protections; recovery, continued trading, and write/flush/close/rename/directory-sync failures pass targeted tests.
 
 - Verified image codec round trips for 1,001 executions with truncated trades and bars and overflowed notional totals. Rebuilt the server and passed real-server startup, recovery, settlement, fee, conservation and MCP checks.
+
+- Exposed explicit checkpoint compaction through the paced Sandbox runtime and guarded HTTP endpoint; running worlds reject compaction, malformed and stale-instance requests are rejected, and real-server restart with a compacted base and subsequent commands passes.

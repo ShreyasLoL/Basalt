@@ -1299,6 +1299,18 @@ void HttpServer::register_routes() {
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         send_json(response, json{{"schema_version", 1}, {"advanced_ns", 1000000000}});
     });
+    server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/checkpoint/compact)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxPause);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        const auto result = sandbox_->compact_checkpoint();
+        if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
+        send_json(response, json{{"schema_version", 1}, {"compacted", true}});
+    });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }

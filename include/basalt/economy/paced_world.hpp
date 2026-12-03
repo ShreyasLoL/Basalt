@@ -27,6 +27,7 @@ public:
     [[nodiscard]] common::Result<AdvancedOrderResult> submit_protected(std::uint64_t, std::uint64_t, OrderId, Side, Price, Quantity) override;
     [[nodiscard]] common::Result<void> cancel(std::uint64_t, OrderId) override;
     [[nodiscard]] common::Result<void> step() override;
+    [[nodiscard]] common::Result<void> compact_checkpoint() override;
     [[nodiscard]] common::Result<void> play(unsigned speed) override;
     [[nodiscard]] common::Result<void> pause() override;
     [[nodiscard]] RuntimeSnapshot snapshot() const override;

@@ -126,6 +126,9 @@ public:
     }
     [[nodiscard]] virtual common::Result<void> cancel(std::uint64_t, OrderId) = 0;
     [[nodiscard]] virtual common::Result<void> step() = 0;
+    [[nodiscard]] virtual common::Result<void> compact_checkpoint() {
+        return common::Result<void>::failure({"COMPACTION_UNAVAILABLE", "Checkpoint compaction is unavailable in this runtime"});
+    }
     [[nodiscard]] virtual RuntimeSnapshot snapshot() const = 0;
     [[nodiscard]] virtual RuntimeStatus status() const = 0;
     [[nodiscard]] virtual RuntimeIntegrity integrity() const = 0;
