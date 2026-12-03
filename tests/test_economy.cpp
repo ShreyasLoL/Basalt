@@ -1419,6 +1419,16 @@ TEST(EconomyRuntime, CompactedEpochContinuesPastOriginalTransitionLimit) {
     EXPECT_EQ(recovered.value()->snapshot().accounts.at(1).cash, 950);
     EXPECT_TRUE(recovered.value()->integrity().ledger_ok);
     ASSERT_TRUE(recovered.value()->step());
+    for (std::uint64_t i = 4; i < WorldRuntime::max_commands; ++i) ASSERT_TRUE(recovered.value()->step());
+    EXPECT_EQ(recovered.value()->status().revision, 2 * WorldRuntime::max_commands);
+    EXPECT_FALSE(recovered.value()->step());
+    auto second_epoch = WorldRuntime::restore_state_image(recovered.value()->capture_state_image()); ASSERT_TRUE(second_epoch);
+    ASSERT_TRUE(second_epoch.value()->step());
+    ASSERT_TRUE(save_checkpoint(*second_epoch.value(), path));
+    auto second_recovery = load_checkpoint(path); ASSERT_TRUE(second_recovery);
+    EXPECT_EQ(second_recovery.value()->status().revision, 2 * WorldRuntime::max_commands + 1);
+    EXPECT_EQ(second_recovery.value()->snapshot().accounts.at(1).cash, 950);
+    EXPECT_TRUE(second_recovery.value()->integrity().ledger_ok);
     auto bad = recovered.value()->capture_state_image();
     bad.revision = WorldRuntime::max_revision + 1;
     EXPECT_FALSE(WorldRuntime::restore_state_image(bad));

@@ -322,3 +322,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Verified failed writes and failed recompaction after a cached image do not publish settlement or poison later checkpoint writes; recovery remains correct.
 
 - The workstation now rejects snapshots where reported available cash differs from cash minus reservations, including exact large amounts; all 115 frontend tests and the production build pass.
+
+- Verified two complete 100,000-transition epochs, a second image rollover, continued trading ownership, and recovery at revision 200,001; deterministic scheduler continuation remains covered.
