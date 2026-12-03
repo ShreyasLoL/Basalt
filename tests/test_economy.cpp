@@ -1202,7 +1202,11 @@ TEST(EconomyParticipants, MultipleSeedsAndScenariosConserveAndReplay) {
         EXPECT_EQ(image_exchange.ownership().accounts().at(1).cash, original.accounts.at(1).cash);
         EXPECT_EQ(image_exchange.recent_trades().size(), original.trades.size());
         EXPECT_TRUE(image_exchange.verify_invariants());
-        auto image_runtime = WorldRuntime::restore_state_image(runtime_image);
+        auto encoded_image = serialize_runtime_state_json(runtime_image);
+        ASSERT_TRUE(encoded_image) << scenario;
+        auto decoded_image = parse_runtime_state_json(encoded_image.value());
+        ASSERT_TRUE(decoded_image) << scenario;
+        auto image_runtime = WorldRuntime::restore_state_image(decoded_image.value());
         ASSERT_TRUE(image_runtime) << scenario;
         for (int i = 0; i < 5; ++i) { ASSERT_TRUE(runtime.step()); ASSERT_TRUE(image_runtime.value()->step()); }
         const auto continued = runtime.snapshot(), from_image = image_runtime.value()->snapshot();
