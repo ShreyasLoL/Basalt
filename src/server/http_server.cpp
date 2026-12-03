@@ -37,6 +37,13 @@ namespace {
 
 using json = nlohmann::json;
 
+// Preserve the existing numeric form when it is exact in JavaScript; larger
+// virtual timestamps use decimal strings so clients never receive rounded time.
+json sandbox_nanoseconds(std::uint64_t value) {
+    constexpr std::uint64_t max_exact = 9'007'199'254'740'991ULL;
+    return value <= max_exact ? json(value) : json(std::to_string(value));
+}
+
 common::Logger& http_logger() {
     static common::Logger logger(std::clog, common::LogFormat::Json, common::LogLevel::Warning);
     return logger;
@@ -1053,7 +1060,7 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", status.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_},
             {"scenario_name", status.scenario_name}, {"seed", std::to_string(status.seed)},
             {"primary_instrument_id", status.primary_instrument_id},
-            {"revision", status.revision}, {"virtual_time_ns", status.virtual_time_ns},
+            {"revision", status.revision}, {"virtual_time_ns", sandbox_nanoseconds(static_cast<std::uint64_t>(status.virtual_time_ns))},
             {"participant_count", status.participant_count}, {"instrument_count", status.instrument_count},
             {"accepted_order_count", status.accepted_order_count}, {"accepted_order_capacity", status.accepted_order_capacity},
             {"command_capacity", status.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", status.journal_entry_count},
@@ -1177,8 +1184,8 @@ void HttpServer::register_routes() {
             {"buyer_account_id", execution.buyer_account_id}, {"seller_account_id", execution.seller_account_id},
             {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"},
             {"sequence", execution.trade.sequence},
-            {"virtual_time_ns", execution.trade.timestamp_ns}});
-        for (const auto& bar : snapshot.bars) bars.push_back({{"start_ns", bar.start_ns},
+            {"virtual_time_ns", sandbox_nanoseconds(execution.trade.timestamp_ns)}});
+        for (const auto& bar : snapshot.bars) bars.push_back({{"start_ns", sandbox_nanoseconds(bar.start_ns)},
             {"open", bar.open}, {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume},
             {"trade_count", bar.trade_count}, {"finalized", bar.start_ns / 60000000000ULL < static_cast<std::uint64_t>(snapshot.virtual_time_ns) / 60000000000ULL}});
         auto encode_order = [](const auto& order) { return json{{"order_id", order.id}, {"instrument_id", order.instrument_id},
@@ -1208,8 +1215,8 @@ void HttpServer::register_routes() {
                 {"buy_order_id", execution.trade.buy_order_id}, {"sell_order_id", execution.trade.sell_order_id},
                 {"buyer_account_id", execution.buyer_account_id}, {"seller_account_id", execution.seller_account_id},
                 {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"},
-                {"sequence", execution.trade.sequence}, {"virtual_time_ns", execution.trade.timestamp_ns}});
-            for (const auto& bar : market.bars) market_bars.push_back({{"start_ns", bar.start_ns}, {"open", bar.open},
+                {"sequence", execution.trade.sequence}, {"virtual_time_ns", sandbox_nanoseconds(execution.trade.timestamp_ns)}});
+            for (const auto& bar : market.bars) market_bars.push_back({{"start_ns", sandbox_nanoseconds(bar.start_ns)}, {"open", bar.open},
                 {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume},
                 {"trade_count", bar.trade_count}, {"finalized", bar.start_ns / 60000000000ULL < static_cast<std::uint64_t>(snapshot.virtual_time_ns) / 60000000000ULL}});
             for (const auto& order : snapshot.working_orders)
@@ -1223,7 +1230,7 @@ void HttpServer::register_routes() {
         }
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
             {"world_id", snapshot.genesis.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
-            {"virtual_time_ns", snapshot.virtual_time_ns}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
+            {"virtual_time_ns", sandbox_nanoseconds(static_cast<std::uint64_t>(snapshot.virtual_time_ns))}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
             {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
             {"command_capacity", snapshot.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", snapshot.journal_entry_count},
             {"journal_entry_capacity", snapshot.journal_entry_capacity},

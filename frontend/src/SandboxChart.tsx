@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Time, UTCTimestamp } from "lightweight-charts";
+import { compactNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
 
-export interface SandboxBar { start_ns: number; open: number; high: number; low: number; close: number; volume: number; trade_count?: number; finalized?: boolean }
+export interface SandboxBar { start_ns: SandboxNanoseconds; open: number; high: number; low: number; close: number; volume: number; trade_count?: number; finalized?: boolean }
 
-const minuteNs = 60_000_000_000;
+const minuteNs = 60_000_000_000n;
 
-export function aggregateBars(source: SandboxBar[], minutes: number, virtualTimeNs?: number): SandboxBar[] | null {
+export function aggregateBars(source: SandboxBar[], minutes: number, virtualTimeNs?: SandboxNanoseconds): SandboxBar[] | null {
   if (minutes === 1) return source;
-  const interval = minutes * minuteNs;
+  const interval = BigInt(minutes) * minuteNs;
   const result: SandboxBar[] = [];
   for (const bar of source) {
-    const start = Math.floor(bar.start_ns / interval) * interval;
+    const start = BigInt(bar.start_ns) / interval * interval;
     let current = result.at(-1);
-    if (!current || current.start_ns !== start) {
-      current = { ...bar, start_ns: start, finalized: virtualTimeNs === undefined ? undefined : Math.floor(virtualTimeNs / interval) > Math.floor(start / interval) };
+    if (!current || BigInt(current.start_ns) !== start) {
+      current = { ...bar, start_ns: compactNanoseconds(start), finalized: virtualTimeNs === undefined ? undefined : BigInt(virtualTimeNs) / interval > start / interval };
       result.push(current);
       continue;
     }
@@ -26,7 +27,7 @@ export function aggregateBars(source: SandboxBar[], minutes: number, virtualTime
   return result;
 }
 
-export function SandboxChart({ bars: source, truncated, currency, virtualTimeNs }: { bars: SandboxBar[]; truncated: boolean; currency: string; virtualTimeNs?: number }) {
+export function SandboxChart({ bars: source, truncated, currency, virtualTimeNs }: { bars: SandboxBar[]; truncated: boolean; currency: string; virtualTimeNs?: SandboxNanoseconds }) {
   const [minutes, setMinutes] = useState(1);
   const aggregated = useMemo(() => aggregateBars(source, minutes, virtualTimeNs), [source, minutes, virtualTimeNs]);
   const bars = aggregated ?? [];
@@ -53,7 +54,7 @@ export function SandboxChart({ bars: source, truncated, currency, virtualTimeNs 
       const up = color("--green"), down = color("--red");
       chart.addSeries(CandlestickSeries, { upColor: up, downColor: down, borderUpColor: up, borderDownColor: down,
         wickUpColor: up, wickDownColor: down, priceFormat: { type: "price", precision: 0, minMove: 1 } })
-        .setData(bars.map(bar => ({ time: Math.floor(bar.start_ns / 1_000_000_000) as UTCTimestamp,
+        .setData(bars.map(bar => ({ time: Number(BigInt(bar.start_ns) / 1_000_000_000n) as UTCTimestamp,
           open: bar.open, high: bar.high, low: bar.low, close: bar.close })));
       chart.timeScale().fitContent();
     }).catch(() => { if (!disposed) { chart?.remove(); chart = undefined; setChartError(true); } });
@@ -68,7 +69,7 @@ export function SandboxChart({ bars: source, truncated, currency, virtualTimeNs 
     {bars.length === 0 ? (aggregated !== null && <p>No candles yet. Executions create price history.</p>) : <>
       <div className="chart-wrap"><div className="chart-canvas" ref={container} role="img" aria-label={`Sandbox candle chart, ${bars.length} bars, latest close ${format.format(bars[bars.length - 1].close)} ${currency} minor units`} /></div>
       {chartError && <p role="status">Chart rendering is unavailable; candle values are listed below.</p>}
-      <details className="metric-reference"><summary>View candle values</summary><div className="table-scroll candle-history" role="region" tabIndex={0} aria-label="Sandbox candle values"><table><thead><tr><th>Virtual minute</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>Trades</th><th>Interval</th></tr></thead><tbody>{bars.map(bar => <tr key={bar.start_ns}><th scope="row">{format.format(Math.floor(bar.start_ns / 60_000_000_000))}</th><td>{format.format(bar.open)}</td><td>{format.format(bar.high)}</td><td>{format.format(bar.low)}</td><td>{format.format(bar.close)}</td><td>{format.format(bar.volume)}</td><td>{bar.trade_count === undefined ? "Unavailable" : format.format(bar.trade_count)}</td><td>{bar.finalized === undefined ? "Unavailable" : bar.finalized ? "Finalized" : "Active"}</td></tr>)}</tbody></table></div></details>
+      <details className="metric-reference"><summary>View candle values</summary><div className="table-scroll candle-history" role="region" tabIndex={0} aria-label="Sandbox candle values"><table><thead><tr><th>Virtual minute</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>Trades</th><th>Interval</th></tr></thead><tbody>{bars.map(bar => <tr key={bar.start_ns}><th scope="row">{format.format(BigInt(bar.start_ns) / minuteNs)}</th><td>{format.format(bar.open)}</td><td>{format.format(bar.high)}</td><td>{format.format(bar.low)}</td><td>{format.format(bar.close)}</td><td>{format.format(bar.volume)}</td><td>{bar.trade_count === undefined ? "Unavailable" : format.format(bar.trade_count)}</td><td>{bar.finalized === undefined ? "Unavailable" : bar.finalized ? "Finalized" : "Active"}</td></tr>)}</tbody></table></div></details>
     </>}
   </section>;
 }

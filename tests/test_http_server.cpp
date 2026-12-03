@@ -1574,6 +1574,34 @@ TEST_F(HttpServerTest, SandboxManualStepAdvancesVirtualTime) {
     EXPECT_EQ(body.at("clock_mode"), "PAUSED");
 }
 
+TEST(SandboxHttpPrecision, EncodesLargeVirtualTimesWithoutRounding) {
+    const basalt::economy::GenesisConfig genesis{1, "large-time", 42, 9'007'200'000'000'001LL, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    auto world = basalt::economy::World::create(genesis); ASSERT_TRUE(world);
+    basalt::economy::WorldRuntime runtime(std::move(world.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 50, 1));
+    basalt::common::AppConfig config;
+    basalt::server::HttpServer server(config, nullptr, &runtime);
+    ASSERT_TRUE(server.bind_to_any_port());
+    std::thread worker([&] { static_cast<void>(server.run_bound()); });
+    server.wait_until_ready();
+    httplib::Client cli("127.0.0.1", server.port());
+    const auto snapshot = cli.Get("/api/v1/sandbox/worlds/large-time");
+    EXPECT_TRUE(snapshot);
+    if (snapshot && snapshot->status == 200) {
+        const auto body = Json::parse(snapshot->body);
+        EXPECT_EQ(body.at("virtual_time_ns"), "9007200000000001");
+        EXPECT_EQ(body.at("trades").at(0).at("virtual_time_ns"), "9007200000000001");
+        EXPECT_EQ(body.at("bars").at(0).at("start_ns"), "9007200000000000");
+    } else if (snapshot) { EXPECT_EQ(snapshot->status, 200); }
+    const auto status = cli.Get("/api/v1/sandbox/worlds/large-time/status");
+    EXPECT_TRUE(status);
+    if (status && status->status == 200) EXPECT_EQ(Json::parse(status->body).at("virtual_time_ns"), "9007200000000001");
+    else if (status) { EXPECT_EQ(status->status, 200); }
+    server.stop(); worker.join();
+}
+
 TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-http-world-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

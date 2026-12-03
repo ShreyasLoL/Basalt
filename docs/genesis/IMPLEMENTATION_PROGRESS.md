@@ -312,3 +312,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Verified repeated durable compactions invalidate the prior cached base and preserve order retries and later steps; the populated 100-participant multi-instrument world also compacts and restarts through the real server with identical observations.
 
 - Replaced the lifetime 100,000-transition stop with bounded 100,000-transition checkpoint epochs; compaction renews the window, preserves cumulative revisions and retries, and retains the separate order cap and an absolute ID-safe revision ceiling. Added scheduler, oversized replay tail and UI-window tests. All 127 economy tests, 57 focused frontend tests, production build and real-server restart checks pass.
+
+- Preserved exact long-running Sandbox timestamps by emitting decimal strings above the JavaScript safe-integer threshold and using validated BigInt clock and candle arithmetic in the workstation. HTTP precision, focused frontend and real-server recovery tests pass; the full 111-test frontend suite and production build passed before the final added candle-boundary regression.

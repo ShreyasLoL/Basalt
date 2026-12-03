@@ -2,16 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchOptional } from "./api";
 import { fetchSandbox } from "./sandboxApi";
 import { SANDBOX_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration } from "./sandboxSignals";
+import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
 
 type WorldStatus = { environment: string; world_id: string; world_route_id?: string; instance_id?: string; pacing_generation?: string; scenario_name: string; seed: string;
-  virtual_time_ns: number; revision: number; durable: boolean; storage_uncertain?: boolean; clock_mode: "RUNNING" | "PAUSED";
+  virtual_time_ns: SandboxNanoseconds; revision: number; durable: boolean; storage_uncertain?: boolean; clock_mode: "RUNNING" | "PAUSED";
   speed: number; participant_count?: number; pacing_error: string; pacing_error_message?: string; observed_speed_milli?: number | null; controls: string[] };
 const activePath = "/api/v1/sandbox/active";
 
-function virtualTime(nanoseconds: number): string {
-  const seconds = Math.floor(nanoseconds / 1_000_000_000);
-  const day = Math.floor(seconds / 86_400) + 1;
-  const clock = [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
+function virtualTime(nanoseconds: SandboxNanoseconds): string {
+  const seconds = BigInt(nanoseconds) / 1_000_000_000n;
+  const day = seconds / 86_400n + 1n;
+  const clock = [seconds / 3600n % 24n, seconds / 60n % 60n, seconds % 60n]
     .map(value => String(value).padStart(2, "0")).join(":");
   return `Day ${day} ${clock}`;
 }
@@ -32,7 +33,7 @@ export function SandboxControlBar() {
       const next = await fetchOptional<WorldStatus>(activePath + "/status");
       if (next.environment !== "SANDBOX" || !validSandboxRoute(next.world_id, next.world_route_id) || !validSandboxInstance(next.instance_id) || !validPacingGeneration(next.pacing_generation) || typeof next.seed !== "string" ||
           typeof next.scenario_name !== "string" || !Number.isSafeInteger(next.revision) || next.revision < 0 || !Number.isSafeInteger(next.speed) ||
-          !Number.isSafeInteger(next.virtual_time_ns) || next.virtual_time_ns < 0 ||
+          !validSandboxNanoseconds(next.virtual_time_ns) ||
           (next.storage_uncertain !== undefined && typeof next.storage_uncertain !== "boolean") ||
           (next.participant_count !== undefined && (!Number.isSafeInteger(next.participant_count) || next.participant_count < 0)) ||
           (next.observed_speed_milli != null && (!Number.isSafeInteger(next.observed_speed_milli) || next.observed_speed_milli < 0)) ||

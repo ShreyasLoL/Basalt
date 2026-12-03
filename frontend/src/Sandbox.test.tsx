@@ -8,6 +8,35 @@ vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, Candlestic
   createChart: () => ({ addSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() }) }));
 const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", issued_cash: 800, issued_assets: 4, durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 0, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it("shows exact large virtual times and candle intervals", async () => {
+  const time = "9007200000000001";
+  const candle = { start_ns: "9007140000000000", open: 50, high: 50, low: 50, close: 50, volume: 1, trade_count: 1, finalized: true };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, virtual_time_ns: time, instrument_id: 1, bars: [candle] })));
+  render(<Sandbox />);
+  expect(await screen.findByText(new RegExp(`Virtual time ${new Intl.NumberFormat().format(BigInt(time))} ns`))).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Download Sandbox history CSV" })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Interval"), { target: { value: "5" } });
+  expect(screen.getByRole("img", { name: /Sandbox candle chart/ })).toBeInTheDocument();
+});
+it("aggregates large candle timestamps with exact integer boundaries", () => {
+  const bars = [
+    { start_ns: "9007200000000000", open: 50, high: 54, low: 49, close: 52, volume: 2, trade_count: 1 },
+    { start_ns: "9007260000000000", open: 52, high: 55, low: 51, close: 53, volume: 3, trade_count: 1 },
+  ];
+  expect(aggregateBars(bars, 5, "9007500000000000")).toEqual([
+    { start_ns: "9007200000000000", open: 50, high: 55, low: 49, close: 53, volume: 5, trade_count: 2, finalized: true },
+  ]);
+});
+it("rejects malformed exact timestamp strings", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, virtual_time_ns: "01" })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
+});
+it("renders a large exact virtual clock", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: "9007200000000000", revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"] })));
+  render(<SandboxControlBar />);
+  expect(await screen.findByText("Day 105 06:00:00")).toBeInTheDocument();
+});
 it("compacts a paused durable world with its instance precondition", async () => {
   const instance = "a".repeat(32);
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { schema_version: 1, compacted: true } : { ...snapshot, durable: true, checkpoint_compaction_supported: true, instance_id: instance }));
