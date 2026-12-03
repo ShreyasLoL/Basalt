@@ -101,6 +101,7 @@ struct RuntimeIntegrity {
     std::uint64_t revision{};
     bool ledger_ok{};
     bool exchange_ok{};
+    bool storage_uncertain{};
 };
 
 class SandboxRuntime {

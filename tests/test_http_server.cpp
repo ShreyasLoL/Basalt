@@ -796,6 +796,8 @@ TEST_F(HttpServerTest, SandboxResearchUsesFinalizedTradesWithoutMutatingWorld) {
     ASSERT_TRUE(bad_periods); EXPECT_EQ(bad_periods->status, 400);
     const auto custom = cli.Post(endpoint, R"({"fast_period":2,"slow_period":3,"order_quantity":2})", "application/json");
     ASSERT_TRUE(custom); ASSERT_EQ(custom->status, 200) << custom->body;
+    EXPECT_FALSE(Json::parse(custom->body).at("storage_uncertain").get<bool>());
+    EXPECT_FALSE(Json::parse(custom->body).at("world_durable").get<bool>());
     EXPECT_EQ(Json::parse(custom->body).at("slow_period"), 3);
     EXPECT_EQ(Json::parse(custom->body).at("order_quantity"), 2);
     const auto custom_manifest = Json::parse(Json::parse(custom->body).at("manifest_json").get<std::string>());
@@ -1206,6 +1208,8 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     ASSERT_TRUE(csv); ASSERT_EQ(csv->status, 200);
     EXPECT_EQ(csv->get_header_value("X-Basalt-Time-Basis"), "virtual-nanoseconds");
     EXPECT_EQ(csv->get_header_value("X-Basalt-Price-Scale"), "10000");
+    EXPECT_EQ(csv->get_header_value("X-Basalt-Storage-Uncertain"), "false");
+    EXPECT_EQ(csv->get_header_value("X-Basalt-World-Durability"), "volatile");
     EXPECT_EQ(csv->get_header_value("X-Basalt-Virtual-Time-Offset-Ns"), "2");
     EXPECT_EQ(csv->body, "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n2,4000,4000,4000,4000,2\n");
     const auto wrong_world = cli.Get("/api/v1/sandbox/worlds/other/markets/2/history.csv");
@@ -1505,8 +1509,10 @@ TEST(DurableSandboxHttp, UncertainReplacementBlocksFurtherCommandsAndReportsStat
         ("basalt-http-uncertain-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     ASSERT_TRUE(std::filesystem::create_directory(dir));
     const auto path = dir / "world.bcp";
-    const basalt::economy::GenesisConfig genesis{1, "uncertain", 42, 1, "BSC", 2,
+    basalt::economy::GenesisConfig genesis{1, "uncertain", 42, 1, "BSC", 2,
         1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    genesis.version = 3;
+    genesis.companies = {{1, "Ore Works", "Materials", 1, 50}};
     {
         auto durable = basalt::economy::DurableWorld::open(path, genesis);
         ASSERT_TRUE(durable);
@@ -1540,6 +1546,11 @@ TEST(DurableSandboxHttp, UncertainReplacementBlocksFurtherCommandsAndReportsStat
         const auto receipt = cli.Get(base + "/orders/1?participant_id=2");
         EXPECT_TRUE(receipt);
         if (receipt) EXPECT_TRUE(Json::parse(receipt->body).at("storage_uncertain").get<bool>());
+        for (const auto* suffix : {"/events", "/participants", "/catalog", "/companies/1", "/participants/2/account", "/markets/1/public", "/integrity"}) {
+            const auto observation = cli.Get(base + suffix);
+            EXPECT_TRUE(observation);
+            if (observation) { EXPECT_EQ(observation->status, 200); EXPECT_TRUE(Json::parse(observation->body).at("storage_uncertain").get<bool>()); }
+        }
         const auto play = cli.Post(base + "/play", R"({"speed":1})", "application/json");
         EXPECT_TRUE(play);
         if (play) { EXPECT_EQ(play->status, 503); EXPECT_EQ(Json::parse(play->body).at("code"), "SANDBOX_STORAGE_UNCERTAIN"); }
@@ -1556,6 +1567,66 @@ TEST(DurableSandboxHttp, UncertainReplacementBlocksFurtherCommandsAndReportsStat
     EXPECT_TRUE(std::filesystem::remove(path));
     auto lock_path = path; lock_path += ".lock";
     EXPECT_TRUE(std::filesystem::remove(lock_path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(DurableSandboxHttp, UncertainResearchAndHistoryCarrySourceDurability) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-http-uncertain-research-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    const basalt::economy::GenesisConfig genesis{1, "uncertain-research", 42, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    auto initial = basalt::economy::World::create(genesis);
+    ASSERT_TRUE(initial);
+    basalt::economy::WorldRuntime seeded(std::move(initial.value()));
+    for (std::uint64_t i = 0; i < 5; ++i) {
+        ASSERT_TRUE(seeded.submit(2, 2 * i + 1, basalt::Side::Sell, 50, 1));
+        ASSERT_TRUE(seeded.submit(1, 2 * i + 2, basalt::Side::Buy, 50, 1));
+        for (int step = 0; step < 60; ++step) ASSERT_TRUE(seeded.step());
+    }
+    ASSERT_TRUE(basalt::economy::save_checkpoint(seeded, path));
+    {
+        auto world = basalt::economy::DurableWorld::open(path, genesis);
+        ASSERT_TRUE(world);
+        basalt::common::AppConfig config;
+        basalt::server::ResearchArchive archive(dir);
+        basalt::server::HttpServer server(config, nullptr, world.value().get(), &archive);
+        ASSERT_TRUE(server.bind_to_any_port());
+        std::thread worker([&] { static_cast<void>(server.run_bound()); });
+        server.wait_until_ready();
+        httplib::Client cli("127.0.0.1", server.port());
+        const std::string base = "/api/v1/sandbox/worlds/uncertain-research";
+        {
+            basalt::persistence::detail::ScopedStorageFailure failure(basalt::persistence::detail::StorageFailurePoint::DirectorySync);
+            const auto order = cli.Post(base + "/orders", R"({"participant_id":2,"id":11,"side":"SELL","type":"LIMIT","price":50,"quantity":1})", "application/json");
+            EXPECT_TRUE(order); if (order) EXPECT_EQ(order->status, 503);
+        }
+        const auto csv = cli.Get(base + "/markets/1/history.csv");
+        EXPECT_TRUE(csv);
+        if (csv) { EXPECT_EQ(csv->status, 200); EXPECT_EQ(csv->get_header_value("X-Basalt-Storage-Uncertain"), "true"); EXPECT_EQ(csv->get_header_value("X-Basalt-World-Durability"), "uncertain"); }
+        const auto research = cli.Post(base + "/markets/1/research/baseline", R"({"save":true})", "application/json");
+        EXPECT_TRUE(research);
+        if (research) {
+            EXPECT_EQ(research->status, 200);
+            if (research->status == 200) {
+                const auto result = Json::parse(research->body);
+                EXPECT_TRUE(result.at("storage_uncertain").get<bool>()); EXPECT_TRUE(result.at("world_durable").get<bool>());
+                const auto saved = cli.Get(base + "/research/runs/" + result.at("saved_run_id").get<std::string>());
+                EXPECT_TRUE(saved);
+                if (saved) { EXPECT_EQ(saved->status, 200); if (saved->status == 200) EXPECT_TRUE(Json::parse(saved->body).at("storage_uncertain").get<bool>()); }
+                const auto replay = cli.Post(base + "/research/runs/" + result.at("saved_run_id").get<std::string>() + "/replay", "{}", "application/json");
+                EXPECT_TRUE(replay);
+                if (replay) { EXPECT_EQ(replay->status, 200); if (replay->status == 200) EXPECT_TRUE(Json::parse(replay->body).at("displayed_results_match").get<bool>()); }
+            }
+        }
+        server.stop(); worker.join();
+    }
+    EXPECT_TRUE(std::filesystem::remove(path));
+    auto lock_path = path; lock_path += ".lock";
+    EXPECT_TRUE(std::filesystem::remove(lock_path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "research-runs-v1.json"));
+    EXPECT_TRUE(std::filesystem::remove(dir / "research-runs-v1.lock"));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 

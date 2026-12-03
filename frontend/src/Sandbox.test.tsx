@@ -232,6 +232,15 @@ it("refreshes a paused world after an uncertain order response", async () => {
   expect(screen.getByText(/Reopen the Sandbox before submitting orders/)).toBeInTheDocument();
 });
 
+it("distinguishes passing invariants from confirmed storage durability", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) => String(url).endsWith("/integrity")
+    ? Response.json({ world_id: "sandbox-default", revision: 2, ledger_ok: true, exchange_ok: true, storage_uncertain: true })
+    : Response.json({ ...snapshot, storage_uncertain: true })));
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Check ledger and exchange integrity" }));
+  expect(await screen.findByText(/Integrity at revision 2/)).toHaveTextContent("Checkpoint durability was unconfirmed");
+});
+
 it("paginates the participant table", async () => {
   const accounts = Array.from({ length: 21 }, (_, i) => ({ participant_id: i + 1, cash: 800, reserved_cash: 0, assets: 4, reserved_assets: 0 }));
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts })));

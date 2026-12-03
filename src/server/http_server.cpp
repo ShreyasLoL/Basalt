@@ -173,7 +173,10 @@ common::Result<json> replay_saved_research(const json& bundle, const std::string
         if (bundle.at("schema_version") != 1 || bundle.at("environment") != "SANDBOX" || bundle.at("world_id") != world_id ||
             bundle.at("source") != "SYNTHETIC_VIRTUAL_TIME" || bundle.at("strategy") != "SMA_CROSSOVER" ||
             bundle.at("execution_model") != "NEXT_BAR_OPEN" || bundle.at("price_scale") != common::PRICE_SCALE ||
-            !bundle.at("history_truncated").is_boolean()) return invalid();
+            !bundle.at("history_truncated").is_boolean() ||
+            (bundle.contains("storage_uncertain") && !bundle.at("storage_uncertain").is_boolean()) ||
+            (bundle.contains("world_durable") && !bundle.at("world_durable").is_boolean()) ||
+            (bundle.contains("storage_uncertain") && bundle.contains("world_durable") && bundle.at("storage_uncertain") == true && bundle.at("world_durable") == false)) return invalid();
         const auto csv = bundle.at("dataset_csv").get<std::string>();
         const auto manifest_text = bundle.at("manifest_json").get<std::string>();
         const auto dataset_hash = bundle.at("dataset_sha256").get<std::string>();
@@ -516,7 +519,7 @@ void HttpServer::register_routes() {
                 {"approved", signal.approved}, {"risk_code", signal.risk_code}});
         response.set_header("Cache-Control", "no-store");
         json payload{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", run.value().dataset.world_id},
-            {"world_revision", run.value().dataset.world_revision}, {"seed", std::to_string(run.value().dataset.seed)},
+            {"world_revision", run.value().dataset.world_revision}, {"storage_uncertain", snapshot.storage_uncertain}, {"world_durable", sandbox_->durable()}, {"seed", std::to_string(run.value().dataset.seed)},
             {"instrument_id", instrument}, {"currency", run.value().dataset.currency}, {"source", "SYNTHETIC_VIRTUAL_TIME"},
             {"strategy", "SMA_CROSSOVER"}, {"fast_period", fast}, {"slow_period", slow}, {"order_quantity", quantity},
             {"initial_cash_research_units", std::to_string(static_cast<std::int64_t>(initial_cash) * common::PRICE_SCALE)}, {"price_scale", common::PRICE_SCALE},
@@ -702,7 +705,7 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
             {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
-            {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"scenario_name", snapshot.genesis.scenario_name},
+            {"storage_uncertain", snapshot.storage_uncertain}, {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"scenario_name", snapshot.genesis.scenario_name},
             {"step", std::to_string(step)}, {"events", std::move(events)}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/participants)", [this](const httplib::Request& request, httplib::Response& response) {
@@ -742,7 +745,7 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
             {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
-            {"participants", std::move(participants)}, {"next_after", it == snapshot.accounts.end() ? json(nullptr) : json(std::to_string(last))}});
+            {"storage_uncertain", snapshot.storage_uncertain}, {"participants", std::move(participants)}, {"next_after", it == snapshot.accounts.end() ? json(nullptr) : json(std::to_string(last))}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/catalog)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
@@ -762,7 +765,7 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
             {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
-            {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
+            {"storage_uncertain", snapshot.storage_uncertain}, {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
             {"instruments", std::move(instruments)}, {"companies", std::move(companies)}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/companies/([0-9]+))", [this](const httplib::Request& request, httplib::Response& response) {
@@ -787,7 +790,7 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
             {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
-            {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"company_id", std::to_string(company_id)},
+            {"storage_uncertain", snapshot.storage_uncertain}, {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"company_id", std::to_string(company_id)},
             {"name", item.company.name}, {"sector", item.company.sector}, {"instrument_id", std::to_string(item.company.instrument_id)},
             {"outstanding_shares", std::to_string(item.outstanding_shares)}, {"fundamental_reference_minor", std::to_string(item.fundamental_reference)},
             {"last_trade_price_minor", optional_string(item.last_trade_price)}, {"previous_trade_price_minor", optional_string(item.previous_trade_price)},
@@ -829,7 +832,7 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
             {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
-            {"participant_id", std::to_string(participant)}, {"currency", snapshot.genesis.currency},
+            {"storage_uncertain", snapshot.storage_uncertain}, {"participant_id", std::to_string(participant)}, {"currency", snapshot.genesis.currency},
             {"cash_minor", std::to_string(account.cash)}, {"reserved_cash_minor", std::to_string(account.reserved_cash)},
             {"available_cash_minor", std::to_string(account.available_cash())}, {"positions", std::move(positions)},
             {"working_orders", std::move(working_orders)}});
@@ -875,7 +878,7 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
             {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
-            {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"instrument_id", std::to_string(instrument)},
+            {"storage_uncertain", snapshot.storage_uncertain}, {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"instrument_id", std::to_string(instrument)},
             {"symbol", symbol}, {"currency", snapshot.genesis.currency}, {"tick_size_minor", std::to_string(tick)},
             {"last_trade_price_minor", last}, {"book_depth_limit", economy::ExchangeWorld::book_depth_limit},
             {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"executions", std::move(executions)},
@@ -902,6 +905,8 @@ void HttpServer::register_routes() {
         response.set_header("X-Basalt-Time-Basis", "virtual-nanoseconds");
         response.set_header("X-Basalt-Virtual-Time-Offset-Ns", "2");
         response.set_header("X-Basalt-World-Revision", std::to_string(snapshot.revision));
+        response.set_header("X-Basalt-Storage-Uncertain", snapshot.storage_uncertain ? "true" : "false");
+        response.set_header("X-Basalt-World-Durability", !sandbox_->durable() ? "volatile" : snapshot.storage_uncertain ? "uncertain" : "checkpoint-backed");
         response.set_header("X-Basalt-Instrument-Id", std::to_string(instrument));
         response.set_header("X-Basalt-Price-Scale", std::to_string(common::PRICE_SCALE));
         response.set_header("X-Basalt-History-Truncated", exported.value().history_truncated ? "true" : "false");
@@ -926,7 +931,7 @@ void HttpServer::register_routes() {
         }
         const auto report = sandbox_->integrity();
         send_json(response, json{{"schema_version", 1}, {"world_id", report.world_id}, {"revision", report.revision},
-            {"ledger_ok", report.ledger_ok}, {"exchange_ok", report.exchange_ok}});
+            {"ledger_ok", report.ledger_ok}, {"exchange_ok", report.exchange_ok}, {"storage_uncertain", report.storage_uncertain}});
     });
     server_.Get(R"(/api/v1/sandbox/(?:worlds/([^/]+)|active)/status)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }

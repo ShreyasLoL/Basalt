@@ -6,7 +6,7 @@ import { verifyResearchIntegrity } from "./researchIntegrity";
 type Fill = { execution_id: string; order_id: string; time_ns: string; side: "BUY" | "SELL"; price_research_units: string; quantity: string; fee_research_units: string };
 type Signal = { event_sequence: string; time_ns: string; signal_id: string; reason: string; side: "BUY" | "SELL"; quantity: string; reference_price_research_units: string; approved: boolean; risk_code: string };
 type Metric = { name: string; value: string | null; status: string; units: string; amount_research_units: string | null };
-type ResearchResult = { environment: string; world_id: string; world_revision: number; instrument_id: number; currency: string; saved_run_id?: string; imported?: boolean; imported_file_sha256?: string; import_check?: { input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean };
+type ResearchResult = { environment: string; world_id: string; world_revision: number; world_durable?: boolean; storage_uncertain?: boolean; instrument_id: number; currency: string; saved_run_id?: string; imported?: boolean; imported_file_sha256?: string; import_check?: { input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean };
   seed: string; source: string; strategy: string; fast_period: number; slow_period: number; order_quantity: number; slippage_ticks: number; fee_basis_points: number; price_scale: number; cost_model: string; execution_model: string; test_start_ns: string; test_end_ns: string; bar_count: number; test_bar_count: number; empty_intervals_between_bars: number; history_truncated: boolean;
   dataset_sha256: string; dataset_csv: string; output_sha256: string; manifest_json: string; manifest_sha256: string; valid: boolean; invalid_reason: string; execution_count: number;
   final_equity_research_units: string | null; total_fees_research_units: string; slippage_cost_research_units: string; initial_cash_research_units: string; equity_curve: EquityPoint[]; fills: Fill[]; signals: Signal[]; metrics: Metric[]; warnings: string[] };
@@ -20,6 +20,9 @@ function safeNumbers(value: unknown): boolean {
 }
 
 function validateResearchResult(result: ResearchResult, worldId: string, instrument: number, currency: string) {
+  if ((result?.world_durable !== undefined && typeof result.world_durable !== "boolean") ||
+      (result?.storage_uncertain !== undefined && typeof result.storage_uncertain !== "boolean") ||
+      (result?.storage_uncertain === true && result.world_durable === false)) throw new Error("Research result cannot be displayed safely.");
   if (!result || !safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== worldId || result.instrument_id !== instrument ||
           (result.imported !== undefined && (result.imported !== true || typeof result.imported_file_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(result.imported_file_sha256))) ||
           (result.import_check !== undefined && (!result.imported || !result.import_check || ![result.import_check.input_events_match, result.import_check.output_match, result.import_check.assumptions_match, result.import_check.displayed_results_match].every(value => typeof value === "boolean"))) ||
@@ -225,6 +228,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
         </details>
         {researchError && <p role="alert">{researchError}</p>}
         {researchResult && <div role="status">{inputsChanged && <p>Inputs have changed. The displayed and downloadable result uses the previous settings shown below; run again to use the new inputs.</p>}<p>Instrument {researchResult.instrument_id} · world revision {numberFormat.format(researchResult.world_revision)} · {researchResult.bar_count} finalized bars · {researchResult.test_bar_count} test bars · {researchResult.history_truncated ? "Earlier history omitted" : "Retained history complete"}</p>
+          <p>Source storage: {researchResult.storage_uncertain ? "checkpoint durability unconfirmed" : researchResult.world_durable === false ? "volatile world" : researchResult.world_durable === true && researchResult.storage_uncertain === false ? "checkpoint-backed at capture" : "not recorded"}. This is reported provenance, not proof of origin.</p>
           <p>Empty one-minute intervals between the first and last exported candles: {numberFormat.format(researchResult.empty_intervals_between_bars)}. This does not count time outside the exported range.</p>
           {researchResult.slow_period > researchResult.test_bar_count && <p>The slow period exceeds the test split; the strategy cannot warm up within this run.</p>}
           <p>{researchResult.valid ? "Run valid" : `Run invalid: ${researchResult.invalid_reason}`} · Test executions {numberFormat.format(researchResult.execution_count)} · Final test equity {researchResult.final_equity_research_units ?? "unavailable"} research units ({numberFormat.format(researchResult.price_scale)} per {researchResult.currency}).</p>

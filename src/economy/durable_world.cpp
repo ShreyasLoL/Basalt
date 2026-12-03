@@ -142,7 +142,9 @@ common::Result<void> DurableWorld::step() {
 }
 RuntimeIntegrity DurableWorld::integrity() const {
     std::lock_guard lock(mutex_);
-    return world_->integrity();
+    auto result = world_->integrity();
+    result.storage_uncertain = storage_uncertain_;
+    return result;
 }
 RuntimeStatus DurableWorld::status() const {
     std::lock_guard lock(mutex_);
