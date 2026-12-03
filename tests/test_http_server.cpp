@@ -100,7 +100,7 @@ TEST(ResearchArchiveTest, PersistsDeduplicatesAndRejectsCorruptionWithoutOverwri
         }
         const auto still_present = reopened.load(id);
         ASSERT_TRUE(still_present); EXPECT_EQ(still_present.value(), "{\"result\":1}");
-        EXPECT_TRUE(std::filesystem::remove(temporary));
+        EXPECT_FALSE(std::filesystem::exists(temporary));
         const auto second = reopened.save("another run");
         ASSERT_TRUE(second);
         {
@@ -108,7 +108,7 @@ TEST(ResearchArchiveTest, PersistsDeduplicatesAndRejectsCorruptionWithoutOverwri
             EXPECT_FALSE(reopened.remove(second.value()));
         }
         EXPECT_TRUE(reopened.load(second.value()));
-        EXPECT_TRUE(std::filesystem::remove(temporary));
+        EXPECT_FALSE(std::filesystem::exists(temporary));
         EXPECT_TRUE(reopened.remove(second.value()));
         EXPECT_FALSE(reopened.load(second.value()));
         EXPECT_TRUE(reopened.load(id));

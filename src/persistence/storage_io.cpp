@@ -1,7 +1,10 @@
 #include "storage_io.hpp"
 
 #include <atomic>
+#include <algorithm>
+#include <cerrno>
 #include <fstream>
+#include <limits>
 #include <system_error>
 #include <cstdint>
 
@@ -18,6 +21,7 @@ namespace basalt::persistence::detail {
 namespace {
 
 std::atomic<StorageFailurePoint> pending_failure{StorageFailurePoint::None};
+std::atomic<std::uint64_t> temporary_sequence{0};
 
 common::Result<void> flush_path(const std::filesystem::path& path) {
 #if defined(_WIN32)
@@ -35,6 +39,61 @@ common::Result<void> flush_path(const std::filesystem::path& path) {
     ::close(descriptor);
 #endif
     if (!succeeded) return common::Result<void>::failure({"STORAGE_FLUSH", "Durable file flush failed"});
+    return common::Result<void>::success();
+}
+
+// Create a fresh staging file without following or truncating an existing path.
+// Callers still need a trusted parent directory to prevent replacement races.
+common::Result<void> write_new_staging_file(const std::filesystem::path& path, const std::string& bytes) {
+#if defined(_WIN32)
+    const auto handle = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        const auto error = GetLastError();
+        return common::Result<void>::failure({error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS ? "STORAGE_EXISTS" : "STORAGE_OPEN", "Could not create staging file"});
+    }
+#else
+    const int handle = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (handle < 0) return common::Result<void>::failure({errno == EEXIST ? "STORAGE_EXISTS" : "STORAGE_OPEN", "Could not create staging file"});
+#endif
+    const bool fail_write = consume_storage_failure_for_testing(StorageFailurePoint::Write);
+    const std::size_t size = fail_write ? bytes.size() / 2U : bytes.size();
+    std::size_t offset = 0;
+    bool write_ok = true;
+    while (offset < size) {
+#if defined(_WIN32)
+        const auto chunk = static_cast<DWORD>(std::min<std::size_t>(size - offset, std::numeric_limits<DWORD>::max()));
+        DWORD written = 0;
+        if (!WriteFile(handle, bytes.data() + offset, chunk, &written, nullptr) || written == 0) { write_ok = false; break; }
+        offset += written;
+#else
+        const auto written = ::write(handle, bytes.data() + offset, size - offset);
+        if (written < 0 && errno == EINTR) continue;
+        if (written <= 0) { write_ok = false; break; }
+        offset += static_cast<std::size_t>(written);
+#endif
+    }
+    const bool fail_close = consume_storage_failure_for_testing(StorageFailurePoint::Close);
+    const bool fail_flush = !fail_write && write_ok && !fail_close && consume_storage_failure_for_testing(StorageFailurePoint::Flush);
+    bool flushed = false;
+    if (!fail_write && write_ok && !fail_close && !fail_flush) {
+#if defined(_WIN32)
+        flushed = FlushFileBuffers(handle) != 0;
+#else
+        flushed = ::fsync(handle) == 0;
+#endif
+    }
+#if defined(_WIN32)
+    const bool closed = CloseHandle(handle) != 0;
+#else
+    const bool closed = ::close(handle) == 0;
+#endif
+    if (!write_ok || fail_write || fail_close || !closed || fail_flush || !flushed) {
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+        if (!write_ok || fail_write) return common::Result<void>::failure({"STORAGE_WRITE", "File write failed"});
+        if (fail_close || !closed) return common::Result<void>::failure({"STORAGE_CLOSE", "File close failed"});
+        return common::Result<void>::failure({"STORAGE_FLUSH", "Durable file flush failed"});
+    }
     return common::Result<void>::success();
 }
 
@@ -91,21 +150,47 @@ common::Result<void> durable_resize(const std::filesystem::path& path, const std
 }
 
 common::Result<void> atomic_replace(const std::filesystem::path& path, const std::string& bytes) {
-    auto temporary = path;
-    temporary += ".tmp";
-    const auto written = durable_write(temporary, bytes);
-    if (!written) return written;
-    if (consume_storage_failure_for_testing(StorageFailurePoint::Rename))
+    std::error_code error;
+    if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), error);
+    if (error) return common::Result<void>::failure({"STORAGE_DIRECTORY", "Could not create storage directory"});
+    auto legacy_temporary = path;
+    legacy_temporary += ".tmp";
+    const auto legacy_status = std::filesystem::symlink_status(legacy_temporary, error);
+    if ((error && error != std::errc::no_such_file_or_directory) ||
+        (!error && legacy_status.type() != std::filesystem::file_type::not_found))
+        return common::Result<void>::failure({"STORAGE_EXISTS", "A legacy staging path already exists"});
+#if defined(_WIN32)
+    const auto process = static_cast<std::uint64_t>(GetCurrentProcessId());
+#else
+    const auto process = static_cast<std::uint64_t>(::getpid());
+#endif
+    std::filesystem::path temporary;
+    bool created = false;
+    for (unsigned attempt = 0; attempt < 64; ++attempt) {
+        temporary = path;
+        temporary += ".tmp." + std::to_string(process) + "." + std::to_string(temporary_sequence.fetch_add(1, std::memory_order_relaxed));
+        const auto written = write_new_staging_file(temporary, bytes);
+        if (written) { created = true; break; }
+        if (written.error().code != "STORAGE_EXISTS") return written;
+    }
+    if (!created) return common::Result<void>::failure({"STORAGE_OPEN", "Could not allocate staging file"});
+    if (consume_storage_failure_for_testing(StorageFailurePoint::Rename)) {
+        std::filesystem::remove(temporary, error);
         return common::Result<void>::failure({"STORAGE_RENAME", "Atomic replacement failed"});
+    }
 #if defined(_WIN32)
     if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         const auto code = static_cast<int>(GetLastError());
+        std::filesystem::remove(temporary, error);
         return common::Result<void>::failure({"STORAGE_RENAME", std::system_category().message(code)});
     }
 #else
-    std::error_code error;
     std::filesystem::rename(temporary, path, error);
-    if (error) return common::Result<void>::failure({"STORAGE_RENAME", error.message()});
+    if (error) {
+        const auto message = error.message();
+        std::filesystem::remove(temporary, error);
+        return common::Result<void>::failure({"STORAGE_RENAME", message});
+    }
     if (!path.parent_path().empty()) {
         const auto descriptor = ::open(path.parent_path().c_str(), O_RDONLY);
         if (descriptor >= 0) { (void)::fsync(descriptor); ::close(descriptor); }

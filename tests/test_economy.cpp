@@ -13,6 +13,7 @@
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/private_storage.hpp"
 #include "basalt/economy/paced_world.hpp"
+#include "../src/persistence/storage_io.hpp"
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <algorithm>
@@ -2492,6 +2493,46 @@ TEST(EconomyDurableWorld, FailedCheckpointDoesNotPublishFeesOrSettlement) {
     EXPECT_EQ(state.trades.at(0).buyer_fee_minor, 1);
     EXPECT_TRUE(restored.value()->integrity().ledger_ok);
     restored.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    auto lock_path = path; lock_path += ".lock";
+    EXPECT_TRUE(std::filesystem::remove(lock_path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(EconomyDurableWorld, StorageFailuresNeverPublishStagedSettlement) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-durable-failpoints-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto opened = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(opened);
+    ASSERT_TRUE(opened.value()->submit(2, 1, basalt::Side::Sell, 40, 2));
+    using basalt::persistence::detail::StorageFailurePoint;
+    for (const auto point : {StorageFailurePoint::Write, StorageFailurePoint::Flush,
+                             StorageFailurePoint::Close, StorageFailurePoint::Rename}) {
+        {
+            basalt::persistence::detail::ScopedStorageFailure failure(point);
+            EXPECT_FALSE(opened.value()->submit(1, 2, basalt::Side::Buy, 40, 2));
+        }
+        const auto live = opened.value()->snapshot();
+        EXPECT_EQ(live.revision, 1U);
+        EXPECT_EQ(live.accounts.at(1).cash, 1000);
+        EXPECT_EQ(live.accounts.at(2).reserved_assets, 2U);
+        EXPECT_TRUE(live.trades.empty());
+        EXPECT_FALSE(opened.value()->accepted_order(1, 2));
+        auto disk = load_checkpoint(path);
+        ASSERT_TRUE(disk);
+        EXPECT_EQ(disk.value()->snapshot().revision, 1U);
+        EXPECT_TRUE(disk.value()->snapshot().trades.empty());
+    }
+    ASSERT_TRUE(opened.value()->submit(1, 2, basalt::Side::Buy, 40, 2));
+    opened.value().reset();
+    auto recovered = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(recovered);
+    EXPECT_EQ(recovered.value()->snapshot().revision, 2U);
+    EXPECT_EQ(recovered.value()->snapshot().accounts.at(1).cash, 920);
+    EXPECT_TRUE(recovered.value()->integrity().exchange_ok);
+    recovered.value().reset();
     EXPECT_TRUE(std::filesystem::remove(path));
     auto lock_path = path; lock_path += ".lock";
     EXPECT_TRUE(std::filesystem::remove(lock_path));

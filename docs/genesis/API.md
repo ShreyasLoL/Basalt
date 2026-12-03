@@ -42,6 +42,8 @@ Company and portfolio values continue to use latest committed executions, includ
 
 World checkpoints use a checksummed command journal. Schema version 2 encodes consecutive step commands as bounded runs; each step is replayed individually and retains its revision and virtual-time semantics. Schema version 1 remains readable. Consecutive steps also share an in-memory journal entry. The runtime permits at most 100,000 accepted transitions and 20,000 encoded journal entries; recovery still replays every transition, so this does not provide indefinite history or constant-time recovery. Older builds with a 20,000-transition limit cannot open checkpoints that exceed that limit.
 
+Checkpoint replacement creates a new, exclusively opened staging file, flushes it, then replaces the checkpoint before publishing the staged world. A pre-existing legacy `.tmp` path is left untouched and blocks the write; uniquely named files left by an interrupted write are not reused or automatically deleted. The parent directory must still be trusted: exclusive creation does not prevent an actor with directory write access from racing a later rename. Power-loss behavior and directory-flush guarantees remain platform dependent.
+
 ### Integrity check
 
 `GET /integrity` runs a coherent, revision-stamped check of issued supply, account and reservation totals, order-book invariants, and correspondence between resting orders and reservations. `ledger_ok` reports ledger checks; `exchange_ok` covers both ledger and exchange consistency. The report describes that revision and may become stale immediately after it is returned.

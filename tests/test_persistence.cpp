@@ -385,11 +385,38 @@ TEST(CheckpointTest, FailedWriteAndRenameKeepPreviousCheckpointAuthoritative) {
     const auto after_rename_failure = store.load();
     ASSERT_TRUE(after_rename_failure);
     EXPECT_EQ(after_rename_failure.value(), original);
+    for (const auto& entry : std::filesystem::directory_iterator(directory.path()))
+        EXPECT_EQ(entry.path().filename().string().find("replace-failure.checkpoint.tmp."), std::string::npos);
 
     ASSERT_TRUE(store.save(replacement));
     const auto after_retry = store.load();
     ASSERT_TRUE(after_retry);
     EXPECT_EQ(after_retry.value(), replacement);
+}
+
+TEST(CheckpointTest, ExistingStagingPathsCannotOverwriteUnrelatedFiles) {
+    TemporaryDirectory directory;
+    const auto path = directory.path() / "world.checkpoint";
+    const auto victim = directory.path() / "unrelated.txt";
+    auto legacy = path; legacy += ".tmp";
+    { std::ofstream output(victim, std::ios::binary); output << "keep this data"; }
+    std::error_code error;
+    std::filesystem::create_hard_link(victim, legacy, error);
+    ASSERT_FALSE(error) << error.message();
+    CheckpointStore store(path);
+    const auto failed = store.save({1, "hash", "new state"});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, "STORAGE_EXISTS");
+    std::ifstream input(victim, std::ios::binary);
+    EXPECT_EQ(std::string((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>()), "keep this data");
+    input.close();
+    ASSERT_TRUE(std::filesystem::remove(legacy));
+    auto abandoned = path; abandoned += ".tmp.0.0";
+    { std::ofstream output(abandoned, std::ios::binary); output << "abandoned"; }
+    ASSERT_TRUE(store.save({1, "hash", "new state"}));
+    EXPECT_EQ(store.load().value().state_blob, "new state");
+    std::ifstream staged(abandoned, std::ios::binary);
+    EXPECT_EQ(std::string((std::istreambuf_iterator<char>(staged)), std::istreambuf_iterator<char>()), "abandoned");
 }
 
 TEST(CatalogTest, ReopensDeterministicTransactionalDatasetMetadata) {
