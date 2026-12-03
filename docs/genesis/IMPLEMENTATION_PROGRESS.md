@@ -251,3 +251,5 @@ D/G/J HISTORY BUNDLE: A versioned single-snapshot JSON download includes the exa
 - Verification: 58 HTTP tests passed, including multi-chunk history, invalid metadata, exact large identifiers, selected settings, unchanged world state and simulated-fill parity; 101 frontend tests and the production build passed. Browser rendering was not independently inspected.
 
 - Added local reopening of downloaded imported-history results. The browser checks dataset and manifest hashes and labels source and displayed figures as unauthenticated and not replayed. No world or archive mutation occurs. Verification: 102 frontend tests and the production build passed; browser rendering was not independently inspected.
+
+- Added comparison of a displayed imported-history result with a fresh native run, reporting history, dataset, settings, output and manifest matches separately. This does not authenticate the source or validate old displayed figures. Verification: nine Laboratory tests, including matching and differing outputs, and the production build passed.

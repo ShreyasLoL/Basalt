@@ -166,15 +166,17 @@ it("runs an exported history bundle with the selected settings and labels its so
   const bytes = new TextEncoder().encode("exported history bundle");
   const file = new File([bytes], "history.json", { type: "application/json" });
   Object.defineProperty(file, "arrayBuffer", { value: async () => bytes.buffer });
+  let runs = 0;
   const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     if (String(url).endsWith("/research/history/chunk")) {
+      runs++;
       const body = JSON.parse(String(init?.body));
       expect(body.fast_period).toBe(1); expect(body.slow_period).toBe(2);
       return Response.json({ received: bytes.length, complete: true, result: {
         history_source: "IMPORTED_UNAUTHENTICATED_BUNDLE", history_file_sha256: body.sha256,
         world_id: "earlier-world", world_revision: "9007199254740993", instrument_id: "9007199254740994", currency: "BSC",
         world_durable: true, storage_uncertain: true, bar_count: 5, valid: true, invalid_reason: "", execution_count: 1,
-        final_equity_research_units: "10010000", dataset_sha256: "a".repeat(64), output_sha256: "b".repeat(64),
+        final_equity_research_units: "10010000", dataset_sha256: "a".repeat(64), output_sha256: (runs > 2 ? "d" : "b").repeat(64),
         fast_period: 1, slow_period: 2, order_quantity: 1, slippage_ticks: 0, fee_basis_points: 0, initial_cash_research_units: "10000000"
       } });
     }
@@ -189,6 +191,10 @@ it("runs an exported history bundle with the selected settings and labels its so
   expect(screen.getByText(/Source storage: checkpoint durability unconfirmed/)).toBeInTheDocument();
   expect(screen.getByText(/Sandbox world was not changed/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Download imported history result" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Run imported history" }));
+  expect(await screen.findByText(/history file matches; dataset matches; settings match; output hash matches; manifest unavailable/)).toHaveTextContent("does not authenticate the source");
+  fireEvent.click(screen.getByRole("button", { name: "Run imported history" }));
+  expect(await screen.findByText(/output hash differs/)).toBeInTheDocument();
 });
 
 it("reopens a downloaded imported result only when its dataset and manifest hashes match", async () => {

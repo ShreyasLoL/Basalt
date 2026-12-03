@@ -92,6 +92,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
   const [historyResult, setHistoryResult] = useState<ImportedHistoryResult | null>(null);
   const [historyError, setHistoryError] = useState("");
   const [historyMessage, setHistoryMessage] = useState("");
+  const [historyComparison, setHistoryComparison] = useState("");
   const [historyResultFile, setHistoryResultFile] = useState<File | null>(null);
   const archivePath = `/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/research/runs`;
   const importPath = `/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/research/import`;
@@ -199,7 +200,8 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
   }
   async function runImportedHistory() {
     if (!historyFile || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid) return;
-    setResearchBusy(true); setHistoryError(""); setHistoryMessage(""); setHistoryResult(null);
+    const previousResult = historyResult;
+    setResearchBusy(true); setHistoryError(""); setHistoryMessage(""); setHistoryComparison(""); setHistoryResult(null);
     let hash = "", completed = false;
     const settings = { fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash) };
     try {
@@ -218,6 +220,11 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
           if (!result) throw new Error("The imported history result cannot be displayed safely.");
           validateImportedHistoryResult(result);
           if (result.history_file_sha256 !== hash || result.fast_period !== settings.fast_period || result.slow_period !== settings.slow_period || result.order_quantity !== settings.order_quantity || result.slippage_ticks !== settings.slippage_ticks || result.fee_basis_points !== settings.fee_basis_points || result.initial_cash_research_units !== (BigInt(settings.initial_cash_units) * 10000n).toString()) throw new Error("The imported history result does not match the requested inputs.");
+          if (previousResult) {
+            const settingsMatch = previousResult.fast_period === result.fast_period && previousResult.slow_period === result.slow_period && previousResult.order_quantity === result.order_quantity && previousResult.slippage_ticks === result.slippage_ticks && previousResult.fee_basis_points === result.fee_basis_points && previousResult.initial_cash_research_units === result.initial_cash_research_units;
+            const manifestComparison = typeof previousResult.manifest_sha256 === "string" && typeof result.manifest_sha256 === "string" ? (previousResult.manifest_sha256 === result.manifest_sha256 ? "matches" : "differs") : "unavailable";
+            setHistoryComparison(`Compared with the previously displayed result: history file ${previousResult.history_file_sha256 === result.history_file_sha256 ? "matches" : "differs"}; dataset ${previousResult.dataset_sha256 === result.dataset_sha256 ? "matches" : "differs"}; settings ${settingsMatch ? "match" : "differ"}; output hash ${previousResult.output_sha256 === result.output_sha256 ? "matches" : "differs"}; manifest ${manifestComparison}. Hash comparison does not authenticate the source or verify the old displayed figures.`);
+          }
           completed = true; setHistoryResult(result); setHistoryMessage("Imported history run complete. The Sandbox world was not changed.");
         } else setHistoryMessage(`Uploading ${response.received} of ${bytes.length} bytes…`);
       }
@@ -229,7 +236,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
   }
   async function openHistoryResult() {
     if (!historyResultFile) return;
-    setResearchBusy(true); setHistoryError(""); setHistoryMessage(""); setHistoryResult(null);
+    setResearchBusy(true); setHistoryError(""); setHistoryMessage(""); setHistoryComparison(""); setHistoryResult(null);
     try {
       if (historyResultFile.size === 0 || historyResultFile.size > 4 * 1024 * 1024) throw new Error("Choose a nonempty result JSON file no larger than 4 MiB.");
       const result = JSON.parse(await historyResultFile.text()) as ImportedHistoryResult;
@@ -295,11 +302,12 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
         <button className="subtle-button" disabled={researchBusy || archiveBusy || verifying || !instrumentId || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
         <details><summary>Run exported Sandbox history</summary>
           <p>Choose a history JSON bundle exported by BASALT. The selected research settings apply; initial cash uses the bundle's currency. This run is separate from the active world and is not saved in the local archive. Its downloaded result cannot be imported as a saved run. Older bundles without instrument metadata must be exported again.</p>
-          <label>Sandbox history JSON <input type="file" accept=".json,application/json" disabled={researchBusy || archiveBusy || verifying} onChange={event => { setHistoryFile(event.target.files?.[0] ?? null); setHistoryResult(null); setHistoryError(""); setHistoryMessage(""); }} /></label>
+          <label>Sandbox history JSON <input type="file" accept=".json,application/json" disabled={researchBusy || archiveBusy || verifying} onChange={event => { setHistoryFile(event.target.files?.[0] ?? null); setHistoryError(""); }} /></label>
           <button type="button" disabled={!historyFile || researchBusy || archiveBusy || verifying || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid} onClick={() => void runImportedHistory()}>Run imported history</button>
           <label>Previously downloaded imported result <input type="file" accept=".json,application/json" disabled={researchBusy || archiveBusy || verifying} onChange={event => setHistoryResultFile(event.target.files?.[0] ?? null)} /></label>
           <button type="button" disabled={!historyResultFile || researchBusy || archiveBusy || verifying} onClick={() => void openHistoryResult()}>Open downloaded result</button>
           {historyMessage && <p role="status">{historyMessage}</p>}{historyError && <p role="alert">{historyError}</p>}
+          {historyComparison && <p>{historyComparison}</p>}
           {historyResult && <div><p>Claimed source world {historyResult.world_id} · instrument {historyResult.instrument_id} · revision {historyResult.world_revision} · {historyResult.bar_count} finalized bars. The source is not authenticated.</p>
             <p>Source storage: {historyResult.storage_uncertain ? "checkpoint durability unconfirmed" : historyResult.world_durable ? "checkpoint-backed at capture" : "volatile world"}. File SHA-256 {historyResult.history_file_sha256}; candle SHA-256 {historyResult.dataset_sha256}.</p>
             <p>SMA {historyResult.fast_period}/{historyResult.slow_period} · quantity {historyResult.order_quantity} · slippage {historyResult.slippage_ticks} ticks · fee {historyResult.fee_basis_points} bps · initial cash {historyResult.initial_cash_research_units} research units.</p>
