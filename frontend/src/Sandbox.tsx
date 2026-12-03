@@ -102,7 +102,7 @@ export function Sandbox() {
       const validHolding = (holding: Pick<Holding, "assets" | "reserved_assets">) => !!holding && validSandboxAmount(holding.assets) && validSandboxAmount(holding.reserved_assets) && BigInt(holding.reserved_assets) <= BigInt(holding.assets);
       const validAccount = (account: Account) => !!account && validSandboxAmount(account.cash, maxSandboxCash) && validSandboxAmount(account.reserved_cash, maxSandboxCash) &&
         BigInt(account.reserved_cash) <= BigInt(account.cash) && validHolding(account) &&
-        (account.available_cash === undefined || validSandboxAmount(account.available_cash, maxSandboxCash)) &&
+        (account.available_cash === undefined || (validSandboxAmount(account.available_cash, maxSandboxCash) && BigInt(account.available_cash) === BigInt(account.cash) - BigInt(account.reserved_cash))) &&
         (account.additional_assets === undefined || (Array.isArray(account.additional_assets) && account.additional_assets.every(validHolding)));
       if ((result.issued_cash !== undefined && !validSandboxAmount(result.issued_cash, maxSandboxCash)) ||
           (result.issued_assets !== undefined && !validSandboxAmount(result.issued_assets)) || !result.accounts.every(validAccount) ||

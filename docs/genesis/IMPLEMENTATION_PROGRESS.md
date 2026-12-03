@@ -320,3 +320,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Verified full-width primary and secondary asset supplies, holdings and a large cash reservation through image checkpoint recovery and HTTP, with exact workstation conservation and available-holding display.
 
 - Verified failed writes and failed recompaction after a cached image do not publish settlement or poison later checkpoint writes; recovery remains correct.
+
+- The workstation now rejects snapshots where reported available cash differs from cash minus reservations, including exact large amounts; all 115 frontend tests and the production build pass.
