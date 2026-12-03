@@ -3510,18 +3510,32 @@ TEST(EconomyDurableWorld, CompactsAndRecoversWithAtomicFailureHandling) {
     EXPECT_TRUE(disk.value()->journal().base);
     EXPECT_TRUE(disk.value()->journal().commands.empty());
     ASSERT_TRUE(opened.value()->step());
+    {
+        basalt::persistence::detail::ScopedStorageFailure failure(StorageFailurePoint::Rename);
+        EXPECT_FALSE(opened.value()->submit(1, 3, basalt::Side::Buy, 50, 2));
+    }
+    EXPECT_EQ(opened.value()->snapshot().revision, 3U);
+    EXPECT_FALSE(opened.value()->accepted_order(1, 3));
+    disk = load_checkpoint(path); ASSERT_TRUE(disk);
+    EXPECT_EQ(disk.value()->snapshot().revision, 3U);
     ASSERT_TRUE(opened.value()->submit(1, 3, basalt::Side::Buy, 50, 2));
+    {
+        basalt::persistence::detail::ScopedStorageFailure failure(StorageFailurePoint::Rename);
+        EXPECT_FALSE(opened.value()->compact_checkpoint());
+    }
+    EXPECT_EQ(opened.value()->snapshot().revision, 4U);
+    ASSERT_TRUE(opened.value()->step());
     ASSERT_TRUE(opened.value()->compact_checkpoint());
     ASSERT_TRUE(opened.value()->step());
     opened.value().reset();
     auto recovered = DurableWorld::open(path, valid_genesis());
     ASSERT_TRUE(recovered);
-    EXPECT_EQ(recovered.value()->snapshot().revision, 5U);
+    EXPECT_EQ(recovered.value()->snapshot().revision, 6U);
     EXPECT_EQ(recovered.value()->snapshot().accounts.at(1).cash, 800);
     EXPECT_TRUE(recovered.value()->integrity().ledger_ok);
     EXPECT_TRUE(recovered.value()->integrity().exchange_ok);
     ASSERT_TRUE(recovered.value()->submit(1, 3, basalt::Side::Buy, 50, 2));
-    EXPECT_EQ(recovered.value()->snapshot().revision, 5U);
+    EXPECT_EQ(recovered.value()->snapshot().revision, 6U);
     {
         basalt::persistence::detail::ScopedStorageFailure failure(StorageFailurePoint::DirectorySync);
         auto result = recovered.value()->compact_checkpoint();
@@ -3533,7 +3547,7 @@ TEST(EconomyDurableWorld, CompactsAndRecoversWithAtomicFailureHandling) {
     recovered.value().reset();
     auto reopened = DurableWorld::open(path, valid_genesis());
     ASSERT_TRUE(reopened);
-    EXPECT_EQ(reopened.value()->snapshot().revision, 5U);
+    EXPECT_EQ(reopened.value()->snapshot().revision, 6U);
     EXPECT_FALSE(reopened.value()->status().storage_uncertain);
     reopened.value().reset();
     EXPECT_TRUE(std::filesystem::remove(path));

@@ -318,3 +318,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Added exact number-or-decimal-string ownership, issuance and cash-reservation encoding above JavaScript's safe integer range. The workstation validates signed cash and unsigned asset bounds and uses BigInt for balances, conservation, holdings and order shortfalls. Large-value HTTP tests, all 114 frontend tests, the production build and real-server recovery pass.
 
 - Verified full-width primary and secondary asset supplies, holdings and a large cash reservation through image checkpoint recovery and HTTP, with exact workstation conservation and available-holding display.
+
+- Verified failed writes and failed recompaction after a cached image do not publish settlement or poison later checkpoint writes; recovery remains correct.
