@@ -2427,6 +2427,14 @@ TEST(EconomyExchangeState, RestoresTruncatedTradeAndBarHistory) {
     EXPECT_EQ(target.market_totals(1).execution_count, 1001U);
     EXPECT_EQ(target.recent_trades().front().trade, source.recent_trades().front().trade);
     EXPECT_TRUE(target.verify_invariants());
+    auto encoded = serialize_exchange_state_json(image);
+    ASSERT_TRUE(encoded);
+    auto decoded = parse_exchange_state_json(encoded.value());
+    ASSERT_TRUE(decoded);
+    ASSERT_TRUE(target.restore_state(decoded.value()));
+    EXPECT_TRUE(target.trades_truncated()); EXPECT_TRUE(target.bars_truncated());
+    EXPECT_EQ(target.recent_trades().front().trade, source.recent_trades().front().trade);
+    EXPECT_EQ(target.market_totals(1).execution_count, 1001U);
 }
 
 TEST(EconomyExchangeState, RestoresFeeRecipientsAndOverflowedTotals) {
@@ -2460,6 +2468,13 @@ TEST(EconomyExchangeState, RestoresFeeRecipientsAndOverflowedTotals) {
     EXPECT_FALSE(restored.market_totals(1).notional_minor);
     EXPECT_EQ(restored.market_totals(1).execution_count, 19U);
     EXPECT_TRUE(restored.verify_invariants());
+    auto encoded = serialize_exchange_state_json(source.capture_state());
+    ASSERT_TRUE(encoded);
+    auto decoded = parse_exchange_state_json(encoded.value());
+    ASSERT_TRUE(decoded);
+    ASSERT_TRUE(restored.restore_state(decoded.value()));
+    EXPECT_FALSE(restored.market_totals(1).notional_minor);
+    EXPECT_EQ(restored.market_totals(1).execution_count, 19U);
 }
 
 TEST(EconomyExchange, OwnershipPreflightMatchesSubmissionWithoutChangingState) {

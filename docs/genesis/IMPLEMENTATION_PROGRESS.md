@@ -292,3 +292,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Added backward-compatible schema 4 checkpoints for runtime image bases and command tails, including checksum-valid tampering rejection and continued settlement after recovery. All 122 economy tests pass.
 
 - Added explicit atomic durable-world checkpoint compaction, preserving command retry semantics and storage uncertainty protections; recovery, continued trading, and write/flush/close/rename/directory-sync failures pass targeted tests.
+
+- Verified image codec round trips for 1,001 executions with truncated trades and bars and overflowed notional totals. Rebuilt the server and passed real-server startup, recovery, settlement, fee, conservation and MCP checks.
