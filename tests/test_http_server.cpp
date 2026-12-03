@@ -947,6 +947,41 @@ protected:
     [[nodiscard]] bool multi_asset() const override { return true; }
 };
 
+TEST_F(MultiAssetSandboxHttpTest, ParticipantAccountReportsOwnSettledAndReservedResources) {
+    auto cli = client();
+    ASSERT_TRUE(sandbox->submit_instrument(2, 2, 1, basalt::Side::Sell, 40, 3));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 2, basalt::Side::Buy, 40, 2));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 3, basalt::Side::Buy, 38, 1));
+    const auto seller = cli.Get("/api/v1/sandbox/worlds/test-world/participants/2/account");
+    ASSERT_TRUE(seller); ASSERT_EQ(seller->status, 200);
+    EXPECT_EQ(seller->get_header_value("Cache-Control"), "no-store");
+    const auto body = Json::parse(seller->body);
+    EXPECT_EQ(body.at("revision"), "3");
+    EXPECT_EQ(body.at("participant_id"), "2");
+    EXPECT_EQ(body.at("cash_minor"), "80");
+    EXPECT_EQ(body.at("available_cash_minor"), "80");
+    ASSERT_EQ(body.at("positions").size(), 2U);
+    EXPECT_EQ(body.at("positions").at(1).at("instrument_id"), "2");
+    EXPECT_EQ(body.at("positions").at(1).at("quantity"), "13");
+    EXPECT_EQ(body.at("positions").at(1).at("reserved"), "1");
+    EXPECT_EQ(body.at("positions").at(1).at("available"), "12");
+    EXPECT_FALSE(body.contains("accounts"));
+    EXPECT_FALSE(body.contains("working_orders"));
+    const auto buyer = cli.Get("/api/v1/sandbox/worlds/test-world/participants/1/account");
+    ASSERT_TRUE(buyer); ASSERT_EQ(buyer->status, 200);
+    const auto buyer_body = Json::parse(buyer->body);
+    EXPECT_EQ(buyer_body.at("cash_minor"), "920");
+    EXPECT_EQ(buyer_body.at("reserved_cash_minor"), "38");
+    EXPECT_EQ(buyer_body.at("available_cash_minor"), "882");
+    EXPECT_EQ(buyer_body.at("positions").at(1).at("quantity"), "7");
+    const auto missing = cli.Get("/api/v1/sandbox/worlds/test-world/participants/99/account");
+    ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
+    const auto foreign = cli.Get("/api/v1/sandbox/worlds/other/participants/2/account");
+    ASSERT_TRUE(foreign); EXPECT_EQ(foreign->status, 404);
+    const auto invalid = cli.Get("/api/v1/sandbox/worlds/test-world/participants/0/account");
+    ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+}
+
 TEST_F(MultiAssetSandboxHttpTest, PublicMarketViewUsesCommittedTradesWithoutPrivateOwnership) {
     auto cli = client();
     const std::string base = "/api/v1/sandbox/worlds/test-world/markets/2/public";

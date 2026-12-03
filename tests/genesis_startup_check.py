@@ -270,6 +270,10 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert public_market['revision'] == '2' and public_market['last_trade_price_minor'] == '40'
             assert public_market['executions'][0]['quantity'] == '1'
             assert 'accounts' not in public_market and 'buyer_account_id' not in public_market['executions'][0]
+        with urllib.request.urlopen(route_base + '/participants/1/account', timeout=5) as response:
+            participant_account = json.load(response)
+            assert participant_account['revision'] == '2' and participant_account['participant_id'] == '1'
+            assert participant_account['positions'][0]['quantity'] == '1'
     finally:
         proc.terminate(); proc.wait(timeout=10)
     proc, recovered_legacy = custom_run()
@@ -279,6 +283,10 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         with urllib.request.urlopen(route_base + '/markets/1/public', timeout=5) as response:
             recovered_market = json.load(response)
             assert recovered_market['revision'] == '2' and recovered_market['executions'] == public_market['executions']
+        with urllib.request.urlopen(route_base + '/participants/1/account', timeout=5) as response:
+            recovered_account = json.load(response)
+            assert recovered_account['positions'] == participant_account['positions']
+            assert recovered_account['cash_minor'] == participant_account['cash_minor']
     finally:
         proc.terminate(); proc.wait(timeout=10)
     print('PASS: legacy world identity routes, trades and recovers')

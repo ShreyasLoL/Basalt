@@ -681,6 +681,35 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"deleted_run_id", id}});
     });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/participants/([0-9]+)/account)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        std::uint64_t participant = 0;
+        if (!parse_unsigned_path(request.matches[2], participant) || participant == 0) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive participant ID is required"); return;
+        }
+        const auto snapshot = sandbox_->snapshot();
+        if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        const auto found = snapshot.accounts.find(participant);
+        if (found == snapshot.accounts.end()) {
+            send_v1_error(response, request, 404, "PARTICIPANT_NOT_FOUND", "Sandbox participant was not found"); return;
+        }
+        const auto& account = found->second;
+        json positions = json::array();
+        positions.push_back({{"instrument_id", std::to_string(snapshot.genesis.instrument_id)},
+            {"quantity", std::to_string(account.asset_quantity)}, {"reserved", std::to_string(account.reserved_assets)},
+            {"available", std::to_string(account.available_assets())}});
+        for (const auto& [instrument, position] : account.additional_assets)
+            positions.push_back({{"instrument_id", std::to_string(instrument)}, {"quantity", std::to_string(position.quantity)},
+                {"reserved", std::to_string(position.reserved)}, {"available", std::to_string(position.quantity - position.reserved)}});
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
+            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
+            {"participant_id", std::to_string(participant)}, {"currency", snapshot.genesis.currency},
+            {"cash_minor", std::to_string(account.cash)}, {"reserved_cash_minor", std::to_string(account.reserved_cash)},
+            {"available_cash_minor", std::to_string(account.available_cash())}, {"positions", std::move(positions)}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/public)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         std::uint64_t instrument = 0;
