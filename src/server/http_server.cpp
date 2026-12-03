@@ -26,6 +26,7 @@
 #include <limits>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -51,6 +52,48 @@ void set_preflight_headers(httplib::Response& response) {
 void send_json(httplib::Response& response, const json& value, const int status = 200) {
     response.status = status;
     response.set_content(value.dump(), "application/json; charset=utf-8");
+}
+
+json baseline_payload(const backtest::SandboxBaseline& run, unsigned fast, unsigned slow, unsigned quantity,
+                      unsigned slippage, unsigned fee, unsigned initial_cash, bool storage_uncertain, bool world_durable) {
+    const auto& result = run.result;
+    json final_equity = nullptr;
+    if (!result.equity_curve.empty()) final_equity = std::to_string(result.equity_curve.back().equity_micro);
+    const auto test_count = std::count_if(run.dataset.events.begin(), run.dataset.events.end(), [&](const auto& event) {
+        return event.close_time_ns >= run.splits.test.start_ns && event.close_time_ns < run.splits.test.end_ns;
+    });
+    json equity_curve = json::array(), fills = json::array(), metrics = json::array(), signals = json::array();
+    for (const auto& point : result.equity_curve)
+        equity_curve.push_back({{"time_ns", std::to_string(point.time_ns)}, {"equity_research_units", std::to_string(point.equity_micro)}});
+    for (const auto& fill : result.fills)
+        fills.push_back({{"execution_id", std::to_string(fill.execution_id)}, {"order_id", std::to_string(fill.order_id)},
+            {"time_ns", std::to_string(fill.time_ns)}, {"side", fill.side == trading::Side::Buy ? "BUY" : "SELL"},
+            {"price_research_units", std::to_string(fill.price_micro)}, {"quantity", std::to_string(fill.quantity)}, {"fee_research_units", std::to_string(fill.fee_micro)}});
+    for (const auto& metric : result.analytics.metrics) {
+        if (metric.name != "Total Return" && metric.name != "Maximum Drawdown" && metric.name != "Win Rate" &&
+            metric.name != "Profit Factor" && metric.name != "Trade Count" && metric.name != "Fee Impact") continue;
+        metrics.push_back({{"name", metric.name}, {"value", metric.value ? json(json(*metric.value).dump()) : json(nullptr)},
+            {"status", metric.status}, {"units", metric.units}, {"amount_research_units", metric.amount_micro ? json(std::to_string(*metric.amount_micro)) : json(nullptr)}});
+    }
+    for (const auto& signal : result.signals)
+        signals.push_back({{"event_sequence", std::to_string(signal.event_sequence)}, {"time_ns", std::to_string(signal.event_time_ns)},
+            {"signal_id", signal.signal_id}, {"reason", signal.reason}, {"side", signal.side == trading::Side::Buy ? "BUY" : "SELL"},
+            {"quantity", std::to_string(signal.quantity)}, {"reference_price_research_units", std::to_string(signal.reference_price_micro)},
+            {"approved", signal.approved}, {"risk_code", signal.risk_code}});
+    return json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", run.dataset.world_id},
+        {"world_revision", run.dataset.world_revision}, {"storage_uncertain", storage_uncertain}, {"world_durable", world_durable}, {"seed", std::to_string(run.dataset.seed)},
+        {"instrument_id", run.dataset.instrument_id}, {"currency", run.dataset.currency}, {"source", "SYNTHETIC_VIRTUAL_TIME"},
+        {"strategy", "SMA_CROSSOVER"}, {"fast_period", fast}, {"slow_period", slow}, {"order_quantity", quantity},
+        {"initial_cash_research_units", std::to_string(static_cast<std::int64_t>(initial_cash) * common::PRICE_SCALE)}, {"price_scale", common::PRICE_SCALE},
+        {"cost_model", fee == 0 ? (slippage == 0 ? "ZERO_FEES_ZERO_SLIPPAGE" : "ZERO_FEES_FIXED_TICK_SLIPPAGE") : "SYNTHETIC_BPS_FEES_FIXED_TICK_SLIPPAGE"}, {"slippage_ticks", slippage}, {"fee_basis_points", fee}, {"execution_model", "NEXT_BAR_OPEN"},
+        {"bar_count", run.dataset.events.size()}, {"test_bar_count", test_count}, {"history_truncated", run.dataset.history_truncated},
+        {"empty_intervals_between_bars", run.dataset.empty_intervals_between_bars}, {"dataset_sha256", run.dataset.csv_sha256},
+        {"dataset_csv", run.dataset.csv}, {"output_sha256", result.output_sha256}, {"manifest_json", result.manifest_json}, {"manifest_sha256", result.manifest_sha256},
+        {"test_start_ns", std::to_string(run.splits.test.start_ns)}, {"test_end_ns", std::to_string(run.splits.test.end_ns)},
+        {"valid", result.valid}, {"invalid_reason", result.invalid_reason}, {"execution_count", result.execution_count},
+        {"total_fees_research_units", std::to_string(result.total_fees_micro)}, {"slippage_cost_research_units", std::to_string(result.absolute_slippage_micro)},
+        {"final_equity_research_units", std::move(final_equity)}, {"equity_curve", std::move(equity_curve)},
+        {"fills", std::move(fills)}, {"signals", std::move(signals)}, {"metrics", std::move(metrics)}, {"warnings", result.warnings}};
 }
 
 std::optional<std::string_view> optional_header(const httplib::Request& request, const char* name) {
@@ -488,52 +531,8 @@ void HttpServer::register_routes() {
         const auto initial_cash = validated.body.value("initial_cash_units", 1000U);
         auto run = backtest::run_sandbox_baseline(snapshot, instrument, fast, slow, quantity, slippage, fee, initial_cash);
         if (!run) { send_v1_error(response, request, run.error().code == "INSTRUMENT_NOT_FOUND" ? 404 : 422, run.error().code, run.error().message); return; }
-        const auto& result = run.value().result;
-        json final_equity = nullptr;
-        if (!result.equity_curve.empty()) final_equity = std::to_string(result.equity_curve.back().equity_micro);
-        const auto test_count = std::count_if(run.value().dataset.events.begin(), run.value().dataset.events.end(), [&](const auto& event) {
-            return event.close_time_ns >= run.value().splits.test.start_ns && event.close_time_ns < run.value().splits.test.end_ns;
-        });
-        json equity_curve = json::array();
-        for (const auto& point : result.equity_curve)
-            equity_curve.push_back({{"time_ns", std::to_string(point.time_ns)}, {"equity_research_units", std::to_string(point.equity_micro)}});
-        json fills = json::array();
-        for (const auto& fill : result.fills)
-            fills.push_back({{"execution_id", std::to_string(fill.execution_id)}, {"order_id", std::to_string(fill.order_id)},
-                {"time_ns", std::to_string(fill.time_ns)}, {"side", fill.side == trading::Side::Buy ? "BUY" : "SELL"},
-                {"price_research_units", std::to_string(fill.price_micro)}, {"quantity", std::to_string(fill.quantity)},
-                {"fee_research_units", std::to_string(fill.fee_micro)}});
-        json metrics = json::array();
-        for (const auto& metric : result.analytics.metrics) {
-            if (metric.name != "Total Return" && metric.name != "Maximum Drawdown" && metric.name != "Win Rate" &&
-                metric.name != "Profit Factor" && metric.name != "Trade Count" && metric.name != "Fee Impact") continue;
-            metrics.push_back({{"name", metric.name}, {"value", metric.value ? json(json(*metric.value).dump()) : json(nullptr)},
-                {"status", metric.status}, {"units", metric.units},
-                {"amount_research_units", metric.amount_micro ? json(std::to_string(*metric.amount_micro)) : json(nullptr)}});
-        }
-        json signals = json::array();
-        for (const auto& signal : result.signals)
-            signals.push_back({{"event_sequence", std::to_string(signal.event_sequence)}, {"time_ns", std::to_string(signal.event_time_ns)},
-                {"signal_id", signal.signal_id}, {"reason", signal.reason}, {"side", signal.side == trading::Side::Buy ? "BUY" : "SELL"},
-                {"quantity", std::to_string(signal.quantity)}, {"reference_price_research_units", std::to_string(signal.reference_price_micro)},
-                {"approved", signal.approved}, {"risk_code", signal.risk_code}});
         response.set_header("Cache-Control", "no-store");
-        json payload{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", run.value().dataset.world_id},
-            {"world_revision", run.value().dataset.world_revision}, {"storage_uncertain", snapshot.storage_uncertain}, {"world_durable", sandbox_->durable()}, {"seed", std::to_string(run.value().dataset.seed)},
-            {"instrument_id", instrument}, {"currency", run.value().dataset.currency}, {"source", "SYNTHETIC_VIRTUAL_TIME"},
-            {"strategy", "SMA_CROSSOVER"}, {"fast_period", fast}, {"slow_period", slow}, {"order_quantity", quantity},
-            {"initial_cash_research_units", std::to_string(static_cast<std::int64_t>(initial_cash) * common::PRICE_SCALE)}, {"price_scale", common::PRICE_SCALE},
-            {"cost_model", fee == 0 ? (slippage == 0 ? "ZERO_FEES_ZERO_SLIPPAGE" : "ZERO_FEES_FIXED_TICK_SLIPPAGE") : "SYNTHETIC_BPS_FEES_FIXED_TICK_SLIPPAGE"}, {"slippage_ticks", slippage}, {"fee_basis_points", fee}, {"execution_model", "NEXT_BAR_OPEN"},
-            {"bar_count", run.value().dataset.events.size()}, {"test_bar_count", test_count}, {"history_truncated", run.value().dataset.history_truncated},
-            {"empty_intervals_between_bars", run.value().dataset.empty_intervals_between_bars},
-            {"dataset_sha256", run.value().dataset.csv_sha256}, {"dataset_csv", run.value().dataset.csv}, {"output_sha256", result.output_sha256},
-            {"manifest_json", result.manifest_json}, {"manifest_sha256", result.manifest_sha256},
-            {"test_start_ns", std::to_string(run.value().splits.test.start_ns)}, {"test_end_ns", std::to_string(run.value().splits.test.end_ns)},
-            {"valid", result.valid}, {"invalid_reason", result.invalid_reason}, {"execution_count", result.execution_count},
-            {"total_fees_research_units", std::to_string(result.total_fees_micro)},
-            {"slippage_cost_research_units", std::to_string(result.absolute_slippage_micro)},
-            {"final_equity_research_units", std::move(final_equity)}, {"equity_curve", std::move(equity_curve)},
-            {"fills", std::move(fills)}, {"signals", std::move(signals)}, {"metrics", std::move(metrics)}, {"warnings", result.warnings}};
+        json payload = baseline_payload(run.value(), fast, slow, quantity, slippage, fee, initial_cash, snapshot.storage_uncertain, sandbox_->durable());
         if (save_run) {
             const auto saved = research_archive_->save(payload.dump());
             if (!saved) { send_v1_error(response, request, 503, saved.error().code, saved.error().message); return; }
@@ -573,6 +572,84 @@ void HttpServer::register_routes() {
         } catch (const std::exception&) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_CORRUPT", "Research archive contains an invalid bundle"); return; }
         response.set_header("Cache-Control", "no-store");
         response.set_content(loaded.value(), "application/json");
+    });
+    server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/research/history/chunk)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
+        const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxHistoryChunk);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        const auto world_id = sandbox_->status().world_id;
+        if (!matches_world(request.matches[1].str(), world_id)) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return; }
+        const auto& body = validated.body;
+        const auto hash = body.at("sha256").get<std::string>();
+        std::lock_guard import_guard(history_import_request_mutex_);
+        auto progress = history_import_.append(world_id, hash, body.at("total").get<std::size_t>(), body.at("offset").get<std::size_t>(), body.at("hex").get<std::string>());
+        if (!progress) { send_v1_error(response, request, progress.error().code == "RESEARCH_IMPORT_BUSY" ? 409 : 400, progress.error().code, progress.error().message); return; }
+        response.set_header("Cache-Control", "no-store");
+        if (progress.value().completed_bytes.empty()) { send_json(response, json{{"schema_version", 1}, {"received", progress.value().received}, {"complete", false}}); return; }
+        std::unique_lock run_guard(sandbox_research_mutex_, std::try_to_lock);
+        if (!run_guard.owns_lock()) { send_v1_error(response, request, 429, "RESEARCH_BUSY", "A Sandbox research run is already in progress"); return; }
+        const auto parsed = detail::parse_json_object(progress.value().completed_bytes);
+        if (!parsed) { history_import_.discard(world_id, hash); send_v1_error(response, request, 422, parsed.code, parsed.message); return; }
+        try {
+            const auto& bundle = parsed.body;
+            const auto decimal = [&](const char* key) {
+                const auto text = bundle.at(key).get<std::string>();
+                std::uint64_t value = 0;
+                if (text.empty() || text.size() > 20 || !parse_unsigned_path(text, value)) throw std::invalid_argument("decimal");
+                return value;
+            };
+            if (bundle.at("schema_version") != 1 || bundle.at("environment") != "SANDBOX" || bundle.at("source") != "SYNTHETIC_VIRTUAL_TIME" ||
+                bundle.at("price_scale") != std::to_string(common::PRICE_SCALE) || bundle.at("virtual_time_offset_ns") != "2" ||
+                !bundle.at("history_truncated").is_boolean() || !bundle.at("world_durable").is_boolean() || !bundle.at("storage_uncertain").is_boolean() ||
+                (bundle.at("storage_uncertain") == true && bundle.at("world_durable") == false)) throw std::invalid_argument("metadata");
+            const auto source_world = bundle.at("world_id").get<std::string>();
+            const auto currency = bundle.at("currency").get<std::string>();
+            const auto symbol = bundle.at("symbol").get<std::string>();
+            const auto csv = bundle.at("dataset_csv").get<std::string>();
+            const auto revision = decimal("world_revision"), seed = decimal("seed"), instrument = decimal("instrument_id");
+            const auto virtual_time = decimal("virtual_time_ns"), tick = decimal("tick_size_minor");
+            std::uint64_t decimals = 0, count = 0;
+            if (source_world.empty() || source_world.size() > 4096 || currency.empty() || currency.size() > 128 || symbol.empty() || symbol.size() > 128 ||
+                instrument == 0 || tick == 0 || tick > static_cast<std::uint64_t>(MAX_ORDER_PRICE) || virtual_time > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
+                !json_unsigned_value(bundle.at("currency_decimals"), decimals) || decimals > 9 || !json_unsigned_value(bundle.at("bar_count"), count) || count == 0 || count > 1000 ||
+                csv.empty() || csv.back() != '\n' || static_cast<std::uint64_t>(std::count(csv.begin(), csv.end(), '\n')) != count + 1 ||
+                bundle.at("csv_sha256") != persistence::HistoryStore::sha256(csv)) throw std::invalid_argument("history");
+            auto dataset = backtest::sandbox_dataset_from_csv(source_world, revision, seed, instrument, currency, bundle.at("history_truncated").get<bool>(), csv);
+            const auto scaled_tick = economy::research_price(static_cast<Price>(tick), static_cast<std::uint32_t>(decimals));
+            if (!dataset || !scaled_tick || dataset.value().events.size() != count) throw std::invalid_argument("dataset");
+            constexpr std::uint64_t minute = 60'000'000'000ULL;
+            for (const auto& event : dataset.value().events) {
+                if (event.open_time_ns < 2 || (static_cast<std::uint64_t>(event.open_time_ns) - 2) % minute != 0 ||
+                    virtual_time < minute || static_cast<std::uint64_t>(event.open_time_ns) - 2 > virtual_time - minute || !event.event.bar)
+                    throw std::invalid_argument("time");
+                const auto& bar = *event.event.bar;
+                if (bar.open_micro % scaled_tick.value() || bar.high_micro % scaled_tick.value() || bar.low_micro % scaled_tick.value() || bar.close_micro % scaled_tick.value())
+                    throw std::invalid_argument("tick");
+            }
+            const auto fast = body.value("fast_period", 1U), slow = body.value("slow_period", 2U), quantity = body.value("order_quantity", 1U);
+            const auto slippage = body.value("slippage_ticks", 0U), fee = body.value("fee_basis_points", 0U), cash = body.value("initial_cash_units", 1000U);
+            auto run = backtest::run_sandbox_baseline_dataset(std::move(dataset.value()), symbol, scaled_tick.value(), fast, slow, quantity, slippage, fee, cash);
+            if (!run) { history_import_.discard(world_id, hash); send_v1_error(response, request, 422, run.error().code, run.error().message); return; }
+            auto result = baseline_payload(run.value(), fast, slow, quantity, slippage, fee, cash, bundle.at("storage_uncertain").get<bool>(), bundle.at("world_durable").get<bool>());
+            result["world_revision"] = std::to_string(revision); result["instrument_id"] = std::to_string(instrument);
+            result["history_file_sha256"] = hash; result["history_source"] = "IMPORTED_UNAUTHENTICATED_BUNDLE";
+            history_import_.discard(world_id, hash);
+            send_json(response, json{{"schema_version", 1}, {"received", progress.value().received}, {"complete", true}, {"result", std::move(result)}});
+        } catch (const std::exception&) {
+            history_import_.discard(world_id, hash);
+            send_v1_error(response, request, 422, "HISTORY_BUNDLE_INVALID", "History bundle metadata or data is invalid");
+        }
+    });
+    server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/research/history/cancel)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
+        const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxImportCancel);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        const auto world_id = sandbox_->status().world_id;
+        if (!matches_world(request.matches[1].str(), world_id)) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return; }
+        std::lock_guard lock(history_import_request_mutex_);
+        send_json(response, json{{"schema_version", 1}, {"cancelled", history_import_.discard(world_id, validated.body.at("sha256").get<std::string>())}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/research/import/chunk)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
@@ -902,12 +979,23 @@ void HttpServer::register_routes() {
         }
         response.set_header("Cache-Control", "no-store");
         if (request.matches[3] == "json") {
+            std::string symbol = snapshot.genesis.asset_symbol;
+            Price tick = snapshot.genesis.tick_size;
+            if (instrument != snapshot.genesis.instrument_id) {
+                const auto definition = std::find_if(snapshot.genesis.additional_instruments.begin(), snapshot.genesis.additional_instruments.end(),
+                    [instrument](const auto& item) { return item.instrument_id == instrument; });
+                if (definition == snapshot.genesis.additional_instruments.end()) {
+                    send_v1_error(response, request, 404, "INSTRUMENT_NOT_FOUND", "Sandbox instrument was not found"); return;
+                }
+                symbol = definition->symbol; tick = definition->tick_size;
+            }
             response.set_header("Content-Disposition", "attachment; filename=basalt-sandbox-history.json");
             send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"source", "SYNTHETIC_VIRTUAL_TIME"},
                 {"world_id", snapshot.genesis.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_},
                 {"world_revision", std::to_string(snapshot.revision)}, {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)},
                 {"seed", std::to_string(snapshot.genesis.seed)}, {"instrument_id", std::to_string(instrument)},
-                {"currency", snapshot.genesis.currency}, {"price_scale", std::to_string(common::PRICE_SCALE)},
+                {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
+                {"symbol", symbol}, {"tick_size_minor", std::to_string(tick)}, {"price_scale", std::to_string(common::PRICE_SCALE)},
                 {"virtual_time_offset_ns", "2"}, {"bar_count", exported.value().bar_count},
                 {"history_truncated", exported.value().history_truncated}, {"world_durable", sandbox_->durable()},
                 {"storage_uncertain", snapshot.storage_uncertain}, {"csv_sha256", persistence::HistoryStore::sha256(exported.value().csv)},

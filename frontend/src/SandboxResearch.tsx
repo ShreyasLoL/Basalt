@@ -6,6 +6,7 @@ import { verifyResearchIntegrity } from "./researchIntegrity";
 type Fill = { execution_id: string; order_id: string; time_ns: string; side: "BUY" | "SELL"; price_research_units: string; quantity: string; fee_research_units: string };
 type Signal = { event_sequence: string; time_ns: string; signal_id: string; reason: string; side: "BUY" | "SELL"; quantity: string; reference_price_research_units: string; approved: boolean; risk_code: string };
 type Metric = { name: string; value: string | null; status: string; units: string; amount_research_units: string | null };
+type ImportedHistoryResult = { history_source: string; history_file_sha256: string; world_id: string; world_revision: string; instrument_id: string; currency: string; world_durable: boolean; storage_uncertain: boolean; bar_count: number; valid: boolean; invalid_reason: string; execution_count: number; final_equity_research_units: string | null; dataset_sha256: string; output_sha256: string; fast_period: number; slow_period: number; order_quantity: number; slippage_ticks: number; fee_basis_points: number; initial_cash_research_units: string; [key: string]: unknown };
 type ResearchResult = { environment: string; world_id: string; world_revision: number; world_durable?: boolean; storage_uncertain?: boolean; instrument_id: number; currency: string; saved_run_id?: string; imported?: boolean; imported_file_sha256?: string; import_check?: { input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean };
   seed: string; source: string; strategy: string; fast_period: number; slow_period: number; order_quantity: number; slippage_ticks: number; fee_basis_points: number; price_scale: number; cost_model: string; execution_model: string; test_start_ns: string; test_end_ns: string; bar_count: number; test_bar_count: number; empty_intervals_between_bars: number; history_truncated: boolean;
   dataset_sha256: string; dataset_csv: string; output_sha256: string; manifest_json: string; manifest_sha256: string; valid: boolean; invalid_reason: string; execution_count: number;
@@ -72,8 +73,13 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
   const [replayMessage, setReplayMessage] = useState("");
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importMessage, setImportMessage] = useState("");
+  const [historyFile, setHistoryFile] = useState<File | null>(null);
+  const [historyResult, setHistoryResult] = useState<ImportedHistoryResult | null>(null);
+  const [historyError, setHistoryError] = useState("");
+  const [historyMessage, setHistoryMessage] = useState("");
   const archivePath = `/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/research/runs`;
   const importPath = `/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/research/import`;
+  const historyPath = `/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/research/history`;
   const [fast, setFast] = useState("1");
   const [slow, setSlow] = useState("2");
   const [orderQuantity, setOrderQuantity] = useState("1");
@@ -175,6 +181,50 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
       setArchiveBusy(false);
     }
   }
+  async function runImportedHistory() {
+    if (!historyFile || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid) return;
+    setResearchBusy(true); setHistoryError(""); setHistoryMessage(""); setHistoryResult(null);
+    let hash = "", completed = false;
+    const settings = { fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash) };
+    try {
+      if (historyFile.size === 0 || historyFile.size > 4 * 1024 * 1024) throw new Error("Choose a nonempty history JSON file no larger than 4 MiB.");
+      if (!globalThis.crypto?.subtle) throw new Error("SHA-256 is unavailable in this browser.");
+      const bytes = new Uint8Array(await historyFile.arrayBuffer());
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      for (let offset = 0; offset < bytes.length; offset += 16384) {
+        const chunk = bytes.subarray(offset, Math.min(offset + 16384, bytes.length));
+        const hex = Array.from(chunk, byte => byte.toString(16).padStart(2, "0")).join("");
+        const response = await scopedFetch<{ received: number; complete: boolean; result?: ImportedHistoryResult }>(`${historyPath}/chunk`, { method: "POST", body: JSON.stringify({ sha256: hash, total: bytes.length, offset, hex, ...settings }) });
+        if (!response || response.received !== offset + chunk.length || response.complete !== (response.received === bytes.length)) throw new Error("The server returned an invalid history import response.");
+        if (response.complete) {
+          const result = response.result;
+          if (!result || !safeNumbers(result) || result.history_source !== "IMPORTED_UNAUTHENTICATED_BUNDLE" || result.history_file_sha256 !== hash ||
+              typeof result.world_id !== "string" || !result.world_id || typeof result.currency !== "string" || !result.currency ||
+              ![result.world_revision, result.instrument_id].every(value => typeof value === "string" && /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 18446744073709551615n) || result.instrument_id === "0" ||
+              ![result.dataset_sha256, result.output_sha256].every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value)) ||
+              typeof result.world_durable !== "boolean" || typeof result.storage_uncertain !== "boolean" || (result.storage_uncertain && !result.world_durable) ||
+              !Number.isSafeInteger(result.bar_count) || result.bar_count < 5 || !Number.isSafeInteger(result.execution_count) || result.execution_count < 0 ||
+              typeof result.valid !== "boolean" || typeof result.invalid_reason !== "string" || (result.final_equity_research_units !== null && (typeof result.final_equity_research_units !== "string" || !/^-?\d+$/.test(result.final_equity_research_units))) ||
+              result.fast_period !== settings.fast_period || result.slow_period !== settings.slow_period || result.order_quantity !== settings.order_quantity || result.slippage_ticks !== settings.slippage_ticks || result.fee_basis_points !== settings.fee_basis_points || result.initial_cash_research_units !== (BigInt(settings.initial_cash_units) * 10000n).toString()) throw new Error("The imported history result cannot be displayed safely.");
+          completed = true; setHistoryResult(result); setHistoryMessage("Imported history run complete. The Sandbox world was not changed.");
+        } else setHistoryMessage(`Uploading ${response.received} of ${bytes.length} bytes…`);
+      }
+    } catch (cause) { setHistoryError(cause instanceof Error ? cause.message : "Could not run imported history."); }
+    finally {
+      if (hash && !completed) { try { await scopedFetch(`${historyPath}/cancel`, { method: "POST", body: JSON.stringify({ sha256: hash }) }); } catch { /* The bounded transfer expires automatically. */ } }
+      setResearchBusy(false);
+    }
+  }
+  function downloadHistoryResult() {
+    if (!historyResult) return;
+    try {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(historyResult, null, 2)], { type: "application/json" }));
+      const link = document.createElement("a"); link.href = url; link.download = "basalt-imported-history-result.json";
+      document.body.appendChild(link);
+      try { link.click(); } finally { link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    } catch { setHistoryError("Could not prepare the imported result download."); }
+  }
   async function verifyResult() {
     if (!researchResult) return;
     setVerifying(true); setIntegrityMessage("");
@@ -217,6 +267,17 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
         {!quantityValid && <p role="alert">Order quantity must be a whole number from 1 to 100.</p>}
         {!periodsValid && <p role="alert">Periods must satisfy 1 ≤ fast &lt; slow ≤ 1000.</p>}
         <button className="subtle-button" disabled={researchBusy || archiveBusy || verifying || !instrumentId || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
+        <details><summary>Run exported Sandbox history</summary>
+          <p>Choose a history JSON bundle exported by BASALT. The selected research settings apply; initial cash uses the bundle's currency. This run is separate from the active world and is not saved in the local archive. Its downloaded result cannot be imported as a saved run. Older bundles without instrument metadata must be exported again.</p>
+          <label>Sandbox history JSON <input type="file" accept=".json,application/json" disabled={researchBusy || archiveBusy || verifying} onChange={event => { setHistoryFile(event.target.files?.[0] ?? null); setHistoryResult(null); setHistoryError(""); setHistoryMessage(""); }} /></label>
+          <button type="button" disabled={!historyFile || researchBusy || archiveBusy || verifying || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid} onClick={() => void runImportedHistory()}>Run imported history</button>
+          {historyMessage && <p role="status">{historyMessage}</p>}{historyError && <p role="alert">{historyError}</p>}
+          {historyResult && <div><p>Claimed source world {historyResult.world_id} · instrument {historyResult.instrument_id} · revision {historyResult.world_revision} · {historyResult.bar_count} finalized bars. The source is not authenticated.</p>
+            <p>Source storage: {historyResult.storage_uncertain ? "checkpoint durability unconfirmed" : historyResult.world_durable ? "checkpoint-backed at capture" : "volatile world"}. File SHA-256 {historyResult.history_file_sha256}; candle SHA-256 {historyResult.dataset_sha256}.</p>
+            <p>SMA {historyResult.fast_period}/{historyResult.slow_period} · quantity {historyResult.order_quantity} · slippage {historyResult.slippage_ticks} ticks · fee {historyResult.fee_basis_points} bps · initial cash {historyResult.initial_cash_research_units} research units.</p>
+            <p>{historyResult.valid ? "Run valid" : `Run invalid: ${historyResult.invalid_reason}`} · {historyResult.execution_count} simulated executions · final equity {historyResult.final_equity_research_units ?? "unavailable"} research units ({historyResult.currency}).</p>
+            <button type="button" onClick={downloadHistoryResult}>Download imported history result</button></div>}
+        </details>
         <details><summary>Saved research runs</summary><p>Saved runs include their exact synthetic dataset and results. Saving is separate from the world checkpoint.</p>
           <label>Import research result JSON <input type="file" accept=".json,application/json" disabled={archiveBusy || researchBusy || verifying} onChange={event => { setImportFile(event.target.files?.[0] ?? null); setImportMessage(""); }} /></label>
           <button type="button" disabled={!importFile || archiveBusy || researchBusy || verifying} onClick={() => void importRun()}>Import selected file</button>

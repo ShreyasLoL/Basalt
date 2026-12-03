@@ -828,6 +828,70 @@ TEST_F(HttpServerTest, SandboxResearchUsesFinalizedTradesWithoutMutatingWorld) {
     const auto manifest_text = result.at("manifest_json").get<std::string>();
     EXPECT_EQ(result.at("manifest_sha256"), basalt::persistence::HistoryStore::sha256(manifest_text));
     EXPECT_EQ(Json::parse(manifest_text).at("dataset").at("sha256"), result.at("dataset_sha256"));
+    const auto history = cli.Get("/api/v1/sandbox/worlds/test-world/markets/1/history.json");
+    ASSERT_TRUE(history); ASSERT_EQ(history->status, 200);
+    const auto to_hex = [](std::string_view bytes) {
+        constexpr char digits[] = "0123456789abcdef";
+        std::string hex; hex.reserve(bytes.size() * 2);
+        for (const unsigned char byte : bytes) { hex.push_back(digits[byte >> 4]); hex.push_back(digits[byte & 15]); }
+        return hex;
+    };
+    const auto submit_history = [&](const std::string& bytes, Json settings = Json::object()) {
+        httplib::Result response;
+        const auto digest = basalt::persistence::HistoryStore::sha256(bytes);
+        for (std::size_t offset = 0; offset < bytes.size(); offset += 16384) {
+            const auto part = std::string_view(bytes).substr(offset, 16384);
+            auto payload = settings;
+            payload.update(Json{{"sha256", digest}, {"total", bytes.size()}, {"offset", offset}, {"hex", to_hex(part)}});
+            response = cli.Post("/api/v1/sandbox/worlds/test-world/research/history/chunk", payload.dump(), "application/json");
+            if (!response || response->status != 200) break;
+        }
+        return response;
+    };
+    const auto imported = submit_history(history->body);
+    ASSERT_TRUE(imported); ASSERT_EQ(imported->status, 200) << imported->body;
+    const auto imported_result = Json::parse(imported->body).at("result");
+    EXPECT_EQ(imported_result.at("history_source"), "IMPORTED_UNAUTHENTICATED_BUNDLE");
+    EXPECT_EQ(imported_result.at("dataset_sha256"), result.at("dataset_sha256"));
+    EXPECT_EQ(imported_result.at("output_sha256"), result.at("output_sha256"));
+    EXPECT_EQ(imported_result.at("world_revision"), std::to_string(before.revision));
+    const auto configured = submit_history(history->body, Json{{"fast_period", 2}, {"slow_period", 3}, {"order_quantity", 2}});
+    ASSERT_TRUE(configured); ASSERT_EQ(configured->status, 200) << configured->body;
+    EXPECT_EQ(Json::parse(configured->body).at("result").at("output_sha256"), Json::parse(custom->body).at("output_sha256"));
+    const auto invalid_settings = submit_history(history->body, Json{{"fast_period", 5}, {"slow_period", 2}});
+    ASSERT_TRUE(invalid_settings); EXPECT_EQ(invalid_settings->status, 400);
+    auto tampered = Json::parse(history->body);
+    tampered["dataset_csv"] = tampered["dataset_csv"].get<std::string>() + "bad";
+    const auto rejected = submit_history(tampered.dump());
+    ASSERT_TRUE(rejected); EXPECT_EQ(rejected->status, 422);
+    auto bad_time = Json::parse(history->body);
+    bad_time["virtual_time_ns"] = "1";
+    const auto time_rejected = submit_history(bad_time.dump());
+    ASSERT_TRUE(time_rejected); EXPECT_EQ(time_rejected->status, 422);
+    auto bad_tick = Json::parse(history->body);
+    bad_tick["tick_size_minor"] = "3";
+    const auto tick_rejected = submit_history(bad_tick.dump());
+    ASSERT_TRUE(tick_rejected); EXPECT_EQ(tick_rejected->status, 422);
+    auto foreign_history = Json::parse(history->body);
+    foreign_history["world_id"] = "foreign-source";
+    const auto foreign_run = submit_history(foreign_history.dump());
+    ASSERT_TRUE(foreign_run); ASSERT_EQ(foreign_run->status, 200);
+    EXPECT_EQ(Json::parse(foreign_run->body).at("result").at("world_id"), "foreign-source");
+    auto large_history = Json::parse(history->body);
+    large_history["instrument_id"] = "9007199254740995";
+    auto csv = large_history.at("dataset_csv").get<std::string>();
+    csv.resize(csv.find('\n') + 1);
+    for (std::uint64_t i = 0; i < 500; ++i)
+        csv += std::to_string(i * 60'000'000'000ULL + 2) + ",5000,5000,5000,5000,1\n";
+    large_history["dataset_csv"] = csv;
+    large_history["csv_sha256"] = basalt::persistence::HistoryStore::sha256(csv);
+    large_history["bar_count"] = 500;
+    large_history["virtual_time_ns"] = std::to_string(500ULL * 60'000'000'000ULL);
+    ASSERT_GT(large_history.dump().size(), 16384U);
+    const auto large_run = submit_history(large_history.dump());
+    ASSERT_TRUE(large_run); ASSERT_EQ(large_run->status, 200) << large_run->body;
+    EXPECT_EQ(Json::parse(large_run->body).at("result").at("instrument_id"), "9007199254740995");
+    EXPECT_EQ(Json::parse(large_run->body).at("result").at("bar_count"), 500);
     EXPECT_EQ(sandbox->snapshot().revision, before.revision);
     EXPECT_EQ(sandbox->snapshot().accounts.at(1).cash, before.accounts.at(1).cash);
 }
@@ -848,6 +912,18 @@ TEST_F(HttpServerTest, SandboxResearchReturnsActualSimulatedFillsAndEquity) {
     const auto result = Json::parse(response->body);
     ASSERT_TRUE(result.at("valid").get<bool>());
     ASSERT_EQ(result.at("fills").size(), 1U);
+    const auto history = cli.Get("/api/v1/sandbox/worlds/test-world/markets/1/history.json");
+    ASSERT_TRUE(history); ASSERT_EQ(history->status, 200);
+    constexpr char digits[] = "0123456789abcdef";
+    std::string hex;
+    for (const unsigned char byte : history->body) { hex.push_back(digits[byte >> 4]); hex.push_back(digits[byte & 15]); }
+    const auto upload = Json{{"sha256", basalt::persistence::HistoryStore::sha256(history->body)},
+        {"total", history->body.size()}, {"offset", 0}, {"hex", hex}}.dump();
+    const auto imported = cli.Post("/api/v1/sandbox/worlds/test-world/research/history/chunk", upload, "application/json");
+    ASSERT_TRUE(imported); ASSERT_EQ(imported->status, 200) << imported->body;
+    const auto imported_result = Json::parse(imported->body).at("result");
+    EXPECT_EQ(imported_result.at("output_sha256"), result.at("output_sha256"));
+    EXPECT_EQ(imported_result.at("fills"), result.at("fills"));
     EXPECT_EQ(result.at("execution_count"), 1);
     ASSERT_FALSE(result.at("signals").empty());
     EXPECT_EQ(result.at("signals").front().at("side"), "BUY");
@@ -1220,6 +1296,9 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     EXPECT_EQ(manifest.at("dataset_csv"), csv->body);
     EXPECT_EQ(manifest.at("csv_sha256"), basalt::persistence::HistoryStore::sha256(csv->body));
     EXPECT_EQ(manifest.at("instrument_id"), "2");
+    EXPECT_EQ(manifest.at("symbol"), "COPPER");
+    EXPECT_EQ(manifest.at("tick_size_minor"), "2");
+    EXPECT_EQ(manifest.at("currency_decimals"), 2);
     EXPECT_EQ(manifest.at("world_durable"), false);
     EXPECT_EQ(manifest.at("storage_uncertain"), false);
     EXPECT_EQ(manifest.at("bar_count"), 1);

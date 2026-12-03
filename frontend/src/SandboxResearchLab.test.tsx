@@ -161,3 +161,32 @@ it("imports a selected file in bounded chunks and reports replay comparisons", a
   fireEvent.click(screen.getByRole("button", { name: "Import selected file" }));
   expect(await screen.findByText(/Input events match; output differs; assumptions match/)).toBeInTheDocument();
 });
+
+it("runs an exported history bundle with the selected settings and labels its source", async () => {
+  const bytes = new TextEncoder().encode("exported history bundle");
+  const file = new File([bytes], "history.json", { type: "application/json" });
+  Object.defineProperty(file, "arrayBuffer", { value: async () => bytes.buffer });
+  const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url).endsWith("/research/history/chunk")) {
+      const body = JSON.parse(String(init?.body));
+      expect(body.fast_period).toBe(1); expect(body.slow_period).toBe(2);
+      return Response.json({ received: bytes.length, complete: true, result: {
+        history_source: "IMPORTED_UNAUTHENTICATED_BUNDLE", history_file_sha256: body.sha256,
+        world_id: "earlier-world", world_revision: "9007199254740993", instrument_id: "9007199254740994", currency: "BSC",
+        world_durable: true, storage_uncertain: true, bar_count: 5, valid: true, invalid_reason: "", execution_count: 1,
+        final_equity_research_units: "10010000", dataset_sha256: "a".repeat(64), output_sha256: "b".repeat(64),
+        fast_period: 1, slow_period: 2, order_quantity: 1, slippage_ticks: 0, fee_basis_points: 0, initial_cash_research_units: "10000000"
+      } });
+    }
+    return Response.json({ environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instrument_id: 1, asset_symbol: "ORE" });
+  });
+  vi.stubGlobal("crypto", webcrypto); vi.stubGlobal("fetch", fetcher);
+  render(<SandboxResearchLab />);
+  fireEvent.click(await screen.findByText("Run exported Sandbox history"));
+  fireEvent.change(screen.getByLabelText("Sandbox history JSON"), { target: { files: [file] } });
+  fireEvent.click(screen.getByRole("button", { name: "Run imported history" }));
+  expect(await screen.findByText(/Claimed source world earlier-world/)).toHaveTextContent("9007199254740994");
+  expect(screen.getByText(/Source storage: checkpoint durability unconfirmed/)).toBeInTheDocument();
+  expect(screen.getByText(/Sandbox world was not changed/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Download imported history result" })).toBeEnabled();
+});

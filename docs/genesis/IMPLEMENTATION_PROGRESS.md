@@ -243,3 +243,9 @@ E03/H06 UNCERTAIN COMMIT: POSIX checkpoint replacement now checks parent-directo
 E03/H09/J09 UNCERTAIN PROVENANCE: Scoped market, account, catalog, company, participant, event and integrity views now carry the snapshot durability-uncertainty flag. History responses label storage in HTTP headers; new research bundles record source durability and the workstation explains it, including unknown status for older bundles. A fault-injected durable world verified observations, CSV headers, research save and replay; all 58 HTTP and 100 frontend tests, frontend build and real-server recovery passed. CSV response headers are not embedded in downloaded files, and reported provenance is not authentication.
 
 D/G/J HISTORY BUNDLE: A versioned single-snapshot JSON download includes the exact finalized-candle CSV, SHA-256, world identity, revision, time conversion, truncation and storage provenance. The workstation retains CSV export and offers the bundle; both use instance preconditions. All 58 HTTP tests, 51 targeted Sandbox frontend tests, production frontend build and real-server recovery passed, including uncertain-storage and stale-instance cases. Hashes do not authenticate provenance.
+
+
+### Imported Sandbox history experiments
+
+- Added self-contained instrument metadata to history bundles and a bounded, chunked Laboratory import that validates hashes, timing and tick alignment before running the native SMA baseline. The source may be a different world and its provenance remains unauthenticated. Imported experiments do not mutate the world or enter the saved-run archive. Older bundles without instrument metadata need to be re-exported.
+- Verification: 58 HTTP tests passed, including multi-chunk history, invalid metadata, exact large identifiers, selected settings, unchanged world state and simulated-fill parity; 101 frontend tests and the production build passed. Browser rendering was not independently inspected.
