@@ -130,6 +130,28 @@ common::Result<World> World::create(GenesisConfig config) {
     return common::Result<World>::success(std::move(world));
 }
 
+WorldState World::capture_state() const {
+    return {1, genesis_, accounts_, reservations_};
+}
+
+common::Result<World> World::restore_state(const WorldState& state) {
+    using Result = common::Result<World>;
+    const auto invalid_state = [] { return Result::failure({"WORLD_STATE_INVALID", "Ownership state is invalid"}); };
+    if (state.version != 1) return invalid_state();
+    auto created = World::create(state.genesis);
+    if (!created) return invalid_state();
+    auto& candidate = created.value();
+    if (candidate.accounts_.size() != state.accounts.size()) return invalid_state();
+    for (const auto& [id, account] : candidate.accounts_) {
+        (void)account;
+        if (!state.accounts.contains(id)) return invalid_state();
+    }
+    candidate.accounts_ = state.accounts;
+    candidate.reservations_ = state.reservations;
+    if (!candidate.verify_invariants()) return invalid_state();
+    return Result::success(std::move(candidate));
+}
+
 namespace {
 common::Result<void> invalid(const char* message) {
     return common::Result<void>::failure({"INVALID_OWNERSHIP_OPERATION", message});

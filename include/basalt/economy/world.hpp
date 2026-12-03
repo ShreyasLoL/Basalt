@@ -119,9 +119,19 @@ struct GenesisConfig {
     std::uint64_t fee_recipient_participant_id{};
 };
 
+// An in-memory ownership image; this is not a persistent wire format.
+struct WorldState {
+    std::uint32_t version{1};
+    GenesisConfig genesis;
+    std::map<std::uint64_t, Account> accounts;
+    std::map<std::uint64_t, Reservation> reservations;
+};
+
 class World {
 public:
     [[nodiscard]] static common::Result<World> create(GenesisConfig config);
+    [[nodiscard]] WorldState capture_state() const;
+    [[nodiscard]] static common::Result<World> restore_state(const WorldState& state);
     [[nodiscard]] Environment environment() const noexcept { return Environment::Sandbox; }
     [[nodiscard]] const GenesisConfig& genesis() const noexcept { return genesis_; }
     [[nodiscard]] const std::map<std::uint64_t, Account>& accounts() const noexcept { return accounts_; }

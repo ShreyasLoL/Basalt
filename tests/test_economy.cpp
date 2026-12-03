@@ -35,6 +35,76 @@ static GenesisConfig valid_genesis() {
             {{1, 1000, 0}, {2, 0, 10}}};
 }
 
+TEST(EconomyWorldState, RestoresReservationsAndContinuesSettlement) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    auto& original = initial.value();
+    ASSERT_TRUE(original.reserve(10, {1, 250, 0, 1}));
+    ASSERT_TRUE(original.reserve(11, {2, 0, 5, 1}));
+    ASSERT_TRUE(original.settle(10, 11, 50, 2));
+    const auto image = original.capture_state();
+    auto restored = World::restore_state(image);
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value().accounts().at(1).cash, original.accounts().at(1).cash);
+    EXPECT_EQ(restored.value().accounts().at(1).reserved_cash, 150);
+    EXPECT_EQ(restored.value().accounts().at(2).reserved_assets, 3U);
+    ASSERT_TRUE(original.settle(10, 11, 50, 3));
+    ASSERT_TRUE(restored.value().settle(10, 11, 50, 3));
+    EXPECT_EQ(restored.value().accounts().at(1).cash, original.accounts().at(1).cash);
+    EXPECT_EQ(restored.value().accounts().at(1).asset_quantity, original.accounts().at(1).asset_quantity);
+    EXPECT_EQ(restored.value().accounts().at(2).cash, original.accounts().at(2).cash);
+    EXPECT_TRUE(restored.value().reservations().empty());
+    EXPECT_TRUE(restored.value().verify_invariants());
+}
+
+TEST(EconomyWorldState, RejectsNonconservingOrForeignOwnership) {
+    auto original = World::create(valid_genesis());
+    ASSERT_TRUE(original);
+    ASSERT_TRUE(original.value().reserve(10, {1, 50, 0, 1}));
+    const auto good = original.value().capture_state();
+    auto bad = good;
+    bad.accounts.at(1).cash++;
+    EXPECT_FALSE(World::restore_state(bad));
+    bad = good;
+    bad.accounts.at(1).reserved_cash = 0;
+    EXPECT_FALSE(World::restore_state(bad));
+    bad = good;
+    bad.reservations.at(10).participant_id = 2;
+    EXPECT_FALSE(World::restore_state(bad));
+    bad = good;
+    auto account = bad.accounts.extract(1);
+    account.key() = 99;
+    account.mapped().participant_id = 99;
+    bad.accounts.insert(std::move(account));
+    EXPECT_FALSE(World::restore_state(bad));
+    bad = good;
+    bad.version = 2;
+    EXPECT_FALSE(World::restore_state(bad));
+    EXPECT_TRUE(original.value().verify_invariants());
+}
+
+TEST(EconomyWorldState, PreservesSecondaryInstrumentOwnership) {
+    auto config = valid_genesis();
+    config.version = 2;
+    config.additional_instruments = {{2, "COPPER", 1, 5, {{2, 5}}}};
+    auto original = World::create(config);
+    ASSERT_TRUE(original);
+    ASSERT_TRUE(original.value().reserve(10, {1, 100, 0, 2}));
+    ASSERT_TRUE(original.value().reserve(11, {2, 0, 5, 2}));
+    ASSERT_TRUE(original.value().settle(10, 11, 20, 2));
+    const auto image = original.value().capture_state();
+    auto restored = World::restore_state(image);
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value().accounts().at(1).additional_assets.at(2).quantity, 2U);
+    EXPECT_EQ(restored.value().accounts().at(2).additional_assets.at(2).reserved, 3U);
+    ASSERT_TRUE(restored.value().settle(10, 11, 20, 3));
+    EXPECT_EQ(restored.value().accounts().at(1).additional_assets.at(2).quantity, 5U);
+    EXPECT_TRUE(restored.value().verify_invariants());
+    auto invalid = image;
+    invalid.accounts.at(2).additional_assets.erase(2);
+    EXPECT_FALSE(World::restore_state(invalid));
+}
+
 TEST(EconomyFees, ReservesPerUnitAndTransfersRoundedFeesAcrossPartialFills) {
     auto config = valid_genesis();
     config.version = 6;
