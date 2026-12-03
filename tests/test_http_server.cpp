@@ -747,6 +747,8 @@ TEST_F(HttpServerTest, SandboxInstancePreconditionRejectsStaleRequestsBeforeMuta
     ASSERT_TRUE(old_download); EXPECT_EQ(old_download->status, 409);
     const auto old_history = cli.Get(base + "/markets/1/history.csv?instance_id=" + stale_id);
     ASSERT_TRUE(old_history); EXPECT_EQ(old_history->status, 409);
+    const auto old_bundle = cli.Get(base + "/markets/1/history.json?instance_id=" + stale_id);
+    ASSERT_TRUE(old_bundle); EXPECT_EQ(old_bundle->status, 409);
     const auto fresh_download = cli.Get(base + "/genesis.json?instance_id=" + instance);
     ASSERT_TRUE(fresh_download); EXPECT_EQ(fresh_download->status, 200);
     const auto ambiguous_download = cli.Get(base + "/genesis.json?instance_id=" + instance + "&instance_id=" + stale_id);
@@ -1212,6 +1214,15 @@ TEST_F(MultiAssetSandboxHttpTest, ScopedOrdersExposeIndependentBooksAndHoldings)
     EXPECT_EQ(csv->get_header_value("X-Basalt-World-Durability"), "volatile");
     EXPECT_EQ(csv->get_header_value("X-Basalt-Virtual-Time-Offset-Ns"), "2");
     EXPECT_EQ(csv->body, "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n2,4000,4000,4000,4000,2\n");
+    const auto bundle = cli.Get(base + "/markets/2/history.json");
+    ASSERT_TRUE(bundle); ASSERT_EQ(bundle->status, 200);
+    const auto manifest = Json::parse(bundle->body);
+    EXPECT_EQ(manifest.at("dataset_csv"), csv->body);
+    EXPECT_EQ(manifest.at("csv_sha256"), basalt::persistence::HistoryStore::sha256(csv->body));
+    EXPECT_EQ(manifest.at("instrument_id"), "2");
+    EXPECT_EQ(manifest.at("world_durable"), false);
+    EXPECT_EQ(manifest.at("storage_uncertain"), false);
+    EXPECT_EQ(manifest.at("bar_count"), 1);
     const auto wrong_world = cli.Get("/api/v1/sandbox/worlds/other/markets/2/history.csv");
     ASSERT_TRUE(wrong_world); EXPECT_EQ(wrong_world->status, 404);
     const auto missing = cli.Get(base + "/markets/999/history.csv");
@@ -1605,6 +1616,17 @@ TEST(DurableSandboxHttp, UncertainResearchAndHistoryCarrySourceDurability) {
         const auto csv = cli.Get(base + "/markets/1/history.csv");
         EXPECT_TRUE(csv);
         if (csv) { EXPECT_EQ(csv->status, 200); EXPECT_EQ(csv->get_header_value("X-Basalt-Storage-Uncertain"), "true"); EXPECT_EQ(csv->get_header_value("X-Basalt-World-Durability"), "uncertain"); }
+        const auto bundle = cli.Get(base + "/markets/1/history.json");
+        EXPECT_TRUE(bundle);
+        if (bundle) {
+            EXPECT_EQ(bundle->status, 200);
+            if (bundle->status == 200) {
+                const auto manifest = Json::parse(bundle->body);
+                EXPECT_TRUE(manifest.at("world_durable").get<bool>());
+                EXPECT_TRUE(manifest.at("storage_uncertain").get<bool>());
+                EXPECT_EQ(manifest.at("csv_sha256"), basalt::persistence::HistoryStore::sha256(manifest.at("dataset_csv").get<std::string>()));
+            }
+        }
         const auto research = cli.Post(base + "/markets/1/research/baseline", R"({"save":true})", "application/json");
         EXPECT_TRUE(research);
         if (research) {

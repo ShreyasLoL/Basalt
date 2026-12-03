@@ -630,6 +630,7 @@ it("offers a labeled research export only after a candle is finalized", async ()
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instance_id: "c".repeat(32), instrument_id: 9001, virtual_time_ns: 60_000_000_000, bars: [bar] })));
   render(<Sandbox />);
   expect(await screen.findByRole("link", { name: "Download Sandbox history CSV" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/sandbox-default/markets/9001/history.csv?instance_id=${"c".repeat(32)}`);
+  expect(screen.getByRole("link", { name: "Download history with provenance" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/sandbox-default/markets/9001/history.json?instance_id=${"c".repeat(32)}`);
   expect(screen.getByText(/virtual timestamps/)).toBeInTheDocument();
 });
 

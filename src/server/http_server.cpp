@@ -436,7 +436,7 @@ bool HttpServer::guard_request(const httplib::Request& request, httplib::Respons
     if (origin) response.set_header("Access-Control-Allow-Origin", std::string(*origin));
     const bool sandbox_path = request.path.starts_with("/api/v1/sandbox/worlds/");
     const bool download = sandbox_path && request.method == "GET" &&
-        (request.path.ends_with("/genesis.json") || request.path.ends_with("/history.csv"));
+        (request.path.ends_with("/genesis.json") || request.path.ends_with("/history.csv") || request.path.ends_with("/history.json"));
     if (download && request.params.count("instance_id") > 1) {
         send_json(response, json{{"error", "INVALID_ARGUMENT"}, {"code", "INVALID_ARGUMENT"},
                                  {"message", "Instance identifier must not be repeated"}}, 400);
@@ -885,7 +885,7 @@ void HttpServer::register_routes() {
             {"executions_truncated", trades_truncated}, {"candles", std::move(candles)}, {"candles_truncated", bars_truncated},
             {"candle_interval_ns", "60000000000"}});
     });
-    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.csv)", [this](const httplib::Request& request, httplib::Response& response) {
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.(csv|json))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         std::uint64_t instrument = 0;
         if (!parse_unsigned_path(request.matches[2], instrument) || instrument == 0) {
@@ -901,6 +901,19 @@ void HttpServer::register_routes() {
                 exported.error().code, exported.error().message); return;
         }
         response.set_header("Cache-Control", "no-store");
+        if (request.matches[3] == "json") {
+            response.set_header("Content-Disposition", "attachment; filename=basalt-sandbox-history.json");
+            send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"source", "SYNTHETIC_VIRTUAL_TIME"},
+                {"world_id", snapshot.genesis.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_},
+                {"world_revision", std::to_string(snapshot.revision)}, {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)},
+                {"seed", std::to_string(snapshot.genesis.seed)}, {"instrument_id", std::to_string(instrument)},
+                {"currency", snapshot.genesis.currency}, {"price_scale", std::to_string(common::PRICE_SCALE)},
+                {"virtual_time_offset_ns", "2"}, {"bar_count", exported.value().bar_count},
+                {"history_truncated", exported.value().history_truncated}, {"world_durable", sandbox_->durable()},
+                {"storage_uncertain", snapshot.storage_uncertain}, {"csv_sha256", persistence::HistoryStore::sha256(exported.value().csv)},
+                {"dataset_csv", exported.value().csv}});
+            return;
+        }
         response.set_header("Content-Disposition", "attachment; filename=\"sandbox-virtual-history.csv\"");
         response.set_header("X-Basalt-Time-Basis", "virtual-nanoseconds");
         response.set_header("X-Basalt-Virtual-Time-Offset-Ns", "2");
