@@ -448,6 +448,7 @@ protected:
     [[nodiscard]] virtual bool autonomous_demo() const { return false; }
     [[nodiscard]] virtual bool multi_asset() const { return false; }
     [[nodiscard]] virtual bool scenario_event() const { return false; }
+    [[nodiscard]] virtual bool inventory_risk_model() const { return false; }
     [[nodiscard]] virtual bool charge_fees() const { return false; }
     [[nodiscard]] virtual std::string configured_world_id() const { return "test-world"; }
     [[nodiscard]] virtual basalt::server::ResearchArchive* configured_archive() const { return nullptr; }
@@ -478,6 +479,10 @@ protected:
             genesis.participant_model_version = 9;
             genesis.participants = {{1, 1, 0, 50, 10, basalt::economy::ParticipantStrategy::MarketMaker}};
             genesis.events = {{1, "Demand shift", 1, 2, 1, 10}};
+        }
+        if (inventory_risk_model()) {
+            genesis.participant_model_version = 10;
+            genesis.participants = {{1, 1, 0, 50, 2, basalt::economy::ParticipantStrategy::MarketMaker}};
         }
         auto world = basalt::economy::World::create(std::move(genesis));
         ASSERT_TRUE(world);
@@ -1351,6 +1356,36 @@ class AutonomousSandboxHttpTest : public HttpServerTest {
 protected:
     [[nodiscard]] bool autonomous_demo() const override { return true; }
 };
+
+class ParticipantRiskHttpTest : public HttpServerTest {
+protected:
+    [[nodiscard]] bool autonomous_demo() const override { return true; }
+    [[nodiscard]] bool inventory_risk_model() const override { return true; }
+};
+
+TEST_F(ParticipantRiskHttpTest, ReportsManualCapacityAndIgnoresReplaceableSchedulerQuotes) {
+    auto cli = client();
+    const std::string path = "/api/v1/sandbox/worlds/test-world/participants/1/account";
+    ASSERT_TRUE(sandbox->submit(1, 1, basalt::Side::Buy, 40, 2));
+    auto response = cli.Get(path);
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    auto body = Json::parse(response->body);
+    EXPECT_EQ(body.at("inventory_risk").at("buy_capacity"), "0");
+    EXPECT_EQ(body.at("inventory_risk").at("pending_buys_counted"), "2");
+    EXPECT_FALSE(body.at("working_orders").at(0).at("autonomous").get<bool>());
+    ASSERT_TRUE(sandbox->cancel(1, 1));
+    ASSERT_TRUE(sandbox->step());
+    response = cli.Get(path);
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    body = Json::parse(response->body);
+    EXPECT_EQ(body.at("inventory_risk").at("buy_capacity"), "2");
+    EXPECT_EQ(body.at("inventory_risk").at("pending_buys_counted"), "0");
+    ASSERT_EQ(body.at("working_orders").size(), 1U);
+    EXPECT_TRUE(body.at("working_orders").at(0).at("autonomous").get<bool>());
+    const auto snapshot = cli.Get("/api/v1/sandbox/worlds/test-world");
+    ASSERT_TRUE(snapshot); ASSERT_EQ(snapshot->status, 200);
+    EXPECT_TRUE(Json::parse(snapshot->body).at("working_orders").at(0).at("autonomous").get<bool>());
+}
 
 TEST_F(AutonomousSandboxHttpTest, ParticipantOrderLookupIncludesOriginAndRevision) {
     auto cli = client();

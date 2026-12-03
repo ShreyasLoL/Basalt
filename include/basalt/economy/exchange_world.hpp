@@ -46,6 +46,7 @@ struct WorkingOrderView {
     std::int64_t reserved_cash{};
     std::uint64_t reserved_assets{};
     std::uint64_t instrument_id{};
+    bool autonomous{};
 };
 
 // A single-threaded command boundary. Callers must serialize access.

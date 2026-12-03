@@ -13,7 +13,7 @@ type Account = { participant_id: number; cash: number; reserved_cash: number; as
 type Participant = { participant_id: number; strategy: string; interval_steps: number; phase: number; instrument_id?: number; reference_ticks?: number; inventory_limit?: number };
 type Level = { price: number; quantity: number };
 type MarketTotals = { execution_count: string | null; volume: string | null; notional_minor: string | null; buyer_fees_minor: string | null };
-type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number };
+type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number; autonomous?: boolean };
 type Trade = { trade_id: number; buy_order_id?: number; sell_order_id?: number; price: number; quantity: number; buyer_account_id: string; seller_account_id: string; buyer_fee_minor?: string; fee_recipient_participant_id?: string | null };
 type Market = { instrument_id: number; asset_symbol: string; tick_size?: number; issued_assets?: number; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[]; trades_truncated: boolean; bars: SandboxBar[]; bars_truncated: boolean; market_totals?: MarketTotals };
 type Company = { name: string; sector: string; instrument_id: number; outstanding_shares: string; fundamental_reference: number; last_trade_price: number | null; previous_trade_price?: number | null; last_trade_change_minor?: number | null; market_cap_minor: string | null; market_cap_status: string; price_freshness?: string };
@@ -185,9 +185,24 @@ export function Sandbox() {
   const assetShortfall = side === "SELL" && ticketNumbers[1] !== null && availableAssets !== undefined && ticketNumbers[1] > BigInt(availableAssets) ? ticketNumbers[1] - BigInt(availableAssets) : null;
   const inspectedAccount = world?.accounts.find(account => account.participant_id === inspectedParticipant);
   const inspectedConfig = world?.participants?.find(item => item.participant_id === inspectedParticipant);
-  const researchMarkets = world ? [{ asset_symbol: world.asset_symbol, working_orders: world.working_orders, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])] : [];
+  const researchMarkets = world ? [{ instrument_id: world.instrument_id, asset_symbol: world.asset_symbol, working_orders: world.working_orders, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])] : [];
   const researchOrders = researchMarkets.flatMap(item => item.working_orders.filter(order => order.participant_id === inspectedParticipant).map(order => ({ ...order, symbol: item.asset_symbol })));
   const researchTrades = researchMarkets.flatMap(item => item.trades.filter(trade => trade.buyer_account_id === String(inspectedParticipant) || trade.seller_account_id === String(inspectedParticipant)).map(trade => ({ ...trade, symbol: item.asset_symbol })));
+  const inventoryRisk = (() => {
+    if (!world || !inspectedAccount || !inspectedConfig || !Number.isSafeInteger(inspectedConfig.inventory_limit) || !Number.isSafeInteger(world.participant_model_version)) return null;
+    const instrument = inspectedConfig.instrument_id ?? world.instrument_id;
+    if (!Number.isSafeInteger(instrument) || !instrument || instrument < 1) return null;
+    const market = researchMarkets.find(item => item.instrument_id === instrument);
+    const owned = instrument === world.instrument_id ? inspectedAccount.assets : inspectedAccount.additional_assets?.find(item => item.instrument_id === instrument)?.assets;
+    if (!market || owned === undefined || !Number.isSafeInteger(owned) || owned < 0 || !inspectedConfig.inventory_limit || inspectedConfig.inventory_limit < 1) return null;
+    const countsPending = world.participant_model_version! >= 10;
+    const ownBuys = market.working_orders.filter(order => order.participant_id === inspectedParticipant && order.side === "BUY");
+    if (countsPending && ownBuys.some(order => typeof order.autonomous !== "boolean" || !Number.isSafeInteger(order.remaining_quantity) || order.remaining_quantity < 0)) return null;
+    let room = BigInt(Math.max(0, inspectedConfig.inventory_limit - owned));
+    const before = room;
+    if (countsPending) for (const order of ownBuys) if (!order.autonomous) room -= room < BigInt(order.remaining_quantity) ? room : BigInt(order.remaining_quantity);
+    return { symbol: market.asset_symbol, counted: before - room, room, countsPending };
+  })();
   function holdingMark(instrumentId: number | undefined, lastTrade: number | undefined, owned: number | undefined) {
     if (owned === undefined) return { price: "Unavailable", value: "Unavailable", freshness: "Unavailable" };
     const company = world?.companies?.find(item => item.instrument_id === instrumentId);
@@ -259,6 +274,7 @@ export function Sandbox() {
         <h2 id="participant-detail-title">Participant {inspectedAccount.participant_id} · researcher inspection</h2>
         <p>Private balances and configured strategy parameters are shown for research. Executions are limited to the histories retained in this snapshot{researchMarkets.some(item => item.trades_truncated) ? "; at least one market has older executions omitted" : ""}.</p>
         <p>Strategy: {inspectedConfig ? inspectedConfig.strategy.toLowerCase().replaceAll("_", " ") : "manual or legacy"}{inspectedConfig && !world.autonomous_demo ? " (disabled)" : ""} · Schedule: {inspectedConfig ? `every ${numberFormat.format(inspectedConfig.interval_steps)} steps, phase ${numberFormat.format(inspectedConfig.phase)}` : "unavailable"} · Reference ticks: {inspectedConfig?.reference_ticks ?? "unavailable"} · Inventory limit: {inspectedConfig?.inventory_limit ?? "unavailable"}</p>
+        {inventoryRisk && <p>Autonomous buy capacity in {inventoryRisk.symbol}: {numberFormat.format(inventoryRisk.room)} units at this revision. {inventoryRisk.countsPending ? `${numberFormat.format(inventoryRisk.counted)} units of outstanding manual buys count toward the limit; scheduler orders are replaced before the next decision.` : "This older participant model does not count pending buys."} Capacity can change before the next decision; manual orders are not limited by this setting.</p>}
         <p>Cash: {numberFormat.format(inspectedAccount.cash)} {world.currency} minor units · Reserved: {numberFormat.format(inspectedAccount.reserved_cash)} · Available: {numberFormat.format(inspectedAccount.available_cash ?? inspectedAccount.cash - inspectedAccount.reserved_cash)}</p>
         <h3>Portfolio valuation</h3><p>At revision {numberFormat.format(world.revision)} · Asset value: {inspectedAccount.asset_value_minor ?? "Unavailable"} · Total cash plus assets: {inspectedAccount.total_value_minor ?? "Unavailable"} {world.currency} minor units · Status: {inspectedAccount.valuation_status?.toLowerCase() ?? "unavailable"}.</p>
         <p>Unpriced holdings: {instrumentNames(inspectedAccount.unpriced_instruments)} · Stale marks: {instrumentNames(inspectedAccount.stale_instruments)} · Unknown mark age: {instrumentNames(inspectedAccount.unknown_age_instruments)}.</p>

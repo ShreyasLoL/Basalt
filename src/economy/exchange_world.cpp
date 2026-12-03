@@ -85,7 +85,7 @@ std::vector<WorkingOrderView> ExchangeWorld::working_orders() const {
         const auto& reservation = state_->world.reservations().at(id);
         const auto* receipt = state_->receipt(id);
         orders.push_back({id, order.participant, order.side, order.limit, receipt->quantity,
-                          order.remaining, reservation.cash, reservation.assets, order.instrument});
+                          order.remaining, reservation.cash, reservation.assets, order.instrument, receipt->autonomous});
     }
     return orders;
 }

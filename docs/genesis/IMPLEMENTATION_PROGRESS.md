@@ -256,3 +256,5 @@ D/G/J HISTORY BUNDLE: A versioned single-snapshot JSON download includes the exa
 
 
 F08 PARTICIPANT RISK: model 10 counts a participant's same-instrument outstanding buy quantity together with settled inventory before an autonomous buy. This includes partially filled manual orders and respects cancellations; other instruments do not consume the limit. Default and preset new worlds use model 10; existing models preserve their original replay semantics. Manual orders are not subject to this strategy limit. All 93 economy tests, the server build and the actual server startup/recovery check passed. Older binaries reject model-10 checkpoints.
+
+G05 PARTICIPANT RISK DIAGNOSTICS: scoped account observations now expose revision-stamped autonomous buy capacity and working-order origin. Participant inspection displays the same capacity using the coherent snapshot, distinguishing manual orders from replaceable scheduler quotes and older models. The estimate may change before a decision and is not a manual-order limit. All 59 HTTP and 103 frontend tests and the frontend production build passed. Browser rendering was not independently inspected.

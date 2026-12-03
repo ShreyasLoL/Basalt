@@ -5,6 +5,7 @@
 #include "basalt/persistence/history.hpp"
 #include "basalt/backtest/sandbox_history.hpp"
 #include "basalt/economy/portfolio_observation.hpp"
+#include "basalt/economy/participant_risk.hpp"
 #include "basalt/common/logger.hpp"
 #include "basalt/server/http_errors.hpp"
 #include "basalt/server/request_guard.hpp"
@@ -904,15 +905,20 @@ void HttpServer::register_routes() {
             working_orders.push_back({{"order_id", std::to_string(order.id)}, {"instrument_id", std::to_string(order.instrument_id)},
                 {"side", order.side == Side::Buy ? "BUY" : "SELL"}, {"price_minor", std::to_string(order.price)},
                 {"initial_quantity", std::to_string(order.initial_quantity)}, {"remaining_quantity", std::to_string(order.remaining_quantity)},
-                {"reserved_cash_minor", std::to_string(order.reserved_cash)}, {"reserved_assets", std::to_string(order.reserved_assets)}});
+                {"reserved_cash_minor", std::to_string(order.reserved_cash)}, {"reserved_assets", std::to_string(order.reserved_assets)}, {"autonomous", order.autonomous}});
         }
+        json inventory_risk = nullptr;
+        if (const auto risk = economy::participant_inventory_risk(snapshot, participant))
+            inventory_risk = {{"instrument_id", std::to_string(risk->instrument_id)}, {"inventory_limit", std::to_string(risk->inventory_limit)},
+                {"settled_assets", std::to_string(risk->settled_assets)}, {"pending_buys_counted", std::to_string(risk->pending_buys_counted)},
+                {"buy_capacity", std::to_string(risk->buy_capacity)}, {"counts_pending_buys", risk->counts_pending_buys}, {"enabled", risk->enabled}};
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
             {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
             {"storage_uncertain", snapshot.storage_uncertain}, {"participant_id", std::to_string(participant)}, {"currency", snapshot.genesis.currency},
             {"cash_minor", std::to_string(account.cash)}, {"reserved_cash_minor", std::to_string(account.reserved_cash)},
             {"available_cash_minor", std::to_string(account.available_cash())}, {"positions", std::move(positions)},
-            {"working_orders", std::move(working_orders)}});
+            {"working_orders", std::move(working_orders)}, {"inventory_risk", std::move(inventory_risk)}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/public)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
@@ -1178,7 +1184,7 @@ void HttpServer::register_routes() {
         auto encode_order = [](const auto& order) { return json{{"order_id", order.id}, {"instrument_id", order.instrument_id},
             {"participant_id", order.participant}, {"side", order.side == Side::Buy ? "BUY" : "SELL"},
             {"price", order.price}, {"initial_quantity", order.initial_quantity},
-            {"remaining_quantity", order.remaining_quantity}, {"reserved_cash", order.reserved_cash},
+            {"remaining_quantity", order.remaining_quantity}, {"reserved_cash", order.reserved_cash}, {"autonomous", order.autonomous},
             {"reserved_assets", order.reserved_assets}}; };
         const auto encode_totals = [](const economy::MarketTotals& totals) {
             const auto exact = [](const std::optional<std::uint64_t>& value) -> json {

@@ -325,6 +325,20 @@ it("inspects one participant across markets and discloses truncated research his
   expect(screen.queryByRole("heading", { name: "Participant 1 · researcher inspection" })).not.toBeInTheDocument();
 });
 
+it("shows autonomous buy capacity using only manual same-market bids", async () => {
+  const market = { instrument_id: 2, asset_symbol: "SLATE", bids: [], asks: [], working_orders: [
+    { order_id: 17, participant_id: 1, side: "BUY", price: 40, remaining_quantity: 2, autonomous: false },
+    { order_id: 18, participant_id: 1, side: "BUY", price: 39, remaining_quantity: 1, autonomous: true }
+  ], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, participant_model_version: 10,
+    participants: [{ ...snapshot.participants[0], instrument_id: 2, inventory_limit: 12 }],
+    accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: 2, assets: 8, reserved_assets: 0 }] }], additional_markets: [market] })));
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
+  expect(screen.getByText(/Autonomous buy capacity in SLATE/)).toHaveTextContent("2 units at this revision. 2 units of outstanding manual buys");
+  expect(screen.getByText(/Autonomous buy capacity in SLATE/)).toHaveTextContent("manual orders are not limited");
+});
+
 it("distinguishes unpriced holdings from a zero-valued portfolio", async () => {
   const market = { instrument_id: 2, asset_symbol: "SLATE", bids: [], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, accounts: [{ ...snapshot.accounts[0], asset_value_minor: null, total_value_minor: null, valuation_status: "UNPRICED", unpriced_instruments: [2], stale_instruments: [], unknown_age_instruments: [], additional_assets: [{ instrument_id: 2, assets: 8, reserved_assets: 0 }] }, { participant_id: 2, cash: 0, reserved_cash: 0, assets: 0, reserved_assets: 0, asset_value_minor: "0", total_value_minor: "0", valuation_status: "COMPLETE", unpriced_instruments: [], stale_instruments: [], unknown_age_instruments: [], additional_assets: [{ instrument_id: 2, assets: 0, reserved_assets: 0 }] }], additional_markets: [market] })));
