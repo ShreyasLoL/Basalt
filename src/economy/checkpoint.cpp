@@ -198,6 +198,74 @@ static Json encode_genesis(const GenesisConfig& g) {
     return result;
 }
 std::string serialize_genesis_json(const GenesisConfig& config) { return encode_genesis(config).dump(); }
+
+common::Result<std::string> serialize_ownership_state_json(const WorldState& state) {
+    using Result = common::Result<std::string>;
+    const auto invalid = [] { return Result::failure({"OWNERSHIP_IMAGE_INVALID", "Ownership image is invalid or exceeds its bounds"}); };
+    constexpr std::size_t max_positions = 1'000'000;
+    if (state.version != 1 || state.genesis.allocations.size() > 10000 || state.genesis.additional_instruments.size() > 256 ||
+        state.accounts.size() > 10000 || state.reservations.size() > ExchangeWorld::accepted_order_capacity) return invalid();
+    std::size_t total_positions = 0;
+    for (const auto& [id, account] : state.accounts) {
+        (void)id;
+        if (account.additional_assets.size() > max_positions - total_positions) return invalid();
+        total_positions += account.additional_assets.size();
+    }
+    if (!World::restore_state(state)) return invalid();
+    try {
+        Json accounts = Json::array(), reservations = Json::array();
+        for (const auto& [id, account] : state.accounts) {
+            Json positions = Json::array();
+            for (const auto& [instrument, position] : account.additional_assets)
+                positions.push_back({instrument, position.quantity, position.reserved});
+            accounts.push_back({id, account.participant_id, account.cash, account.asset_quantity,
+                account.reserved_cash, account.reserved_assets, std::move(positions)});
+        }
+        for (const auto& [id, reservation] : state.reservations)
+            reservations.push_back({id, reservation.participant_id, reservation.cash, reservation.assets, reservation.instrument_id});
+        auto bytes = Json{{"schema_version", 1}, {"genesis", encode_genesis(state.genesis)},
+            {"accounts", std::move(accounts)}, {"reservations", std::move(reservations)}}.dump();
+        if (bytes.size() > 128U * 1024U * 1024U) return invalid();
+        return Result::success(std::move(bytes));
+    } catch (const std::exception&) { return invalid(); }
+}
+
+common::Result<WorldState> parse_ownership_state_json(std::string_view text) {
+    using Result = common::Result<WorldState>;
+    const auto invalid = [] { return Result::failure({"OWNERSHIP_IMAGE_INVALID", "Ownership image is invalid or exceeds its bounds"}); };
+    constexpr std::size_t max_positions = 1'000'000;
+    if (text.empty() || text.size() > 128U * 1024U * 1024U) return invalid();
+    try {
+        const auto document = parse_bounded_json(text);
+        if (!document.is_object() || document.size() != 4 || u64(document.at("schema_version")) != 1) return invalid();
+        WorldState state{};
+        state.genesis = parse_genesis(document.at("genesis"));
+        if (encode_genesis(state.genesis) != document.at("genesis")) return invalid();
+        const auto& accounts = document.at("accounts");
+        const auto& reservations = document.at("reservations");
+        if (!accounts.is_array() || accounts.size() > 10000 || !reservations.is_array() ||
+            reservations.size() > ExchangeWorld::accepted_order_capacity) return invalid();
+        std::size_t total_positions = 0;
+        for (const auto& item : accounts) {
+            if (!item.is_array() || item.size() != 7 || !item[6].is_array() ||
+                item[6].size() > max_positions - total_positions) return invalid();
+            total_positions += item[6].size();
+            Account account{u64(item[1]), i64(item[2]), u64(item[3]), i64(item[4]), u64(item[5])};
+            for (const auto& position : item[6]) {
+                if (!position.is_array() || position.size() != 3 ||
+                    !account.additional_assets.emplace(u64(position[0]), AssetPosition{u64(position[1]), u64(position[2])}).second) return invalid();
+            }
+            if (!state.accounts.emplace(u64(item[0]), std::move(account)).second) return invalid();
+        }
+        for (const auto& item : reservations) {
+            if (!item.is_array() || item.size() != 5 ||
+                !state.reservations.emplace(u64(item[0]), Reservation{u64(item[1]), i64(item[2]), u64(item[3]), u64(item[4])}).second) return invalid();
+        }
+        if (!World::restore_state(state)) return invalid();
+        return Result::success(std::move(state));
+    } catch (const std::exception&) { return invalid(); }
+}
+
 common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path) {
     const auto journal = world.journal();
     if (journal.base)

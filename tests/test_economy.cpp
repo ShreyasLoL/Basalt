@@ -106,6 +106,58 @@ TEST(EconomyWorldState, PreservesSecondaryInstrumentOwnership) {
     EXPECT_FALSE(World::restore_state(invalid));
 }
 
+TEST(EconomyWorldState, OwnershipJsonRoundTripsExactValuesAndReservations) {
+    auto config = valid_genesis();
+    config.version = 2;
+    config.issued_cash = 9'007'199'254'740'993LL;
+    config.allocations[0].cash = config.issued_cash;
+    config.additional_instruments = {{2, "COPPER", 1, 5, {{2, 5}}}};
+    auto initial = World::create(config); ASSERT_TRUE(initial);
+    ASSERT_TRUE(initial.value().reserve(10, {1, 100, 0, 2}));
+    ASSERT_TRUE(initial.value().reserve(11, {2, 0, 5, 2}));
+    ASSERT_TRUE(initial.value().settle(10, 11, 20, 2));
+    const auto image = initial.value().capture_state();
+    const auto encoded = serialize_ownership_state_json(image);
+    ASSERT_TRUE(encoded);
+    const auto decoded = parse_ownership_state_json(encoded.value());
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(decoded.value().accounts.at(1).cash, 9'007'199'254'740'953LL);
+    EXPECT_EQ(decoded.value().accounts.at(1).reserved_cash, 60);
+    EXPECT_EQ(decoded.value().accounts.at(2).additional_assets.at(2).reserved, 3U);
+    const auto reencoded = serialize_ownership_state_json(decoded.value());
+    ASSERT_TRUE(reencoded); EXPECT_EQ(reencoded.value(), encoded.value());
+    auto restored = World::restore_state(decoded.value());
+    ASSERT_TRUE(restored); ASSERT_TRUE(restored.value().settle(10, 11, 20, 3));
+    EXPECT_EQ(restored.value().accounts().at(1).additional_assets.at(2).quantity, 5U);
+    EXPECT_TRUE(restored.value().verify_invariants());
+}
+
+TEST(EconomyWorldState, OwnershipJsonRejectsAmbiguityAndNonconservingData) {
+    auto initial = World::create(valid_genesis()); ASSERT_TRUE(initial);
+    ASSERT_TRUE(initial.value().reserve(10, {1, 50, 0, 1}));
+    const auto encoded = serialize_ownership_state_json(initial.value().capture_state());
+    ASSERT_TRUE(encoded);
+    auto duplicate_field = encoded.value();
+    duplicate_field.insert(1, "\"schema_vers\\u0069on\":1,");
+    EXPECT_FALSE(parse_ownership_state_json(duplicate_field));
+    auto document = nlohmann::json::parse(encoded.value());
+    document["accounts"].push_back(document["accounts"][0]);
+    EXPECT_FALSE(parse_ownership_state_json(document.dump()));
+    document = nlohmann::json::parse(encoded.value());
+    document["reservations"][0][2] = 49;
+    EXPECT_FALSE(parse_ownership_state_json(document.dump()));
+    document = nlohmann::json::parse(encoded.value());
+    document["genesis"]["unexpected"] = true;
+    EXPECT_FALSE(parse_ownership_state_json(document.dump()));
+    document = nlohmann::json::parse(encoded.value());
+    document["schema_version"] = 2;
+    EXPECT_FALSE(parse_ownership_state_json(document.dump()));
+    auto invalid = initial.value().capture_state();
+    invalid.accounts.at(1).cash++;
+    EXPECT_FALSE(serialize_ownership_state_json(invalid));
+    EXPECT_TRUE(initial.value().verify_invariants());
+}
+
 TEST(EconomyFees, ReservesPerUnitAndTransfersRoundedFeesAcrossPartialFills) {
     auto config = valid_genesis();
     config.version = 6;

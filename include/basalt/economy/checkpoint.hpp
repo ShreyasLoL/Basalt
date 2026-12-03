@@ -7,6 +7,9 @@
 namespace basalt::economy {
 [[nodiscard]] std::string serialize_genesis_json(const GenesisConfig& config);
 [[nodiscard]] common::Result<GenesisConfig> parse_genesis_json(std::string_view text);
+// Intermediate ownership-image codec. This is not a complete world checkpoint.
+[[nodiscard]] common::Result<std::string> serialize_ownership_state_json(const WorldState& state);
+[[nodiscard]] common::Result<WorldState> parse_ownership_state_json(std::string_view text);
 // Explicit checkpoint; commands after this point are not automatically persisted.
 [[nodiscard]] common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path);
 [[nodiscard]] common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesystem::path& path);
