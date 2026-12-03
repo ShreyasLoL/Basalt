@@ -139,6 +139,10 @@ std::vector<ToolDefinition> tool_definitions() {
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
                            {"participant_id", integer_schema(1)}}, {"world_route_id", "instance_id", "participant_id"}), true},
+        {"step_sandbox", "Advance a paused, explicitly selected Sandbox by one virtual second.",
+            object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
+                           {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}}},
+                          {"world_route_id", "instance_id"}), false},
         {"get_market_watch", "Read the bounded market watch when a provider-backed quote service is connected.",
             object_schema({{"limit", optional_limit}, {"segment", string_enum({"SIM", "NSE", "BSE"})}}), true},
         {"get_instrument_snapshot", "Read a provider-backed instrument snapshot by numeric instrument ID.",
@@ -588,7 +592,7 @@ struct McpServer::Impl {
         return Json{{"jsonrpc", "2.0"}, {"id", id}, {"result", {
             {"protocolVersion", negotiated_protocol}, {"capabilities", {{"tools", {{"listChanged", false}}}}},
             {"serverInfo", {{"name", "basalt-local"}, {"version", "1.0.0"}}},
-            {"instructions", sandbox_port ? "Legacy simulation tools remain isolated. Explicit Sandbox read tools use the configured loopback port; verify instance identity. No live trading, shell, arbitrary file or credential access." :
+            {"instructions", sandbox_port ? "Legacy simulation tools remain isolated. Explicit Sandbox tools use the configured loopback port; verify instance identity. No live trading, shell, arbitrary file or credential access." :
                 "MCP tools use an isolated legacy simulation; they are not connected to the active Sandbox world. No live trading, shell, arbitrary file or credential access."}}}};
     }
 
@@ -649,7 +653,9 @@ struct McpServer::Impl {
         const std::string_view audit_outcome = outcome.error ? "FAILED" : "SUCCEEDED";
         const auto audited = append_audit(tool, arguments, id, audit_outcome, outcome.error_code);
         Json response = audited ? mcp_tool_response(id, outcome.content, outcome.error) :
-            invalid_tool_result(id, audited.error().code, "Local audit storage is unavailable.");
+            (tool == "step_sandbox" ? invalid_tool_result(id, "SANDBOX_OUTCOME_UNKNOWN",
+                "Audit storage failed after dispatch; inspect the world before any retry.") :
+             invalid_tool_result(id, audited.error().code, "Local audit storage is unavailable."));
         if (controlled) {
             idempotency_cache.emplace(id_key, CachedRequest{request_fingerprint, response});
             cache_order.push_back(id_key);
@@ -884,9 +890,12 @@ McpServer::Impl::ToolOutcome McpServer::Impl::run_replay(const Json& args) {
 }
 
 McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& name, const Json& args) {
-    if (name == "get_sandbox_status" || name == "get_sandbox_market" || name == "get_sandbox_account") {
+    if (name == "get_sandbox_status" || name == "get_sandbox_market" || name == "get_sandbox_account" || name == "step_sandbox") {
         if (!sandbox_port || *sandbox_port == 0)
             return {error_content("SANDBOX_NOT_CONFIGURED", "Set --mcp-sandbox-port to connect to a local Sandbox server."), true, "SANDBOX_NOT_CONFIGURED"};
+        const bool step = name == "step_sandbox";
+        if (step && kill_switch.active(0, 0))
+            return {error_content("KILL_SWITCH_ACTIVE", "The MCP global kill switch prevents Sandbox advancement."), true, "KILL_SWITCH_ACTIVE"};
         std::string path = "/api/v1/sandbox/active/status";
         httplib::Headers headers;
         if (name != "get_sandbox_status") {
@@ -900,7 +909,8 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
             headers.emplace("X-Basalt-Instance", instance);
             path = "/api/v1/sandbox/worlds/" + route;
             if (name == "get_sandbox_market") path += "/markets/" + std::to_string(args.at("instrument_id").get<std::uint64_t>()) + "/public";
-            else path += "/participants/" + std::to_string(args.at("participant_id").get<std::uint64_t>()) + "/account";
+            else if (name == "get_sandbox_account") path += "/participants/" + std::to_string(args.at("participant_id").get<std::uint64_t>()) + "/account";
+            else path += "/step";
         }
         httplib::Client client("127.0.0.1", *sandbox_port);
         client.set_connection_timeout(2, 0);
@@ -909,15 +919,26 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
         client.set_max_timeout(4000);
         std::string body;
         constexpr std::size_t limit = 1024U * 1024U;
-        const auto response = client.Get(path, headers, [&](const char* data, std::size_t length) {
+        const auto receive = [&](const char* data, std::size_t length) {
             if (length > limit - body.size()) return false;
             body.append(data, length);
             return true;
-        });
-        if (!response) return {error_content("SANDBOX_UNAVAILABLE", "The local Sandbox did not return a bounded response."), true, "SANDBOX_UNAVAILABLE"};
-        if (response->status == 409) return {error_content("SANDBOX_INSTANCE_CHANGED", "The Sandbox server instance changed; discover it again."), true, "SANDBOX_INSTANCE_CHANGED"};
-        if (response->status != 200) return {error_content("SANDBOX_REQUEST_FAILED", "The local Sandbox rejected the request."), true, "SANDBOX_REQUEST_FAILED"};
+        };
+        const auto response = step ? client.Post(path, headers, "{}", "application/json", receive) : client.Get(path, headers, receive);
+        if (!response) return step ? ToolOutcome{error_content("SANDBOX_OUTCOME_UNKNOWN", "The step may have been applied; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"} :
+            ToolOutcome{error_content("SANDBOX_UNAVAILABLE", "The local Sandbox did not return a bounded response."), true, "SANDBOX_UNAVAILABLE"};
         auto result = Json::parse(body, nullptr, false);
+        if (response->status == 409 && result.is_object() && result.value("code", std::string{}) == "SANDBOX_INSTANCE_CHANGED")
+            return {error_content("SANDBOX_INSTANCE_CHANGED", "The Sandbox server instance changed; discover it again."), true, "SANDBOX_INSTANCE_CHANGED"};
+        if (step && response->status != 200 && (response->status < 400 || response->status >= 500))
+            return {error_content("SANDBOX_OUTCOME_UNKNOWN", "The server could not confirm the step; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"};
+        if (response->status != 200) return {error_content("SANDBOX_REQUEST_FAILED", "The local Sandbox rejected the request."), true, "SANDBOX_REQUEST_FAILED"};
+        if (step) {
+            if (!result.is_object() || !result.contains("advanced_ns") || result.at("advanced_ns") != 1000000000)
+                return {error_content("SANDBOX_OUTCOME_UNKNOWN", "The step response was invalid; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"};
+            return {Json{{"environment", "SANDBOX"}, {"world_route_id", args.at("world_route_id")},
+                         {"instance_id", args.at("instance_id")}, {"advanced_ns", "1000000000"}}, false, {}};
+        }
         if (!result.is_object() || result.value("environment", std::string{}) != "SANDBOX")
             return {error_content("SANDBOX_INVALID_RESPONSE", "The local Sandbox response is invalid."), true, "SANDBOX_INVALID_RESPONSE"};
         return {std::move(result), false, {}};

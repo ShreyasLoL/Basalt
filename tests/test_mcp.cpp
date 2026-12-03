@@ -99,7 +99,7 @@ TEST_F(McpTest, NegotiatesLifecycleAndDiscoversClosedTools) {
     const auto response = send({{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}});
     ASSERT_TRUE(response.contains("result"));
     const auto& tools = response["result"]["tools"];
-    ASSERT_EQ(tools.size(), 17U);
+    ASSERT_EQ(tools.size(), 18U);
     EXPECT_EQ(tools.front()["name"], "get_system_health");
     EXPECT_EQ(tools.back()["name"], "trigger_kill_switch");
     for (const auto& tool : tools) {
@@ -131,6 +131,11 @@ TEST_F(McpTest, SandboxReadsRequireExplicitLoopbackConfigurationAndSafeIdentifie
         {"instance_id", std::string(31, 'a') + "G"}, {"participant_id", 1}});
     ASSERT_TRUE(is_tool_error(bad_instance));
     EXPECT_EQ(bad_instance["result"]["structuredContent"]["error"]["code"], "INVALID_SANDBOX_ID");
+    const auto killed = call("kill", "trigger_kill_switch", {{"scope", "global"}, {"reason", "test"}});
+    ASSERT_FALSE(is_tool_error(killed));
+    const auto step = call("step", "step_sandbox", {{"world_route_id", "world"}, {"instance_id", std::string(32, 'a')}});
+    ASSERT_TRUE(is_tool_error(step));
+    EXPECT_EQ(step["result"]["structuredContent"]["error"]["code"], "KILL_SWITCH_ACTIVE");
 }
 
 TEST_F(McpTest, ReadToolsReturnRealSimulationStateAndTruthfulUnavailableServices) {
