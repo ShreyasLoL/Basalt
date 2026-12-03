@@ -947,6 +947,35 @@ protected:
     [[nodiscard]] bool multi_asset() const override { return true; }
 };
 
+TEST_F(MultiAssetSandboxHttpTest, CompanyInspectionUsesActualInstrumentExecutions) {
+    auto cli = client();
+    const std::string path = "/api/v1/sandbox/worlds/test-world/companies/2";
+    const auto initial = cli.Get(path);
+    ASSERT_TRUE(initial); ASSERT_EQ(initial->status, 200);
+    const auto empty = Json::parse(initial->body);
+    EXPECT_EQ(empty.at("price_freshness"), "NO_TRADE");
+    EXPECT_TRUE(empty.at("market_cap_minor").is_null());
+    ASSERT_TRUE(sandbox->submit_instrument(2, 2, 1, basalt::Side::Sell, 40, 1));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 2, basalt::Side::Buy, 40, 1));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 2, 3, basalt::Side::Sell, 42, 1));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 4, basalt::Side::Buy, 42, 1));
+    const auto observed = cli.Get(path);
+    ASSERT_TRUE(observed); ASSERT_EQ(observed->status, 200);
+    EXPECT_EQ(observed->get_header_value("Cache-Control"), "no-store");
+    const auto body = Json::parse(observed->body);
+    EXPECT_EQ(body.at("revision"), "4");
+    EXPECT_EQ(body.at("instrument_id"), "2");
+    EXPECT_EQ(body.at("last_trade_price_minor"), "42");
+    EXPECT_EQ(body.at("previous_trade_price_minor"), "40");
+    EXPECT_EQ(body.at("last_trade_change_minor"), "2");
+    EXPECT_EQ(body.at("market_cap_minor"), "840");
+    EXPECT_EQ(body.at("price_freshness"), "FRESH");
+    const auto missing = cli.Get("/api/v1/sandbox/worlds/test-world/companies/99");
+    ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
+    const auto foreign = cli.Get("/api/v1/sandbox/worlds/other/companies/2");
+    ASSERT_TRUE(foreign); EXPECT_EQ(foreign->status, 404);
+}
+
 TEST_F(MultiAssetSandboxHttpTest, ParticipantAccountReportsOwnSettledAndReservedResources) {
     auto cli = client();
     ASSERT_TRUE(sandbox->submit_instrument(2, 2, 1, basalt::Side::Sell, 40, 3));

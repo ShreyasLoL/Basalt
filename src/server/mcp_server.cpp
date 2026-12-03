@@ -148,6 +148,10 @@ std::vector<ToolDefinition> tool_definitions() {
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
                            {"participant_id", integer_schema(1)}, {"order_id", integer_schema(1)}},
                           {"world_route_id", "instance_id", "participant_id", "order_id"}), true},
+        {"get_sandbox_company", "Inspect one company's Sandbox market observations and privileged fundamental reference.",
+            object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
+                           {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
+                           {"company_id", integer_schema(1)}}, {"world_route_id", "instance_id", "company_id"}), true},
         {"submit_sandbox_order", "Submit an explicitly identified simulated LIMIT or protected MARKET order to the selected Sandbox.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
@@ -911,7 +915,7 @@ McpServer::Impl::ToolOutcome McpServer::Impl::run_replay(const Json& args) {
 
 McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& name, const Json& args) {
     if (name == "get_sandbox_status" || name == "get_sandbox_market" || name == "get_sandbox_account" ||
-        name == "get_sandbox_order" || name == "submit_sandbox_order" || name == "cancel_sandbox_order" || name == "step_sandbox") {
+        name == "get_sandbox_order" || name == "get_sandbox_company" || name == "submit_sandbox_order" || name == "cancel_sandbox_order" || name == "step_sandbox") {
         if (!sandbox_port || *sandbox_port == 0)
             return {error_content("SANDBOX_NOT_CONFIGURED", "Set --mcp-sandbox-port to connect to a local Sandbox server."), true, "SANDBOX_NOT_CONFIGURED"};
         const bool step = name == "step_sandbox";
@@ -934,6 +938,7 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
             path = "/api/v1/sandbox/worlds/" + route;
             if (name == "get_sandbox_market") path += "/markets/" + std::to_string(args.at("instrument_id").get<std::uint64_t>()) + "/public";
             else if (name == "get_sandbox_account") path += "/participants/" + std::to_string(args.at("participant_id").get<std::uint64_t>()) + "/account";
+            else if (name == "get_sandbox_company") path += "/companies/" + std::to_string(args.at("company_id").get<std::uint64_t>());
             else if (name == "get_sandbox_order") path += "/orders/" + std::to_string(args.at("order_id").get<std::uint64_t>()) + "?participant_id=" + std::to_string(args.at("participant_id").get<std::uint64_t>());
             else if (submit) path += "/orders";
             else if (cancel) path += "/orders/" + std::to_string(args.at("order_id").get<std::uint64_t>()) + "/cancel";

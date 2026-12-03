@@ -681,6 +681,37 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"deleted_run_id", id}});
     });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/companies/([0-9]+))", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        std::uint64_t company_id = 0;
+        if (!parse_unsigned_path(request.matches[2], company_id) || company_id == 0) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive company ID is required"); return;
+        }
+        const auto snapshot = sandbox_->snapshot();
+        if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        const auto observations = economy::observe_companies(snapshot);
+        const auto found = std::find_if(observations.begin(), observations.end(), [company_id](const auto& item) {
+            return item.company.company_id == company_id;
+        });
+        if (found == observations.end()) { send_v1_error(response, request, 404, "COMPANY_NOT_FOUND", "Sandbox company was not found"); return; }
+        const auto& item = *found;
+        const auto optional_string = [](const auto& value) -> json { return value ? json(std::to_string(*value)) : json(nullptr); };
+        const char* freshness = !item.last_trade_price ? "NO_TRADE" : !item.price_age ? "UNKNOWN" :
+            (*item.price_age > economy::price_stale_after_ns ? "STALE" : "FRESH");
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
+            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
+            {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"company_id", std::to_string(company_id)},
+            {"name", item.company.name}, {"sector", item.company.sector}, {"instrument_id", std::to_string(item.company.instrument_id)},
+            {"outstanding_shares", std::to_string(item.outstanding_shares)}, {"fundamental_reference_minor", std::to_string(item.fundamental_reference)},
+            {"last_trade_price_minor", optional_string(item.last_trade_price)}, {"previous_trade_price_minor", optional_string(item.previous_trade_price)},
+            {"last_trade_change_minor", optional_string(item.last_trade_change)}, {"price_age_ns", optional_string(item.price_age)},
+            {"price_freshness", freshness}, {"price_stale_after_ns", std::to_string(economy::price_stale_after_ns)},
+            {"market_cap_minor", optional_string(item.market_cap)}, {"market_cap_status", item.market_cap ? "AVAILABLE" :
+                (item.market_cap_overflow ? "OVERFLOW" : "NO_TRADE")}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/participants/([0-9]+)/account)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         std::uint64_t participant = 0;

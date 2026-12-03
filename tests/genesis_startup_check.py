@@ -406,6 +406,22 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert restored_default['trades'] == before_restart['trades']
             assert restored_default['additional_markets'] == before_restart['additional_markets']
             assert restored_default['indices'] == before_restart['indices']
+            company = restored_default['companies'][0]
+            company_requests = [
+                {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25'}},
+                {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'get_sandbox_company', 'arguments': {
+                    'world_route_id': restored_default['world_route_id'], 'instance_id': restored_default['instance_id'],
+                    'company_id': company['company_id']}}},
+            ]
+            company_mcp = subprocess.run([str(exe), '--mcp-stdio', '--mcp-sandbox-port', str(port)],
+                input=''.join(json.dumps(item) + '\n' for item in company_requests), text=True, capture_output=True,
+                timeout=20, env=dict(os.environ, BASALT_DATA_DIR=str(pathlib.Path(directory) / 'company-mcp')),
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            assert company_mcp.returncode == 0, company_mcp.stderr
+            company_response = json.loads(company_mcp.stdout.splitlines()[1])['result']['structuredContent']
+            assert company_response['company_id'] == str(company['company_id'])
+            assert company_response['market_cap_minor'] == company['market_cap_minor']
+            assert company_response['last_trade_price_minor'] == str(company['last_trade_price'])
         finally:
             proc.terminate(); proc.wait(timeout=10)
         print('PASS: default private Sandbox survives actual server restart')
