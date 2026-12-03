@@ -412,6 +412,8 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
                 {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'get_sandbox_company', 'arguments': {
                     'world_route_id': restored_default['world_route_id'], 'instance_id': restored_default['instance_id'],
                     'company_id': company['company_id']}}},
+                {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'get_sandbox_catalog', 'arguments': {
+                    'world_route_id': restored_default['world_route_id'], 'instance_id': restored_default['instance_id']}}},
             ]
             company_mcp = subprocess.run([str(exe), '--mcp-stdio', '--mcp-sandbox-port', str(port)],
                 input=''.join(json.dumps(item) + '\n' for item in company_requests), text=True, capture_output=True,
@@ -422,6 +424,9 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert company_response['company_id'] == str(company['company_id'])
             assert company_response['market_cap_minor'] == company['market_cap_minor']
             assert company_response['last_trade_price_minor'] == str(company['last_trade_price'])
+            catalog_response = json.loads(company_mcp.stdout.splitlines()[2])['result']['structuredContent']
+            assert len(catalog_response['companies']) == len(restored_default['companies'])
+            assert any(item['company_id'] == str(company['company_id']) for item in catalog_response['companies'])
         finally:
             proc.terminate(); proc.wait(timeout=10)
         print('PASS: default private Sandbox survives actual server restart')

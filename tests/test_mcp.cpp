@@ -99,7 +99,7 @@ TEST_F(McpTest, NegotiatesLifecycleAndDiscoversClosedTools) {
     const auto response = send({{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}});
     ASSERT_TRUE(response.contains("result"));
     const auto& tools = response["result"]["tools"];
-    ASSERT_EQ(tools.size(), 22U);
+    ASSERT_EQ(tools.size(), 23U);
     EXPECT_EQ(tools.front()["name"], "get_system_health");
     EXPECT_EQ(tools.back()["name"], "trigger_kill_switch");
     for (const auto& tool : tools) {

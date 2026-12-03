@@ -681,6 +681,27 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"deleted_run_id", id}});
     });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/catalog)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        const auto snapshot = sandbox_->snapshot();
+        if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        json instruments = json::array(), companies = json::array();
+        instruments.push_back({{"instrument_id", std::to_string(snapshot.genesis.instrument_id)},
+            {"symbol", snapshot.genesis.asset_symbol}, {"tick_size_minor", std::to_string(snapshot.genesis.tick_size)}});
+        for (const auto& instrument : snapshot.genesis.additional_instruments)
+            instruments.push_back({{"instrument_id", std::to_string(instrument.instrument_id)},
+                {"symbol", instrument.symbol}, {"tick_size_minor", std::to_string(instrument.tick_size)}});
+        for (const auto& company : snapshot.genesis.companies)
+            companies.push_back({{"company_id", std::to_string(company.company_id)}, {"instrument_id", std::to_string(company.instrument_id)},
+                {"name", company.name}, {"sector", company.sector}});
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
+            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
+            {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
+            {"instruments", std::move(instruments)}, {"companies", std::move(companies)}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/companies/([0-9]+))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         std::uint64_t company_id = 0;

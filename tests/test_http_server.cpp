@@ -949,6 +949,14 @@ protected:
 
 TEST_F(MultiAssetSandboxHttpTest, CompanyInspectionUsesActualInstrumentExecutions) {
     auto cli = client();
+    const auto catalog = cli.Get("/api/v1/sandbox/worlds/test-world/catalog");
+    ASSERT_TRUE(catalog); ASSERT_EQ(catalog->status, 200);
+    const auto catalog_body = Json::parse(catalog->body);
+    ASSERT_EQ(catalog_body.at("instruments").size(), 2U);
+    EXPECT_EQ(catalog_body.at("instruments").at(1).at("instrument_id"), "2");
+    EXPECT_EQ(catalog_body.at("instruments").at(1).at("symbol"), "COPPER");
+    ASSERT_EQ(catalog_body.at("companies").size(), 2U);
+    EXPECT_EQ(catalog_body.at("companies").at(1).at("company_id"), "2");
     const std::string path = "/api/v1/sandbox/worlds/test-world/companies/2";
     const auto initial = cli.Get(path);
     ASSERT_TRUE(initial); ASSERT_EQ(initial->status, 200);
@@ -974,6 +982,8 @@ TEST_F(MultiAssetSandboxHttpTest, CompanyInspectionUsesActualInstrumentExecution
     ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
     const auto foreign = cli.Get("/api/v1/sandbox/worlds/other/companies/2");
     ASSERT_TRUE(foreign); EXPECT_EQ(foreign->status, 404);
+    const auto foreign_catalog = cli.Get("/api/v1/sandbox/worlds/other/catalog");
+    ASSERT_TRUE(foreign_catalog); EXPECT_EQ(foreign_catalog->status, 404);
 }
 
 TEST_F(MultiAssetSandboxHttpTest, ParticipantAccountReportsOwnSettledAndReservedResources) {
