@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <algorithm>
+#include <atomic>
 #include <set>
 #include <fstream>
 #include <chrono>
@@ -1073,7 +1074,10 @@ TEST(EconomyParticipants, MultipleSeedsAndScenariosConserveAndReplay) {
             ASSERT_EQ(market.trades.size(), other.trades.size());
             for (std::size_t i = 0; i < market.trades.size(); ++i) EXPECT_EQ(market.trades[i].trade, other.trades[i].trade);
         }
-        const auto exchange_image = runtime.capture_exchange_state();
+        const auto runtime_image = runtime.capture_state_image();
+        EXPECT_EQ(runtime_image.revision, original.revision);
+        EXPECT_EQ(runtime_image.virtual_time_ns, original.virtual_time_ns);
+        const auto& exchange_image = runtime_image.exchange;
         auto image_initial = World::create(exchange_image.ownership.genesis);
         ASSERT_TRUE(image_initial);
         ExchangeWorld image_exchange(std::move(image_initial.value()));
@@ -1085,6 +1089,47 @@ TEST(EconomyParticipants, MultipleSeedsAndScenariosConserveAndReplay) {
         EXPECT_TRUE(image_exchange.verify_invariants());
         EXPECT_TRUE(replayed.value()->integrity().exchange_ok);
     }
+}
+
+TEST(EconomyRuntime, StateImageCapturesClockAndExchangeAtOneRevision) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 2));
+    ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 50, 1));
+    const auto image = runtime.capture_state_image();
+    EXPECT_EQ(image.version, 1U);
+    EXPECT_EQ(image.revision, 3U);
+    EXPECT_EQ(image.virtual_time_ns, 1'000'000'100LL);
+    EXPECT_EQ(image.exchange.receipts.size(), 2U);
+    ASSERT_EQ(image.exchange.trades.at(1).size(), 1U);
+    EXPECT_EQ(image.exchange.trades.at(1).front().trade.timestamp_ns, static_cast<std::uint64_t>(image.virtual_time_ns));
+    ASSERT_TRUE(runtime.step());
+    EXPECT_EQ(image.revision, 3U);
+    EXPECT_EQ(image.virtual_time_ns, 1'000'000'100LL);
+    EXPECT_EQ(runtime.status().revision, 4U);
+}
+
+TEST(EconomyRuntime, ConcurrentStateImagesKeepClockAndRevisionCoherent) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    std::atomic<bool> start{false};
+    bool writer_ok = true;
+    std::thread writer([&] {
+        while (!start.load()) std::this_thread::yield();
+        for (int i = 0; i < 5000; ++i) if (!runtime.step()) { writer_ok = false; break; }
+    });
+    start.store(true);
+    for (int i = 0; i < 100; ++i) {
+        const auto image = runtime.capture_state_image();
+        EXPECT_EQ(image.virtual_time_ns, 100LL + static_cast<std::int64_t>(image.revision) * 1'000'000'000LL);
+        EXPECT_TRUE(image.exchange.receipts.empty());
+    }
+    writer.join();
+    EXPECT_TRUE(writer_ok);
+    EXPECT_EQ(runtime.status().revision, 5000U);
 }
 
 TEST(EconomyGenesis, CreatesFullyAllocatedIndependentAccounts) {

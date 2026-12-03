@@ -36,6 +36,14 @@ struct AcceptedOrder {
     bool storage_uncertain{};
 };
 
+// Coherent in-memory image; persistence and journal continuation are not yet defined.
+struct RuntimeStateImage {
+    std::uint32_t version{1};
+    std::uint64_t revision{};
+    std::int64_t virtual_time_ns{};
+    ExchangeState exchange;
+};
+
 struct InstrumentSnapshot {
     BookSnapshot book;
     std::vector<InstrumentTrade> trades;
@@ -425,6 +433,10 @@ public:
     [[nodiscard]] ExchangeState capture_exchange_state() const {
         std::lock_guard lock(mutex_);
         return exchange_.capture_state();
+    }
+    [[nodiscard]] RuntimeStateImage capture_state_image() const {
+        std::lock_guard lock(mutex_);
+        return {1, revision_, virtual_time_ns_, exchange_.capture_state()};
     }
     [[nodiscard]] WorldJournal journal() const {
         std::lock_guard lock(mutex_);
