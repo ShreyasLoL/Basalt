@@ -20,6 +20,21 @@ function safeNumbers(value: unknown): boolean {
   return true;
 }
 
+function validateImportedHistoryResult(result: ImportedHistoryResult) {
+  if (!result || !safeNumbers(result) || result.history_source !== "IMPORTED_UNAUTHENTICATED_BUNDLE" ||
+      typeof result.history_file_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(result.history_file_sha256) ||
+      typeof result.world_id !== "string" || !result.world_id || typeof result.currency !== "string" || !result.currency ||
+      ![result.world_revision, result.instrument_id].every(value => typeof value === "string" && /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 18446744073709551615n) || result.instrument_id === "0" ||
+      ![result.dataset_sha256, result.output_sha256].every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value)) ||
+      typeof result.world_durable !== "boolean" || typeof result.storage_uncertain !== "boolean" || (result.storage_uncertain && !result.world_durable) ||
+      !Number.isSafeInteger(result.bar_count) || result.bar_count < 5 || result.bar_count > 1000 || !Number.isSafeInteger(result.execution_count) || result.execution_count < 0 ||
+      typeof result.valid !== "boolean" || typeof result.invalid_reason !== "string" || (result.final_equity_research_units !== null && (typeof result.final_equity_research_units !== "string" || !/^-?\d+$/.test(result.final_equity_research_units))) ||
+      ![result.fast_period, result.slow_period, result.order_quantity, result.slippage_ticks, result.fee_basis_points].every(Number.isSafeInteger) ||
+      result.fast_period < 1 || result.fast_period >= result.slow_period || result.slow_period > 1000 || result.order_quantity < 1 || result.order_quantity > 100 || result.slippage_ticks < 0 || result.slippage_ticks > 10 || result.fee_basis_points < 0 || result.fee_basis_points > 1000 ||
+      typeof result.initial_cash_research_units !== "string" || !/^[1-9]\d{0,10}$/.test(result.initial_cash_research_units) || BigInt(result.initial_cash_research_units) > 10_000_000_000n || BigInt(result.initial_cash_research_units) % 10000n !== 0n)
+    throw new Error("The imported history result cannot be displayed safely.");
+}
+
 function validateResearchResult(result: ResearchResult, worldId: string, instrument: number, currency: string) {
   if ((result?.world_durable !== undefined && typeof result.world_durable !== "boolean") ||
       (result?.storage_uncertain !== undefined && typeof result.storage_uncertain !== "boolean") ||
@@ -77,6 +92,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
   const [historyResult, setHistoryResult] = useState<ImportedHistoryResult | null>(null);
   const [historyError, setHistoryError] = useState("");
   const [historyMessage, setHistoryMessage] = useState("");
+  const [historyResultFile, setHistoryResultFile] = useState<File | null>(null);
   const archivePath = `/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/research/runs`;
   const importPath = `/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/research/import`;
   const historyPath = `/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/research/history`;
@@ -199,14 +215,9 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
         if (!response || response.received !== offset + chunk.length || response.complete !== (response.received === bytes.length)) throw new Error("The server returned an invalid history import response.");
         if (response.complete) {
           const result = response.result;
-          if (!result || !safeNumbers(result) || result.history_source !== "IMPORTED_UNAUTHENTICATED_BUNDLE" || result.history_file_sha256 !== hash ||
-              typeof result.world_id !== "string" || !result.world_id || typeof result.currency !== "string" || !result.currency ||
-              ![result.world_revision, result.instrument_id].every(value => typeof value === "string" && /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 18446744073709551615n) || result.instrument_id === "0" ||
-              ![result.dataset_sha256, result.output_sha256].every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value)) ||
-              typeof result.world_durable !== "boolean" || typeof result.storage_uncertain !== "boolean" || (result.storage_uncertain && !result.world_durable) ||
-              !Number.isSafeInteger(result.bar_count) || result.bar_count < 5 || !Number.isSafeInteger(result.execution_count) || result.execution_count < 0 ||
-              typeof result.valid !== "boolean" || typeof result.invalid_reason !== "string" || (result.final_equity_research_units !== null && (typeof result.final_equity_research_units !== "string" || !/^-?\d+$/.test(result.final_equity_research_units))) ||
-              result.fast_period !== settings.fast_period || result.slow_period !== settings.slow_period || result.order_quantity !== settings.order_quantity || result.slippage_ticks !== settings.slippage_ticks || result.fee_basis_points !== settings.fee_basis_points || result.initial_cash_research_units !== (BigInt(settings.initial_cash_units) * 10000n).toString()) throw new Error("The imported history result cannot be displayed safely.");
+          if (!result) throw new Error("The imported history result cannot be displayed safely.");
+          validateImportedHistoryResult(result);
+          if (result.history_file_sha256 !== hash || result.fast_period !== settings.fast_period || result.slow_period !== settings.slow_period || result.order_quantity !== settings.order_quantity || result.slippage_ticks !== settings.slippage_ticks || result.fee_basis_points !== settings.fee_basis_points || result.initial_cash_research_units !== (BigInt(settings.initial_cash_units) * 10000n).toString()) throw new Error("The imported history result does not match the requested inputs.");
           completed = true; setHistoryResult(result); setHistoryMessage("Imported history run complete. The Sandbox world was not changed.");
         } else setHistoryMessage(`Uploading ${response.received} of ${bytes.length} bytes…`);
       }
@@ -215,6 +226,21 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
       if (hash && !completed) { try { await scopedFetch(`${historyPath}/cancel`, { method: "POST", body: JSON.stringify({ sha256: hash }) }); } catch { /* The bounded transfer expires automatically. */ } }
       setResearchBusy(false);
     }
+  }
+  async function openHistoryResult() {
+    if (!historyResultFile) return;
+    setResearchBusy(true); setHistoryError(""); setHistoryMessage(""); setHistoryResult(null);
+    try {
+      if (historyResultFile.size === 0 || historyResultFile.size > 4 * 1024 * 1024) throw new Error("Choose a nonempty result JSON file no larger than 4 MiB.");
+      const result = JSON.parse(await historyResultFile.text()) as ImportedHistoryResult;
+      validateImportedHistoryResult(result);
+      if (typeof result.dataset_csv !== "string" || typeof result.manifest_json !== "string" || typeof result.manifest_sha256 !== "string") throw new Error("The result is missing its dataset or manifest.");
+      const checks = await verifyResearchIntegrity({ dataset_csv: result.dataset_csv, dataset_sha256: result.dataset_sha256, manifest_json: result.manifest_json, manifest_sha256: result.manifest_sha256 });
+      if (!checks.dataset || !checks.manifest) throw new Error("The result dataset or manifest hash does not match.");
+      setHistoryResult(result);
+      setHistoryMessage("Opened local result. Dataset and manifest hashes match; the figures have not been replayed and the source is not authenticated.");
+    } catch (cause) { setHistoryError(cause instanceof Error ? cause.message : "Could not open the result file."); }
+    finally { setResearchBusy(false); }
   }
   function downloadHistoryResult() {
     if (!historyResult) return;
@@ -271,6 +297,8 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
           <p>Choose a history JSON bundle exported by BASALT. The selected research settings apply; initial cash uses the bundle's currency. This run is separate from the active world and is not saved in the local archive. Its downloaded result cannot be imported as a saved run. Older bundles without instrument metadata must be exported again.</p>
           <label>Sandbox history JSON <input type="file" accept=".json,application/json" disabled={researchBusy || archiveBusy || verifying} onChange={event => { setHistoryFile(event.target.files?.[0] ?? null); setHistoryResult(null); setHistoryError(""); setHistoryMessage(""); }} /></label>
           <button type="button" disabled={!historyFile || researchBusy || archiveBusy || verifying || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid} onClick={() => void runImportedHistory()}>Run imported history</button>
+          <label>Previously downloaded imported result <input type="file" accept=".json,application/json" disabled={researchBusy || archiveBusy || verifying} onChange={event => setHistoryResultFile(event.target.files?.[0] ?? null)} /></label>
+          <button type="button" disabled={!historyResultFile || researchBusy || archiveBusy || verifying} onClick={() => void openHistoryResult()}>Open downloaded result</button>
           {historyMessage && <p role="status">{historyMessage}</p>}{historyError && <p role="alert">{historyError}</p>}
           {historyResult && <div><p>Claimed source world {historyResult.world_id} · instrument {historyResult.instrument_id} · revision {historyResult.world_revision} · {historyResult.bar_count} finalized bars. The source is not authenticated.</p>
             <p>Source storage: {historyResult.storage_uncertain ? "checkpoint durability unconfirmed" : historyResult.world_durable ? "checkpoint-backed at capture" : "volatile world"}. File SHA-256 {historyResult.history_file_sha256}; candle SHA-256 {historyResult.dataset_sha256}.</p>

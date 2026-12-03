@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SandboxResearchLab } from "./SandboxResearchLab";
-import { webcrypto } from "node:crypto";
+import { createHash, webcrypto } from "node:crypto";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("routes research through the safe alias for a legacy world", async () => {
@@ -189,4 +189,33 @@ it("runs an exported history bundle with the selected settings and labels its so
   expect(screen.getByText(/Source storage: checkpoint durability unconfirmed/)).toBeInTheDocument();
   expect(screen.getByText(/Sandbox world was not changed/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Download imported history result" })).toBeEnabled();
+});
+
+it("reopens a downloaded imported result only when its dataset and manifest hashes match", async () => {
+  const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+  const dataset = "synthetic candles", manifest = "synthetic manifest";
+  const result = { history_source: "IMPORTED_UNAUTHENTICATED_BUNDLE", history_file_sha256: "c".repeat(64),
+    world_id: "foreign-world", world_revision: "9007199254740993", instrument_id: "9007199254740994", currency: "BSC",
+    world_durable: false, storage_uncertain: false, bar_count: 5, valid: true, invalid_reason: "", execution_count: 1,
+    final_equity_research_units: "10010000", dataset_csv: dataset, dataset_sha256: hash(dataset),
+    manifest_json: manifest, manifest_sha256: hash(manifest), output_sha256: "b".repeat(64),
+    fast_period: 1, slow_period: 2, order_quantity: 1, slippage_ticks: 0, fee_basis_points: 0, initial_cash_research_units: "10000000" };
+  const makeFile = (value: unknown) => {
+    const text = JSON.stringify(value), file = new File([text], "result.json", { type: "application/json" });
+    Object.defineProperty(file, "text", { value: async () => text });
+    return file;
+  };
+  const fetcher = vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instrument_id: 1, asset_symbol: "ORE" }));
+  vi.stubGlobal("crypto", webcrypto); vi.stubGlobal("fetch", fetcher);
+  render(<SandboxResearchLab />);
+  fireEvent.click(await screen.findByText("Run exported Sandbox history"));
+  fireEvent.change(screen.getByLabelText("Previously downloaded imported result"), { target: { files: [makeFile(result)] } });
+  fireEvent.click(screen.getByRole("button", { name: "Open downloaded result" }));
+  expect(await screen.findByText(/figures have not been replayed/)).toBeInTheDocument();
+  expect(screen.getByText(/Claimed source world foreign-world/)).toHaveTextContent("9007199254740994");
+  fireEvent.change(screen.getByLabelText("Previously downloaded imported result"), { target: { files: [makeFile({ ...result, dataset_csv: "altered" })] } });
+  fireEvent.click(screen.getByRole("button", { name: "Open downloaded result" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("hash does not match");
+  expect(screen.queryByText(/Claimed source world foreign-world/)).not.toBeInTheDocument();
+  expect(fetcher.mock.calls).toHaveLength(1);
 });
