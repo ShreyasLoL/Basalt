@@ -2539,6 +2539,95 @@ TEST(EconomyDurableWorld, StorageFailuresNeverPublishStagedSettlement) {
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyDurableWorld, UncertainReplacementPublishesVisibleStateAndBlocksCommandsUntilReopen) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-durable-uncertain-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto opened = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(opened);
+    ASSERT_TRUE(opened.value()->submit(2, 1, basalt::Side::Sell, 40, 2));
+    {
+        basalt::persistence::detail::ScopedStorageFailure failure(basalt::persistence::detail::StorageFailurePoint::DirectorySync);
+        const auto result = opened.value()->submit(1, 2, basalt::Side::Buy, 40, 2);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code, "STORAGE_COMMIT_UNCERTAIN");
+    }
+    const auto live = opened.value()->snapshot();
+    EXPECT_TRUE(live.storage_uncertain);
+    EXPECT_TRUE(opened.value()->status().storage_uncertain);
+    EXPECT_EQ(live.revision, 2U);
+    EXPECT_EQ(live.accounts.at(1).cash, 920);
+    ASSERT_TRUE(opened.value()->accepted_order(1, 2));
+    const auto retry = opened.value()->submit(1, 2, basalt::Side::Buy, 40, 2);
+    const auto protected_order = opened.value()->submit_protected(0, 1, 3, basalt::Side::Buy, 40, 1);
+    const auto cancel = opened.value()->cancel(2, 1);
+    const auto step = opened.value()->step();
+    ASSERT_FALSE(retry); ASSERT_FALSE(protected_order); ASSERT_FALSE(cancel); ASSERT_FALSE(step);
+    EXPECT_EQ(retry.error().code, "STORAGE_COMMIT_UNCERTAIN");
+    EXPECT_EQ(protected_order.error().code, "STORAGE_COMMIT_UNCERTAIN");
+    EXPECT_EQ(cancel.error().code, "STORAGE_COMMIT_UNCERTAIN");
+    EXPECT_EQ(step.error().code, "STORAGE_COMMIT_UNCERTAIN");
+    EXPECT_EQ(opened.value()->snapshot().revision, 2U);
+    opened.value().reset();
+    {
+        basalt::persistence::detail::ScopedStorageFailure failure(basalt::persistence::detail::StorageFailurePoint::DirectorySync);
+        const auto not_ready = DurableWorld::open(path, valid_genesis());
+        ASSERT_FALSE(not_ready);
+        EXPECT_EQ(not_ready.error().code, "STORAGE_DIRECTORY_SYNC");
+    }
+    auto recovered = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(recovered);
+    EXPECT_FALSE(recovered.value()->status().storage_uncertain);
+    EXPECT_EQ(recovered.value()->snapshot().revision, 2U);
+    EXPECT_TRUE(recovered.value()->submit(1, 2, basalt::Side::Buy, 40, 2));
+    EXPECT_TRUE(recovered.value()->integrity().exchange_ok);
+    recovered.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    auto lock_path = path; lock_path += ".lock";
+    EXPECT_TRUE(std::filesystem::remove(lock_path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(EconomyDurableWorld, UncertainReplacementIsHandledForEveryCommandKind) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-uncertain-commands-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    for (int operation = 0; operation < 3; ++operation) {
+        const auto path = dir / ("world-" + std::to_string(operation) + ".bcp");
+        auto opened = DurableWorld::open(path, valid_genesis());
+        ASSERT_TRUE(opened);
+        if (operation != 2) ASSERT_TRUE(opened.value()->submit(2, 1, basalt::Side::Sell, 40, 2));
+        {
+            basalt::persistence::detail::ScopedStorageFailure failure(basalt::persistence::detail::StorageFailurePoint::DirectorySync);
+            if (operation == 0) {
+                const auto result = opened.value()->submit_protected(0, 1, 2, basalt::Side::Buy, 40, 2);
+                ASSERT_FALSE(result); EXPECT_EQ(result.error().code, "STORAGE_COMMIT_UNCERTAIN");
+            } else {
+                const auto result = operation == 1 ? opened.value()->cancel(2, 1) : opened.value()->step();
+                ASSERT_FALSE(result); EXPECT_EQ(result.error().code, "STORAGE_COMMIT_UNCERTAIN");
+            }
+        }
+        const auto expected_revision = operation == 2 ? 1U : 2U;
+        const auto live = opened.value()->snapshot();
+        EXPECT_TRUE(live.storage_uncertain);
+        EXPECT_EQ(live.revision, expected_revision);
+        if (operation == 0) EXPECT_EQ(live.accounts.at(1).cash, 920);
+        if (operation == 1) EXPECT_EQ(live.accounts.at(2).reserved_assets, 0U);
+        if (operation == 2) EXPECT_EQ(live.virtual_time_ns, valid_genesis().start_time_ns + 1'000'000'000LL);
+        opened.value().reset();
+        auto recovered = DurableWorld::open(path, valid_genesis());
+        ASSERT_TRUE(recovered);
+        EXPECT_EQ(recovered.value()->snapshot().revision, expected_revision);
+        EXPECT_TRUE(recovered.value()->integrity().exchange_ok);
+        recovered.value().reset();
+        EXPECT_TRUE(std::filesystem::remove(path));
+        auto lock_path = path; lock_path += ".lock";
+        EXPECT_TRUE(std::filesystem::remove(lock_path));
+    }
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyPrivateStorage, CreatesAndReopensDedicatedPrivateChild) {
     const auto parent = std::filesystem::temp_directory_path() /
         ("basalt-private-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

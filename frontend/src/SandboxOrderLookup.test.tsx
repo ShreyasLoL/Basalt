@@ -30,6 +30,14 @@ it("retrieves accepted order lifecycle and compares the working book", async () 
   expect(fetcher.mock.calls[0][0]).toBe("/api/v1/sandbox/worlds/sandbox-default/orders/42?participant_id=1");
   expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("X-Basalt-Instance")).toBe("a".repeat(32));
 });
+it("does not label an uncertain receipt as confirmed checkpoint-backed", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 1, accepted_revision: 2, observed_revision: 2, side: "BUY", type: "LIMIT", price: 50, quantity: 1, origin: "MANUAL", current_status: "FILLED", cumulative_filled: 1, cancelled_quantity: 0, cancellation_reason: null, durable: true, storage_uncertain: true })));
+  render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={2} workingOrders={[]} markets={[]} />);
+  fireEvent.change(screen.getByLabelText("Receipt participant ID"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Receipt order ID"), { target: { value: "42" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find order receipt" }));
+  expect(await screen.findByText(/Checkpoint durability unconfirmed/)).toBeInTheDocument();
+});
 it("shows a missing receipt without inventing a result", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ message: "Accepted order was not found" }, { status: 404 })));
   render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={19} workingOrders={[]} markets={[]} />);

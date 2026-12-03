@@ -33,6 +33,7 @@ struct AcceptedOrder {
     std::uint64_t observed_revision{};
     bool self_trade_prevented{};
     std::uint64_t cumulative_buyer_fee_minor{};
+    bool storage_uncertain{};
 };
 
 struct InstrumentSnapshot {
@@ -67,6 +68,7 @@ struct RuntimeSnapshot {
     std::string pacing_error_message{};
     MarketTotals market_totals{};
     std::uint64_t pacing_generation{};
+    bool storage_uncertain{};
 };
 
 struct RuntimeStatus {
@@ -91,6 +93,7 @@ struct RuntimeStatus {
     std::size_t journal_entry_capacity{};
     std::string pacing_error_message{};
     std::uint64_t pacing_generation{};
+    bool storage_uncertain{};
 };
 
 struct RuntimeIntegrity {

@@ -1500,6 +1500,65 @@ TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(DurableSandboxHttp, UncertainReplacementBlocksFurtherCommandsAndReportsStatus) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-http-uncertain-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    const basalt::economy::GenesisConfig genesis{1, "uncertain", 42, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    {
+        auto durable = basalt::economy::DurableWorld::open(path, genesis);
+        ASSERT_TRUE(durable);
+        basalt::economy::PacedWorld world(std::move(durable.value()));
+        basalt::common::AppConfig config;
+        basalt::server::HttpServer server(config, nullptr, &world);
+        ASSERT_TRUE(server.bind_to_any_port());
+        std::thread worker([&] { static_cast<void>(server.run_bound()); });
+        server.wait_until_ready();
+        httplib::Client cli("127.0.0.1", server.port());
+        const std::string base = "/api/v1/sandbox/worlds/uncertain";
+        const auto started = cli.Post(base + "/play", R"({"speed":1})", "application/json");
+        EXPECT_TRUE(started); if (started) EXPECT_EQ(started->status, 200);
+        {
+            basalt::persistence::detail::ScopedStorageFailure failure(basalt::persistence::detail::StorageFailurePoint::DirectorySync);
+            const auto response = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"side":"SELL","type":"LIMIT","price":40,"quantity":2})", "application/json");
+            EXPECT_TRUE(response);
+            if (response) { EXPECT_EQ(response->status, 503); EXPECT_EQ(Json::parse(response->body).at("code"), "SANDBOX_STORAGE_UNCERTAIN"); }
+        }
+        const auto status = cli.Get(base + "/status");
+        EXPECT_TRUE(status);
+        if (status) {
+            EXPECT_TRUE(Json::parse(status->body).at("storage_uncertain").get<bool>());
+            EXPECT_EQ(Json::parse(status->body).at("revision"), 1);
+            EXPECT_EQ(Json::parse(status->body).at("clock_mode"), "PAUSED");
+            EXPECT_EQ(Json::parse(status->body).at("pacing_error"), "STORAGE_COMMIT_UNCERTAIN");
+        }
+        const auto snapshot = cli.Get(base);
+        EXPECT_TRUE(snapshot);
+        if (snapshot) EXPECT_TRUE(Json::parse(snapshot->body).at("storage_uncertain").get<bool>());
+        const auto receipt = cli.Get(base + "/orders/1?participant_id=2");
+        EXPECT_TRUE(receipt);
+        if (receipt) EXPECT_TRUE(Json::parse(receipt->body).at("storage_uncertain").get<bool>());
+        const auto play = cli.Post(base + "/play", R"({"speed":1})", "application/json");
+        EXPECT_TRUE(play);
+        if (play) { EXPECT_EQ(play->status, 503); EXPECT_EQ(Json::parse(play->body).at("code"), "SANDBOX_STORAGE_UNCERTAIN"); }
+        const auto retry = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"side":"SELL","type":"LIMIT","price":40,"quantity":2})", "application/json");
+        EXPECT_TRUE(retry); if (retry) EXPECT_EQ(retry->status, 503);
+        server.stop(); worker.join();
+    }
+    auto reopened = basalt::economy::DurableWorld::open(path, genesis);
+    ASSERT_TRUE(reopened);
+    EXPECT_FALSE(reopened.value()->status().storage_uncertain);
+    EXPECT_EQ(reopened.value()->snapshot().revision, 1U);
+    EXPECT_TRUE(reopened.value()->accepted_order(2, 1));
+    reopened.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    auto lock_path = path; lock_path += ".lock";
+    EXPECT_TRUE(std::filesystem::remove(lock_path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(PacedSandboxHttp, PlayAndPauseControlActualWorldTime) {
     basalt::economy::GenesisConfig genesis{1, "paced", 42, 1, "BSC", 2,
         1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};

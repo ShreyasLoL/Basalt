@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { fetchSandbox } from "./sandboxApi";
 
-type Receipt = { world_id: string; participant_id: number; order_id: number; instrument_id: number; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT" | "MARKET"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; current_status: string; cancellation_reason: string | null; cumulative_filled: number; cumulative_buyer_fee_minor?: string; cancelled_quantity: number; observed_revision: number; durable: boolean };
+type Receipt = { world_id: string; participant_id: number; order_id: number; instrument_id: number; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT" | "MARKET"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; current_status: string; cancellation_reason: string | null; cumulative_filled: number; cumulative_buyer_fee_minor?: string; cancelled_quantity: number; observed_revision: number; durable: boolean; storage_uncertain?: boolean };
 const positive = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 type WorkingOrder = { order_id: number; participant_id: number; remaining_quantity: number };
 type RetainedTrade = { trade_id: number; buy_order_id?: number; sell_order_id?: number; price: number; quantity: number; buyer_fee_minor?: string };
 type MarketHistory = { instrument_id?: number; trades: RetainedTrade[]; trades_truncated: boolean };
-export function SandboxOrderLookup({ worldId, routeId, instanceId, currency, revision, workingOrders, markets }: { worldId: string; routeId?: string; instanceId?: string; currency: string; revision: number; workingOrders: WorkingOrder[]; markets: MarketHistory[] }) {
+export function SandboxOrderLookup({ worldId, routeId, instanceId, currency, revision, workingOrders, markets, storageUncertain }: { worldId: string; routeId?: string; instanceId?: string; currency: string; revision: number; workingOrders: WorkingOrder[]; markets: MarketHistory[]; storageUncertain?: boolean }) {
   const [participant, setParticipant] = useState("");
   const [order, setOrder] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -18,6 +18,7 @@ export function SandboxOrderLookup({ worldId, routeId, instanceId, currency, rev
     setBusy(true); setReceipt(null); setError("");
     try {
       const result = await fetchSandbox<Receipt>(`/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/orders/${order}?participant_id=${participant}`, instanceId);
+      if (result?.storage_uncertain !== undefined && typeof result.storage_uncertain !== "boolean") throw new Error("Order receipt cannot be displayed safely.");
       if (!result || result.world_id !== worldId || result.participant_id !== Number(participant) || result.order_id !== Number(order) ||
           ![result.instrument_id, result.price, result.quantity].every(value => Number.isSafeInteger(value) && value > 0) ||
           !Number.isSafeInteger(result.accepted_revision) || result.accepted_revision < 0 || !Number.isSafeInteger(result.observed_revision) || result.observed_revision < result.accepted_revision || !Number.isSafeInteger(result.cumulative_filled) || result.cumulative_filled < 0 || result.cumulative_filled > result.quantity || !Number.isSafeInteger(result.cancelled_quantity) || result.cancelled_quantity < 0 || result.cancelled_quantity !== (result.current_status === "CANCELLED" ? result.quantity - result.cumulative_filled : 0) || !["NEW", "PARTIALLY_FILLED", "FILLED", "CANCELLED"].includes(result.current_status) ||
@@ -49,6 +50,6 @@ export function SandboxOrderLookup({ worldId, routeId, instanceId, currency, rev
       {history && hasOrderIds ? <><p>Retained executions at revision {revision}: {executions.length} · Retained filled quantity {retainedQuantity.toString()}.{history.trades_truncated ? " Older executions are omitted; this is not the total filled quantity." : ""}</p>
         {receipt.side === "BUY" && <p>Buyer fees in retained executions: {retainedFees === null ? "Unavailable" : `${retainedFees} ${currency} minor units`}.{history.trades_truncated ? " Older execution fees may be omitted." : ""}</p>}
         {executions.length > 0 && <div className="table-scroll" role="region" aria-label="Retained order executions" tabIndex={0}><table><thead><tr><th>Trade</th><th>Price ({currency} minor units)</th><th>Quantity</th><th>Buyer fee ({currency} minor units)</th></tr></thead><tbody>{executions.map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.price}</td><td>{trade.quantity}</td><td>{typeof trade.buyer_fee_minor === "string" && /^\d+$/.test(trade.buyer_fee_minor) ? trade.buyer_fee_minor : "Unavailable"}</td></tr>)}</tbody></table></div>}</> : <p>Order-linked execution history is unavailable in this snapshot.</p>}
-      <p>{receipt.origin === "MANUAL" ? "Manual" : "Participant"} · {receipt.side} {receipt.type === "MARKET" ? "protected market" : "LIMIT"} · {receipt.quantity} units {receipt.type === "MARKET" ? "with protection" : "at"} {receipt.price} {currency} minor units · {receipt.durable ? "Checkpoint-backed" : "Volatile world"}</p></div>}
+      <p>{receipt.origin === "MANUAL" ? "Manual" : "Participant"} · {receipt.side} {receipt.type === "MARKET" ? "protected market" : "LIMIT"} · {receipt.quantity} units {receipt.type === "MARKET" ? "with protection" : "at"} {receipt.price} {currency} minor units · {storageUncertain || receipt.storage_uncertain ? "Checkpoint durability unconfirmed" : receipt.durable ? "Checkpoint-backed" : "Volatile world"}</p></div>}
   </section>;
 }

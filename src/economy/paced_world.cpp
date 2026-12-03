@@ -13,16 +13,29 @@ PacedWorld::~PacedWorld() {
     if (worker_.joinable()) worker_.join();
 }
 common::Result<AdvancedOrderResult> PacedWorld::submit(std::uint64_t participant, OrderId id, Side side, Price price, Quantity quantity) {
-    std::lock_guard lock(mutex_); return world_->submit(participant, id, side, price, quantity);
+    std::lock_guard lock(mutex_); auto result = world_->submit(participant, id, side, price, quantity);
+    if (!result) stop_on_uncertain_storage(result.error());
+    return result;
 }
 common::Result<AdvancedOrderResult> PacedWorld::submit_instrument(std::uint64_t instrument, std::uint64_t participant, OrderId id, Side side, Price price, Quantity quantity) {
-    std::lock_guard lock(mutex_); return world_->submit_instrument(instrument, participant, id, side, price, quantity);
+    std::lock_guard lock(mutex_); auto result = world_->submit_instrument(instrument, participant, id, side, price, quantity);
+    if (!result) stop_on_uncertain_storage(result.error());
+    return result;
 }
 common::Result<AdvancedOrderResult> PacedWorld::submit_protected(std::uint64_t instrument, std::uint64_t participant, OrderId id, Side side, Price price, Quantity quantity) {
-    std::lock_guard lock(mutex_); return world_->submit_protected(instrument, participant, id, side, price, quantity);
+    std::lock_guard lock(mutex_); auto result = world_->submit_protected(instrument, participant, id, side, price, quantity);
+    if (!result) stop_on_uncertain_storage(result.error());
+    return result;
 }
 common::Result<void> PacedWorld::cancel(std::uint64_t participant, OrderId id) {
-    std::lock_guard lock(mutex_); return world_->cancel(participant, id);
+    std::lock_guard lock(mutex_); auto result = world_->cancel(participant, id);
+    if (!result) stop_on_uncertain_storage(result.error());
+    return result;
+}
+void PacedWorld::stop_on_uncertain_storage(const common::Error& error) {
+    if (!running_ || error.code != "STORAGE_COMMIT_UNCERTAIN") return;
+    running_ = false; error_ = error.code; error_message_ = error.message; ++generation_;
+    wake_.notify_all();
 }
 common::Result<void> PacedWorld::step() {
     std::lock_guard lock(mutex_);
@@ -32,7 +45,9 @@ common::Result<void> PacedWorld::step() {
 common::Result<void> PacedWorld::play(unsigned speed) {
     if (speed != 1 && speed != 10 && speed != 100)
         return common::Result<void>::failure({"INVALID_SPEED", "Speed must be 1, 10 or 100"});
-    { std::lock_guard lock(mutex_); speed_ = speed; running_ = true; error_.clear(); error_message_.clear(); measured_steps_ = 0; measurement_start_ = std::chrono::steady_clock::now(); ++generation_; }
+    { std::lock_guard lock(mutex_);
+      if (world_->status().storage_uncertain) return common::Result<void>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
+      speed_ = speed; running_ = true; error_.clear(); error_message_.clear(); measured_steps_ = 0; measurement_start_ = std::chrono::steady_clock::now(); ++generation_; }
     wake_.notify_all();
     return common::Result<void>::success();
 }

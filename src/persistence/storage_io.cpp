@@ -149,6 +149,22 @@ common::Result<void> durable_resize(const std::filesystem::path& path, const std
     return flush_path(path);
 }
 
+common::Result<void> sync_parent_directory(const std::filesystem::path& path) {
+    if (consume_storage_failure_for_testing(StorageFailurePoint::DirectorySync))
+        return common::Result<void>::failure({"STORAGE_DIRECTORY_SYNC", "Directory durability could not be confirmed"});
+#if !defined(_WIN32)
+    const auto parent = path.parent_path().empty() ? std::filesystem::path(".") : path.parent_path();
+    const auto descriptor = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (descriptor < 0) return common::Result<void>::failure({"STORAGE_DIRECTORY_SYNC", "Directory durability could not be confirmed"});
+    const bool synced = ::fsync(descriptor) == 0;
+    const bool closed = ::close(descriptor) == 0;
+    if (!synced || !closed) return common::Result<void>::failure({"STORAGE_DIRECTORY_SYNC", "Directory durability could not be confirmed"});
+#else
+    static_cast<void>(path);
+#endif
+    return common::Result<void>::success();
+}
+
 common::Result<void> atomic_replace(const std::filesystem::path& path, const std::string& bytes) {
     std::error_code error;
     if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), error);
@@ -191,11 +207,9 @@ common::Result<void> atomic_replace(const std::filesystem::path& path, const std
         std::filesystem::remove(temporary, error);
         return common::Result<void>::failure({"STORAGE_RENAME", message});
     }
-    if (!path.parent_path().empty()) {
-        const auto descriptor = ::open(path.parent_path().c_str(), O_RDONLY);
-        if (descriptor >= 0) { (void)::fsync(descriptor); ::close(descriptor); }
-    }
 #endif
+    if (!sync_parent_directory(path))
+        return common::Result<void>::failure({"STORAGE_COMMIT_UNCERTAIN", "Replacement occurred but directory durability could not be confirmed"});
     return common::Result<void>::success();
 }
 

@@ -1,4 +1,5 @@
 #include "basalt/economy/durable_world.hpp"
+#include "../persistence/storage_io.hpp"
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -53,6 +54,8 @@ common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::file
         if (!loaded) return Result::failure(loaded.error());
         if (loaded.value()->snapshot().genesis.world_id != initial.world_id)
             return Result::failure({"WORLD_MISMATCH", "Checkpoint belongs to another world"});
+        const auto synchronized = persistence::detail::sync_parent_directory(path);
+        if (!synchronized) return Result::failure(synchronized.error());
         runtime = std::move(loaded.value());
     } else {
         auto world = World::create(std::move(initial));
@@ -72,6 +75,7 @@ common::Result<AdvancedOrderResult> DurableWorld::submit(std::uint64_t participa
 common::Result<AdvancedOrderResult> DurableWorld::submit_instrument(std::uint64_t instrument, std::uint64_t participant,
     OrderId id, Side side, Price limit, Quantity quantity) {
     std::lock_guard lock(mutex_);
+    if (storage_uncertain_) return common::Result<AdvancedOrderResult>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     if (auto existing = world_->existing_order(instrument, participant, id, side, limit, quantity, false)) return std::move(*existing);
     const auto committed_revision = world_->status().revision;
     auto staged = world_->clone();
@@ -82,42 +86,57 @@ common::Result<AdvancedOrderResult> DurableWorld::submit_instrument(std::uint64_
     // can turn a successful retry into a spurious storage error.
     if (staged->status().revision == committed_revision) return result;
     auto saved = save_checkpoint(*staged, path_);
-    if (!saved) return common::Result<AdvancedOrderResult>::failure(saved.error());
+    if (!saved) {
+        if (saved.error().code == "STORAGE_COMMIT_UNCERTAIN") { world_.swap(staged); storage_uncertain_ = true; }
+        return common::Result<AdvancedOrderResult>::failure(saved.error());
+    }
     world_.swap(staged);
     return result;
 }
 common::Result<AdvancedOrderResult> DurableWorld::submit_protected(std::uint64_t instrument, std::uint64_t participant,
     OrderId id, Side side, Price protection, Quantity quantity) {
     std::lock_guard lock(mutex_);
+    if (storage_uncertain_) return common::Result<AdvancedOrderResult>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     if (auto existing = world_->existing_order(instrument, participant, id, side, protection, quantity, true)) return std::move(*existing);
     const auto committed_revision = world_->status().revision;
     auto staged = world_->clone();
     auto result = staged->submit_protected(instrument, participant, id, side, protection, quantity);
     if (!result || staged->status().revision == committed_revision) return result;
     auto saved = save_checkpoint(*staged, path_);
-    if (!saved) return common::Result<AdvancedOrderResult>::failure(saved.error());
+    if (!saved) {
+        if (saved.error().code == "STORAGE_COMMIT_UNCERTAIN") { world_.swap(staged); storage_uncertain_ = true; }
+        return common::Result<AdvancedOrderResult>::failure(saved.error());
+    }
     world_.swap(staged);
     return result;
 }
 common::Result<void> DurableWorld::cancel(std::uint64_t participant, OrderId id) {
     std::lock_guard lock(mutex_);
+    if (storage_uncertain_) return common::Result<void>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     const auto validation = world_->validate_cancel(participant, id);
     if (!validation) return validation;
     auto staged = world_->clone();
     auto result = staged->cancel(participant, id);
     if (!result) return result;
     auto saved = save_checkpoint(*staged, path_);
-    if (!saved) return saved;
+    if (!saved) {
+        if (saved.error().code == "STORAGE_COMMIT_UNCERTAIN") { world_.swap(staged); storage_uncertain_ = true; }
+        return saved;
+    }
     world_.swap(staged);
     return common::Result<void>::success();
 }
 common::Result<void> DurableWorld::step() {
     std::lock_guard lock(mutex_);
+    if (storage_uncertain_) return common::Result<void>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     auto staged = world_->clone();
     auto result = staged->step();
     if (!result) return result;
     auto saved = save_checkpoint(*staged, path_);
-    if (!saved) return saved;
+    if (!saved) {
+        if (saved.error().code == "STORAGE_COMMIT_UNCERTAIN") { world_.swap(staged); storage_uncertain_ = true; }
+        return saved;
+    }
     world_.swap(staged);
     return common::Result<void>::success();
 }
@@ -129,14 +148,19 @@ RuntimeStatus DurableWorld::status() const {
     std::lock_guard lock(mutex_);
     auto result = world_->status();
     result.durable = true;
+    result.storage_uncertain = storage_uncertain_;
     return result;
 }
 RuntimeSnapshot DurableWorld::snapshot() const {
     std::lock_guard lock(mutex_);
-    return world_->snapshot();
+    auto result = world_->snapshot();
+    result.storage_uncertain = storage_uncertain_;
+    return result;
 }
 std::optional<AcceptedOrder> DurableWorld::accepted_order(std::uint64_t participant, OrderId id) const {
     std::lock_guard lock(mutex_);
-    return world_->accepted_order(participant, id);
+    auto result = world_->accepted_order(participant, id);
+    if (result) result->storage_uncertain = storage_uncertain_;
+    return result;
 }
 }

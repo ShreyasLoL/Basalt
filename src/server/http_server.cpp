@@ -282,7 +282,9 @@ void send_v1_error(httplib::Response& response, const httplib::Request& request,
 
 void send_sandbox_command_error(httplib::Response& response, const httplib::Request& request,
                                 const common::Error& error) {
-    if (error.code == "WORLD_RUNNING" || error.code == "ORDER_CAPACITY" || error.code == "JOURNAL_FULL") {
+    if (error.code == "STORAGE_COMMIT_UNCERTAIN") {
+        send_v1_error(response, request, 503, "SANDBOX_STORAGE_UNCERTAIN", "Checkpoint replacement could not be confirmed durable; reopen the world before further commands");
+    } else if (error.code == "WORLD_RUNNING" || error.code == "ORDER_CAPACITY" || error.code == "JOURNAL_FULL") {
         send_v1_error(response, request, 409, error.code, error.message);
     } else if (error.code == "PROTECTED_ORDER_UNAVAILABLE") {
         send_v1_error(response, request, 503, error.code, "Protected orders are unavailable in this runtime");
@@ -943,7 +945,7 @@ void HttpServer::register_routes() {
             {"participant_count", status.participant_count}, {"instrument_count", status.instrument_count},
             {"accepted_order_count", status.accepted_order_count}, {"accepted_order_capacity", status.accepted_order_capacity},
             {"command_capacity", status.command_capacity}, {"journal_entry_count", status.journal_entry_count},
-            {"journal_entry_capacity", status.journal_entry_capacity}, {"durable", status.durable},
+            {"journal_entry_capacity", status.journal_entry_capacity}, {"durable", status.durable}, {"storage_uncertain", status.storage_uncertain},
             {"clock_mode", status.running ? "RUNNING" : "PAUSED"}, {"speed", status.speed},
             {"pacing_error", status.pacing_error}, {"pacing_error_message", status.pacing_error_message}, {"pacing_generation", std::to_string(status.pacing_generation)}, {"observed_speed_milli", std::move(observed_speed)}, {"controls", std::move(controls)}});
     });
@@ -1129,7 +1131,7 @@ void HttpServer::register_routes() {
             {"accounts", std::move(accounts)}, {"additional_markets", std::move(additional_markets)}, {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"working_orders", std::move(orders)},
             {"trades", std::move(trades)}, {"trades_truncated", snapshot.trades_truncated},
             {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
-            {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}});
+            {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}, {"storage_uncertain", snapshot.storage_uncertain}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
@@ -1153,7 +1155,7 @@ void HttpServer::register_routes() {
             {"cumulative_buyer_fee_minor", std::to_string(order->cumulative_buyer_fee_minor)},
             {"cancelled_quantity", order->current_status == OrderStatus::Cancelled ? order->command.quantity - order->cumulative_filled : 0},
             {"observed_revision", order->observed_revision},
-            {"cancellation_reason", order->self_trade_prevented ? json("SELF_TRADE_PREVENTION") : order->command.kind == economy::WorldCommandKind::SubmitProtected && order->current_status == OrderStatus::Cancelled ? json("UNFILLED_IMMEDIATE") : json(nullptr)}, {"durable", sandbox_->durable()}});
+            {"cancellation_reason", order->self_trade_prevented ? json("SELF_TRADE_PREVENTION") : order->command.kind == economy::WorldCommandKind::SubmitProtected && order->current_status == OrderStatus::Cancelled ? json("UNFILLED_IMMEDIATE") : json(nullptr)}, {"durable", sandbox_->durable()}, {"storage_uncertain", order->storage_uncertain}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/(play|pause))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;

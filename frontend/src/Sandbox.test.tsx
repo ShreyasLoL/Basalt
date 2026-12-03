@@ -197,6 +197,41 @@ it("sends pacing commands and disables single-step while running", async () => {
   expect(JSON.parse(String(play?.[1]?.body))).toEqual({ speed: 10 });
 });
 
+it("shows uncertain storage and disables world mutations", async () => {
+  const fetcher = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => String(url).endsWith("/status")
+    ? Response.json({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 2, durable: true, storage_uncertain: true, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP", "PLAY", "PAUSE"] })
+    : Response.json({ ...snapshot, durable: true, storage_uncertain: true, working_orders: [{ order_id: 17, participant_id: 1, side: "BUY", price: 50, remaining_quantity: 1 }] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<><SandboxControlBar /><Sandbox /></>);
+  await screen.findByRole("button", { name: "Cancel" });
+  expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Advance one second" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Submit limit order" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  expect(screen.getAllByRole("alert").some(alert => alert.textContent?.includes("Reopen the Sandbox"))).toBe(true);
+  expect(fetcher.mock.calls.every(([, init]) => !init || init.method !== "POST")).toBe(true);
+});
+
+it("refreshes a paused world after an uncertain order response", async () => {
+  let uncertain = false;
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      uncertain = true;
+      return Response.json({ code: "SANDBOX_STORAGE_UNCERTAIN", message: "Checkpoint durability is uncertain." }, { status: 503 });
+    }
+    return Response.json({ ...snapshot, revision: uncertain ? 3 : 2, storage_uncertain: uncertain });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  await screen.findByRole("button", { name: "Submit limit order" });
+  fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Submit limit order" })).toBeDisabled());
+  expect(screen.getByText(/Reopen the Sandbox before submitting orders/)).toBeInTheDocument();
+});
+
 it("paginates the participant table", async () => {
   const accounts = Array.from({ length: 21 }, (_, i) => ({ participant_id: i + 1, cash: 800, reserved_cash: 0, assets: 4, reserved_assets: 0 }));
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts })));

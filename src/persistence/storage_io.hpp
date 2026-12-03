@@ -10,7 +10,7 @@ namespace basalt::persistence::detail {
 
 // Internal, one-shot failpoints keep storage failure and recovery tests
 // deterministic without depending on platform-specific permission behavior.
-enum class StorageFailurePoint : std::uint8_t { None, Write, Flush, Close, Resize, Rename, PartialEventAppend };
+enum class StorageFailurePoint : std::uint8_t { None, Write, Flush, Close, Resize, Rename, PartialEventAppend, DirectorySync };
 
 void set_storage_failure_for_testing(StorageFailurePoint point) noexcept;
 void clear_storage_failure_for_testing() noexcept;
@@ -31,6 +31,8 @@ public:
 [[nodiscard]] common::Result<void> flush_existing(const std::filesystem::path& path);
 [[nodiscard]] common::Result<void> durable_resize(const std::filesystem::path& path,
                                                    std::uint64_t size);
+// Confirms parent-directory metadata persistence where the platform supports it.
+[[nodiscard]] common::Result<void> sync_parent_directory(const std::filesystem::path& path);
 [[nodiscard]] common::Result<void> atomic_replace(const std::filesystem::path& path,
                                                    const std::string& bytes);
 

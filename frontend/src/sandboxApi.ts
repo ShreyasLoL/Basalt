@@ -11,6 +11,8 @@ export async function fetchSandbox<T>(path: string, instanceId: string | undefin
     if (error instanceof ApiError && error.code === "SANDBOX_INSTANCE_CHANGED") {
       window.dispatchEvent(new Event(SANDBOX_INSTANCE_CHANGED));
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
+    } else if (error instanceof ApiError && error.code === "SANDBOX_STORAGE_UNCERTAIN") {
+      window.dispatchEvent(new Event(SANDBOX_CHANGED));
     }
     throw error;
   }

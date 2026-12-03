@@ -419,6 +419,22 @@ TEST(CheckpointTest, ExistingStagingPathsCannotOverwriteUnrelatedFiles) {
     EXPECT_EQ(std::string((std::istreambuf_iterator<char>(staged)), std::istreambuf_iterator<char>()), "abandoned");
 }
 
+TEST(CheckpointTest, PostReplacementSyncFailureReportsUncertainCommit) {
+    TemporaryDirectory directory;
+    CheckpointStore store(directory.path() / "uncertain.checkpoint");
+    ASSERT_TRUE(store.save({1, "old", "original"}));
+    {
+        detail::ScopedStorageFailure failure(detail::StorageFailurePoint::DirectorySync);
+        const auto result = store.save({2, "new", "replacement"});
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code, "STORAGE_COMMIT_UNCERTAIN");
+    }
+    const auto observed = store.load();
+    ASSERT_TRUE(observed);
+    EXPECT_EQ(observed.value().event_sequence, 2U);
+    EXPECT_EQ(observed.value().state_blob, "replacement");
+}
+
 TEST(CatalogTest, ReopensDeterministicTransactionalDatasetMetadata) {
     TemporaryDirectory directory;
     const auto path = directory.path() / "catalog.json";

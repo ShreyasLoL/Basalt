@@ -36,6 +36,7 @@ public:
     [[nodiscard]] bool durable() const noexcept override;
 private:
     void run();
+    void stop_on_uncertain_storage(const common::Error& error);
     std::unique_ptr<SandboxRuntime> world_;
     mutable std::mutex mutex_;
     std::condition_variable wake_;
