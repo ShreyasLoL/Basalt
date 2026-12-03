@@ -1087,6 +1087,16 @@ TEST(EconomyParticipants, MultipleSeedsAndScenariosConserveAndReplay) {
         EXPECT_EQ(image_exchange.ownership().accounts().at(1).cash, original.accounts.at(1).cash);
         EXPECT_EQ(image_exchange.recent_trades().size(), original.trades.size());
         EXPECT_TRUE(image_exchange.verify_invariants());
+        auto image_runtime = WorldRuntime::restore_state_image(runtime_image);
+        ASSERT_TRUE(image_runtime) << scenario;
+        for (int i = 0; i < 5; ++i) { ASSERT_TRUE(runtime.step()); ASSERT_TRUE(image_runtime.value()->step()); }
+        const auto continued = runtime.snapshot(), from_image = image_runtime.value()->snapshot();
+        EXPECT_EQ(from_image.revision, continued.revision);
+        EXPECT_EQ(from_image.virtual_time_ns, continued.virtual_time_ns);
+        EXPECT_EQ(from_image.accounts.at(1).cash, continued.accounts.at(1).cash);
+        ASSERT_EQ(from_image.trades.size(), continued.trades.size());
+        for (std::size_t i = 0; i < continued.trades.size(); ++i) EXPECT_EQ(from_image.trades[i].trade, continued.trades[i].trade);
+        EXPECT_TRUE(image_runtime.value()->integrity().exchange_ok);
         EXPECT_TRUE(replayed.value()->integrity().exchange_ok);
     }
 }
@@ -1130,6 +1140,100 @@ TEST(EconomyRuntime, ConcurrentStateImagesKeepClockAndRevisionCoherent) {
     writer.join();
     EXPECT_TRUE(writer_ok);
     EXPECT_EQ(runtime.status().revision, 5000U);
+}
+
+TEST(EconomyRuntime, RestoresImageContinuesAndReplaysItsTail) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime original(std::move(initial.value()));
+    ASSERT_TRUE(original.submit(2, 1, basalt::Side::Sell, 50, 4));
+    ASSERT_TRUE(original.step());
+    ASSERT_TRUE(original.submit(1, 2, basalt::Side::Buy, 50, 2));
+    auto image = original.capture_state_image();
+    auto duplicate_revision = image;
+    duplicate_revision.exchange.receipts.at(2).accepted_revision = 1;
+    EXPECT_FALSE(WorldRuntime::restore_state_image(duplicate_revision));
+    auto restored = WorldRuntime::restore_state_image(image);
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().revision, 3U);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(2).reserved_assets, 2U);
+    ASSERT_TRUE(restored.value()->accepted_order(1, 2));
+    EXPECT_EQ(restored.value()->accepted_order(1, 2)->accepted_revision, 3U);
+    const auto duplicate = restored.value()->submit(1, 2, basalt::Side::Buy, 50, 2);
+    ASSERT_TRUE(duplicate);
+    EXPECT_EQ(duplicate.value().filled_quantity, 2U);
+    EXPECT_EQ(restored.value()->status().revision, 3U);
+    EXPECT_FALSE(restored.value()->submit(1, 2, basalt::Side::Buy, 51, 2));
+    image.exchange.ownership.accounts.at(1).cash = 0; // restored base is independently owned
+    ASSERT_TRUE(original.step()); ASSERT_TRUE(restored.value()->step());
+    const auto expected = original.submit(1, 3, basalt::Side::Buy, 50, 1);
+    const auto actual = restored.value()->submit(1, 3, basalt::Side::Buy, 50, 1);
+    ASSERT_TRUE(expected); ASSERT_TRUE(actual);
+    ASSERT_EQ(expected.value().trades.size(), 1U); ASSERT_EQ(actual.value().trades.size(), 1U);
+    EXPECT_EQ(actual.value().trades.front().trade, expected.value().trades.front().trade);
+    const auto journal = restored.value()->journal();
+    ASSERT_TRUE(journal.base);
+    auto replayed = WorldRuntime::replay(journal);
+    ASSERT_TRUE(replayed);
+    EXPECT_EQ(replayed.value()->snapshot().revision, original.snapshot().revision);
+    EXPECT_EQ(replayed.value()->snapshot().accounts.at(1).cash, original.snapshot().accounts.at(1).cash);
+    EXPECT_TRUE(replayed.value()->integrity().exchange_ok);
+    auto cloned = restored.value()->clone();
+    EXPECT_TRUE(cloned->journal().base);
+    EXPECT_EQ(cloned->snapshot().revision, restored.value()->snapshot().revision);
+    auto mismatched = journal;
+    mismatched.genesis.seed++;
+    EXPECT_FALSE(WorldRuntime::replay(mismatched));
+}
+
+TEST(EconomyRuntime, SnapshotBaseCannotBeSavedAsJournalOnlyCheckpoint) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-image-guard-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto initial = World::create(valid_genesis()); ASSERT_TRUE(initial);
+    WorldRuntime original(std::move(initial.value()));
+    ASSERT_TRUE(original.step());
+    ASSERT_TRUE(save_checkpoint(original, path));
+    auto restored = WorldRuntime::restore_state_image(original.capture_state_image());
+    ASSERT_TRUE(restored);
+    ASSERT_TRUE(restored.value()->step());
+    const auto read = [&] { std::ifstream file(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>(file), {}); };
+    const auto before = read();
+    const auto saved = save_checkpoint(*restored.value(), path);
+    ASSERT_FALSE(saved); EXPECT_EQ(saved.error().code, "WORLD_CHECKPOINT_UNSUPPORTED");
+    EXPECT_EQ(read(), before);
+    const auto recovered = load_checkpoint(path);
+    ASSERT_TRUE(recovered); EXPECT_EQ(recovered.value()->snapshot().revision, 1U);
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(EconomyRuntime, RejectsInvalidRuntimeImageTimeAndRevision) {
+    auto initial = World::create(valid_genesis()); ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(runtime.step());
+    const auto good = runtime.capture_state_image();
+    auto bad = good;
+    bad.virtual_time_ns++;
+    EXPECT_FALSE(WorldRuntime::restore_state_image(bad));
+    bad = good;
+    bad.revision = 0;
+    EXPECT_FALSE(WorldRuntime::restore_state_image(bad));
+    bad = good;
+    bad.revision = 1; // one completed step and a distinct manual order require two revisions
+    EXPECT_FALSE(WorldRuntime::restore_state_image(bad));
+    bad = good;
+    bad.exchange.receipts.at(1).autonomous = true;
+    EXPECT_FALSE(WorldRuntime::restore_state_image(bad));
+    bad = good;
+    bad.exchange.receipts.at(1).accepted_revision = 3;
+    EXPECT_FALSE(WorldRuntime::restore_state_image(bad));
+    bad = good;
+    bad.exchange.ownership.accounts.at(1).cash++;
+    EXPECT_FALSE(WorldRuntime::restore_state_image(bad));
+    EXPECT_TRUE(WorldRuntime::restore_state_image(good));
 }
 
 TEST(EconomyGenesis, CreatesFullyAllocatedIndependentAccounts) {

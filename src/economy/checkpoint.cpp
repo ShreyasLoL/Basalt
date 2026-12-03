@@ -200,6 +200,8 @@ static Json encode_genesis(const GenesisConfig& g) {
 std::string serialize_genesis_json(const GenesisConfig& config) { return encode_genesis(config).dump(); }
 common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path) {
     const auto journal = world.journal();
+    if (journal.base)
+        return common::Result<void>::failure({"WORLD_CHECKPOINT_UNSUPPORTED", "Snapshot-based runtime cannot be saved in the journal-only checkpoint format"});
     const auto& g = journal.genesis;
     if (g.allocations.size() > 10000)
         return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});

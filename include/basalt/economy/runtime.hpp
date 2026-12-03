@@ -4,8 +4,10 @@
 #include "basalt/economy/participant_strategy.hpp"
 #include <limits>
 #include <algorithm>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 
 namespace basalt::economy {
 
@@ -20,9 +22,19 @@ struct WorldCommand {
     std::uint64_t instrument_id{};
     std::uint64_t repeat{1}; // Only step commands may represent consecutive transitions.
 };
+// Coherent in-memory image; persistent encoding is not yet defined.
+struct RuntimeStateImage {
+    std::uint32_t version{1};
+    std::uint64_t revision{};
+    std::int64_t virtual_time_ns{};
+    ExchangeState exchange;
+};
 struct WorldJournal {
     GenesisConfig genesis;
     std::vector<WorldCommand> commands;
+    // When present, commands are only the tail after this base. Consumers must
+    // retain it; journal-only persistence must reject the combined value.
+    std::shared_ptr<const RuntimeStateImage> base{};
 };
 struct AcceptedOrder {
     WorldCommand command;
@@ -34,14 +46,6 @@ struct AcceptedOrder {
     bool self_trade_prevented{};
     std::uint64_t cumulative_buyer_fee_minor{};
     bool storage_uncertain{};
-};
-
-// Coherent in-memory image; persistence and journal continuation are not yet defined.
-struct RuntimeStateImage {
-    std::uint32_t version{1};
-    std::uint64_t revision{};
-    std::int64_t virtual_time_ns{};
-    ExchangeState exchange;
 };
 
 struct InstrumentSnapshot {
@@ -426,7 +430,7 @@ public:
     [[nodiscard]] std::unique_ptr<WorldRuntime> clone() const {
         std::lock_guard lock(mutex_);
         return std::unique_ptr<WorldRuntime>(new WorldRuntime(exchange_, virtual_time_ns_, revision_,
-                                                               journal_));
+                                                               journal_, base_image_));
     }
     // Captures the exchange and ownership under the runtime serialization lock.
     // The runtime revision, clock and journal are not included in this image.
@@ -440,15 +444,59 @@ public:
     }
     [[nodiscard]] WorldJournal journal() const {
         std::lock_guard lock(mutex_);
-        return {exchange_.ownership().genesis(), journal_};
+        return {exchange_.ownership().genesis(), journal_, base_image_};
+    }
+    // Restores a volatile runtime with an immutable in-memory journal base.
+    // Current checkpoint formats cannot persist this base and must reject it.
+    [[nodiscard]] static common::Result<std::unique_ptr<WorldRuntime>> restore_state_image(const RuntimeStateImage& image) {
+        using Result = common::Result<std::unique_ptr<WorldRuntime>>;
+        const auto invalid = [] { return Result::failure({"RUNTIME_STATE_INVALID", "Runtime image is inconsistent"}); };
+        const auto start = image.exchange.ownership.genesis.start_time_ns;
+        if (image.version != 1 || image.revision > max_commands || start < 0 || image.virtual_time_ns < start) return invalid();
+        const auto elapsed = image.virtual_time_ns - start;
+        const auto steps = static_cast<std::uint64_t>(elapsed / 1'000'000'000LL);
+        if (elapsed % 1'000'000'000LL != 0 || steps > image.revision) return invalid();
+        if (image.revision == 0 && (!image.exchange.receipts.empty() || image.exchange.engine.next_sequence != 0 ||
+            image.exchange.engine.next_trade_id != 0 || image.exchange.engine.logical_time != 0 || !image.exchange.engine.instruments.empty())) return invalid();
+        std::set<std::uint64_t> manual_revisions, autonomous_revisions;
+        for (const auto& [id, receipt] : image.exchange.receipts) {
+            (void)id;
+            if (receipt.accepted_revision == 0 || receipt.accepted_revision > image.revision) return invalid();
+            if (receipt.autonomous) {
+                if (!image.exchange.ownership.genesis.autonomous_demo) return invalid();
+                autonomous_revisions.insert(receipt.accepted_revision);
+            } else if (!manual_revisions.insert(receipt.accepted_revision).second) return invalid();
+            for (const auto& execution : receipt.result.trades)
+                if (execution.trade.timestamp_ns < static_cast<std::uint64_t>(start) ||
+                    execution.trade.timestamp_ns > static_cast<std::uint64_t>(image.virtual_time_ns)) return invalid();
+        }
+        if (manual_revisions.size() > image.revision - steps || autonomous_revisions.size() > steps) return invalid();
+        for (const auto revision : manual_revisions) if (autonomous_revisions.contains(revision)) return invalid();
+        auto world = World::create(image.exchange.ownership.genesis);
+        if (!world) return invalid();
+        auto runtime = std::make_unique<WorldRuntime>(std::move(world.value()));
+        if (!runtime->exchange_.restore_state(image.exchange)) return invalid();
+        runtime->revision_ = image.revision;
+        runtime->virtual_time_ns_ = image.virtual_time_ns;
+        runtime->base_image_ = std::make_shared<const RuntimeStateImage>(image);
+        return Result::success(std::move(runtime));
     }
     [[nodiscard]] static common::Result<std::unique_ptr<WorldRuntime>> replay(const WorldJournal& journal) {
         using Result = common::Result<std::unique_ptr<WorldRuntime>>;
         if (journal.commands.size() > max_journal_entries)
             return Result::failure({"INVALID_JOURNAL", "World command journal exceeds its bound"});
-        auto world = World::create(journal.genesis);
-        if (!world) return Result::failure(world.error());
-        auto runtime = std::make_unique<WorldRuntime>(std::move(world.value()));
+        std::unique_ptr<WorldRuntime> runtime;
+        if (journal.base) {
+            if (!(journal.genesis == journal.base->exchange.ownership.genesis))
+                return Result::failure({"INVALID_JOURNAL", "Journal genesis does not match its base image"});
+            auto restored = restore_state_image(*journal.base);
+            if (!restored) return Result::failure(restored.error());
+            runtime = std::move(restored.value());
+        } else {
+            auto world = World::create(journal.genesis);
+            if (!world) return Result::failure(world.error());
+            runtime = std::make_unique<WorldRuntime>(std::move(world.value()));
+        }
         for (const auto& command : journal.commands) {
             if (command.repeat == 0 || (command.kind != WorldCommandKind::Step && command.repeat != 1) ||
                 command.repeat > max_commands - runtime->revision_)
@@ -479,8 +527,8 @@ public:
     }
 private:
     WorldRuntime(const ExchangeWorld& exchange, std::int64_t time, std::uint64_t revision,
-                 const std::vector<WorldCommand>& journal)
-        : exchange_(exchange), revision_(revision), virtual_time_ns_(time), journal_(journal) {
+                 const std::vector<WorldCommand>& journal, std::shared_ptr<const RuntimeStateImage> base)
+        : exchange_(exchange), revision_(revision), virtual_time_ns_(time), journal_(journal), base_image_(std::move(base)) {
         journal_.reserve(max_journal_entries);
     }
     mutable std::mutex mutex_;
@@ -488,6 +536,7 @@ private:
     std::uint64_t revision_{};
     std::int64_t virtual_time_ns_{};
     std::vector<WorldCommand> journal_;
+    std::shared_ptr<const RuntimeStateImage> base_image_{};
 };
 
 } // namespace basalt::economy

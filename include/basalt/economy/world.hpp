@@ -14,6 +14,7 @@ struct Allocation {
     std::uint64_t participant_id{};
     std::int64_t cash{};
     std::uint64_t asset_quantity{};
+    friend bool operator==(const Allocation&, const Allocation&) = default;
 };
 
 struct AssetPosition {
@@ -50,11 +51,13 @@ struct ParticipantConfig {
     std::uint64_t inventory_limit{};
     ParticipantStrategy strategy{ParticipantStrategy::Noise};
     std::uint64_t instrument_id{};
+    friend bool operator==(const ParticipantConfig&, const ParticipantConfig&) = default;
 };
 
 struct AssetAllocation {
     std::uint64_t participant_id{};
     std::uint64_t quantity{};
+    friend bool operator==(const AssetAllocation&, const AssetAllocation&) = default;
 };
 
 struct InstrumentGenesis {
@@ -63,6 +66,7 @@ struct InstrumentGenesis {
     std::int64_t tick_size{};
     std::uint64_t issued_assets{};
     std::vector<AssetAllocation> allocations;
+    friend bool operator==(const InstrumentGenesis&, const InstrumentGenesis&) = default;
 };
 
 struct CompanyGenesis {
@@ -71,6 +75,7 @@ struct CompanyGenesis {
     std::string sector;
     std::uint64_t instrument_id{};
     std::uint32_t fundamental_ticks{};
+    friend bool operator==(const CompanyGenesis&, const CompanyGenesis&) = default;
 };
 
 struct IndexGenesis {
@@ -78,6 +83,7 @@ struct IndexGenesis {
     std::string name;
     std::uint64_t base_value{};
     std::vector<std::uint64_t> company_ids;
+    friend bool operator==(const IndexGenesis&, const IndexGenesis&) = default;
 };
 
 struct ScenarioEvent {
@@ -89,6 +95,7 @@ struct ScenarioEvent {
     std::int32_t reference_delta_ticks{};
     std::uint32_t cadence_multiplier{1};
     std::uint32_t jitter_ticks{};
+    friend bool operator==(const ScenarioEvent&, const ScenarioEvent&) = default;
 };
 
 struct GenesisConfig {
@@ -117,6 +124,7 @@ struct GenesisConfig {
     // Version 6: buyer fee in basis points, rounded up per execution; zero disables fees.
     std::uint32_t buyer_fee_bps{};
     std::uint64_t fee_recipient_participant_id{};
+    friend bool operator==(const GenesisConfig&, const GenesisConfig&) = default;
 };
 
 // An in-memory ownership image; this is not a persistent wire format.
