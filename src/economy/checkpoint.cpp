@@ -499,6 +499,10 @@ common::Result<RuntimeStateImage> parse_runtime_state_json(std::string_view text
 }
 
 common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path) {
+    CheckpointWriteCache cache;
+    return save_checkpoint(world, path, cache);
+}
+common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path, CheckpointWriteCache& cache) {
     const auto journal = world.journal();
     const auto& g = journal.genesis;
     if (g.allocations.size() > 10000)
@@ -520,11 +524,22 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         return command.kind == WorldCommandKind::SubmitProtected;
     });
     if (journal.base) {
-        auto base = serialize_runtime_state_json(*journal.base);
-        if (!base) return common::Result<void>::failure(base.error());
-        return persistence::CheckpointStore(path).save({sequence, format,
-            Json{{"schema_version", 4}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)},
-                 {"base", Json::parse(base.value())}}.dump()});
+        if (cache.base_.lock() != journal.base) {
+            auto base = serialize_runtime_state_json(*journal.base);
+            if (!base) return common::Result<void>::failure(base.error());
+            cache.encoded_ = std::move(base.value());
+            cache.base_ = journal.base;
+        }
+        // The cached bytes were produced by the bounded, validating image encoder.
+        // Compose the JSON object directly to avoid reparsing an immutable image.
+        auto prefix = std::string("{\"schema_version\":4,\"genesis\":") + genesis.dump() +
+            ",\"commands\":" + commands.dump() + ",\"base\":";
+        constexpr std::size_t max_blob = 128U * 1024U * 1024U;
+        if (prefix.size() >= max_blob || cache.encoded_.size() > max_blob - prefix.size() - 1)
+            return common::Result<void>::failure({"CHECKPOINT_SIZE", "Checkpoint state blob is outside the supported bounds"});
+        prefix += cache.encoded_;
+        prefix += '}';
+        return persistence::CheckpointStore(path).save({sequence, format, std::move(prefix)});
     }
     return persistence::CheckpointStore(path).save({sequence, format,
         Json{{"schema_version", protected_orders ? 3 : 2}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});

@@ -17,7 +17,14 @@ namespace basalt::economy {
 [[nodiscard]] common::Result<ExchangeState> parse_exchange_state_json(std::string_view text);
 [[nodiscard]] common::Result<std::string> serialize_runtime_state_json(const RuntimeStateImage& state);
 [[nodiscard]] common::Result<RuntimeStateImage> parse_runtime_state_json(std::string_view text);
+// Reuses the encoding of an immutable runtime base. Callers must serialize access.
+class CheckpointWriteCache {
+    std::weak_ptr<const RuntimeStateImage> base_;
+    std::string encoded_;
+    friend common::Result<void> save_checkpoint(const WorldRuntime&, const std::filesystem::path&, CheckpointWriteCache&);
+};
 // Explicit checkpoint; commands after this point are not automatically persisted.
 [[nodiscard]] common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path);
+[[nodiscard]] common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path, CheckpointWriteCache& cache);
 [[nodiscard]] common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesystem::path& path);
 }

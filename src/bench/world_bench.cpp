@@ -219,6 +219,25 @@ int main(int argc, char** argv) {
             !recovered.value()->integrity().ledger_ok || !recovered.value()->integrity().exchange_ok) {
             std::cerr << "Durable recovery or integrity failed\n"; return 1;
         }
+        recovered.value().reset();
+        auto image_runtime = basalt::economy::WorldRuntime::restore_state_image(reference.capture_state_image());
+        if (!image_runtime) { std::cerr << "Image benchmark restore failed\n"; return 1; }
+        constexpr std::uint64_t image_writes = 5;
+        start = Clock::now();
+        for (std::uint64_t i = 0; i < image_writes; ++i)
+            if (!basalt::economy::save_checkpoint(*image_runtime.value(), path)) { std::cerr << "Uncached image write failed\n"; return 1; }
+        const auto uncached_image_ns = elapsed_ns(start);
+        basalt::economy::CheckpointWriteCache cache;
+        if (!basalt::economy::save_checkpoint(*image_runtime.value(), path, cache)) { std::cerr << "Cache warm-up failed\n"; return 1; }
+        start = Clock::now();
+        for (std::uint64_t i = 0; i < image_writes; ++i)
+            if (!basalt::economy::save_checkpoint(*image_runtime.value(), path, cache)) { std::cerr << "Cached image write failed\n"; return 1; }
+        const auto cached_image_ns = elapsed_ns(start);
+        auto image_recovered = basalt::economy::load_checkpoint(path);
+        if (!image_recovered || image_recovered.value()->status().revision != revision ||
+            !image_recovered.value()->integrity().ledger_ok || !image_recovered.value()->integrity().exchange_ok) {
+            std::cerr << "Image benchmark recovery failed\n"; return 1;
+        }
         std::cout << "Durable scheduled steps: " << durable_steps << ", elapsed ns: " << durable_ns
                   << "; checkpoint reopening and replay ns: " << recovery_ns << "; recovered revision: " << revision << '\n'
                   << "Idempotent durable order retries: " << retry_count << ", elapsed ns: " << retries_ns << '\n'
@@ -227,5 +246,7 @@ int main(int argc, char** argv) {
                   << "Clone-before-cancellation reference: " << retry_count << ", elapsed ns: " << cancel_reference_ns << '\n'
                   << "Rejected unfunded durable orders: " << retry_count << ", elapsed ns: " << rejected_order_ns << '\n'
                   << "Clone-before-unfunded-order reference: " << retry_count << ", elapsed ns: " << order_reference_ns << '\n';
+        std::cout << "Image-backed checkpoint rewrites: " << image_writes << "; uncached ns: " << uncached_image_ns
+                  << "; warmed cache ns: " << cached_image_ns << " (both include durable file replacement)\n";
     }
 }

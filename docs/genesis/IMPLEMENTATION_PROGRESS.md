@@ -306,3 +306,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Tightened schema 4 checkpoint loading to reject noncanonical genesis metadata, including checksum-valid unknown fields; eleven focused recovery and compaction tests pass.
 
 - Added explicit checkpoint-compaction capability discovery across durable and paced runtimes, status and snapshot APIs, and the workstation; legacy servers omit the control. Focused native and frontend tests, typechecking and real-server startup/recovery pass.
+
+- Cached the validated immutable image encoding for durable checkpoint writes, retaining full checksummed atomic replacement and invalidating by base identity. All 125 economy tests and real-server recovery pass. One local five-write benchmark measured 99.6 ms uncached versus 16.9 ms warmed; this includes storage and is not a guarantee.

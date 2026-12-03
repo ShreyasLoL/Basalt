@@ -1356,6 +1356,38 @@ TEST(EconomyRuntime, SnapshotBaseAndCommandTailSurviveCheckpoint) {
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyCheckpoint, CachedImageWritesFollowEachImmutableBaseAndTail) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-image-cache-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto first_world = World::create(valid_genesis()); ASSERT_TRUE(first_world);
+    WorldRuntime first(std::move(first_world.value()));
+    ASSERT_TRUE(first.submit(2, 1, basalt::Side::Sell, 50, 4));
+    auto first_base = WorldRuntime::restore_state_image(first.capture_state_image()); ASSERT_TRUE(first_base);
+    CheckpointWriteCache cache;
+    ASSERT_TRUE(save_checkpoint(*first_base.value(), path, cache));
+    ASSERT_TRUE(first_base.value()->submit(1, 2, basalt::Side::Buy, 50, 2));
+    ASSERT_TRUE(save_checkpoint(*first_base.value(), path, cache));
+    auto restored = load_checkpoint(path); ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().revision, 2U);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).cash, 900);
+    auto second_world = World::create(valid_genesis()); ASSERT_TRUE(second_world);
+    WorldRuntime second(std::move(second_world.value()));
+    ASSERT_TRUE(second.step()); ASSERT_TRUE(second.step());
+    auto second_base = WorldRuntime::restore_state_image(second.capture_state_image()); ASSERT_TRUE(second_base);
+    ASSERT_TRUE(save_checkpoint(*second_base.value(), path, cache));
+    restored = load_checkpoint(path); ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().revision, 2U);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).cash, 1000);
+    EXPECT_TRUE(restored.value()->snapshot().trades.empty());
+    ASSERT_TRUE(save_checkpoint(*first_base.value(), path, cache));
+    restored = load_checkpoint(path); ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).cash, 900);
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyRuntime, RejectsInvalidRuntimeImageTimeAndRevision) {
     auto initial = World::create(valid_genesis()); ASSERT_TRUE(initial);
     WorldRuntime runtime(std::move(initial.value()));

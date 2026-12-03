@@ -33,6 +33,7 @@ private:
     mutable std::mutex mutex_;
     std::unique_ptr<WorldRuntime> world_;
     std::unique_ptr<PathLock> path_lock_;
+    CheckpointWriteCache checkpoint_cache_;
     bool storage_uncertain_{};
 };
 }
