@@ -266,6 +266,72 @@ common::Result<WorldState> parse_ownership_state_json(std::string_view text) {
     } catch (const std::exception&) { return invalid(); }
 }
 
+common::Result<std::string> serialize_engine_state_json(const MultiInstrumentState& state) {
+    using Result = common::Result<std::string>;
+    const auto invalid = [] { return Result::failure({"ENGINE_IMAGE_INVALID", "Matching engine image is invalid or exceeds its bounds"}); };
+    constexpr std::size_t max_items = 1'000'000;
+    if (state.version != 1 || state.instruments.size() > max_items || state.resting_orders.size() > max_items ||
+        state.stop_orders.size() > max_items - state.resting_orders.size()) return invalid();
+    MultiInstrumentEngine validation;
+    if (!validation.restore_state(state)) return invalid();
+    try {
+        const auto request = [](const AdvancedOrderRequest& value) {
+            return Json::array({value.id, value.instrument_id, static_cast<unsigned>(value.side), static_cast<unsigned>(value.type),
+                value.price, value.stop_price, value.quantity, value.account_id, value.participant_id, static_cast<unsigned>(value.stp_policy)});
+        };
+        Json resting = Json::array(), stops = Json::array();
+        for (const auto& item : state.resting_orders) resting.push_back({request(item.request), item.remaining_quantity, item.sequence});
+        for (const auto& item : state.stop_orders) stops.push_back({request(item.request), item.sequence});
+        auto bytes = Json{{"schema_version", 1}, {"next_sequence", state.next_sequence}, {"next_trade_id", state.next_trade_id},
+            {"logical_time", state.logical_time}, {"instruments", state.instruments},
+            {"resting_orders", std::move(resting)}, {"stop_orders", std::move(stops)}}.dump();
+        if (bytes.size() > 128U * 1024U * 1024U) return invalid();
+        return Result::success(std::move(bytes));
+    } catch (const std::exception&) { return invalid(); }
+}
+
+common::Result<MultiInstrumentState> parse_engine_state_json(std::string_view text) {
+    using Result = common::Result<MultiInstrumentState>;
+    const auto invalid = [] { return Result::failure({"ENGINE_IMAGE_INVALID", "Matching engine image is invalid or exceeds its bounds"}); };
+    constexpr std::size_t max_items = 1'000'000;
+    if (text.empty() || text.size() > 128U * 1024U * 1024U) return invalid();
+    try {
+        const auto document = parse_bounded_json(text);
+        if (!document.is_object() || document.size() != 7 || u64(document.at("schema_version")) != 1) return invalid();
+        MultiInstrumentState state{};
+        state.next_sequence = u64(document.at("next_sequence"));
+        state.next_trade_id = u64(document.at("next_trade_id"));
+        state.logical_time = u64(document.at("logical_time"));
+        const auto& instruments = document.at("instruments");
+        const auto& resting = document.at("resting_orders");
+        const auto& stops = document.at("stop_orders");
+        if (!instruments.is_array() || instruments.size() > max_items || !resting.is_array() || resting.size() > max_items ||
+            !stops.is_array() || stops.size() > max_items - resting.size()) return invalid();
+        state.instruments.reserve(instruments.size());
+        for (const auto& instrument : instruments) state.instruments.push_back(u64(instrument));
+        const auto request = [](const Json& item) {
+            if (!item.is_array() || item.size() != 10) throw std::invalid_argument("engine request");
+            const auto side = u64(item[2]), type = u64(item[3]), policy = u64(item[9]);
+            if (side > 1 || type > 6 || policy > 2) throw std::invalid_argument("engine enum");
+            return AdvancedOrderRequest{u64(item[0]), u64(item[1]), static_cast<Side>(side), static_cast<AdvancedOrderType>(type),
+                i64(item[4]), i64(item[5]), u64(item[6]), item[7].get<std::string>(), item[8].get<std::string>(), static_cast<STPPolicy>(policy)};
+        };
+        state.resting_orders.reserve(resting.size());
+        for (const auto& item : resting) {
+            if (!item.is_array() || item.size() != 3) return invalid();
+            state.resting_orders.push_back({request(item[0]), u64(item[1]), u64(item[2])});
+        }
+        state.stop_orders.reserve(stops.size());
+        for (const auto& item : stops) {
+            if (!item.is_array() || item.size() != 2) return invalid();
+            state.stop_orders.push_back({request(item[0]), u64(item[1])});
+        }
+        MultiInstrumentEngine validation;
+        if (!validation.restore_state(state)) return invalid();
+        return Result::success(std::move(state));
+    } catch (const std::exception&) { return invalid(); }
+}
+
 common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path) {
     const auto journal = world.journal();
     if (journal.base)

@@ -158,6 +158,69 @@ TEST(EconomyWorldState, OwnershipJsonRejectsAmbiguityAndNonconservingData) {
     EXPECT_TRUE(initial.value().verify_invariants());
 }
 
+TEST(EconomyCheckpoint, EngineImageJsonPreservesPriorityStopsAndExactIds) {
+    constexpr std::uint64_t first_id = 9'007'199'254'740'993ULL;
+    basalt::MultiInstrumentEngine source;
+    basalt::AdvancedOrderRequest order{};
+    order.id = first_id; order.instrument_id = 1; order.side = basalt::Side::Sell;
+    order.type = basalt::AdvancedOrderType::Limit; order.price = 50; order.quantity = 3; order.account_id = "seller-a";
+    ASSERT_EQ(source.submit_order(order, 10).status, basalt::OrderStatus::New);
+    order.id++; order.account_id = "seller-b"; order.quantity = 2;
+    ASSERT_EQ(source.submit_order(order, 11).status, basalt::OrderStatus::New);
+    order.id++; order.side = basalt::Side::Buy; order.type = basalt::AdvancedOrderType::Ioc; order.quantity = 1; order.account_id = "buyer";
+    ASSERT_EQ(source.submit_order(order, 12).filled_quantity, 1U);
+    order.id++; order.type = basalt::AdvancedOrderType::StopLimit; order.stop_price = 60;
+    ASSERT_EQ(source.submit_order(order).status, basalt::OrderStatus::New);
+    const auto encoded = serialize_engine_state_json(source.capture_state());
+    ASSERT_TRUE(encoded);
+    const auto decoded = parse_engine_state_json(encoded.value());
+    ASSERT_TRUE(decoded);
+    ASSERT_EQ(decoded.value().resting_orders.size(), 2U);
+    EXPECT_EQ(decoded.value().resting_orders.front().request.id, first_id);
+    ASSERT_EQ(decoded.value().stop_orders.size(), 1U);
+    const auto reencoded = serialize_engine_state_json(decoded.value());
+    ASSERT_TRUE(reencoded); EXPECT_EQ(reencoded.value(), encoded.value());
+    basalt::MultiInstrumentEngine restored;
+    ASSERT_TRUE(restored.restore_state(decoded.value()));
+    order.id++; order.type = basalt::AdvancedOrderType::Ioc; order.stop_price = 0; order.quantity = 3;
+    const auto expected = source.submit_order(order, 13), actual = restored.submit_order(order, 13);
+    ASSERT_EQ(expected.trades.size(), 2U); ASSERT_EQ(actual.trades.size(), 2U);
+    EXPECT_EQ(actual.trades[0].trade, expected.trades[0].trade);
+    EXPECT_EQ(actual.trades[1].trade, expected.trades[1].trade);
+    const auto expected_stop = source.process_reference_trade(1, 60, 14);
+    const auto actual_stop = restored.process_reference_trade(1, 60, 14);
+    ASSERT_TRUE(expected_stop); ASSERT_TRUE(actual_stop);
+    ASSERT_EQ(expected_stop.value().size(), 1U); ASSERT_EQ(actual_stop.value().size(), 1U);
+    ASSERT_EQ(expected_stop.value()[0].trades.size(), 1U); ASSERT_EQ(actual_stop.value()[0].trades.size(), 1U);
+    EXPECT_EQ(actual_stop.value()[0].trades[0].trade, expected_stop.value()[0].trades[0].trade);
+}
+
+TEST(EconomyCheckpoint, EngineImageJsonRejectsMalformedState) {
+    basalt::MultiInstrumentEngine source;
+    basalt::AdvancedOrderRequest order{};
+    order.id = 1; order.instrument_id = 1; order.side = basalt::Side::Buy;
+    order.type = basalt::AdvancedOrderType::Limit; order.price = 50; order.quantity = 1;
+    ASSERT_EQ(source.submit_order(order).status, basalt::OrderStatus::New);
+    const auto encoded = serialize_engine_state_json(source.capture_state()); ASSERT_TRUE(encoded);
+    auto duplicate = encoded.value(); duplicate.insert(1, "\"schema_vers\\u0069on\":1,");
+    EXPECT_FALSE(parse_engine_state_json(duplicate));
+    auto document = nlohmann::json::parse(encoded.value());
+    document["resting_orders"][0][0][2] = 2;
+    EXPECT_FALSE(parse_engine_state_json(document.dump()));
+    document = nlohmann::json::parse(encoded.value());
+    document["resting_orders"].push_back(document["resting_orders"][0]);
+    EXPECT_FALSE(parse_engine_state_json(document.dump()));
+    document = nlohmann::json::parse(encoded.value());
+    document["next_sequence"] = 0;
+    EXPECT_FALSE(parse_engine_state_json(document.dump()));
+    document = nlohmann::json::parse(encoded.value());
+    document["unexpected"] = true;
+    EXPECT_FALSE(parse_engine_state_json(document.dump()));
+    auto invalid = source.capture_state(); invalid.resting_orders.front().remaining_quantity = 0;
+    EXPECT_FALSE(serialize_engine_state_json(invalid));
+    EXPECT_TRUE(source.verify_invariants());
+}
+
 TEST(EconomyFees, ReservesPerUnitAndTransfersRoundedFeesAcrossPartialFills) {
     auto config = valid_genesis();
     config.version = 6;
