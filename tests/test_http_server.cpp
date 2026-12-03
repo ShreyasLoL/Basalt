@@ -966,7 +966,10 @@ TEST_F(MultiAssetSandboxHttpTest, ParticipantAccountReportsOwnSettledAndReserved
     EXPECT_EQ(body.at("positions").at(1).at("reserved"), "1");
     EXPECT_EQ(body.at("positions").at(1).at("available"), "12");
     EXPECT_FALSE(body.contains("accounts"));
-    EXPECT_FALSE(body.contains("working_orders"));
+    ASSERT_EQ(body.at("working_orders").size(), 1U);
+    EXPECT_EQ(body.at("working_orders").at(0).at("order_id"), "1");
+    EXPECT_EQ(body.at("working_orders").at(0).at("remaining_quantity"), "1");
+    EXPECT_EQ(body.at("working_orders").at(0).at("reserved_assets"), "1");
     const auto buyer = cli.Get("/api/v1/sandbox/worlds/test-world/participants/1/account");
     ASSERT_TRUE(buyer); ASSERT_EQ(buyer->status, 200);
     const auto buyer_body = Json::parse(buyer->body);
@@ -974,6 +977,16 @@ TEST_F(MultiAssetSandboxHttpTest, ParticipantAccountReportsOwnSettledAndReserved
     EXPECT_EQ(buyer_body.at("reserved_cash_minor"), "38");
     EXPECT_EQ(buyer_body.at("available_cash_minor"), "882");
     EXPECT_EQ(buyer_body.at("positions").at(1).at("quantity"), "7");
+    ASSERT_EQ(buyer_body.at("working_orders").size(), 1U);
+    EXPECT_EQ(buyer_body.at("working_orders").at(0).at("order_id"), "3");
+    EXPECT_EQ(buyer_body.at("working_orders").at(0).at("reserved_cash_minor"), "38");
+    ASSERT_TRUE(sandbox->cancel(1, 3));
+    const auto after_cancel = cli.Get("/api/v1/sandbox/worlds/test-world/participants/1/account");
+    ASSERT_TRUE(after_cancel); ASSERT_EQ(after_cancel->status, 200);
+    const auto released = Json::parse(after_cancel->body);
+    EXPECT_TRUE(released.at("working_orders").empty());
+    EXPECT_EQ(released.at("reserved_cash_minor"), "0");
+    EXPECT_EQ(released.at("available_cash_minor"), "920");
     const auto missing = cli.Get("/api/v1/sandbox/worlds/test-world/participants/99/account");
     ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
     const auto foreign = cli.Get("/api/v1/sandbox/worlds/other/participants/2/account");

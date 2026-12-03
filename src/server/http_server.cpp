@@ -703,12 +703,21 @@ void HttpServer::register_routes() {
         for (const auto& [instrument, position] : account.additional_assets)
             positions.push_back({{"instrument_id", std::to_string(instrument)}, {"quantity", std::to_string(position.quantity)},
                 {"reserved", std::to_string(position.reserved)}, {"available", std::to_string(position.quantity - position.reserved)}});
+        json working_orders = json::array();
+        for (const auto& order : snapshot.working_orders) {
+            if (order.participant != participant) continue;
+            working_orders.push_back({{"order_id", std::to_string(order.id)}, {"instrument_id", std::to_string(order.instrument_id)},
+                {"side", order.side == Side::Buy ? "BUY" : "SELL"}, {"price_minor", std::to_string(order.price)},
+                {"initial_quantity", std::to_string(order.initial_quantity)}, {"remaining_quantity", std::to_string(order.remaining_quantity)},
+                {"reserved_cash_minor", std::to_string(order.reserved_cash)}, {"reserved_assets", std::to_string(order.reserved_assets)}});
+        }
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
             {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
             {"participant_id", std::to_string(participant)}, {"currency", snapshot.genesis.currency},
             {"cash_minor", std::to_string(account.cash)}, {"reserved_cash_minor", std::to_string(account.reserved_cash)},
-            {"available_cash_minor", std::to_string(account.available_cash())}, {"positions", std::move(positions)}});
+            {"available_cash_minor", std::to_string(account.available_cash())}, {"positions", std::move(positions)},
+            {"working_orders", std::move(working_orders)}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/public)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
