@@ -11,6 +11,7 @@
 #include "basalt/trading/risk.hpp"
 
 #include <nlohmann/json.hpp>
+#include <httplib.h>
 
 #include <algorithm>
 #include <array>
@@ -128,6 +129,16 @@ std::vector<ToolDefinition> tool_definitions() {
     return {
         {"get_system_health", "Inspect BASALT process and local subsystem availability.",
             object_schema({}), true},
+        {"get_sandbox_status", "Discover the active world on the explicitly configured loopback Sandbox server.",
+            object_schema({}), true},
+        {"get_sandbox_market", "Read public market observations from a specific Sandbox server instance.",
+            object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
+                           {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
+                           {"instrument_id", integer_schema(1)}}, {"world_route_id", "instance_id", "instrument_id"}), true},
+        {"get_sandbox_account", "Read one participant account from a specific Sandbox server instance; participant IDs are not authentication.",
+            object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
+                           {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
+                           {"participant_id", integer_schema(1)}}, {"world_route_id", "instance_id", "participant_id"}), true},
         {"get_market_watch", "Read the bounded market watch when a provider-backed quote service is connected.",
             object_schema({{"limit", optional_limit}, {"segment", string_enum({"SIM", "NSE", "BSE"})}}), true},
         {"get_instrument_snapshot", "Read a provider-backed instrument snapshot by numeric instrument ID.",
@@ -437,12 +448,13 @@ struct McpServer::Impl {
     std::map<std::string, std::deque<SteadyClock::time_point>, std::less<>> rate_windows;
     std::map<std::string, CachedRequest, std::less<>> idempotency_cache;
     std::deque<std::string> cache_order;
+    std::optional<std::uint16_t> sandbox_port;
 
-    Impl(std::filesystem::path audit, std::filesystem::path kill_path, Clock supplied_clock)
+    Impl(std::filesystem::path audit, std::filesystem::path kill_path, Clock supplied_clock, std::optional<std::uint16_t> port)
         : audit_path(audit.empty() ? default_data_file("mcp_audit.jsonl") : std::move(audit)),
           clock(supplied_clock ? std::move(supplied_clock) : Clock(system_now_ns)),
           kill_log(kill_path.empty() ? default_data_file("mcp_killswitch.blog") : std::move(kill_path), 4096),
-          kill_switch([this](const trading::KillSwitchEvent& event) { return persist_kill(event); }) {
+          kill_switch([this](const trading::KillSwitchEvent& event) { return persist_kill(event); }), sandbox_port(port) {
         const auto recovered = kill_log.recover();
         if (!recovered) return;
         std::error_code error;
@@ -576,7 +588,8 @@ struct McpServer::Impl {
         return Json{{"jsonrpc", "2.0"}, {"id", id}, {"result", {
             {"protocolVersion", negotiated_protocol}, {"capabilities", {{"tools", {{"listChanged", false}}}}},
             {"serverInfo", {{"name", "basalt-local"}, {"version", "1.0.0"}}},
-            {"instructions", "MCP tools use an isolated legacy simulation; they are not connected to the active Sandbox world. No live trading, shell, arbitrary file or credential access."}}}};
+            {"instructions", sandbox_port ? "Legacy simulation tools remain isolated. Explicit Sandbox read tools use the configured loopback port; verify instance identity. No live trading, shell, arbitrary file or credential access." :
+                "MCP tools use an isolated legacy simulation; they are not connected to the active Sandbox world. No live trading, shell, arbitrary file or credential access."}}}};
     }
 
     Json invalid_tool_result(const Json& id, const std::string& code, const std::string& message) {
@@ -871,10 +884,49 @@ McpServer::Impl::ToolOutcome McpServer::Impl::run_replay(const Json& args) {
 }
 
 McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& name, const Json& args) {
+    if (name == "get_sandbox_status" || name == "get_sandbox_market" || name == "get_sandbox_account") {
+        if (!sandbox_port || *sandbox_port == 0)
+            return {error_content("SANDBOX_NOT_CONFIGURED", "Set --mcp-sandbox-port to connect to a local Sandbox server."), true, "SANDBOX_NOT_CONFIGURED"};
+        std::string path = "/api/v1/sandbox/active/status";
+        httplib::Headers headers;
+        if (name != "get_sandbox_status") {
+            const auto route = args.at("world_route_id").get<std::string>();
+            const auto instance = args.at("instance_id").get<std::string>();
+            const auto route_char = [](unsigned char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9') || c == '-' || c == '_'; };
+            const auto hex_char = [](unsigned char c) { return (c >= 'a' && c <= 'f') || (c >= '0' && c <= '9'); };
+            if (!std::all_of(route.begin(), route.end(), route_char) || !std::all_of(instance.begin(), instance.end(), hex_char))
+                return {error_content("INVALID_SANDBOX_ID", "Sandbox route or instance identifier is invalid."), true, "INVALID_SANDBOX_ID"};
+            headers.emplace("X-Basalt-Instance", instance);
+            path = "/api/v1/sandbox/worlds/" + route;
+            if (name == "get_sandbox_market") path += "/markets/" + std::to_string(args.at("instrument_id").get<std::uint64_t>()) + "/public";
+            else path += "/participants/" + std::to_string(args.at("participant_id").get<std::uint64_t>()) + "/account";
+        }
+        httplib::Client client("127.0.0.1", *sandbox_port);
+        client.set_connection_timeout(2, 0);
+        client.set_read_timeout(2, 0);
+        client.set_write_timeout(2, 0);
+        client.set_max_timeout(4000);
+        std::string body;
+        constexpr std::size_t limit = 1024U * 1024U;
+        const auto response = client.Get(path, headers, [&](const char* data, std::size_t length) {
+            if (length > limit - body.size()) return false;
+            body.append(data, length);
+            return true;
+        });
+        if (!response) return {error_content("SANDBOX_UNAVAILABLE", "The local Sandbox did not return a bounded response."), true, "SANDBOX_UNAVAILABLE"};
+        if (response->status == 409) return {error_content("SANDBOX_INSTANCE_CHANGED", "The Sandbox server instance changed; discover it again."), true, "SANDBOX_INSTANCE_CHANGED"};
+        if (response->status != 200) return {error_content("SANDBOX_REQUEST_FAILED", "The local Sandbox rejected the request."), true, "SANDBOX_REQUEST_FAILED"};
+        auto result = Json::parse(body, nullptr, false);
+        if (!result.is_object() || result.value("environment", std::string{}) != "SANDBOX")
+            return {error_content("SANDBOX_INVALID_RESPONSE", "The local Sandbox response is invalid."), true, "SANDBOX_INVALID_RESPONSE"};
+        return {std::move(result), false, {}};
+    }
     if (name == "get_system_health") {
         const auto stats = simulation.stats();
         return {Json{{"status", "online"}, {"mode", "simulation_only"}, {"environment", "MCP_ISOLATED_SIMULATION"},
             {"active_sandbox_connected", false},
+            {"sandbox_read_configured", sandbox_port.has_value()},
             {"build", {{"revision", BASALT_GIT_REVISION}, {"dirty", BASALT_GIT_WORKTREE_DIRTY}}},
             {"services", {{"matching_engine", "available"}, {"mcp_stdio", "available"},
                 {"market_data_provider", "unavailable"}, {"portfolio_ledger", "unavailable"},
@@ -1018,8 +1070,9 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
     return {error_content("UNKNOWN_TOOL", "Tool is not available."), true, "UNKNOWN_TOOL"};
 }
 
-McpServer::McpServer(std::filesystem::path audit_path, std::filesystem::path kill_log_path, Clock clock)
-    : impl_(std::make_unique<Impl>(std::move(audit_path), std::move(kill_log_path), std::move(clock))) {}
+McpServer::McpServer(std::filesystem::path audit_path, std::filesystem::path kill_log_path, Clock clock,
+                     std::optional<std::uint16_t> sandbox_port)
+    : impl_(std::make_unique<Impl>(std::move(audit_path), std::move(kill_log_path), std::move(clock), sandbox_port)) {}
 
 McpServer::~McpServer() = default;
 

@@ -44,9 +44,17 @@ int main(int argc, char** argv) {
         if (std::string_view(argv[i]) == "--mcp-stdio") mcp_stdio = true;
     }
     if (mcp_stdio) {
-        if (argc != 2) {
-            std::cerr << "--mcp-stdio cannot be combined with HTTP server options\n";
-            return 2;
+        std::optional<std::uint16_t> sandbox_port;
+        for (int i = 1; i < argc; ++i) {
+            if (std::string_view(argv[i]) == "--mcp-stdio") continue;
+            if (std::string_view(argv[i]) == "--mcp-sandbox-port" && i + 1 < argc && !sandbox_port) {
+                int value = 0;
+                if (!parse_port(argv[++i], value)) { std::cerr << "Invalid MCP Sandbox port\n"; return 2; }
+                sandbox_port = static_cast<std::uint16_t>(value);
+            } else {
+                std::cerr << "--mcp-stdio accepts only --mcp-sandbox-port PORT\n";
+                return 2;
+            }
         }
         const auto data_dir = basalt::server::McpServer::resolve_data_dir();
         if (data_dir.empty()) {
@@ -54,7 +62,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         basalt::server::McpServer server(data_dir / "mcp_audit.jsonl",
-                                         data_dir / "mcp_killswitch.blog");
+                                         data_dir / "mcp_killswitch.blog", {}, sandbox_port);
         return server.run_stdio(std::cin, std::cout) ? 0 : 1;
     }
     auto loaded_config = basalt::common::ConfigLoader::from_environment();
@@ -73,7 +81,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--help" || argument == "-h") {
-            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] [--sandbox-scenario NAME | --sandbox-genesis PATH] [--sandbox-seed UINT64] [--sandbox-warmup 0-200] | basalt_server --mcp-stdio\n"
+            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] [--sandbox-scenario NAME | --sandbox-genesis PATH] [--sandbox-seed UINT64] [--sandbox-warmup 0-200] | basalt_server --mcp-stdio [--mcp-sandbox-port PORT]\n"
                          "Use --print-sandbox-genesis to write the default configuration to stdout.\n"
                          "Explicit genesis cannot be combined with scenario or seed overrides.\n"
                          "By default Sandbox uses a verified private directory. An explicit checkpoint requires a trusted private directory.\n";

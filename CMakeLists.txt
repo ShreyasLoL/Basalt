@@ -347,10 +347,16 @@ basalt_enable_sanitizers(basalt_app)
 
 add_library(basalt_mcp STATIC src/server/mcp_server.cpp)
 target_include_directories(basalt_mcp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(basalt_mcp PUBLIC basalt_app basalt_backtest PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(basalt_mcp PUBLIC basalt_app basalt_backtest PRIVATE nlohmann_json::nlohmann_json httplib::httplib)
+if(WIN32)
+    target_link_libraries(basalt_mcp PUBLIC ws2_32)
+endif()
 target_compile_definitions(basalt_mcp PRIVATE
     BASALT_GIT_REVISION="${BASALT_GIT_REVISION}"
-    BASALT_GIT_WORKTREE_DIRTY=${BASALT_GIT_WORKTREE_DIRTY})
+    BASALT_GIT_WORKTREE_DIRTY=${BASALT_GIT_WORKTREE_DIRTY}
+    CPPHTTPLIB_REQUEST_URI_MAX_LENGTH=4096
+    CPPHTTPLIB_HEADER_MAX_LENGTH=4096
+    CPPHTTPLIB_HEADER_MAX_COUNT=64)
 target_compile_features(basalt_mcp PUBLIC cxx_std_20)
 if(MSVC)
     target_compile_options(basalt_mcp PRIVATE /W4 /WX)

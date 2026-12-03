@@ -287,9 +287,28 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             recovered_account = json.load(response)
             assert recovered_account['positions'] == participant_account['positions']
             assert recovered_account['cash_minor'] == participant_account['cash_minor']
+        instance = recovered_legacy['instance_id']
+        requests = [
+            {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25'}},
+            {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'get_sandbox_status', 'arguments': {}}},
+            {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'get_sandbox_market', 'arguments': {'world_route_id': route, 'instance_id': instance, 'instrument_id': 1}}},
+            {'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call', 'params': {'name': 'get_sandbox_account', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 1}}},
+            {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'get_sandbox_market', 'arguments': {'world_route_id': route, 'instance_id': ('0' if instance[0] != '0' else '1') + instance[1:], 'instrument_id': 1}}},
+        ]
+        mcp_env = dict(os.environ, BASALT_DATA_DIR=str(pathlib.Path(directory) / 'mcp-data'))
+        mcp = subprocess.run([str(exe), '--mcp-stdio', '--mcp-sandbox-port', str(port)],
+            input=''.join(json.dumps(item) + '\n' for item in requests), text=True,
+            capture_output=True, timeout=20, env=mcp_env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        assert mcp.returncode == 0, mcp.stderr
+        replies = [json.loads(line) for line in mcp.stdout.splitlines()]
+        assert len(replies) == 5
+        assert replies[1]['result']['structuredContent']['instance_id'] == instance
+        assert replies[2]['result']['structuredContent']['executions'] == recovered_market['executions']
+        assert replies[3]['result']['structuredContent']['positions'] == recovered_account['positions']
+        assert replies[4]['result']['structuredContent']['error']['code'] == 'SANDBOX_INSTANCE_CHANGED'
     finally:
         proc.terminate(); proc.wait(timeout=10)
-    print('PASS: legacy world identity routes, trades and recovers')
+    print('PASS: legacy world routes, trades, recovers and serves scoped MCP reads')
 
 
     if os.name == 'nt':

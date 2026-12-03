@@ -90,7 +90,7 @@ TEST_F(McpTest, RejectsDuplicateKeysAndExcessiveNestingWithoutExecuting) {
     EXPECT_TRUE(Json::parse(server->process_line(boundary)).contains("result"));
 }
 
-TEST_F(McpTest, NegotiatesLifecycleAndDiscoversFourteenClosedTools) {
+TEST_F(McpTest, NegotiatesLifecycleAndDiscoversClosedTools) {
     auto before_initialize = send({{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}});
     ASSERT_TRUE(before_initialize.contains("error"));
     EXPECT_EQ(before_initialize["error"]["code"], -32002);
@@ -99,7 +99,7 @@ TEST_F(McpTest, NegotiatesLifecycleAndDiscoversFourteenClosedTools) {
     const auto response = send({{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}});
     ASSERT_TRUE(response.contains("result"));
     const auto& tools = response["result"]["tools"];
-    ASSERT_EQ(tools.size(), 14U);
+    ASSERT_EQ(tools.size(), 17U);
     EXPECT_EQ(tools.front()["name"], "get_system_health");
     EXPECT_EQ(tools.back()["name"], "trigger_kill_switch");
     for (const auto& tool : tools) {
@@ -111,6 +111,26 @@ TEST_F(McpTest, NegotiatesLifecycleAndDiscoversFourteenClosedTools) {
         {"params", {{"protocolVersion", "2099-01-01"}}}});
     EXPECT_TRUE(unsupported.contains("error"));
     EXPECT_EQ(unsupported["error"]["code"], -32602);
+}
+
+TEST_F(McpTest, SandboxReadsRequireExplicitLoopbackConfigurationAndSafeIdentifiers) {
+    initialize();
+    const auto unavailable = call("unconfigured", "get_sandbox_status");
+    ASSERT_TRUE(is_tool_error(unavailable));
+    EXPECT_EQ(unavailable["result"]["structuredContent"]["error"]["code"], "SANDBOX_NOT_CONFIGURED");
+    server = std::make_unique<McpServer>(audit_path, kill_path, [this] { return now_ns++; }, 1);
+    const auto init = send({{"jsonrpc", "2.0"}, {"id", "init2"}, {"method", "initialize"},
+        {"params", {{"protocolVersion", "2025-11-25"}}}});
+    ASSERT_TRUE(init.contains("result"));
+    EXPECT_NE(init["result"]["instructions"].get<std::string>().find("loopback"), std::string::npos);
+    const auto invalid = call("bad-route", "get_sandbox_market", {{"world_route_id", "../other"},
+        {"instance_id", std::string(32, 'a')}, {"instrument_id", 1}});
+    ASSERT_TRUE(is_tool_error(invalid));
+    EXPECT_EQ(invalid["result"]["structuredContent"]["error"]["code"], "INVALID_SANDBOX_ID");
+    const auto bad_instance = call("bad-instance", "get_sandbox_account", {{"world_route_id", "world"},
+        {"instance_id", std::string(31, 'a') + "G"}, {"participant_id", 1}});
+    ASSERT_TRUE(is_tool_error(bad_instance));
+    EXPECT_EQ(bad_instance["result"]["structuredContent"]["error"]["code"], "INVALID_SANDBOX_ID");
 }
 
 TEST_F(McpTest, ReadToolsReturnRealSimulationStateAndTruthfulUnavailableServices) {

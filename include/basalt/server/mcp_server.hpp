@@ -28,7 +28,8 @@ public:
 
     explicit McpServer(std::filesystem::path audit_path = {},
                        std::filesystem::path kill_log_path = {},
-                       Clock clock = {});
+                       Clock clock = {},
+                       std::optional<std::uint16_t> sandbox_port = std::nullopt);
     ~McpServer();
     McpServer(const McpServer&) = delete;
     McpServer& operator=(const McpServer&) = delete;
