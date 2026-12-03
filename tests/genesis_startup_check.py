@@ -470,6 +470,9 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert sum(a['additional_assets'][0]['assets'] for a in before_restart['accounts']) == 10000
             assert sum(account['cash'] for account in before_restart['accounts']) == before_restart['issued_cash']
             assert sum(account['assets'] for account in before_restart['accounts']) == before_restart['issued_assets']
+            compact = urllib.request.Request(url + '/checkpoint/compact', b'{}', {'Content-Type':'application/json'}, method='POST')
+            with urllib.request.urlopen(compact, timeout=20) as response:
+                assert json.load(response)['compacted'] is True
         finally:
             proc.terminate(); proc.wait(timeout=10)
         proc, restored_default = run_default()
