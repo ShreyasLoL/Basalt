@@ -300,3 +300,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Added a scoped workstation checkpoint-compaction control for paused durable worlds, with uncertain-storage protection and accessible success/error feedback. All 106 frontend tests and the production build pass.
 
 - Verified JSON image serialization and deterministic continuation after 1,005 autonomous steps across three seeds and scenarios, including multi-instrument ownership and exchange invariants.
+
+- Verified the compaction endpoint rejects disallowed origins and invalid bodies, produces a readable image-backed checkpoint, and preserves settlement on durable reopen; eight focused HTTP and request-guard tests pass.

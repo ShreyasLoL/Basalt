@@ -1606,6 +1606,18 @@ TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
             EXPECT_EQ(failed->body.find(path.string()), std::string::npos);
         }
         EXPECT_TRUE(std::filesystem::remove(temp_path));
+        const std::string compact_path = "/api/v1/sandbox/worlds/durable-test/checkpoint/compact";
+        const auto invalid = cli.Post(compact_path, R"({"extra":true})", "application/json");
+        EXPECT_TRUE(invalid); if (invalid) EXPECT_EQ(invalid->status, 400);
+        const httplib::Headers origin{{"Origin", "http://example.com"}};
+        const auto forbidden = cli.Post(compact_path, origin, "{}", "application/json");
+        EXPECT_TRUE(forbidden); if (forbidden) EXPECT_EQ(forbidden->status, 403);
+        const auto compacted = cli.Post(compact_path, "{}", "application/json");
+        EXPECT_TRUE(compacted);
+        if (compacted) { EXPECT_EQ(compacted->status, 200); if (compacted->status == 200) EXPECT_TRUE(Json::parse(compacted->body).at("compacted").get<bool>()); }
+        auto checkpoint = basalt::economy::load_checkpoint(path);
+        EXPECT_TRUE(checkpoint);
+        if (checkpoint) { EXPECT_TRUE(checkpoint.value()->journal().base); EXPECT_EQ(checkpoint.value()->snapshot().revision, 2U); }
         server.stop(); worker.join();
     }
     {
