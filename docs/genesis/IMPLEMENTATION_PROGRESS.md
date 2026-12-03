@@ -253,3 +253,6 @@ D/G/J HISTORY BUNDLE: A versioned single-snapshot JSON download includes the exa
 - Added local reopening of downloaded imported-history results. The browser checks dataset and manifest hashes and labels source and displayed figures as unauthenticated and not replayed. No world or archive mutation occurs. Verification: 102 frontend tests and the production build passed; browser rendering was not independently inspected.
 
 - Added comparison of a displayed imported-history result with a fresh native run, reporting history, dataset, settings, output and manifest matches separately. This does not authenticate the source or validate old displayed figures. Verification: nine Laboratory tests, including matching and differing outputs, and the production build passed.
+
+
+F08 PARTICIPANT RISK: model 10 counts a participant's same-instrument outstanding buy quantity together with settled inventory before an autonomous buy. This includes partially filled manual orders and respects cancellations; other instruments do not consume the limit. Default and preset new worlds use model 10; existing models preserve their original replay semantics. Manual orders are not subject to this strategy limit. All 93 economy tests, the server build and the actual server startup/recovery check passed. Older binaries reject model-10 checkpoints.

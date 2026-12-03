@@ -23,7 +23,13 @@ struct ParticipantObservation {
     std::optional<Price> best_ask;
     std::optional<Price> previous_trade{};
     std::uint32_t buyer_fee_bps{};
+    std::uint64_t pending_buy_assets{};
 };
+
+[[nodiscard]] inline bool has_inventory_room(const ParticipantConfig& config, const ParticipantObservation& observation) noexcept {
+    return observation.total_assets < config.inventory_limit &&
+        observation.pending_buy_assets < config.inventory_limit - observation.total_assets;
+}
 
 [[nodiscard]] inline bool can_fund_buy(const ParticipantObservation& observation, Price price) noexcept {
     const auto unit = buyer_reservation_per_unit(price, observation.buyer_fee_bps);
@@ -46,7 +52,7 @@ struct ParticipantDecision {
     z ^= z >> 31;
     const auto side = (z & 1) ? Side::Buy : Side::Sell;
     const auto price = observation.tick_size * static_cast<Price>(config.reference_ticks - 2 + ((z >> 1) % 5));
-    if ((side == Side::Buy && (!can_fund_buy(observation, price) || observation.total_assets >= config.inventory_limit)) ||
+    if ((side == Side::Buy && (!can_fund_buy(observation, price) || !has_inventory_room(config, observation))) ||
         (side == Side::Sell && observation.available_assets == 0)) return std::nullopt;
     return ParticipantDecision{side, price, 1};
 }
@@ -56,7 +62,7 @@ struct ParticipantDecision {
     const ParticipantConfig& config, const ParticipantObservation& observation) noexcept {
     const Price reference = observation.tick_size * static_cast<Price>(config.reference_ticks);
     if (observation.best_ask && *observation.best_ask < reference &&
-        can_fund_buy(observation, reference) && observation.total_assets < config.inventory_limit)
+        can_fund_buy(observation, reference) && has_inventory_room(config, observation))
         return ParticipantDecision{Side::Buy, reference, 1};
     if (observation.best_bid && *observation.best_bid > reference && observation.available_assets > 0)
         return ParticipantDecision{Side::Sell, reference, 1};
@@ -68,7 +74,7 @@ struct ParticipantDecision {
     const ParticipantConfig& config, const ParticipantObservation& observation) noexcept {
     if (!observation.last_trade || !observation.previous_trade) return std::nullopt;
     if (*observation.last_trade > *observation.previous_trade && observation.best_ask &&
-        can_fund_buy(observation, *observation.best_ask) && observation.total_assets < config.inventory_limit)
+        can_fund_buy(observation, *observation.best_ask) && has_inventory_room(config, observation))
         return ParticipantDecision{Side::Buy, *observation.best_ask, 1};
     if (*observation.last_trade < *observation.previous_trade && observation.best_bid && observation.available_assets > 0)
         return ParticipantDecision{Side::Sell, *observation.best_bid, 1};
@@ -80,7 +86,7 @@ struct ParticipantDecision {
     if (!observation.last_trade) return std::nullopt;
     const Price reference = observation.tick_size * static_cast<Price>(config.reference_ticks);
     if (*observation.last_trade < reference && observation.best_ask && *observation.best_ask <= reference &&
-        can_fund_buy(observation, *observation.best_ask) && observation.total_assets < config.inventory_limit)
+        can_fund_buy(observation, *observation.best_ask) && has_inventory_room(config, observation))
         return ParticipantDecision{Side::Buy, *observation.best_ask, 1};
     if (*observation.last_trade > reference && observation.best_bid && *observation.best_bid >= reference &&
         observation.available_assets > 0)
@@ -100,7 +106,7 @@ struct ParticipantDecision {
     const Price low = observation.tick_size * static_cast<Price>(config.reference_ticks - 2);
     const Price high = observation.tick_size * (static_cast<Price>(config.reference_ticks) + 2);
     if ((z & 1) && observation.best_ask && *observation.best_ask <= high &&
-        can_fund_buy(observation, *observation.best_ask) && observation.total_assets < config.inventory_limit)
+        can_fund_buy(observation, *observation.best_ask) && has_inventory_room(config, observation))
         return ParticipantDecision{Side::Buy, *observation.best_ask, 1};
     if (!(z & 1) && observation.best_bid && *observation.best_bid >= low && observation.available_assets > 0)
         return ParticipantDecision{Side::Sell, *observation.best_bid, 1};
@@ -116,7 +122,7 @@ struct ParticipantDecision {
     const Price bid = observation.tick_size * (static_cast<Price>(config.reference_ticks) - 1 + offset);
     const Price ask = observation.tick_size * (static_cast<Price>(config.reference_ticks) + 1 + offset);
     std::array<std::optional<ParticipantDecision>, 2> result{};
-    if (can_fund_buy(observation, bid) && observation.total_assets < config.inventory_limit)
+    if (can_fund_buy(observation, bid) && has_inventory_room(config, observation))
         result[0] = ParticipantDecision{Side::Buy, bid, 1};
     if (observation.available_assets > 0) result[1] = ParticipantDecision{Side::Sell, ask, 1};
     return result;

@@ -246,6 +246,17 @@ public:
                 const auto available_assets = primary ? account.available_assets() :
                     account.additional_assets.at(instrument).quantity - account.additional_assets.at(instrument).reserved;
                 const auto total_assets = primary ? account.asset_quantity : account.additional_assets.at(instrument).quantity;
+                std::uint64_t pending_buys = 0;
+                if (genesis.participant_model_version >= 10 && total_assets < participant.inventory_limit) {
+                    const auto remaining_room = participant.inventory_limit - total_assets;
+                    for (const auto id : staged.working_order_ids(participant.participant_id)) {
+                        const auto* order = staged.receipt(id);
+                        if (!order || order->instrument_id != instrument || order->side != Side::Buy) continue;
+                        const auto remaining = order->quantity - order->cumulative_filled;
+                        if (remaining >= remaining_room - pending_buys) { pending_buys = remaining_room; break; }
+                        pending_buys += remaining;
+                    }
+                }
                 const auto trade_prices = staged.recent_trade_prices(instrument);
                 const auto book = staged.book(instrument);
                 const ParticipantObservation observation{participant.participant_id, genesis.seed, step_number,
@@ -253,7 +264,7 @@ public:
                     trade_prices[0],
                     book.bids.empty() ? std::nullopt : std::optional<Price>{book.bids.front().price},
                     book.asks.empty() ? std::nullopt : std::optional<Price>{book.asks.front().price},
-                    trade_prices[1], genesis.buyer_fee_bps};
+                    trade_prices[1], genesis.buyer_fee_bps, pending_buys};
                 std::array<std::optional<ParticipantDecision>, 2> decisions{};
                 if (participant.strategy == ParticipantStrategy::MarketMaker)
                     decisions = decide_market_maker(effective, observation);

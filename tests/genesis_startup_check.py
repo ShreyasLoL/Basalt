@@ -429,7 +429,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         proc, initial_default = run_default()
         try:
             assert initial_default['durable'] is True and initial_default['revision'] == 20
-            assert initial_default['participant_model_version'] == 8
+            assert initial_default['participant_model_version'] == 10
             assert len(initial_default['accounts']) == 100
             assert len(initial_default['additional_markets']) == 11
             assert len(initial_default['companies']) == 12

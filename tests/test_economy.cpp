@@ -1507,8 +1507,75 @@ TEST(EconomyRuntime, VersionedParticipantsProduceRepeatableVariedOrderFlow) {
     ASSERT_TRUE(restored);
     EXPECT_EQ(restored.value()->snapshot().genesis.participant_model_version, 2U);
     EXPECT_EQ(restored.value()->snapshot().trades.size(), a.trades.size());
-    config.participant_model_version = 10;
+    config.participant_model_version = 11;
     EXPECT_FALSE(World::create(config));
+}
+
+TEST(EconomyParticipants, PendingManualBuysCountAgainstModelTenInventoryLimit) {
+    auto config = valid_genesis();
+    config.autonomous_demo = true;
+    config.participant_model_version = 10;
+    config.participants = {{1, 1, 0, 50, 2, ParticipantStrategy::MarketMaker}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(1, 1, basalt::Side::Buy, 40, 2));
+    ASSERT_TRUE(runtime.submit(2, 2, basalt::Side::Sell, 40, 1));
+    ASSERT_EQ(runtime.snapshot().accounts.at(1).asset_quantity, 1U);
+    ASSERT_TRUE(runtime.step());
+    auto state = runtime.snapshot();
+    ASSERT_EQ(state.working_orders.size(), 2U); // the manual bid and an autonomous ask
+    EXPECT_EQ(state.working_orders.front().id, 1U);
+    EXPECT_EQ(state.working_orders.front().remaining_quantity, 1U);
+    ASSERT_TRUE(runtime.cancel(1, 1));
+    ASSERT_TRUE(runtime.step());
+    state = runtime.snapshot();
+    ASSERT_EQ(state.working_orders.size(), 2U); // one autonomous bid and one ask
+    auto restored = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().working_orders.size(), state.working_orders.size());
+    EXPECT_TRUE(restored.value()->integrity().exchange_ok);
+
+    // Old worlds retain their original model semantics when replayed.
+    config.participant_model_version = 9;
+    auto old_initial = World::create(config);
+    ASSERT_TRUE(old_initial);
+    WorldRuntime old(std::move(old_initial.value()));
+    ASSERT_TRUE(old.submit(1, 1, basalt::Side::Buy, 40, 2));
+    ASSERT_TRUE(old.submit(2, 2, basalt::Side::Sell, 40, 1));
+    ASSERT_TRUE(old.step());
+    EXPECT_EQ(old.snapshot().working_orders.size(), 3U);
+    auto old_replayed = WorldRuntime::replay(old.journal());
+    ASSERT_TRUE(old_replayed);
+    EXPECT_EQ(old_replayed.value()->snapshot().working_orders.size(), 3U);
+}
+
+TEST(EconomyParticipants, PendingBuyLimitIsScopedToParticipantInstrument) {
+    auto config = valid_genesis();
+    config.version = 2;
+    config.additional_instruments = {{2, "SLATE", 1, 10, {{2, 10}}}};
+    config.autonomous_demo = true;
+    config.participant_model_version = 10;
+    config.participants = {{1, 1, 0, 50, 1, ParticipantStrategy::MarketMaker, 2}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(1, 1, basalt::Side::Buy, 40, 1)); // primary market
+    ASSERT_TRUE(runtime.step());
+    auto state = runtime.snapshot();
+    ASSERT_EQ(state.working_orders.size(), 2U); // primary bid does not block SLATE
+    EXPECT_EQ(state.working_orders.back().instrument_id, 2U);
+    ASSERT_TRUE(runtime.submit_instrument(2, 1, 2, basalt::Side::Buy, 40, 1));
+    ASSERT_TRUE(runtime.step());
+    state = runtime.snapshot();
+    ASSERT_EQ(state.working_orders.size(), 2U); // only the two manual bids remain
+    EXPECT_EQ(state.working_orders.back().id, 2U);
+    ASSERT_TRUE(runtime.cancel(1, 2));
+    ASSERT_TRUE(runtime.step());
+    state = runtime.snapshot();
+    ASSERT_EQ(state.working_orders.size(), 2U);
+    EXPECT_EQ(state.working_orders.back().instrument_id, 2U);
+    EXPECT_TRUE(runtime.integrity().exchange_ok);
 }
 
 TEST(EconomyRuntime, ScheduledIndependentParticipantsReplayAndConserveOwnership) {

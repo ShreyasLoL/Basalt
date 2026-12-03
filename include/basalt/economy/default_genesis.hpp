@@ -31,7 +31,7 @@ namespace basalt::economy {
                        {2, "Innovation and Health", 10000, {2, 3, 9, 10}},
                        {3, "Real Economy", 10000, {1, 4, 5, 6, 11, 12}}};
     genesis.autonomous_demo = true;
-    genesis.participant_model_version = 8;
+    genesis.participant_model_version = 10;
     genesis.participants = {{1, 1, 0, 50, 1000, ParticipantStrategy::Noise},
                             {2, 1, 0, 50, 1000, ParticipantStrategy::MarketMaker}};
     constexpr ParticipantStrategy strategies[] = {ParticipantStrategy::Noise, ParticipantStrategy::MarketMaker,
@@ -57,7 +57,7 @@ namespace basalt::economy {
     if (name != "positive-sentiment" && name != "sector-shock" &&
         name != "liquidity-contraction" && name != "high-volatility") return std::nullopt;
     genesis.version = 5;
-    genesis.participant_model_version = 9;
+    genesis.participant_model_version = 10;
     genesis.scenario_name = name;
     std::uint64_t event_id = 1;
     for (const auto& company : genesis.companies) {
