@@ -143,6 +143,24 @@ std::vector<ToolDefinition> tool_definitions() {
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}}},
                           {"world_route_id", "instance_id"}), false},
+        {"get_sandbox_order", "Look up a participant-owned Sandbox order after submission or an uncertain outcome.",
+            object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
+                           {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
+                           {"participant_id", integer_schema(1)}, {"order_id", integer_schema(1)}},
+                          {"world_route_id", "instance_id", "participant_id", "order_id"}), true},
+        {"submit_sandbox_order", "Submit an explicitly identified simulated LIMIT or protected MARKET order to the selected Sandbox.",
+            object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
+                           {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
+                           {"participant_id", integer_schema(1)}, {"order_id", integer_schema(1)},
+                           {"instrument_id", integer_schema(1)}, {"side", string_enum({"BUY", "SELL"})},
+                           {"type", string_enum({"LIMIT", "MARKET"})}, {"price", integer_schema(1, MAX_ORDER_PRICE)},
+                           {"quantity", integer_schema(1, static_cast<std::int64_t>(MAX_ORDER_QUANTITY))}},
+                          {"world_route_id", "instance_id", "participant_id", "order_id", "instrument_id", "side", "type", "price", "quantity"}), false},
+        {"cancel_sandbox_order", "Cancel a participant-owned working order in the selected Sandbox.",
+            object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
+                           {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
+                           {"participant_id", integer_schema(1)}, {"order_id", integer_schema(1)}},
+                          {"world_route_id", "instance_id", "participant_id", "order_id"}), false},
         {"get_market_watch", "Read the bounded market watch when a provider-backed quote service is connected.",
             object_schema({{"limit", optional_limit}, {"segment", string_enum({"SIM", "NSE", "BSE"})}}), true},
         {"get_instrument_snapshot", "Read a provider-backed instrument snapshot by numeric instrument ID.",
@@ -614,6 +632,7 @@ struct McpServer::Impl {
                 audited ? validation.message : "Local audit storage is unavailable.");
         }
         const bool controlled = !definition->read_only;
+        const bool sandbox_mutation = tool == "step_sandbox" || tool == "submit_sandbox_order" || tool == "cancel_sandbox_order";
         const std::string id_key = id.dump();
         const std::string request_fingerprint = fingerprint(request);
         if (controlled) {
@@ -621,8 +640,9 @@ struct McpServer::Impl {
             if (cached != idempotency_cache.end()) {
                 if (cached->second.fingerprint == request_fingerprint) {
                     const auto audited = append_audit(tool, arguments, id, "IDEMPOTENT_REPLAY");
-                    return audited ? cached->second.response : invalid_tool_result(
-                        id, "AUDIT_UNAVAILABLE", "Local audit storage is unavailable.");
+                    return audited ? cached->second.response : invalid_tool_result(id,
+                        sandbox_mutation ? "SANDBOX_OUTCOME_UNKNOWN" : "AUDIT_UNAVAILABLE",
+                        sandbox_mutation ? "Audit storage is unavailable; inspect the world before any retry." : "Local audit storage is unavailable.");
                 }
                 const auto audited = append_audit(tool, arguments, id, "REJECTED", "IDEMPOTENCY_CONFLICT");
                 return invalid_tool_result(id, audited ? "IDEMPOTENCY_CONFLICT" : "AUDIT_UNAVAILABLE",
@@ -644,16 +664,16 @@ struct McpServer::Impl {
         try {
             outcome = execute_tool(tool, arguments);
         } catch (const std::exception&) {
-            outcome = {error_content("TOOL_EXECUTION_FAILED", "The bounded tool operation failed."), true,
-                       "TOOL_EXECUTION_FAILED"};
+            outcome = sandbox_mutation ? ToolOutcome{error_content("SANDBOX_OUTCOME_UNKNOWN", "The command outcome is uncertain; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"} :
+                ToolOutcome{error_content("TOOL_EXECUTION_FAILED", "The bounded tool operation failed."), true, "TOOL_EXECUTION_FAILED"};
         } catch (...) {
-            outcome = {error_content("TOOL_EXECUTION_FAILED", "The bounded tool operation failed."), true,
-                       "TOOL_EXECUTION_FAILED"};
+            outcome = sandbox_mutation ? ToolOutcome{error_content("SANDBOX_OUTCOME_UNKNOWN", "The command outcome is uncertain; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"} :
+                ToolOutcome{error_content("TOOL_EXECUTION_FAILED", "The bounded tool operation failed."), true, "TOOL_EXECUTION_FAILED"};
         }
         const std::string_view audit_outcome = outcome.error ? "FAILED" : "SUCCEEDED";
         const auto audited = append_audit(tool, arguments, id, audit_outcome, outcome.error_code);
         Json response = audited ? mcp_tool_response(id, outcome.content, outcome.error) :
-            (tool == "step_sandbox" ? invalid_tool_result(id, "SANDBOX_OUTCOME_UNKNOWN",
+            (sandbox_mutation ? invalid_tool_result(id, "SANDBOX_OUTCOME_UNKNOWN",
                 "Audit storage failed after dispatch; inspect the world before any retry.") :
              invalid_tool_result(id, audited.error().code, "Local audit storage is unavailable."));
         if (controlled) {
@@ -890,12 +910,16 @@ McpServer::Impl::ToolOutcome McpServer::Impl::run_replay(const Json& args) {
 }
 
 McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& name, const Json& args) {
-    if (name == "get_sandbox_status" || name == "get_sandbox_market" || name == "get_sandbox_account" || name == "step_sandbox") {
+    if (name == "get_sandbox_status" || name == "get_sandbox_market" || name == "get_sandbox_account" ||
+        name == "get_sandbox_order" || name == "submit_sandbox_order" || name == "cancel_sandbox_order" || name == "step_sandbox") {
         if (!sandbox_port || *sandbox_port == 0)
             return {error_content("SANDBOX_NOT_CONFIGURED", "Set --mcp-sandbox-port to connect to a local Sandbox server."), true, "SANDBOX_NOT_CONFIGURED"};
         const bool step = name == "step_sandbox";
-        if (step && kill_switch.active(0, 0))
-            return {error_content("KILL_SWITCH_ACTIVE", "The MCP global kill switch prevents Sandbox advancement."), true, "KILL_SWITCH_ACTIVE"};
+        const bool submit = name == "submit_sandbox_order";
+        const bool cancel = name == "cancel_sandbox_order";
+        const bool mutation = step || submit || cancel;
+        if ((step && kill_switch.active(0, 0)) || (submit && kill_switch.active(args.at("participant_id").get<std::uint64_t>(), 0)))
+            return {error_content("KILL_SWITCH_ACTIVE", "The MCP kill switch prevents this Sandbox command."), true, "KILL_SWITCH_ACTIVE"};
         std::string path = "/api/v1/sandbox/active/status";
         httplib::Headers headers;
         if (name != "get_sandbox_status") {
@@ -910,6 +934,9 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
             path = "/api/v1/sandbox/worlds/" + route;
             if (name == "get_sandbox_market") path += "/markets/" + std::to_string(args.at("instrument_id").get<std::uint64_t>()) + "/public";
             else if (name == "get_sandbox_account") path += "/participants/" + std::to_string(args.at("participant_id").get<std::uint64_t>()) + "/account";
+            else if (name == "get_sandbox_order") path += "/orders/" + std::to_string(args.at("order_id").get<std::uint64_t>()) + "?participant_id=" + std::to_string(args.at("participant_id").get<std::uint64_t>());
+            else if (submit) path += "/orders";
+            else if (cancel) path += "/orders/" + std::to_string(args.at("order_id").get<std::uint64_t>()) + "/cancel";
             else path += "/step";
         }
         httplib::Client client("127.0.0.1", *sandbox_port);
@@ -924,20 +951,43 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
             body.append(data, length);
             return true;
         };
-        const auto response = step ? client.Post(path, headers, "{}", "application/json", receive) : client.Get(path, headers, receive);
-        if (!response) return step ? ToolOutcome{error_content("SANDBOX_OUTCOME_UNKNOWN", "The step may have been applied; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"} :
+        Json payload = Json::object();
+        if (submit) payload = Json{{"participant_id", args.at("participant_id")}, {"id", args.at("order_id")},
+            {"instrument_id", args.at("instrument_id")}, {"side", args.at("side")}, {"type", args.at("type")},
+            {"price", args.at("price")}, {"quantity", args.at("quantity")}};
+        else if (cancel) payload = Json{{"participant_id", args.at("participant_id")}};
+        const auto response = mutation ? client.Post(path, headers, payload.dump(), "application/json", receive) : client.Get(path, headers, receive);
+        if (!response) return mutation ? ToolOutcome{error_content("SANDBOX_OUTCOME_UNKNOWN", "The command may have been applied; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"} :
             ToolOutcome{error_content("SANDBOX_UNAVAILABLE", "The local Sandbox did not return a bounded response."), true, "SANDBOX_UNAVAILABLE"};
         auto result = Json::parse(body, nullptr, false);
         if (response->status == 409 && result.is_object() && result.value("code", std::string{}) == "SANDBOX_INSTANCE_CHANGED")
             return {error_content("SANDBOX_INSTANCE_CHANGED", "The Sandbox server instance changed; discover it again."), true, "SANDBOX_INSTANCE_CHANGED"};
-        if (step && response->status != 200 && (response->status < 400 || response->status >= 500))
-            return {error_content("SANDBOX_OUTCOME_UNKNOWN", "The server could not confirm the step; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"};
+        if (mutation && response->status != 200 && (response->status < 400 || response->status >= 500))
+            return {error_content("SANDBOX_OUTCOME_UNKNOWN", "The server could not confirm the command; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"};
         if (response->status != 200) return {error_content("SANDBOX_REQUEST_FAILED", "The local Sandbox rejected the request."), true, "SANDBOX_REQUEST_FAILED"};
         if (step) {
             if (!result.is_object() || !result.contains("advanced_ns") || result.at("advanced_ns") != 1000000000)
                 return {error_content("SANDBOX_OUTCOME_UNKNOWN", "The step response was invalid; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"};
             return {Json{{"environment", "SANDBOX"}, {"world_route_id", args.at("world_route_id")},
                          {"instance_id", args.at("instance_id")}, {"advanced_ns", "1000000000"}}, false, {}};
+        }
+        if (submit || cancel) {
+            if (!result.is_object() || !result.contains("order_id") || result.at("order_id") != args.at("order_id") ||
+                !result.contains("status") || !result.at("status").is_string())
+                return {error_content("SANDBOX_OUTCOME_UNKNOWN", "The order response was invalid; inspect the order before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"};
+            result["environment"] = "SANDBOX";
+            result["world_route_id"] = args.at("world_route_id");
+            result["instance_id"] = args.at("instance_id");
+            return {std::move(result), false, {}};
+        }
+        if (name == "get_sandbox_order") {
+            if (!result.is_object() || !result.contains("order_id") || result.at("order_id") != args.at("order_id") ||
+                !result.contains("participant_id") || result.at("participant_id") != args.at("participant_id"))
+                return {error_content("SANDBOX_INVALID_RESPONSE", "The local Sandbox order response is invalid."), true, "SANDBOX_INVALID_RESPONSE"};
+            result["environment"] = "SANDBOX";
+            result["world_route_id"] = args.at("world_route_id");
+            result["instance_id"] = args.at("instance_id");
+            return {std::move(result), false, {}};
         }
         if (!result.is_object() || result.value("environment", std::string{}) != "SANDBOX")
             return {error_content("SANDBOX_INVALID_RESPONSE", "The local Sandbox response is invalid."), true, "SANDBOX_INVALID_RESPONSE"};

@@ -298,6 +298,20 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             {'jsonrpc': '2.0', 'id': 6, 'method': 'tools/call', 'params': {'name': 'step_sandbox', 'arguments': {'world_route_id': route, 'instance_id': instance}}},
             {'jsonrpc': '2.0', 'id': 7, 'method': 'tools/call', 'params': {'name': 'get_sandbox_status', 'arguments': {}}},
             {'jsonrpc': '2.0', 'id': 8, 'method': 'tools/call', 'params': {'name': 'step_sandbox', 'arguments': {'world_route_id': route, 'instance_id': ('0' if instance[0] != '0' else '1') + instance[1:]}}},
+            {'jsonrpc': '2.0', 'id': 9, 'method': 'tools/call', 'params': {'name': 'submit_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 2, 'order_id': 3, 'instrument_id': 1, 'side': 'SELL', 'type': 'LIMIT', 'price': 42, 'quantity': 2}}},
+            {'jsonrpc': '2.0', 'id': 9, 'method': 'tools/call', 'params': {'name': 'submit_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 2, 'order_id': 3, 'instrument_id': 1, 'side': 'SELL', 'type': 'LIMIT', 'price': 42, 'quantity': 2}}},
+            {'jsonrpc': '2.0', 'id': 10, 'method': 'tools/call', 'params': {'name': 'submit_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 1, 'order_id': 4, 'instrument_id': 1, 'side': 'BUY', 'type': 'LIMIT', 'price': 42, 'quantity': 1}}},
+            {'jsonrpc': '2.0', 'id': 11, 'method': 'tools/call', 'params': {'name': 'get_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 2, 'order_id': 3}}},
+            {'jsonrpc': '2.0', 'id': 12, 'method': 'tools/call', 'params': {'name': 'cancel_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 1, 'order_id': 3}}},
+            {'jsonrpc': '2.0', 'id': 13, 'method': 'tools/call', 'params': {'name': 'trigger_kill_switch', 'arguments': {'scope': 'account', 'target_id': 2, 'reason': 'integration test'}}},
+            {'jsonrpc': '2.0', 'id': 14, 'method': 'tools/call', 'params': {'name': 'submit_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 2, 'order_id': 5, 'instrument_id': 1, 'side': 'SELL', 'type': 'LIMIT', 'price': 42, 'quantity': 1}}},
+            {'jsonrpc': '2.0', 'id': 15, 'method': 'tools/call', 'params': {'name': 'cancel_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 2, 'order_id': 3}}},
+            {'jsonrpc': '2.0', 'id': 16, 'method': 'tools/call', 'params': {'name': 'get_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 2, 'order_id': 3}}},
+            {'jsonrpc': '2.0', 'id': 17, 'method': 'tools/call', 'params': {'name': 'get_sandbox_status', 'arguments': {}}},
+            {'jsonrpc': '2.0', 'id': 18, 'method': 'tools/call', 'params': {'name': 'submit_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 1, 'order_id': 6, 'instrument_id': 1, 'side': 'BUY', 'type': 'LIMIT', 'price': 42, 'quantity': 100}}},
+            {'jsonrpc': '2.0', 'id': 19, 'method': 'tools/call', 'params': {'name': 'submit_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 1, 'order_id': 7, 'instrument_id': 1, 'side': 'SELL', 'type': 'LIMIT', 'price': 42, 'quantity': 3}}},
+            {'jsonrpc': '2.0', 'id': 20, 'method': 'tools/call', 'params': {'name': 'submit_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 1, 'order_id': 4, 'instrument_id': 1, 'side': 'BUY', 'type': 'LIMIT', 'price': 43, 'quantity': 1}}},
+            {'jsonrpc': '2.0', 'id': 21, 'method': 'tools/call', 'params': {'name': 'get_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 1, 'order_id': 3}}},
         ]
         mcp_env = dict(os.environ, BASALT_DATA_DIR=str(pathlib.Path(directory) / 'mcp-data'))
         mcp = subprocess.run([str(exe), '--mcp-stdio', '--mcp-sandbox-port', str(port)],
@@ -305,7 +319,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             capture_output=True, timeout=20, env=mcp_env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         assert mcp.returncode == 0, mcp.stderr
         replies = [json.loads(line) for line in mcp.stdout.splitlines()]
-        assert len(replies) == 9
+        assert len(replies) == 23
         assert replies[1]['result']['structuredContent']['instance_id'] == instance
         assert replies[2]['result']['structuredContent']['executions'] == recovered_market['executions']
         assert replies[3]['result']['structuredContent']['positions'] == recovered_account['positions']
@@ -314,11 +328,29 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         assert replies[7]['result']['structuredContent']['revision'] == 3
         assert replies[7]['result']['structuredContent']['virtual_time_ns'] == recovered_legacy['virtual_time_ns'] + 1000000000
         assert replies[8]['result']['structuredContent']['error']['code'] == 'SANDBOX_INSTANCE_CHANGED'
+        assert replies[9] == replies[10] and not replies[9]['result']['isError']
+        assert replies[11]['result']['structuredContent']['filled_quantity'] == 1
+        assert replies[12]['result']['structuredContent']['cumulative_filled'] == 1
+        assert replies[13]['result']['isError']
+        assert not replies[14]['result']['isError']
+        assert replies[15]['result']['structuredContent']['error']['code'] == 'KILL_SWITCH_ACTIVE'
+        assert replies[16]['result']['structuredContent']['status'] == 'CANCELLED'
+        assert replies[17]['result']['structuredContent']['current_status'] == 'CANCELLED'
+        assert replies[18]['result']['structuredContent']['revision'] == 6
+        assert all(item['result']['isError'] for item in replies[19:23])
         with urllib.request.urlopen(route_base + '/status', timeout=5) as response:
-            assert json.load(response)['revision'] == 3
+            assert json.load(response)['revision'] == 6
     finally:
         proc.terminate(); proc.wait(timeout=10)
-    print('PASS: legacy world routes, trades, recovers and supports scoped MCP reads and stepping')
+    proc, after_mcp = custom_run()
+    try:
+        assert after_mcp['revision'] == 6 and after_mcp['accounts'][0]['cash'] == 918
+        assert after_mcp['accounts'][0]['assets'] == 2 and after_mcp['accounts'][1]['assets'] == 8
+        assert sum(a['cash'] for a in after_mcp['accounts']) == after_mcp['issued_cash']
+        assert sum(a['assets'] for a in after_mcp['accounts']) == after_mcp['issued_assets']
+    finally:
+        proc.terminate(); proc.wait(timeout=10)
+    print('PASS: legacy world recovers MCP reads, stepping, settlement and cancellation')
 
 
     if os.name == 'nt':

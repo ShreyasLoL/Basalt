@@ -99,7 +99,7 @@ TEST_F(McpTest, NegotiatesLifecycleAndDiscoversClosedTools) {
     const auto response = send({{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}});
     ASSERT_TRUE(response.contains("result"));
     const auto& tools = response["result"]["tools"];
-    ASSERT_EQ(tools.size(), 18U);
+    ASSERT_EQ(tools.size(), 21U);
     EXPECT_EQ(tools.front()["name"], "get_system_health");
     EXPECT_EQ(tools.back()["name"], "trigger_kill_switch");
     for (const auto& tool : tools) {
@@ -136,6 +136,11 @@ TEST_F(McpTest, SandboxReadsRequireExplicitLoopbackConfigurationAndSafeIdentifie
     const auto step = call("step", "step_sandbox", {{"world_route_id", "world"}, {"instance_id", std::string(32, 'a')}});
     ASSERT_TRUE(is_tool_error(step));
     EXPECT_EQ(step["result"]["structuredContent"]["error"]["code"], "KILL_SWITCH_ACTIVE");
+    const auto blocked_order = call("blocked-order", "submit_sandbox_order", {{"world_route_id", "world"},
+        {"instance_id", std::string(32, 'a')}, {"participant_id", 1}, {"order_id", 42}, {"instrument_id", 1},
+        {"side", "BUY"}, {"type", "LIMIT"}, {"price", 10}, {"quantity", 1}});
+    ASSERT_TRUE(is_tool_error(blocked_order));
+    EXPECT_EQ(blocked_order["result"]["structuredContent"]["error"]["code"], "KILL_SWITCH_ACTIVE");
 }
 
 TEST_F(McpTest, ReadToolsReturnRealSimulationStateAndTruthfulUnavailableServices) {
