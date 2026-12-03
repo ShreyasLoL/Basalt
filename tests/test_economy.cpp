@@ -2220,6 +2220,49 @@ TEST(EconomyExchangeState, RestoresTradesReceiptsAndContinuesSettlement) {
     EXPECT_TRUE(restored.verify_invariants());
 }
 
+TEST(EconomyCheckpoint, ExchangeImageJsonPreservesSettlementAndRejectsTampering) {
+    auto config = valid_genesis();
+    config.version = 6;
+    config.allocations.push_back({3, 0, 0});
+    config.additional_instruments = {{2, "COPPER", 1, 5, {{2, 5}}}};
+    config.buyer_fee_bps = 100;
+    config.fee_recipient_participant_id = 3;
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    ExchangeWorld original(std::move(initial.value()));
+    ASSERT_TRUE(original.submit(2, 1, basalt::Side::Sell, 50, 5, 1));
+    ASSERT_TRUE(original.submit(1, 2, basalt::Side::Buy, 50, 3, 2));
+    ASSERT_TRUE(original.submit_instrument(2, 2, 3, basalt::Side::Sell, 20, 3, 3));
+    ASSERT_TRUE(original.submit_instrument(2, 1, 4, basalt::Side::Buy, 20, 1, 4));
+    auto encoded = serialize_exchange_state_json(original.capture_state());
+    ASSERT_TRUE(encoded);
+    auto decoded = parse_exchange_state_json(encoded.value());
+    ASSERT_TRUE(decoded);
+    auto reencoded = serialize_exchange_state_json(decoded.value());
+    ASSERT_TRUE(reencoded);
+    EXPECT_EQ(reencoded.value(), encoded.value());
+    auto fresh = World::create(config);
+    ASSERT_TRUE(fresh);
+    ExchangeWorld restored(std::move(fresh.value()));
+    ASSERT_TRUE(restored.restore_state(decoded.value()));
+    auto first = original.submit(1, 5, basalt::Side::Buy, 50, 2, 5);
+    auto second = restored.submit(1, 5, basalt::Side::Buy, 50, 2, 5);
+    ASSERT_TRUE(first); ASSERT_TRUE(second);
+    ASSERT_EQ(first.value().trades.size(), 1U); ASSERT_EQ(second.value().trades.size(), 1U);
+    EXPECT_EQ(first.value().trades[0].trade, second.value().trades[0].trade);
+    EXPECT_TRUE(restored.verify_invariants());
+    auto altered = nlohmann::json::parse(encoded.value());
+    altered["receipts"][1][5][7][0][8] = 99;
+    EXPECT_FALSE(parse_exchange_state_json(altered.dump()));
+    altered = nlohmann::json::parse(encoded.value());
+    altered["receipts"].push_back(altered["receipts"][0]);
+    EXPECT_FALSE(parse_exchange_state_json(altered.dump()));
+    altered = nlohmann::json::parse(encoded.value());
+    altered["totals"][0][1] = 100;
+    EXPECT_FALSE(parse_exchange_state_json(altered.dump()));
+    EXPECT_FALSE(parse_exchange_state_json("{\"schema_version\":1,\"schema_version\":1}"));
+}
+
 TEST(EconomyExchangeState, RejectsTamperingWithoutChangingLiveExchange) {
     auto config = valid_genesis();
     auto initial = World::create(config);

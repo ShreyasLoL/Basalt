@@ -332,6 +332,143 @@ common::Result<MultiInstrumentState> parse_engine_state_json(std::string_view te
     } catch (const std::exception&) { return invalid(); }
 }
 
+namespace {
+Json encode_image_trade(const InstrumentTrade& t) {
+    const auto& v = t.trade;
+    return Json::array({t.instrument_id, v.trade_id, v.buy_order_id, v.sell_order_id, v.aggressor_order_id,
+        v.resting_order_id, static_cast<unsigned>(v.aggressor_side), v.price, v.quantity, v.sequence, v.timestamp_ns,
+        t.buyer_account_id, t.seller_account_id, t.buyer_participant_id, t.seller_participant_id,
+        t.buyer_fee_minor, t.fee_recipient_participant_id});
+}
+InstrumentTrade decode_image_trade(const Json& j) {
+    if (!j.is_array() || j.size() != 17 || u64(j[6]) > 1) throw std::invalid_argument("trade");
+    InstrumentTrade t;
+    t.instrument_id = u64(j[0]);
+    t.trade = {u64(j[1]), u64(j[2]), u64(j[3]), u64(j[4]), u64(j[5]), static_cast<Side>(u64(j[6])),
+               i64(j[7]), u64(j[8]), u64(j[9]), u64(j[10])};
+    t.buyer_account_id = j[11].get<std::string>(); t.seller_account_id = j[12].get<std::string>();
+    t.buyer_participant_id = j[13].get<std::string>(); t.seller_participant_id = j[14].get<std::string>();
+    t.buyer_fee_minor = i64(j[15]); t.fee_recipient_participant_id = u64(j[16]);
+    return t;
+}
+bool valid_exchange_image(const ExchangeState& state) {
+    auto initial = World::create(state.ownership.genesis);
+    if (!initial) return false;
+    ExchangeWorld candidate(std::move(initial.value()));
+    return static_cast<bool>(candidate.restore_state(state));
+}
+Json image_optional(const std::optional<std::uint64_t>& v) { return v ? Json(*v) : Json(nullptr); }
+std::optional<std::uint64_t> image_optional_u64(const Json& v) { return v.is_null() ? std::nullopt : std::optional<std::uint64_t>(u64(v)); }
+}
+
+common::Result<std::string> serialize_exchange_state_json(const ExchangeState& state) {
+    using Result = common::Result<std::string>;
+    const auto invalid = [] { return Result::failure({"EXCHANGE_IMAGE_INVALID", "Exchange image is invalid or exceeds its bounds"}); };
+    if (state.version != 1 || state.receipts.size() > ExchangeWorld::accepted_order_capacity || !valid_exchange_image(state)) return invalid();
+    try {
+        WorldState opening{1, state.ownership.genesis, state.opening_accounts, {}};
+        auto ownership = serialize_ownership_state_json(state.ownership);
+        auto initial = serialize_ownership_state_json(opening);
+        auto engine = serialize_engine_state_json(state.engine);
+        if (!ownership || !initial || !engine) return invalid();
+        Json receipts = Json::array(), trades = Json::array(), totals = Json::array(), bars = Json::array();
+        for (const auto& [id, r] : state.receipts) {
+            Json executions = Json::array(), cancellations = Json::array();
+            for (const auto& t : r.result.trades) executions.push_back(encode_image_trade(t));
+            for (const auto& c : r.result.stp_cancellations) cancellations.push_back({c.order_id, c.incoming, c.event_sequence});
+            const auto& v = r.result;
+            Json result = Json::array({v.instrument_id, v.order_id, static_cast<unsigned>(v.status), v.initial_quantity,
+                v.filled_quantity, v.remaining_quantity, v.sequence, std::move(executions), std::move(cancellations), v.message});
+            receipts.push_back({id, r.participant, static_cast<unsigned>(r.side), r.price, r.quantity, std::move(result),
+                r.instrument_id, r.cumulative_filled, static_cast<unsigned>(r.current_status), r.accepted_revision,
+                r.autonomous, r.immediate, r.cumulative_buyer_fee_minor});
+        }
+        for (const auto& [id, history] : state.trades) {
+            Json entries = Json::array(); for (const auto& t : history) entries.push_back(encode_image_trade(t));
+            trades.push_back({id, std::move(entries)});
+        }
+        for (const auto& [id, v] : state.totals) totals.push_back({id, image_optional(v.execution_count), image_optional(v.volume), image_optional(v.notional_minor), image_optional(v.buyer_fees_minor)});
+        for (const auto& [id, history] : state.bars) {
+            Json entries = Json::array();
+            for (const auto& b : history) entries.push_back({b.start_ns, b.open, b.high, b.low, b.close, b.volume, b.trade_count});
+            bars.push_back({id, std::move(entries)});
+        }
+        auto bytes = Json{{"schema_version", 1}, {"ownership", Json::parse(ownership.value())}, {"opening", Json::parse(initial.value())},
+            {"engine", Json::parse(engine.value())}, {"receipts", std::move(receipts)}, {"trades", std::move(trades)},
+            {"totals", std::move(totals)}, {"trades_truncated", state.trades_truncated}, {"bars", std::move(bars)},
+            {"bars_truncated", state.bars_truncated}}.dump();
+        if (bytes.size() > 128U * 1024U * 1024U) return invalid();
+        return Result::success(std::move(bytes));
+    } catch (const std::exception&) { return invalid(); }
+}
+
+common::Result<ExchangeState> parse_exchange_state_json(std::string_view text) {
+    using Result = common::Result<ExchangeState>;
+    const auto invalid = [] { return Result::failure({"EXCHANGE_IMAGE_INVALID", "Exchange image is invalid or exceeds its bounds"}); };
+    if (text.empty() || text.size() > 128U * 1024U * 1024U) return invalid();
+    try {
+        const auto j = parse_bounded_json(text);
+        if (!j.is_object() || j.size() != 10 || u64(j.at("schema_version")) != 1) return invalid();
+        auto ownership = parse_ownership_state_json(j.at("ownership").dump());
+        auto opening = parse_ownership_state_json(j.at("opening").dump());
+        auto engine = parse_engine_state_json(j.at("engine").dump());
+        if (!ownership || !opening || !engine || !opening.value().reservations.empty() ||
+            opening.value().genesis != ownership.value().genesis) return invalid();
+        ExchangeState state;
+        state.ownership = std::move(ownership.value()); state.opening_accounts = std::move(opening.value().accounts);
+        state.engine = std::move(engine.value());
+        const auto& receipts = j.at("receipts");
+        if (!receipts.is_array() || receipts.size() > ExchangeWorld::accepted_order_capacity) return invalid();
+        std::size_t executions_count = 0, cancellations_count = 0;
+        for (const auto& x : receipts) {
+            if (!x.is_array() || x.size() != 13 || u64(x[2]) > 1 || u64(x[8]) > 4) return invalid();
+            const auto& v = x[5];
+            if (!v.is_array() || v.size() != 10 || u64(v[2]) > 4 || !v[7].is_array() || !v[8].is_array() ||
+                v[7].size() > 200000 - executions_count || v[8].size() > 200000 - cancellations_count) return invalid();
+            executions_count += v[7].size(); cancellations_count += v[8].size();
+            OrderReceipt r;
+            r.participant = u64(x[1]); r.side = static_cast<Side>(u64(x[2])); r.price = i64(x[3]); r.quantity = u64(x[4]);
+            r.instrument_id = u64(x[6]); r.cumulative_filled = u64(x[7]); r.current_status = static_cast<OrderStatus>(u64(x[8]));
+            r.accepted_revision = u64(x[9]); r.autonomous = x[10].get<bool>(); r.immediate = x[11].get<bool>(); r.cumulative_buyer_fee_minor = u64(x[12]);
+            r.result.instrument_id = u64(v[0]); r.result.order_id = u64(v[1]); r.result.status = static_cast<OrderStatus>(u64(v[2]));
+            r.result.initial_quantity = u64(v[3]); r.result.filled_quantity = u64(v[4]); r.result.remaining_quantity = u64(v[5]); r.result.sequence = u64(v[6]);
+            for (const auto& t : v[7]) r.result.trades.push_back(decode_image_trade(t));
+            for (const auto& c : v[8]) {
+                if (!c.is_array() || c.size() != 3) return invalid();
+                r.result.stp_cancellations.push_back({u64(c[0]), c[1].get<bool>(), u64(c[2])});
+            }
+            r.result.message = v[9].get<std::string>();
+            if (!state.receipts.emplace(u64(x[0]), std::move(r)).second) return invalid();
+        }
+        const auto& trades = j.at("trades"); const auto& totals = j.at("totals"); const auto& bars = j.at("bars");
+        if (!trades.is_array() || trades.size() > 257 || !totals.is_array() || totals.size() > 257 || !bars.is_array() || bars.size() > 257) return invalid();
+        for (const auto& x : trades) {
+            if (!x.is_array() || x.size() != 2 || !x[1].is_array() || x[1].size() > 1000) return invalid();
+            std::deque<InstrumentTrade> history; for (const auto& t : x[1]) history.push_back(decode_image_trade(t));
+            if (!state.trades.emplace(u64(x[0]), std::move(history)).second) return invalid();
+        }
+        for (const auto& x : totals) {
+            if (!x.is_array() || x.size() != 5 || !state.totals.emplace(u64(x[0]), MarketTotals{image_optional_u64(x[1]), image_optional_u64(x[2]), image_optional_u64(x[3]), image_optional_u64(x[4])}).second) return invalid();
+        }
+        for (const auto& x : bars) {
+            if (!x.is_array() || x.size() != 2 || !x[1].is_array() || x[1].size() > 1000) return invalid();
+            std::deque<TradeBar> history;
+            for (const auto& b : x[1]) {
+                if (!b.is_array() || b.size() != 7) return invalid();
+                history.push_back({u64(b[0]), i64(b[1]), i64(b[2]), i64(b[3]), i64(b[4]), u64(b[5]), u64(b[6])});
+            }
+            if (!state.bars.emplace(u64(x[0]), std::move(history)).second) return invalid();
+        }
+        const auto read_set = [](const Json& array, std::set<std::uint64_t>& target) {
+            if (!array.is_array() || array.size() > 257) throw std::invalid_argument("truncation set");
+            for (const auto& id : array) if (!target.insert(u64(id)).second) throw std::invalid_argument("duplicate id");
+        };
+        read_set(j.at("trades_truncated"), state.trades_truncated); read_set(j.at("bars_truncated"), state.bars_truncated);
+        if (!valid_exchange_image(state)) return invalid();
+        return Result::success(std::move(state));
+    } catch (const std::exception&) { return invalid(); }
+}
+
 common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path) {
     const auto journal = world.journal();
     if (journal.base)
