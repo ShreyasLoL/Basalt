@@ -324,3 +324,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - The workstation now rejects snapshots where reported available cash differs from cash minus reservations, including exact large amounts; all 115 frontend tests and the production build pass.
 
 - Verified two complete 100,000-transition epochs, a second image rollover, continued trading ownership, and recovery at revision 200,001; deterministic scheduler continuation remains covered.
+
+- Verified the HTTP snapshot and status report the renewed transition window at revision 100,001 and accept the next step; precision and durable recovery HTTP regressions also pass.

@@ -1643,6 +1643,34 @@ TEST(SandboxHttpPrecision, EncodesLargeOwnershipAndReservationsWithoutRounding) 
     EXPECT_TRUE(std::filesystem::remove(directory));
 }
 
+TEST(SandboxHttpEpoch, ReportsAndAdvancesRenewedTransitionWindow) {
+    const basalt::economy::GenesisConfig genesis{1, "epoch-world", 42, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    auto world = basalt::economy::World::create(genesis); ASSERT_TRUE(world);
+    basalt::economy::WorldRuntime original(std::move(world.value()));
+    for (std::uint64_t i = 0; i < basalt::economy::WorldRuntime::max_commands; ++i) ASSERT_TRUE(original.step());
+    auto resumed = basalt::economy::WorldRuntime::restore_state_image(original.capture_state_image()); ASSERT_TRUE(resumed);
+    basalt::common::AppConfig config;
+    basalt::server::HttpServer server(config, nullptr, resumed.value().get());
+    ASSERT_TRUE(server.bind_to_any_port());
+    std::thread worker([&] { static_cast<void>(server.run_bound()); });
+    server.wait_until_ready();
+    httplib::Client cli("127.0.0.1", server.port());
+    const auto step = cli.Post("/api/v1/sandbox/worlds/epoch-world/step", "{}", "application/json");
+    EXPECT_TRUE(step); if (step) EXPECT_EQ(step->status, 200);
+    for (const auto& path : {"/api/v1/sandbox/worlds/epoch-world", "/api/v1/sandbox/worlds/epoch-world/status"}) {
+        const auto response = cli.Get(path);
+        EXPECT_TRUE(response);
+        if (response && response->status == 200) {
+            const auto body = Json::parse(response->body);
+            EXPECT_EQ(body.at("revision"), 100001);
+            EXPECT_EQ(body.at("command_capacity"), 200000);
+            EXPECT_EQ(body.at("command_window"), 100000);
+        } else if (response) { EXPECT_EQ(response->status, 200); }
+    }
+    server.stop(); worker.join();
+}
+
 TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-http-world-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
