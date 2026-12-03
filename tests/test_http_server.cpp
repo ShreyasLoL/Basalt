@@ -947,6 +947,55 @@ protected:
     [[nodiscard]] bool multi_asset() const override { return true; }
 };
 
+TEST_F(MultiAssetSandboxHttpTest, PublicMarketViewUsesCommittedTradesWithoutPrivateOwnership) {
+    auto cli = client();
+    const std::string base = "/api/v1/sandbox/worlds/test-world/markets/2/public";
+    const auto empty = cli.Get(base);
+    ASSERT_TRUE(empty); ASSERT_EQ(empty->status, 200);
+    const auto initial = Json::parse(empty->body);
+    EXPECT_TRUE(initial.at("bids").empty());
+    EXPECT_TRUE(initial.at("asks").empty());
+    EXPECT_TRUE(initial.at("executions").empty());
+    EXPECT_TRUE(initial.at("last_trade_price_minor").is_null());
+    ASSERT_TRUE(sandbox->submit_instrument(2, 2, 1, basalt::Side::Sell, 40, 3));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 2, basalt::Side::Buy, 40, 2));
+    const auto response = cli.Get(base);
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    EXPECT_EQ(response->get_header_value("Cache-Control"), "no-store");
+    const auto body = Json::parse(response->body);
+    EXPECT_EQ(body.at("environment"), "SANDBOX");
+    EXPECT_EQ(body.at("world_id"), "test-world");
+    EXPECT_EQ(body.at("instrument_id"), "2");
+    EXPECT_EQ(body.at("revision"), "2");
+    EXPECT_EQ(body.at("symbol"), "COPPER");
+    EXPECT_EQ(body.at("tick_size_minor"), "2");
+    EXPECT_EQ(body.at("last_trade_price_minor"), "40");
+    ASSERT_EQ(body.at("asks").size(), 1U);
+    EXPECT_EQ(body.at("asks").at(0).at("price_minor"), "40");
+    EXPECT_EQ(body.at("asks").at(0).at("quantity"), "1");
+    ASSERT_EQ(body.at("executions").size(), 1U);
+    const auto& execution = body.at("executions").at(0);
+    EXPECT_EQ(execution.at("price_minor"), "40");
+    EXPECT_EQ(execution.at("quantity"), "2");
+    EXPECT_FALSE(execution.contains("buyer_account_id"));
+    EXPECT_FALSE(execution.contains("seller_account_id"));
+    EXPECT_FALSE(execution.contains("buy_order_id"));
+    EXPECT_FALSE(execution.contains("sell_order_id"));
+    EXPECT_FALSE(body.contains("accounts"));
+    EXPECT_FALSE(body.contains("working_orders"));
+    ASSERT_EQ(body.at("candles").size(), 1U);
+    EXPECT_EQ(body.at("candles").at(0).at("volume"), "2");
+    EXPECT_FALSE(body.at("candles").at(0).at("finalized").get<bool>());
+    const auto primary = cli.Get("/api/v1/sandbox/worlds/test-world/markets/1/public");
+    ASSERT_TRUE(primary); EXPECT_TRUE(Json::parse(primary->body).at("executions").empty());
+    const auto missing = cli.Get("/api/v1/sandbox/worlds/test-world/markets/99/public");
+    ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
+    const auto foreign = cli.Get("/api/v1/sandbox/worlds/other/markets/2/public");
+    ASSERT_TRUE(foreign); EXPECT_EQ(foreign->status, 404);
+    const auto invalid = cli.Get("/api/v1/sandbox/worlds/test-world/markets/0/public");
+    ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+}
+
 TEST_F(MultiAssetSandboxHttpTest, BreadthReflectsTwoRealSecondaryMarketExecutions) {
     auto cli = client();
     const std::string base = "/api/v1/sandbox/worlds/test-world";

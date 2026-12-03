@@ -681,6 +681,54 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"deleted_run_id", id}});
     });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/public)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        std::uint64_t instrument = 0;
+        if (!parse_unsigned_path(request.matches[2], instrument) || instrument == 0) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive instrument ID is required"); return;
+        }
+        const auto snapshot = sandbox_->snapshot();
+        if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        const BookSnapshot* book = &snapshot.book;
+        const std::vector<InstrumentTrade>* trades = &snapshot.trades;
+        const std::vector<economy::TradeBar>* bars = &snapshot.bars;
+        bool trades_truncated = snapshot.trades_truncated, bars_truncated = snapshot.bars_truncated;
+        std::string symbol = snapshot.genesis.asset_symbol;
+        Price tick = snapshot.genesis.tick_size;
+        if (instrument != snapshot.genesis.instrument_id) {
+            const auto market = snapshot.additional_markets.find(instrument);
+            const auto definition = std::find_if(snapshot.genesis.additional_instruments.begin(), snapshot.genesis.additional_instruments.end(),
+                [instrument](const auto& item) { return item.instrument_id == instrument; });
+            if (market == snapshot.additional_markets.end() || definition == snapshot.genesis.additional_instruments.end()) {
+                send_v1_error(response, request, 404, "INSTRUMENT_NOT_FOUND", "Sandbox instrument was not found"); return;
+            }
+            book = &market->second.book; trades = &market->second.trades; bars = &market->second.bars;
+            trades_truncated = market->second.trades_truncated; bars_truncated = market->second.bars_truncated;
+            symbol = definition->symbol; tick = definition->tick_size;
+        }
+        json bids = json::array(), asks = json::array(), executions = json::array(), candles = json::array();
+        for (const auto& level : book->bids) bids.push_back({{"price_minor", std::to_string(level.price)}, {"quantity", std::to_string(level.total_volume)}});
+        for (const auto& level : book->asks) asks.push_back({{"price_minor", std::to_string(level.price)}, {"quantity", std::to_string(level.total_volume)}});
+        for (const auto& execution : *trades) executions.push_back({{"trade_id", std::to_string(execution.trade.trade_id)},
+            {"price_minor", std::to_string(execution.trade.price)}, {"quantity", std::to_string(execution.trade.quantity)},
+            {"virtual_time_ns", std::to_string(execution.trade.timestamp_ns)}, {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"}});
+        for (const auto& bar : *bars) candles.push_back({{"start_ns", std::to_string(bar.start_ns)}, {"open_minor", std::to_string(bar.open)},
+            {"high_minor", std::to_string(bar.high)}, {"low_minor", std::to_string(bar.low)}, {"close_minor", std::to_string(bar.close)},
+            {"volume", std::to_string(bar.volume)}, {"trade_count", std::to_string(bar.trade_count)},
+            {"finalized", bar.start_ns / 60000000000ULL < static_cast<std::uint64_t>(snapshot.virtual_time_ns) / 60000000000ULL}});
+        const json last = trades->empty() ? json(nullptr) : json(std::to_string(trades->back().trade.price));
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
+            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
+            {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"instrument_id", std::to_string(instrument)},
+            {"symbol", symbol}, {"currency", snapshot.genesis.currency}, {"tick_size_minor", std::to_string(tick)},
+            {"last_trade_price_minor", last}, {"book_depth_limit", economy::ExchangeWorld::book_depth_limit},
+            {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"executions", std::move(executions)},
+            {"executions_truncated", trades_truncated}, {"candles", std::move(candles)}, {"candles_truncated", bars_truncated},
+            {"candle_interval_ns", "60000000000"}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.csv)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         std::uint64_t instrument = 0;

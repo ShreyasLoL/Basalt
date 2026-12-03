@@ -264,12 +264,21 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             with urllib.request.urlopen(request, timeout=5) as response: assert response.status == 200
         with urllib.request.urlopen(route_base + '/orders/2?participant_id=1', timeout=5) as response:
             assert json.load(response)['world_id'] == legacy_genesis['world_id']
+        with urllib.request.urlopen(route_base + '/markets/1/public', timeout=5) as response:
+            public_market = json.load(response)
+            assert public_market['world_id'] == legacy_genesis['world_id']
+            assert public_market['revision'] == '2' and public_market['last_trade_price_minor'] == '40'
+            assert public_market['executions'][0]['quantity'] == '1'
+            assert 'accounts' not in public_market and 'buyer_account_id' not in public_market['executions'][0]
     finally:
         proc.terminate(); proc.wait(timeout=10)
     proc, recovered_legacy = custom_run()
     try:
         assert recovered_legacy['world_id'] == legacy_genesis['world_id'] and recovered_legacy['world_route_id'] == route
         assert recovered_legacy['revision'] == 2 and recovered_legacy['accounts'][0]['assets'] == 1
+        with urllib.request.urlopen(route_base + '/markets/1/public', timeout=5) as response:
+            recovered_market = json.load(response)
+            assert recovered_market['revision'] == '2' and recovered_market['executions'] == public_market['executions']
     finally:
         proc.terminate(); proc.wait(timeout=10)
     print('PASS: legacy world identity routes, trades and recovers')
