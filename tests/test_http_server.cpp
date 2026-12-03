@@ -1228,6 +1228,9 @@ TEST_F(ScenarioSandboxHttpTest, EventStatusFollowsWorldTime) {
     auto before = cli.Get(path);
     ASSERT_TRUE(before); ASSERT_EQ(before->status, 200);
     EXPECT_EQ(Json::parse(before->body).at("events").at(0).at("status"), "SCHEDULED");
+    const auto initial_events = cli.Get(path + "/events");
+    ASSERT_TRUE(initial_events); ASSERT_EQ(initial_events->status, 200);
+    EXPECT_EQ(Json::parse(initial_events->body).at("events").at(0).at("status"), "SCHEDULED");
     for (int i = 0; i < 2; ++i) {
         auto step = cli.Post(path + "/step", "{}", "application/json");
         ASSERT_TRUE(step); ASSERT_EQ(step->status, 200);
@@ -1235,11 +1238,19 @@ TEST_F(ScenarioSandboxHttpTest, EventStatusFollowsWorldTime) {
     auto active = cli.Get(path);
     ASSERT_TRUE(active); ASSERT_EQ(active->status, 200);
     EXPECT_EQ(Json::parse(active->body).at("events").at(0).at("status"), "ACTIVE");
+    const auto active_events = cli.Get(path + "/events");
+    ASSERT_TRUE(active_events); ASSERT_EQ(active_events->status, 200);
+    EXPECT_EQ(Json::parse(active_events->body).at("events").at(0).at("status"), "ACTIVE");
     auto step = cli.Post(path + "/step", "{}", "application/json");
     ASSERT_TRUE(step); ASSERT_EQ(step->status, 200);
     auto after = cli.Get(path);
     ASSERT_TRUE(after); ASSERT_EQ(after->status, 200);
     EXPECT_EQ(Json::parse(after->body).at("events").at(0).at("status"), "COMPLETED");
+    const auto finished_events = cli.Get(path + "/events");
+    ASSERT_TRUE(finished_events); ASSERT_EQ(finished_events->status, 200);
+    EXPECT_EQ(Json::parse(finished_events->body).at("events").at(0).at("status"), "COMPLETED");
+    const auto foreign_events = cli.Get("/api/v1/sandbox/worlds/other/events");
+    ASSERT_TRUE(foreign_events); EXPECT_EQ(foreign_events->status, 404);
 }
 
 class AutonomousSandboxHttpTest : public HttpServerTest {

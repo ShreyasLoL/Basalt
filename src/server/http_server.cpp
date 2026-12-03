@@ -681,6 +681,28 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"deleted_run_id", id}});
     });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/events)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        const auto snapshot = sandbox_->snapshot();
+        if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        const auto step = static_cast<std::uint64_t>((snapshot.virtual_time_ns - snapshot.genesis.start_time_ns) / 1'000'000'000LL);
+        json events = json::array();
+        for (const auto& event : snapshot.genesis.events) {
+            const char* state = step < event.start_step ? "SCHEDULED" :
+                (step - event.start_step < event.duration_steps ? "ACTIVE" : "COMPLETED");
+            events.push_back({{"event_id", std::to_string(event.event_id)}, {"name", event.name},
+                {"instrument_id", std::to_string(event.instrument_id)}, {"start_step", std::to_string(event.start_step)},
+                {"duration_steps", std::to_string(event.duration_steps)}, {"reference_delta_ticks", event.reference_delta_ticks},
+                {"cadence_multiplier", event.cadence_multiplier}, {"jitter_ticks", event.jitter_ticks}, {"status", state}});
+        }
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
+            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
+            {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"scenario_name", snapshot.genesis.scenario_name},
+            {"step", std::to_string(step)}, {"events", std::move(events)}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/participants)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         std::uint64_t after = 0, limit = 50;

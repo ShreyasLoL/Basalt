@@ -78,6 +78,18 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         else: raise RuntimeError('scenario startup timeout')
         assert scenario_state['scenario_name'] == 'positive-sentiment'
         assert len(scenario_state['events']) == 12
+        event_requests = [
+            {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25'}},
+            {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'get_sandbox_events', 'arguments': {
+                'world_route_id': scenario_state['world_route_id'], 'instance_id': scenario_state['instance_id']}}},
+        ]
+        event_mcp = subprocess.run([str(exe), '--mcp-stdio', '--mcp-sandbox-port', str(port)],
+            input=''.join(json.dumps(item) + '\n' for item in event_requests), text=True, capture_output=True,
+            timeout=20, env=dict(os.environ, BASALT_DATA_DIR=str(pathlib.Path(directory) / 'event-mcp')),
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        assert event_mcp.returncode == 0, event_mcp.stderr
+        event_view = json.loads(event_mcp.stdout.splitlines()[1])['result']['structuredContent']
+        assert len(event_view['events']) == 12 and event_view['events'][0]['status'] == scenario_state['events'][0]['status']
         with urllib.request.urlopen(url + '/status', timeout=1) as response:
             assert json.load(response)['seed'] == '18446744073709551615'
     finally:
@@ -466,6 +478,8 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
                 {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'list_sandbox_participants', 'arguments': {
                     'world_route_id': restored_default['world_route_id'], 'instance_id': restored_default['instance_id'],
                     'after': str(restored_default['accounts'][0]['participant_id']), 'limit': 1}}},
+                {'jsonrpc': '2.0', 'id': 6, 'method': 'tools/call', 'params': {'name': 'get_sandbox_events', 'arguments': {
+                    'world_route_id': restored_default['world_route_id'], 'instance_id': restored_default['instance_id']}}},
             ]
             company_mcp = subprocess.run([str(exe), '--mcp-stdio', '--mcp-sandbox-port', str(port)],
                 input=''.join(json.dumps(item) + '\n' for item in company_requests), text=True, capture_output=True,
@@ -485,6 +499,9 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert participant_page['participants'][0]['strategy'] in {'NOISE', 'VALUE', 'MARKET_MAKER', 'MOMENTUM', 'MEAN_REVERSION', 'LIQUIDITY_TAKER'}
             second_page = json.loads(company_mcp.stdout.splitlines()[4])['result']['structuredContent']
             assert second_page['participants'][0]['participant_id'] == str(restored_default['accounts'][1]['participant_id'])
+            event_response = json.loads(company_mcp.stdout.splitlines()[5])['result']['structuredContent']
+            assert len(event_response['events']) == len(restored_default['events'])
+            assert [item['status'] for item in event_response['events']] == [item['status'] for item in restored_default['events']]
         finally:
             proc.terminate(); proc.wait(timeout=10)
         print('PASS: default private Sandbox survives actual server restart')

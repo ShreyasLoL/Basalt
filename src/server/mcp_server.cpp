@@ -162,6 +162,10 @@ std::vector<ToolDefinition> tool_definitions() {
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}}},
                           {"world_route_id", "instance_id"}), true},
+        {"get_sandbox_events", "Inspect privileged scenario events, including future scheduled events, in a Sandbox instance.",
+            object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
+                           {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}}},
+                          {"world_route_id", "instance_id"}), true},
         {"list_sandbox_participants", "List a bounded page of participant identities and configured strategies for research.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
@@ -945,7 +949,7 @@ McpServer::Impl::ToolOutcome McpServer::Impl::run_replay(const Json& args) {
 
 McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& name, const Json& args) {
     if (name == "get_sandbox_status" || name == "get_sandbox_market" || name == "get_sandbox_account" ||
-        name == "get_sandbox_order" || name == "get_sandbox_company" || name == "get_sandbox_catalog" || name == "list_sandbox_participants" || name == "submit_sandbox_order" || name == "cancel_sandbox_order" || name == "step_sandbox") {
+        name == "get_sandbox_order" || name == "get_sandbox_company" || name == "get_sandbox_catalog" || name == "get_sandbox_events" || name == "list_sandbox_participants" || name == "submit_sandbox_order" || name == "cancel_sandbox_order" || name == "step_sandbox") {
         if (!sandbox_port || *sandbox_port == 0)
             return {error_content("SANDBOX_NOT_CONFIGURED", "Set --mcp-sandbox-port to connect to a local Sandbox server."), true, "SANDBOX_NOT_CONFIGURED"};
         const bool step = name == "step_sandbox";
@@ -971,6 +975,7 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
             else if (name == "get_sandbox_account") path += "/participants/" + std::to_string(id_value("participant_id")) + "/account";
             else if (name == "get_sandbox_company") path += "/companies/" + std::to_string(id_value("company_id"));
             else if (name == "get_sandbox_catalog") path += "/catalog";
+            else if (name == "get_sandbox_events") path += "/events";
             else if (name == "list_sandbox_participants") {
                 const auto cursor = args.value("after", std::string("0"));
                 std::uint64_t after = 0;
