@@ -2,12 +2,16 @@
 
 #include <algorithm>
 #include <limits>
+#include <set>
 #include <tuple>
 
 namespace basalt {
 namespace {
 
 bool valid_side(const Side side) noexcept { return side == Side::Buy || side == Side::Sell; }
+bool valid_stp(const STPPolicy policy) noexcept {
+    return policy == STPPolicy::CancelNewest || policy == STPPolicy::CancelOldest || policy == STPPolicy::CancelBoth;
+}
 
 bool valid_type(const AdvancedOrderType type) noexcept {
     switch (type) {
@@ -157,7 +161,7 @@ AdvancedOrderResult MultiInstrumentEngine::submit_order(const AdvancedOrderReque
     std::string invalid;
     if (request.id == 0 || request.instrument_id == 0) invalid = "Order and instrument IDs must be positive";
     else if (locations_.contains(request.id) || stops_.contains(request.id)) invalid = "Duplicate active order ID";
-    else if (!valid_side(request.side) || !valid_type(request.type)) invalid = "Invalid order side or type";
+    else if (!valid_side(request.side) || !valid_type(request.type) || !valid_stp(request.stp_policy)) invalid = "Invalid order side, type or self-trade policy";
     else if (request.quantity == 0 || request.quantity > MAX_ORDER_QUANTITY) invalid = "Invalid order quantity";
     else if (priced && (request.price <= 0 || request.price > MAX_ORDER_PRICE)) invalid = "Invalid limit price";
     else if (stop && (request.stop_price <= 0 || request.stop_price > MAX_ORDER_PRICE)) invalid = "Invalid stop trigger";
@@ -555,6 +559,73 @@ std::vector<common::InstrumentId> MultiInstrumentEngine::instruments() const {
         result.push_back(instrument_id);
     }
     return result;
+}
+
+MultiInstrumentState MultiInstrumentEngine::capture_state() const {
+    MultiInstrumentState state{};
+    state.next_sequence = next_sequence_;
+    state.next_trade_id = next_trade_id_;
+    state.logical_time = logical_time_;
+    state.instruments.reserve(books_.size());
+    state.resting_orders.reserve(locations_.size());
+    state.stop_orders.reserve(stops_.size());
+    for (const auto& [instrument, book] : books_) {
+        state.instruments.push_back(instrument);
+        const auto capture = [&](const auto& levels) {
+            for (const auto& [price, orders] : levels) {
+                (void)price;
+                for (const auto& order : orders)
+                    state.resting_orders.push_back({order.request, order.remaining_quantity, order.sequence});
+            }
+        };
+        capture(book.bids);
+        capture(book.asks);
+    }
+    for (const auto& [id, stop] : stops_) { (void)id; state.stop_orders.push_back({stop.request, stop.sequence}); }
+    std::sort(state.stop_orders.begin(), state.stop_orders.end(), [](const auto& a, const auto& b) {
+        return a.request.id < b.request.id;
+    });
+    return state;
+}
+
+common::Result<void> MultiInstrumentEngine::restore_state(const MultiInstrumentState& state) {
+    const auto invalid = [] { return common::Result<void>::failure({"ENGINE_STATE_INVALID", "Matching engine state is invalid"}); };
+    constexpr std::size_t max_items = 1'000'000;
+    if (state.version != 1 || state.instruments.size() > max_items || state.resting_orders.size() > max_items ||
+        state.stop_orders.size() > max_items - state.resting_orders.size() || state.next_trade_id > state.next_sequence)
+        return invalid();
+    MultiInstrumentEngine candidate;
+    for (const auto instrument : state.instruments)
+        if (instrument == 0 || !candidate.books_.try_emplace(instrument).second) return invalid();
+    std::set<OrderId> ids;
+    std::set<SequenceNumber> sequences;
+    const auto common_valid = [&](const AdvancedOrderRequest& request, SequenceNumber sequence) {
+        return request.id != 0 && request.instrument_id != 0 && valid_side(request.side) && valid_stp(request.stp_policy) &&
+            request.quantity > 0 && request.quantity <= MAX_ORDER_QUANTITY && sequence > 0 && sequence <= state.next_sequence &&
+            ids.insert(request.id).second && sequences.insert(sequence).second;
+    };
+    for (const auto& item : state.resting_orders) {
+        const auto& request = item.request;
+        if (!common_valid(request, item.sequence) || request.type != AdvancedOrderType::Limit || request.stop_price != 0 ||
+            request.price <= 0 || request.price > MAX_ORDER_PRICE || item.remaining_quantity == 0 ||
+            item.remaining_quantity > request.quantity || !candidate.books_.contains(request.instrument_id) ||
+            !candidate.rest(candidate.books_.at(request.instrument_id), request, item.sequence, item.remaining_quantity)) return invalid();
+    }
+    for (const auto& item : state.stop_orders) {
+        const auto& request = item.request;
+        if (!common_valid(request, item.sequence) ||
+            (request.type != AdvancedOrderType::StopMarket && request.type != AdvancedOrderType::StopLimit) ||
+            request.stop_price <= 0 || request.stop_price > MAX_ORDER_PRICE ||
+            (request.type == AdvancedOrderType::StopMarket ? request.price != 0 : request.price <= 0 || request.price > MAX_ORDER_PRICE)) return invalid();
+        candidate.stops_.emplace(request.id, StopOrder{request, item.sequence});
+    }
+    candidate.next_sequence_ = state.next_sequence;
+    candidate.next_trade_id_ = state.next_trade_id;
+    candidate.logical_time_ = state.logical_time;
+    if (!candidate.verify_invariants()) return invalid();
+    books_.swap(candidate.books_); locations_.swap(candidate.locations_); stops_.swap(candidate.stops_);
+    std::swap(next_sequence_, candidate.next_sequence_); std::swap(next_trade_id_, candidate.next_trade_id_); std::swap(logical_time_, candidate.logical_time_);
+    return common::Result<void>::success();
 }
 
 void MultiInstrumentEngine::reset() noexcept {

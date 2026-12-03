@@ -75,6 +75,27 @@ struct ModifyOrderResult {
     std::string message{};
 };
 
+// Complete in-memory state needed to resume order priority and identifiers.
+// This is not yet a persistent wire format.
+struct EngineRestingState {
+    AdvancedOrderRequest request{};
+    Quantity remaining_quantity{};
+    SequenceNumber sequence{};
+};
+struct EngineStopState {
+    AdvancedOrderRequest request{};
+    SequenceNumber sequence{};
+};
+struct MultiInstrumentState {
+    std::uint32_t version{1};
+    SequenceNumber next_sequence{};
+    TradeId next_trade_id{};
+    TimestampNs logical_time{};
+    std::vector<common::InstrumentId> instruments{};
+    std::vector<EngineRestingState> resting_orders{};
+    std::vector<EngineStopState> stop_orders{};
+};
+
 class MultiInstrumentEngine {
 public:
     MultiInstrumentEngine() = default;
@@ -92,6 +113,9 @@ public:
     [[nodiscard]] bool verify_invariants(std::string* error_out = nullptr) const;
     [[nodiscard]] std::size_t active_order_count() const noexcept;
     [[nodiscard]] std::vector<common::InstrumentId> instruments() const;
+    [[nodiscard]] MultiInstrumentState capture_state() const;
+    // On validation failure the receiving engine is unchanged.
+    [[nodiscard]] common::Result<void> restore_state(const MultiInstrumentState& state);
     void reset() noexcept;
 
 private:

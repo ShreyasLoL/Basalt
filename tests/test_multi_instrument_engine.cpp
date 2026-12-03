@@ -47,6 +47,78 @@ TEST(MultiInstrumentEngine, CopyReindexesOrdersAndIsIndependent) {
     expect_invariants(original);
 }
 
+TEST(MultiInstrumentEngine, StateRestoresPriorityCountersStopsAndEmptyBooks) {
+    MultiInstrumentEngine original;
+    ASSERT_EQ(original.submit_order(order(1, 7, Side::Sell, AdvancedOrderType::Limit, 100, 5, "seller-a"), 10).status, OrderStatus::New);
+    ASSERT_EQ(original.submit_order(order(2, 7, Side::Sell, AdvancedOrderType::Limit, 100, 5, "seller-b"), 11).status, OrderStatus::New);
+    ASSERT_EQ(original.submit_order(order(3, 7, Side::Buy, AdvancedOrderType::Ioc, 100, 2, "buyer"), 12).filled_quantity, 2U);
+    auto stop = order(4, 7, Side::Buy, AdvancedOrderType::StopLimit, 100, 2, "stop-buyer");
+    stop.stop_price = 105;
+    ASSERT_EQ(original.submit_order(stop).status, OrderStatus::New);
+    ASSERT_EQ(original.submit_order(order(5, 8, Side::Buy, AdvancedOrderType::Market, 0, 1), 13).status, OrderStatus::Cancelled);
+    const auto state = original.capture_state();
+    ASSERT_EQ(state.resting_orders.size(), 2U);
+    ASSERT_EQ(state.stop_orders.size(), 1U);
+    EXPECT_EQ(state.instruments, (std::vector<common::InstrumentId>{7, 8}));
+    MultiInstrumentEngine restored;
+    ASSERT_TRUE(restored.restore_state(state));
+    EXPECT_EQ(restored.instruments(), original.instruments());
+    EXPECT_EQ(restored.active_order_count(), original.active_order_count());
+    const auto original_fill = original.submit_order(order(6, 7, Side::Buy, AdvancedOrderType::Ioc, 100, 4, "buyer"), 14);
+    const auto restored_fill = restored.submit_order(order(6, 7, Side::Buy, AdvancedOrderType::Ioc, 100, 4, "buyer"), 14);
+    ASSERT_EQ(original_fill.trades.size(), 2U);
+    ASSERT_EQ(restored_fill.trades.size(), original_fill.trades.size());
+    EXPECT_EQ(restored_fill.sequence, original_fill.sequence);
+    for (std::size_t i = 0; i < original_fill.trades.size(); ++i) {
+        EXPECT_EQ(restored_fill.trades[i].trade, original_fill.trades[i].trade);
+        EXPECT_EQ(restored_fill.trades[i].seller_account_id, original_fill.trades[i].seller_account_id);
+    }
+    EXPECT_EQ(restored_fill.trades[0].trade.sell_order_id, 1U);
+    EXPECT_EQ(restored_fill.trades[1].trade.sell_order_id, 2U);
+    const auto original_stop = original.process_reference_trade(7, 105, 15);
+    const auto restored_stop = restored.process_reference_trade(7, 105, 15);
+    ASSERT_TRUE(original_stop); ASSERT_TRUE(restored_stop);
+    ASSERT_EQ(original_stop.value().size(), 1U); ASSERT_EQ(restored_stop.value().size(), 1U);
+    ASSERT_EQ(original_stop.value()[0].trades.size(), 1U); ASSERT_EQ(restored_stop.value()[0].trades.size(), 1U);
+    EXPECT_EQ(restored_stop.value()[0].trades[0].trade, original_stop.value()[0].trades[0].trade);
+    expect_invariants(original); expect_invariants(restored);
+}
+
+TEST(MultiInstrumentEngine, InvalidStateDoesNotChangeTheReceivingEngine) {
+    MultiInstrumentEngine source;
+    ASSERT_EQ(source.submit_order(order(1, 7, Side::Sell, AdvancedOrderType::Limit, 100, 2)).status, OrderStatus::New);
+    ASSERT_EQ(source.submit_order(order(2, 7, Side::Sell, AdvancedOrderType::Limit, 100, 2)).status, OrderStatus::New);
+    const auto good = source.capture_state();
+    MultiInstrumentEngine target;
+    ASSERT_EQ(target.submit_order(order(8, 9, Side::Buy, AdvancedOrderType::Limit, 80, 3)).status, OrderStatus::New);
+    const auto unchanged = [&] { const auto snapshot = target.get_snapshot(9); return snapshot.resting_orders.size() == 1 && snapshot.resting_orders[0].id == 8; };
+    auto bad = good;
+    bad.resting_orders[1].request.id = bad.resting_orders[0].request.id;
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    bad = good;
+    std::swap(bad.resting_orders[0], bad.resting_orders[1]);
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    bad = good;
+    bad.next_sequence = 0;
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    bad = good;
+    bad.instruments.clear();
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    bad = good;
+    bad.resting_orders[0].remaining_quantity = 0;
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    bad = good;
+    bad.resting_orders[0].request.stp_policy = static_cast<STPPolicy>(255);
+    EXPECT_FALSE(target.restore_state(bad)); EXPECT_TRUE(unchanged());
+    auto invalid_order = order(9, 9, Side::Buy, AdvancedOrderType::Limit, 80, 1);
+    invalid_order.stp_policy = static_cast<STPPolicy>(255);
+    EXPECT_EQ(target.submit_order(invalid_order).status, OrderStatus::Rejected);
+    EXPECT_TRUE(unchanged());
+    ASSERT_TRUE(target.restore_state(good));
+    EXPECT_EQ(target.instruments(), (std::vector<common::InstrumentId>{7}));
+    expect_invariants(target);
+}
+
 TEST(MultiInstrumentEngine, BooksAreIsolatedAndCannotCrossInstruments) {
     MultiInstrumentEngine engine;
     ASSERT_EQ(engine.submit_order(order(1, 101, Side::Sell, AdvancedOrderType::Limit, 100, 5)).status,
