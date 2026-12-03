@@ -352,6 +352,53 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         proc.terminate(); proc.wait(timeout=10)
     print('PASS: legacy world recovers MCP reads, stepping, settlement and cancellation')
 
+    custom_path = pathlib.Path(directory) / 'large-id-genesis.json'
+    custom_checkpoint = pathlib.Path(directory) / 'large-id-world.bcp'
+    large_buyer, large_seller = 9007199254740993, 9007199254740994
+    large_instrument, large_order = 9007199254740995, 9007199254740996
+    large_genesis = dict(small, world_id='large-id-world', instrument_id=large_instrument,
+                         allocations=[[large_buyer, 1000, 0], [large_seller, 0, 10]])
+    custom_path.write_text(json.dumps(large_genesis), encoding='utf-8')
+    proc, large_state = custom_run()
+    try:
+        route, instance = large_state['world_route_id'], large_state['instance_id']
+        def tool_request(request_id, name, arguments):
+            return {'jsonrpc': '2.0', 'id': request_id, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments}}
+        common = {'world_route_id': route, 'instance_id': instance}
+        sell = dict(common, participant_id=str(large_seller), order_id=str(large_order), instrument_id=str(large_instrument), side='SELL', type='LIMIT', price=40, quantity=1)
+        buy = dict(common, participant_id=str(large_buyer), order_id=str(large_order + 1), instrument_id=str(large_instrument), side='BUY', type='LIMIT', price=40, quantity=1)
+        large_requests = [
+            {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25'}},
+            tool_request(2, 'submit_sandbox_order', sell), tool_request(3, 'submit_sandbox_order', buy),
+            tool_request(4, 'get_sandbox_order', dict(common, participant_id=str(large_buyer), order_id=str(large_order + 1))),
+            tool_request(5, 'get_sandbox_market', dict(common, instrument_id=str(large_instrument))),
+            tool_request(6, 'get_sandbox_account', dict(common, participant_id=str(large_buyer))),
+        ]
+        result = subprocess.run([str(exe), '--mcp-stdio', '--mcp-sandbox-port', str(port)],
+            input=''.join(json.dumps(item) + '\n' for item in large_requests), text=True, capture_output=True,
+            timeout=20, env=dict(os.environ, BASALT_DATA_DIR=str(pathlib.Path(directory) / 'large-id-mcp')),
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        assert result.returncode == 0, result.stderr
+        large_replies = [json.loads(line)['result'] for line in result.stdout.splitlines()]
+        assert len(large_replies) == 6 and all(not item.get('isError', False) for item in large_replies)
+        assert large_replies[2]['structuredContent']['order_id_exact'] == str(large_order + 1)
+        assert large_replies[3]['structuredContent']['participant_id_exact'] == str(large_buyer)
+        assert large_replies[3]['structuredContent']['instrument_id_exact'] == str(large_instrument)
+        assert large_replies[4]['structuredContent']['last_trade_price_minor'] == '40'
+        assert large_replies[5]['structuredContent']['cash_minor'] == '960'
+    finally:
+        proc.terminate(); proc.wait(timeout=10)
+    proc, recovered_large = custom_run()
+    try:
+        assert recovered_large['revision'] == 2
+        assert recovered_large['accounts'][0]['participant_id'] == large_buyer
+        assert recovered_large['accounts'][0]['cash'] == 960 and recovered_large['accounts'][0]['assets'] == 1
+        assert sum(item['cash'] for item in recovered_large['accounts']) == recovered_large['issued_cash']
+        assert sum(item['assets'] for item in recovered_large['accounts']) == recovered_large['issued_assets']
+    finally:
+        proc.terminate(); proc.wait(timeout=10)
+    print('PASS: MCP Sandbox orders preserve identifiers above JavaScript integer precision')
+
 
     if os.name == 'nt':
         private_parent = pathlib.Path(directory) / 'private-parent'

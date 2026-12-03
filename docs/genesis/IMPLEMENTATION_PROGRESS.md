@@ -231,3 +231,5 @@ G05/H09 COMPANY INSPECTION: A revision-stamped company endpoint and MCP read exp
 G04/H09 CATALOG DISCOVERY: World-scoped HTTP and MCP catalog reads expose instrument and company identifiers and relationships without account data. Five multi-asset HTTP tests, 15 MCP tests and a real recovered-world MCP catalog check passed. MCP responses retain their 1 MiB bound.
 
 G05/H09 PARTICIPANT DIRECTORY: HTTP and MCP expose researcher-only paginated participant identities and configured strategies, without balances or orders. Pages use exclusive ID cursors and a 100-entry cap; MCP cursor strings preserve full uint64 precision. Six multi-asset HTTP tests, 15 MCP tests and a recovered-world MCP pagination check passed. This is not an authentication boundary.
+
+H09 EXACT IDS: Sandbox MCP tools and kill-switch targets accept positive uint64 IDs as JSON integers or decimal strings. Order and kill-switch responses retain numeric fields and add exact string fields. Sixteen MCP tests passed, including a large account kill latch after restart; a real MCP trade using IDs above 2^53 settled and recovered with conserved supply.

@@ -135,6 +135,10 @@ TEST_F(McpTest, SandboxReadsRequireExplicitLoopbackConfigurationAndSafeIdentifie
         {"instance_id", std::string(32, 'a')}, {"after", "18446744073709551616"}});
     ASSERT_TRUE(is_tool_error(bad_cursor));
     EXPECT_EQ(bad_cursor["result"]["structuredContent"]["error"]["code"], "INVALID_ARGUMENT");
+    const auto bad_id = call("bad-id", "get_sandbox_account", {{"world_route_id", "world"},
+        {"instance_id", std::string(32, 'a')}, {"participant_id", "18446744073709551616"}});
+    ASSERT_TRUE(is_tool_error(bad_id));
+    EXPECT_EQ(bad_id["result"]["structuredContent"]["error"]["code"], "ARGUMENT_RANGE");
     const auto killed = call("kill", "trigger_kill_switch", {{"scope", "global"}, {"reason", "test"}});
     ASSERT_FALSE(is_tool_error(killed));
     const auto step = call("step", "step_sandbox", {{"world_route_id", "world"}, {"instance_id", std::string(32, 'a')}});
@@ -166,6 +170,31 @@ TEST_F(McpTest, ReadToolsReturnRealSimulationStateAndTruthfulUnavailableServices
     ASSERT_FALSE(is_tool_error(watch));
     EXPECT_EQ(watch["result"]["structuredContent"]["available"], false);
     EXPECT_TRUE(watch["result"]["structuredContent"]["items"].empty());
+}
+
+TEST_F(McpTest, AccountKillSwitchAcceptsExactLargeIdentifier) {
+    server = std::make_unique<McpServer>(audit_path, kill_path, [this] { return now_ns++; }, 1);
+    const auto init = send({{"jsonrpc", "2.0"}, {"id", "init-large"}, {"method", "initialize"},
+        {"params", {{"protocolVersion", "2025-11-25"}}}});
+    ASSERT_TRUE(init.contains("result"));
+    const std::string participant = "9007199254740993";
+    const auto kill = call("kill-large", "trigger_kill_switch", {{"scope", "account"}, {"target_id", participant}, {"reason", "test"}});
+    ASSERT_FALSE(is_tool_error(kill));
+    EXPECT_EQ(kill["result"]["structuredContent"]["target_id_exact"], participant);
+    const auto blocked = call("submit-large", "submit_sandbox_order", {{"world_route_id", "world"},
+        {"instance_id", std::string(32, 'a')}, {"participant_id", participant}, {"order_id", "9007199254740994"},
+        {"instrument_id", "9007199254740995"}, {"side", "BUY"}, {"type", "LIMIT"}, {"price", 10}, {"quantity", 1}});
+    ASSERT_TRUE(is_tool_error(blocked));
+    EXPECT_EQ(blocked["result"]["structuredContent"]["error"]["code"], "KILL_SWITCH_ACTIVE");
+    server = std::make_unique<McpServer>(audit_path, kill_path, [this] { return now_ns++; }, 1);
+    const auto reinit = send({{"jsonrpc", "2.0"}, {"id", "reinit-large"}, {"method", "initialize"},
+        {"params", {{"protocolVersion", "2025-11-25"}}}});
+    ASSERT_TRUE(reinit.contains("result"));
+    const auto blocked_after_restart = call("submit-large-again", "submit_sandbox_order", {{"world_route_id", "world"},
+        {"instance_id", std::string(32, 'a')}, {"participant_id", participant}, {"order_id", "9007199254740994"},
+        {"instrument_id", "9007199254740995"}, {"side", "BUY"}, {"type", "LIMIT"}, {"price", 10}, {"quantity", 1}});
+    ASSERT_TRUE(is_tool_error(blocked_after_restart));
+    EXPECT_EQ(blocked_after_restart["result"]["structuredContent"]["error"]["code"], "KILL_SWITCH_ACTIVE");
 }
 
 TEST_F(McpTest, ClosedSchemasAndUnknownToolsFailWithoutEchoingArguments) {

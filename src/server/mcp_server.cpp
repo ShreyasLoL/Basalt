@@ -96,6 +96,11 @@ Json integer_schema(const std::int64_t minimum = 0, const std::int64_t maximum =
     return schema;
 }
 
+Json sandbox_id_schema() {
+    return Json{{"anyOf", Json::array({integer_schema(1), Json{{"type", "string"}, {"minLength", 1},
+        {"maxLength", 20}, {"pattern", "^[0-9]+$"}}})}};
+}
+
 Json string_enum(std::initializer_list<std::string_view> values) {
     Json schema{{"type", "string"}, {"enum", Json::array()}};
     for (const auto value : values) schema["enum"].push_back(value);
@@ -135,11 +140,11 @@ std::vector<ToolDefinition> tool_definitions() {
         {"get_sandbox_market", "Read public market observations from a specific Sandbox server instance.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
-                           {"instrument_id", integer_schema(1)}}, {"world_route_id", "instance_id", "instrument_id"}), true},
+                           {"instrument_id", sandbox_id_schema()}}, {"world_route_id", "instance_id", "instrument_id"}), true},
         {"get_sandbox_account", "Read one participant account from a specific Sandbox server instance; participant IDs are not authentication.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
-                           {"participant_id", integer_schema(1)}}, {"world_route_id", "instance_id", "participant_id"}), true},
+                           {"participant_id", sandbox_id_schema()}}, {"world_route_id", "instance_id", "participant_id"}), true},
         {"step_sandbox", "Advance a paused, explicitly selected Sandbox by one virtual second.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}}},
@@ -147,12 +152,12 @@ std::vector<ToolDefinition> tool_definitions() {
         {"get_sandbox_order", "Look up a participant-owned Sandbox order after submission or an uncertain outcome.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
-                           {"participant_id", integer_schema(1)}, {"order_id", integer_schema(1)}},
+                           {"participant_id", sandbox_id_schema()}, {"order_id", sandbox_id_schema()}},
                           {"world_route_id", "instance_id", "participant_id", "order_id"}), true},
         {"get_sandbox_company", "Inspect one company's Sandbox market observations and privileged fundamental reference.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
-                           {"company_id", integer_schema(1)}}, {"world_route_id", "instance_id", "company_id"}), true},
+                           {"company_id", sandbox_id_schema()}}, {"world_route_id", "instance_id", "company_id"}), true},
         {"get_sandbox_catalog", "Discover instruments and companies in a specific Sandbox server instance.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}}},
@@ -165,15 +170,15 @@ std::vector<ToolDefinition> tool_definitions() {
         {"submit_sandbox_order", "Submit an explicitly identified simulated LIMIT or protected MARKET order to the selected Sandbox.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
-                           {"participant_id", integer_schema(1)}, {"order_id", integer_schema(1)},
-                           {"instrument_id", integer_schema(1)}, {"side", string_enum({"BUY", "SELL"})},
+                           {"participant_id", sandbox_id_schema()}, {"order_id", sandbox_id_schema()},
+                           {"instrument_id", sandbox_id_schema()}, {"side", string_enum({"BUY", "SELL"})},
                            {"type", string_enum({"LIMIT", "MARKET"})}, {"price", integer_schema(1, MAX_ORDER_PRICE)},
                            {"quantity", integer_schema(1, static_cast<std::int64_t>(MAX_ORDER_QUANTITY))}},
                           {"world_route_id", "instance_id", "participant_id", "order_id", "instrument_id", "side", "type", "price", "quantity"}), false},
         {"cancel_sandbox_order", "Cancel a participant-owned working order in the selected Sandbox.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
-                           {"participant_id", integer_schema(1)}, {"order_id", integer_schema(1)}},
+                           {"participant_id", sandbox_id_schema()}, {"order_id", sandbox_id_schema()}},
                           {"world_route_id", "instance_id", "participant_id", "order_id"}), false},
         {"get_market_watch", "Read the bounded market watch when a provider-backed quote service is connected.",
             object_schema({{"limit", optional_limit}, {"segment", string_enum({"SIM", "NSE", "BSE"})}}), true},
@@ -211,7 +216,7 @@ std::vector<ToolDefinition> tool_definitions() {
                 {"implementation", string_enum({"all", "map_list", "vector", "arena"})}}), false},
         {"trigger_kill_switch", "Latch a global, account or strategy paper-mode kill switch. It cannot be cleared through MCP.",
             object_schema({{"scope", string_enum({"global", "account", "strategy"})},
-                           {"target_id", integer_schema(1)}, {"reason", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 512}}}},
+                           {"target_id", sandbox_id_schema()}, {"reason", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 512}}}},
                           {"scope", "reason"}), false}
     };
 }
@@ -249,6 +254,16 @@ bool uint_value(const Json& value, std::uint64_t& output) {
     return true;
 }
 
+bool sandbox_id_value(const Json& value, std::uint64_t& output) {
+    if (value.is_string()) {
+        const auto& text = value.get_ref<const std::string&>();
+        if (text.empty() || text.size() > 20) return false;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), output);
+        return error == std::errc{} && end == text.data() + text.size() && output != 0;
+    }
+    return uint_value(value, output) && output != 0;
+}
+
 struct ValidationError {
     std::string code;
     std::string message;
@@ -268,6 +283,11 @@ ValidationError validate_arguments(const ToolDefinition& definition, const Json&
     for (auto it = args.begin(); it != args.end(); ++it) {
         const Json& schema = definition.input_schema["properties"][it.key()];
         const Json& value = it.value();
+        if (schema.contains("anyOf")) {
+            std::uint64_t id = 0;
+            if (!sandbox_id_value(value, id)) return {"ARGUMENT_RANGE", "A Sandbox identifier must be a positive unsigned 64-bit integer or decimal string."};
+            continue;
+        }
         const std::string type = schema.value("type", std::string{});
         if ((type == "integer" && !value.is_number_integer()) ||
             (type == "string" && !value.is_string()) ||
@@ -932,7 +952,8 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
         const bool submit = name == "submit_sandbox_order";
         const bool cancel = name == "cancel_sandbox_order";
         const bool mutation = step || submit || cancel;
-        if ((step && kill_switch.active(0, 0)) || (submit && kill_switch.active(args.at("participant_id").get<std::uint64_t>(), 0)))
+        const auto id_value = [&args](const char* key) { std::uint64_t id = 0; static_cast<void>(sandbox_id_value(args.at(key), id)); return id; };
+        if ((step && kill_switch.active(0, 0)) || (submit && kill_switch.active(id_value("participant_id"), 0)))
             return {error_content("KILL_SWITCH_ACTIVE", "The MCP kill switch prevents this Sandbox command."), true, "KILL_SWITCH_ACTIVE"};
         std::string path = "/api/v1/sandbox/active/status";
         httplib::Headers headers;
@@ -946,9 +967,9 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
                 return {error_content("INVALID_SANDBOX_ID", "Sandbox route or instance identifier is invalid."), true, "INVALID_SANDBOX_ID"};
             headers.emplace("X-Basalt-Instance", instance);
             path = "/api/v1/sandbox/worlds/" + route;
-            if (name == "get_sandbox_market") path += "/markets/" + std::to_string(args.at("instrument_id").get<std::uint64_t>()) + "/public";
-            else if (name == "get_sandbox_account") path += "/participants/" + std::to_string(args.at("participant_id").get<std::uint64_t>()) + "/account";
-            else if (name == "get_sandbox_company") path += "/companies/" + std::to_string(args.at("company_id").get<std::uint64_t>());
+            if (name == "get_sandbox_market") path += "/markets/" + std::to_string(id_value("instrument_id")) + "/public";
+            else if (name == "get_sandbox_account") path += "/participants/" + std::to_string(id_value("participant_id")) + "/account";
+            else if (name == "get_sandbox_company") path += "/companies/" + std::to_string(id_value("company_id"));
             else if (name == "get_sandbox_catalog") path += "/catalog";
             else if (name == "list_sandbox_participants") {
                 const auto cursor = args.value("after", std::string("0"));
@@ -958,9 +979,9 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
                     return {error_content("INVALID_ARGUMENT", "Participant cursor must be an unsigned 64-bit decimal string."), true, "INVALID_ARGUMENT"};
                 path += "/participants?after=" + std::to_string(after) + "&limit=" + std::to_string(args.value("limit", std::uint64_t{50}));
             }
-            else if (name == "get_sandbox_order") path += "/orders/" + std::to_string(args.at("order_id").get<std::uint64_t>()) + "?participant_id=" + std::to_string(args.at("participant_id").get<std::uint64_t>());
+            else if (name == "get_sandbox_order") path += "/orders/" + std::to_string(id_value("order_id")) + "?participant_id=" + std::to_string(id_value("participant_id"));
             else if (submit) path += "/orders";
-            else if (cancel) path += "/orders/" + std::to_string(args.at("order_id").get<std::uint64_t>()) + "/cancel";
+            else if (cancel) path += "/orders/" + std::to_string(id_value("order_id")) + "/cancel";
             else path += "/step";
         }
         httplib::Client client("127.0.0.1", *sandbox_port);
@@ -976,10 +997,10 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
             return true;
         };
         Json payload = Json::object();
-        if (submit) payload = Json{{"participant_id", args.at("participant_id")}, {"id", args.at("order_id")},
-            {"instrument_id", args.at("instrument_id")}, {"side", args.at("side")}, {"type", args.at("type")},
+        if (submit) payload = Json{{"participant_id", id_value("participant_id")}, {"id", id_value("order_id")},
+            {"instrument_id", id_value("instrument_id")}, {"side", args.at("side")}, {"type", args.at("type")},
             {"price", args.at("price")}, {"quantity", args.at("quantity")}};
-        else if (cancel) payload = Json{{"participant_id", args.at("participant_id")}};
+        else if (cancel) payload = Json{{"participant_id", id_value("participant_id")}};
         const auto response = mutation ? client.Post(path, headers, payload.dump(), "application/json", receive) : client.Get(path, headers, receive);
         if (!response) return mutation ? ToolOutcome{error_content("SANDBOX_OUTCOME_UNKNOWN", "The command may have been applied; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"} :
             ToolOutcome{error_content("SANDBOX_UNAVAILABLE", "The local Sandbox did not return a bounded response."), true, "SANDBOX_UNAVAILABLE"};
@@ -996,19 +1017,24 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
                          {"instance_id", args.at("instance_id")}, {"advanced_ns", "1000000000"}}, false, {}};
         }
         if (submit || cancel) {
-            if (!result.is_object() || !result.contains("order_id") || result.at("order_id") != args.at("order_id") ||
+            if (!result.is_object() || !result.contains("order_id") || result.at("order_id") != id_value("order_id") ||
                 !result.contains("status") || !result.at("status").is_string())
                 return {error_content("SANDBOX_OUTCOME_UNKNOWN", "The order response was invalid; inspect the order before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"};
             result["environment"] = "SANDBOX";
+            result["order_id_exact"] = std::to_string(id_value("order_id"));
+            if (result.contains("instrument_id")) result["instrument_id_exact"] = std::to_string(result.at("instrument_id").get<std::uint64_t>());
             result["world_route_id"] = args.at("world_route_id");
             result["instance_id"] = args.at("instance_id");
             return {std::move(result), false, {}};
         }
         if (name == "get_sandbox_order") {
-            if (!result.is_object() || !result.contains("order_id") || result.at("order_id") != args.at("order_id") ||
-                !result.contains("participant_id") || result.at("participant_id") != args.at("participant_id"))
+            if (!result.is_object() || !result.contains("order_id") || result.at("order_id") != id_value("order_id") ||
+                !result.contains("participant_id") || result.at("participant_id") != id_value("participant_id"))
                 return {error_content("SANDBOX_INVALID_RESPONSE", "The local Sandbox order response is invalid."), true, "SANDBOX_INVALID_RESPONSE"};
             result["environment"] = "SANDBOX";
+            result["order_id_exact"] = std::to_string(id_value("order_id"));
+            result["participant_id_exact"] = std::to_string(id_value("participant_id"));
+            if (result.contains("instrument_id")) result["instrument_id_exact"] = std::to_string(result.at("instrument_id").get<std::uint64_t>());
             result["world_route_id"] = args.at("world_route_id");
             result["instance_id"] = args.at("instance_id");
             return {std::move(result), false, {}};
@@ -1131,7 +1157,8 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
     }
     if (name == "trigger_kill_switch") {
         const std::string scope_text = args["scope"].get<std::string>();
-        const std::uint64_t target = args.value("target_id", std::uint64_t{0});
+        std::uint64_t target = 0;
+        if (args.contains("target_id")) static_cast<void>(sandbox_id_value(args.at("target_id"), target));
         const std::string reason = args["reason"].get<std::string>();
         if ((scope_text == "global" && target != 0) || (scope_text != "global" && target == 0))
             return {error_content("KILL_TARGET_INVALID", "Global scope takes no target; account and strategy scopes require a target ID."),
@@ -1153,12 +1180,13 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
                          {"active", event.active},
                          {"scope", scope_text},
                          {"target_id", event.target_id},
+                         {"target_id_exact", std::to_string(event.target_id)},
                          {"persisted", false},
                          {"working_orders_cancelled", event.working_orders_cancelled},
                          {"reason", "[REDACTED]"}},
                     true, "KILL_SWITCH_NOT_PERSISTED"};
         }
-        return {Json{{"active", event.active}, {"scope", scope_text}, {"target_id", event.target_id},
+        return {Json{{"active", event.active}, {"scope", scope_text}, {"target_id", event.target_id}, {"target_id_exact", std::to_string(event.target_id)},
             {"persisted", event.persisted}, {"working_orders_cancelled", event.working_orders_cancelled},
             {"reason", "[REDACTED]"}}, false, {}};
     }
