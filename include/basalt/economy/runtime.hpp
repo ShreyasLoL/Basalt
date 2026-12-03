@@ -172,6 +172,14 @@ public:
         std::lock_guard lock(mutex_);
         return validate_new_order_capacity_locked();
     }
+    [[nodiscard]] common::Result<void> validate_new_order(std::uint64_t instrument, std::uint64_t participant,
+        OrderId id, Side side, Price limit, Quantity quantity) const {
+        std::lock_guard lock(mutex_);
+        const auto capacity = validate_new_order_capacity_locked();
+        if (!capacity) return capacity;
+        if (instrument == 0) instrument = exchange_.ownership().genesis().instrument_id;
+        return exchange_.validate_submission(instrument, participant, id, side, limit, quantity);
+    }
     [[nodiscard]] common::Result<std::int64_t> validate_step() const {
         std::lock_guard lock(mutex_);
         return validate_step_locked();

@@ -63,6 +63,8 @@ public:
     [[nodiscard]] common::Result<AdvancedOrderResult> submit_instrument(std::uint64_t instrument,
         std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns = 0,
         std::uint64_t accepted_revision = 0, bool autonomous = false, bool immediate = false);
+    [[nodiscard]] common::Result<void> validate_submission(std::uint64_t instrument,
+        std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity) const;
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id);
     [[nodiscard]] const World& ownership() const noexcept;
     [[nodiscard]] BookSnapshot book() const;
@@ -110,6 +112,8 @@ private:
         std::set<std::uint64_t> bars_truncated;
     };
     [[nodiscard]] static bool consistent(const State& state);
+    [[nodiscard]] common::Result<Reservation> reservation_for_submission(std::uint64_t instrument,
+        std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity) const;
     std::unique_ptr<State> state_;
 };
 

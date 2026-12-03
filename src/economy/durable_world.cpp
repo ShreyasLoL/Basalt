@@ -87,8 +87,8 @@ common::Result<AdvancedOrderResult> DurableWorld::submit_instrument(std::uint64_
     std::lock_guard lock(mutex_);
     if (storage_uncertain_) return common::Result<AdvancedOrderResult>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     if (auto existing = world_->existing_order(instrument, participant, id, side, limit, quantity, false)) return std::move(*existing);
-    const auto capacity = world_->validate_new_order_capacity();
-    if (!capacity) return common::Result<AdvancedOrderResult>::failure(capacity.error());
+    const auto validation = world_->validate_new_order(instrument, participant, id, side, limit, quantity);
+    if (!validation) return common::Result<AdvancedOrderResult>::failure(validation.error());
     const auto committed_revision = world_->status().revision;
     auto staged = world_->clone();
     auto result = staged->submit_instrument(instrument, participant, id, side, limit, quantity);
@@ -110,8 +110,8 @@ common::Result<AdvancedOrderResult> DurableWorld::submit_protected(std::uint64_t
     std::lock_guard lock(mutex_);
     if (storage_uncertain_) return common::Result<AdvancedOrderResult>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     if (auto existing = world_->existing_order(instrument, participant, id, side, protection, quantity, true)) return std::move(*existing);
-    const auto capacity = world_->validate_new_order_capacity();
-    if (!capacity) return common::Result<AdvancedOrderResult>::failure(capacity.error());
+    const auto validation = world_->validate_new_order(instrument, participant, id, side, protection, quantity);
+    if (!validation) return common::Result<AdvancedOrderResult>::failure(validation.error());
     const auto committed_revision = world_->status().revision;
     auto staged = world_->clone();
     auto result = staged->submit_protected(instrument, participant, id, side, protection, quantity);

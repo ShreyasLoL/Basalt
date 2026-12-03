@@ -136,9 +136,9 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit(std::uint64_t particip
     return submit_instrument(state_->world.genesis().instrument_id, participant, id, side, limit, quantity, virtual_time_ns, accepted_revision, autonomous);
 }
 
-common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64_t instrument, std::uint64_t participant,
-    OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns, std::uint64_t accepted_revision, bool autonomous, bool immediate) {
-    using Result = common::Result<AdvancedOrderResult>;
+common::Result<Reservation> ExchangeWorld::reservation_for_submission(std::uint64_t instrument, std::uint64_t participant,
+    OrderId id, Side side, Price limit, Quantity quantity) const {
+    using Result = common::Result<Reservation>;
     const auto& genesis = state_->world.genesis();
     Price tick = 0;
     if (instrument == genesis.instrument_id) tick = genesis.tick_size;
@@ -154,9 +154,27 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
     if (!unit) return Result::failure(error("Order reservation overflow"));
     const auto notional = common::checked_multiply(unit.value(), static_cast<std::int64_t>(quantity));
     if (!notional) return Result::failure(error("Order notional overflow"));
-    auto staged = std::make_unique<State>(*state_);
     const Reservation reservation{participant, side == Side::Buy ? notional.value() : 0,
                                   side == Side::Sell ? quantity : 0, instrument};
+    if (!state_->world.validate_reservation(id, reservation)) return Result::failure(error("Insufficient available ownership"));
+    return Result::success(reservation);
+}
+
+common::Result<void> ExchangeWorld::validate_submission(std::uint64_t instrument, std::uint64_t participant,
+    OrderId id, Side side, Price limit, Quantity quantity) const {
+    const auto reservation = reservation_for_submission(instrument, participant, id, side, limit, quantity);
+    if (!reservation) return common::Result<void>::failure(reservation.error());
+    return common::Result<void>::success();
+}
+
+common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64_t instrument, std::uint64_t participant,
+    OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns, std::uint64_t accepted_revision, bool autonomous, bool immediate) {
+    using Result = common::Result<AdvancedOrderResult>;
+    const auto checked = reservation_for_submission(instrument, participant, id, side, limit, quantity);
+    if (!checked) return Result::failure(checked.error());
+    const auto& genesis = state_->world.genesis();
+    auto staged = std::make_unique<State>(*state_);
+    const auto reservation = checked.value();
     if (!staged->world.reserve(id, reservation)) return Result::failure(error("Insufficient available ownership"));
     staged->working.emplace(id, WorkingOrder{participant, side, limit, quantity, instrument});
     AdvancedOrderRequest request{};

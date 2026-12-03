@@ -172,18 +172,27 @@ common::Result<void> World::transfer_assets(std::uint64_t instrument, std::uint6
     return common::Result<void>::success();
 }
 
-common::Result<void> World::reserve(std::uint64_t id, Reservation reservation) {
+common::Result<void> World::validate_reservation(std::uint64_t id, Reservation reservation) const {
     auto account = accounts_.find(reservation.participant_id);
     if (reservation.instrument_id == 0) reservation.instrument_id = genesis_.instrument_id;
     if (id == 0 || account == accounts_.end() || reservation.cash < 0 ||
         (reservation.cash == 0 && reservation.assets == 0) || reservations_.contains(id) ||
         reservation.cash > account->second.available_cash()) return invalid("Invalid reservation");
-    auto& owner = account->second;
+    const auto& owner = account->second;
     const bool primary = reservation.instrument_id == genesis_.instrument_id;
     if (!primary && !owner.additional_assets.contains(reservation.instrument_id)) return invalid("Unknown instrument");
-    auto& reserved = primary ? owner.reserved_assets : owner.additional_assets.at(reservation.instrument_id).reserved;
+    const auto reserved = primary ? owner.reserved_assets : owner.additional_assets.at(reservation.instrument_id).reserved;
     const auto quantity = primary ? owner.asset_quantity : owner.additional_assets.at(reservation.instrument_id).quantity;
     if (reservation.assets > quantity - reserved) return invalid("Insufficient available assets");
+    return common::Result<void>::success();
+}
+
+common::Result<void> World::reserve(std::uint64_t id, Reservation reservation) {
+    const auto validation = validate_reservation(id, reservation);
+    if (!validation) return validation;
+    if (reservation.instrument_id == 0) reservation.instrument_id = genesis_.instrument_id;
+    auto& owner = accounts_.at(reservation.participant_id);
+    auto& reserved = reservation.instrument_id == genesis_.instrument_id ? owner.reserved_assets : owner.additional_assets.at(reservation.instrument_id).reserved;
     reservations_.emplace(id, reservation);
     owner.reserved_cash += reservation.cash;
     reserved += reservation.assets;

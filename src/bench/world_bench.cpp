@@ -177,6 +177,13 @@ int main(int argc, char** argv) {
             if (durable->cancel(2, retry_id)) { std::cerr << "Invalid cancellation was accepted\n"; return 1; }
         const auto rejected_cancel_ns = elapsed_ns(start);
         if (durable->status().revision != revision) { std::cerr << "Invalid cancellation changed the world\n"; return 1; }
+        start = Clock::now();
+        for (std::uint64_t i = 0; i < retry_count; ++i) {
+            const auto rejected = durable->submit(1, retry_id + 1, basalt::Side::Buy, 100'000, 100);
+            if (rejected || rejected.error().message != "Insufficient available ownership") { std::cerr << "Unfunded order was not rejected\n"; return 1; }
+        }
+        const auto rejected_order_ns = elapsed_ns(start);
+        if (durable->status().revision != revision) { std::cerr << "Unfunded order changed the world\n"; return 1; }
         // Reproduce the former clone-before-retry work on an equivalent volatile
         // world; no persistence was performed for retries in either path.
         auto reference_initial = basalt::economy::World::create(basalt::economy::default_genesis());
@@ -197,6 +204,13 @@ int main(int argc, char** argv) {
             if (staged->cancel(2, retry_id)) { std::cerr << "Invalid reference cancellation was accepted\n"; return 1; }
         }
         const auto cancel_reference_ns = elapsed_ns(start);
+        start = Clock::now();
+        for (std::uint64_t i = 0; i < retry_count; ++i) {
+            auto staged = reference.clone();
+            const auto rejected = staged->submit(1, retry_id + 1, basalt::Side::Buy, 100'000, 100);
+            if (rejected || rejected.error().message != "Insufficient available ownership") { std::cerr << "Unfunded reference order was not rejected\n"; return 1; }
+        }
+        const auto order_reference_ns = elapsed_ns(start);
         durable.reset();
         start = Clock::now();
         auto recovered = basalt::economy::DurableWorld::open(path, basalt::economy::default_genesis());
@@ -210,6 +224,8 @@ int main(int argc, char** argv) {
                   << "Idempotent durable order retries: " << retry_count << ", elapsed ns: " << retries_ns << '\n'
                   << "Clone-before-retry reference: " << retry_count << ", elapsed ns: " << reference_ns << '\n'
                   << "Rejected durable cancellations: " << retry_count << ", elapsed ns: " << rejected_cancel_ns << '\n'
-                  << "Clone-before-cancellation reference: " << retry_count << ", elapsed ns: " << cancel_reference_ns << '\n';
+                  << "Clone-before-cancellation reference: " << retry_count << ", elapsed ns: " << cancel_reference_ns << '\n'
+                  << "Rejected unfunded durable orders: " << retry_count << ", elapsed ns: " << rejected_order_ns << '\n'
+                  << "Clone-before-unfunded-order reference: " << retry_count << ", elapsed ns: " << order_reference_ns << '\n';
     }
 }

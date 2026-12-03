@@ -1838,6 +1838,29 @@ TEST(EconomyRuntime, CloneStagesAnIndependentWorldWithEquivalentFuture) {
     for (std::size_t i = 0; i < a.trades.size(); ++i) EXPECT_EQ(a.trades[i].trade, b.trades[i].trade);
 }
 
+TEST(EconomyExchange, OwnershipPreflightMatchesSubmissionWithoutChangingState) {
+    auto config = valid_genesis();
+    config.version = 6;
+    config.allocations.push_back({3, 0, 0});
+    config.additional_instruments = {{2, "COPPER", 1, 5, {{2, 5}}}};
+    config.buyer_fee_bps = 100;
+    config.fee_recipient_participant_id = 3;
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    ExchangeWorld exchange(std::move(initial.value()));
+    EXPECT_FALSE(exchange.validate_submission(1, 1, 1, basalt::Side::Buy, 50, 20)); // fee requires 1,020
+    EXPECT_TRUE(exchange.validate_submission(1, 1, 1, basalt::Side::Buy, 50, 19));
+    EXPECT_FALSE(exchange.validate_submission(2, 2, 2, basalt::Side::Sell, 50, 6));
+    EXPECT_TRUE(exchange.working_orders().empty());
+    EXPECT_EQ(exchange.ownership().accounts().at(1).reserved_cash, 0);
+    ASSERT_TRUE(exchange.submit(1, 1, basalt::Side::Buy, 50, 19));
+    EXPECT_FALSE(exchange.validate_submission(1, 1, 2, basalt::Side::Buy, 50, 1));
+    EXPECT_FALSE(exchange.validate_submission(1, 1, 1, basalt::Side::Buy, 50, 19));
+    EXPECT_TRUE(exchange.validate_submission(2, 2, 2, basalt::Side::Sell, 50, 5));
+    EXPECT_EQ(exchange.ownership().accounts().at(1).reserved_cash, 969);
+    EXPECT_TRUE(exchange.verify_invariants());
+}
+
 TEST(EconomyExchange, ParticipantWorkingIdsIncludeAllMarketsOnlyForOwner) {
     auto config = valid_genesis();
     config.version = 2;
@@ -2497,6 +2520,36 @@ TEST(EconomyWarmup, FailedWarmupDoesNotPublishCheckpoint) {
     config.tick_size = basalt::MAX_ORDER_PRICE;
     EXPECT_FALSE(DurableWorld::open(path, config, 1));
     EXPECT_FALSE(std::filesystem::exists(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(EconomyDurableWorld, UnfundedOrdersLeaveCheckpointAndReservationsUnchanged) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-admission-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto opened = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(opened);
+    ASSERT_TRUE(opened.value()->submit(1, 1, basalt::Side::Buy, 50, 19));
+    const auto read = [&] { std::ifstream file(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>(file), {}); };
+    const auto before = read();
+    const auto unfunded = opened.value()->submit(1, 2, basalt::Side::Buy, 50, 2);
+    ASSERT_FALSE(unfunded); EXPECT_EQ(unfunded.error().message, "Insufficient available ownership");
+    const auto protected_order = opened.value()->submit_protected(1, 1, 3, basalt::Side::Buy, 50, 2);
+    ASSERT_FALSE(protected_order); EXPECT_EQ(protected_order.error().message, "Insufficient available ownership");
+    const auto uncovered = opened.value()->submit(2, 4, basalt::Side::Sell, 50, 11);
+    ASSERT_FALSE(uncovered); EXPECT_EQ(uncovered.error().message, "Insufficient available ownership");
+    EXPECT_EQ(opened.value()->status().revision, 1U);
+    EXPECT_EQ(opened.value()->snapshot().accounts.at(1).reserved_cash, 950);
+    EXPECT_EQ(read(), before);
+    opened.value().reset();
+    auto restored = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).reserved_cash, 950);
+    EXPECT_TRUE(restored.value()->integrity().exchange_ok);
+    restored.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
