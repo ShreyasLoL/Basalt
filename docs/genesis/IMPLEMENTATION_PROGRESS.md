@@ -229,3 +229,5 @@ H09 MCP ORDERS: Explicitly selected Sandbox instances now support MCP order subm
 G05/H09 COMPANY INSPECTION: A revision-stamped company endpoint and MCP read expose execution-derived prices, freshness and market capitalization alongside an explicitly privileged fundamental reference. Five multi-asset HTTP tests, 15 MCP tests and actual default-world restart integration passed. Untraded prices and capitalization remain unavailable rather than synthesized.
 
 G04/H09 CATALOG DISCOVERY: World-scoped HTTP and MCP catalog reads expose instrument and company identifiers and relationships without account data. Five multi-asset HTTP tests, 15 MCP tests and a real recovered-world MCP catalog check passed. MCP responses retain their 1 MiB bound.
+
+G05/H09 PARTICIPANT DIRECTORY: HTTP and MCP expose researcher-only paginated participant identities and configured strategies, without balances or orders. Pages use exclusive ID cursors and a 100-entry cap; MCP cursor strings preserve full uint64 precision. Six multi-asset HTTP tests, 15 MCP tests and a recovered-world MCP pagination check passed. This is not an authentication boundary.

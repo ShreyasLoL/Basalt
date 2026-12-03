@@ -986,6 +986,33 @@ TEST_F(MultiAssetSandboxHttpTest, CompanyInspectionUsesActualInstrumentExecution
     ASSERT_TRUE(foreign_catalog); EXPECT_EQ(foreign_catalog->status, 404);
 }
 
+TEST_F(MultiAssetSandboxHttpTest, ParticipantDirectoryPagesStableAccountIdentities) {
+    auto cli = client();
+    const std::string path = "/api/v1/sandbox/worlds/test-world/participants";
+    const auto first = cli.Get(path + "?limit=1");
+    ASSERT_TRUE(first); ASSERT_EQ(first->status, 200);
+    EXPECT_EQ(first->get_header_value("Cache-Control"), "no-store");
+    const auto page = Json::parse(first->body);
+    ASSERT_EQ(page.at("participants").size(), 1U);
+    EXPECT_EQ(page.at("participants").at(0).at("participant_id"), "1");
+    EXPECT_TRUE(page.at("participants").at(0).at("strategy").is_null());
+    EXPECT_EQ(page.at("next_after"), "1");
+    const auto second = cli.Get(path + "?after=1&limit=1");
+    ASSERT_TRUE(second); ASSERT_EQ(second->status, 200);
+    const auto next = Json::parse(second->body);
+    ASSERT_EQ(next.at("participants").size(), 1U);
+    EXPECT_EQ(next.at("participants").at(0).at("participant_id"), "2");
+    EXPECT_TRUE(next.at("next_after").is_null());
+    const auto empty = cli.Get(path + "?after=18446744073709551615");
+    ASSERT_TRUE(empty); EXPECT_TRUE(Json::parse(empty->body).at("participants").empty());
+    for (const auto& query : {"?limit=0", "?limit=101", "?after=-1", "?after=1&after=2"}) {
+        const auto invalid = cli.Get(path + query);
+        ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+    }
+    const auto foreign = cli.Get("/api/v1/sandbox/worlds/other/participants");
+    ASSERT_TRUE(foreign); EXPECT_EQ(foreign->status, 404);
+}
+
 TEST_F(MultiAssetSandboxHttpTest, ParticipantAccountReportsOwnSettledAndReservedResources) {
     auto cli = client();
     ASSERT_TRUE(sandbox->submit_instrument(2, 2, 1, basalt::Side::Sell, 40, 3));

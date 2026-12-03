@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <deque>
@@ -156,6 +157,11 @@ std::vector<ToolDefinition> tool_definitions() {
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}}},
                           {"world_route_id", "instance_id"}), true},
+        {"list_sandbox_participants", "List a bounded page of participant identities and configured strategies for research.",
+            object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
+                           {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
+                           {"after", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 20}}},
+                           {"limit", integer_schema(1, 100)}}, {"world_route_id", "instance_id"}), true},
         {"submit_sandbox_order", "Submit an explicitly identified simulated LIMIT or protected MARKET order to the selected Sandbox.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
@@ -919,7 +925,7 @@ McpServer::Impl::ToolOutcome McpServer::Impl::run_replay(const Json& args) {
 
 McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& name, const Json& args) {
     if (name == "get_sandbox_status" || name == "get_sandbox_market" || name == "get_sandbox_account" ||
-        name == "get_sandbox_order" || name == "get_sandbox_company" || name == "get_sandbox_catalog" || name == "submit_sandbox_order" || name == "cancel_sandbox_order" || name == "step_sandbox") {
+        name == "get_sandbox_order" || name == "get_sandbox_company" || name == "get_sandbox_catalog" || name == "list_sandbox_participants" || name == "submit_sandbox_order" || name == "cancel_sandbox_order" || name == "step_sandbox") {
         if (!sandbox_port || *sandbox_port == 0)
             return {error_content("SANDBOX_NOT_CONFIGURED", "Set --mcp-sandbox-port to connect to a local Sandbox server."), true, "SANDBOX_NOT_CONFIGURED"};
         const bool step = name == "step_sandbox";
@@ -944,6 +950,14 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
             else if (name == "get_sandbox_account") path += "/participants/" + std::to_string(args.at("participant_id").get<std::uint64_t>()) + "/account";
             else if (name == "get_sandbox_company") path += "/companies/" + std::to_string(args.at("company_id").get<std::uint64_t>());
             else if (name == "get_sandbox_catalog") path += "/catalog";
+            else if (name == "list_sandbox_participants") {
+                const auto cursor = args.value("after", std::string("0"));
+                std::uint64_t after = 0;
+                const auto [end, error] = std::from_chars(cursor.data(), cursor.data() + cursor.size(), after);
+                if (error != std::errc{} || end != cursor.data() + cursor.size())
+                    return {error_content("INVALID_ARGUMENT", "Participant cursor must be an unsigned 64-bit decimal string."), true, "INVALID_ARGUMENT"};
+                path += "/participants?after=" + std::to_string(after) + "&limit=" + std::to_string(args.value("limit", std::uint64_t{50}));
+            }
             else if (name == "get_sandbox_order") path += "/orders/" + std::to_string(args.at("order_id").get<std::uint64_t>()) + "?participant_id=" + std::to_string(args.at("participant_id").get<std::uint64_t>());
             else if (submit) path += "/orders";
             else if (cancel) path += "/orders/" + std::to_string(args.at("order_id").get<std::uint64_t>()) + "/cancel";

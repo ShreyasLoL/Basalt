@@ -414,6 +414,11 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
                     'company_id': company['company_id']}}},
                 {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'get_sandbox_catalog', 'arguments': {
                     'world_route_id': restored_default['world_route_id'], 'instance_id': restored_default['instance_id']}}},
+                {'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call', 'params': {'name': 'list_sandbox_participants', 'arguments': {
+                    'world_route_id': restored_default['world_route_id'], 'instance_id': restored_default['instance_id'], 'limit': 1}}},
+                {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'list_sandbox_participants', 'arguments': {
+                    'world_route_id': restored_default['world_route_id'], 'instance_id': restored_default['instance_id'],
+                    'after': str(restored_default['accounts'][0]['participant_id']), 'limit': 1}}},
             ]
             company_mcp = subprocess.run([str(exe), '--mcp-stdio', '--mcp-sandbox-port', str(port)],
                 input=''.join(json.dumps(item) + '\n' for item in company_requests), text=True, capture_output=True,
@@ -427,6 +432,12 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             catalog_response = json.loads(company_mcp.stdout.splitlines()[2])['result']['structuredContent']
             assert len(catalog_response['companies']) == len(restored_default['companies'])
             assert any(item['company_id'] == str(company['company_id']) for item in catalog_response['companies'])
+            participant_page = json.loads(company_mcp.stdout.splitlines()[3])['result']['structuredContent']
+            assert participant_page['participants'][0]['participant_id'] == str(restored_default['accounts'][0]['participant_id'])
+            assert participant_page['next_after'] == participant_page['participants'][0]['participant_id']
+            assert participant_page['participants'][0]['strategy'] in {'NOISE', 'VALUE', 'MARKET_MAKER', 'MOMENTUM', 'MEAN_REVERSION', 'LIQUIDITY_TAKER'}
+            second_page = json.loads(company_mcp.stdout.splitlines()[4])['result']['structuredContent']
+            assert second_page['participants'][0]['participant_id'] == str(restored_default['accounts'][1]['participant_id'])
         finally:
             proc.terminate(); proc.wait(timeout=10)
         print('PASS: default private Sandbox survives actual server restart')

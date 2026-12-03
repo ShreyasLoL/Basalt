@@ -681,6 +681,45 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"deleted_run_id", id}});
     });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/participants)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        std::uint64_t after = 0, limit = 50;
+        if (request.params.count("after") > 1 || request.params.count("limit") > 1 ||
+            (request.has_param("after") && !parse_unsigned_path(request.get_param_value("after"), after)) ||
+            (request.has_param("limit") && (!parse_unsigned_path(request.get_param_value("limit"), limit) || limit == 0 || limit > 100))) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "after must be an unsigned ID and limit must be between 1 and 100"); return;
+        }
+        const auto snapshot = sandbox_->snapshot();
+        if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        std::map<std::uint64_t, const economy::ParticipantConfig*> configured;
+        for (const auto& participant : snapshot.genesis.participants) configured.emplace(participant.participant_id, &participant);
+        json participants = json::array();
+        auto it = snapshot.accounts.upper_bound(after);
+        std::uint64_t last = 0;
+        for (; it != snapshot.accounts.end() && participants.size() < limit; ++it) {
+            const auto id = it->first;
+            json strategy = nullptr, instrument = nullptr;
+            if (const auto config = configured.find(id); config != configured.end()) {
+                switch (config->second->strategy) {
+                case economy::ParticipantStrategy::Noise: strategy = "NOISE"; break;
+                case economy::ParticipantStrategy::Value: strategy = "VALUE"; break;
+                case economy::ParticipantStrategy::MarketMaker: strategy = "MARKET_MAKER"; break;
+                case economy::ParticipantStrategy::Momentum: strategy = "MOMENTUM"; break;
+                case economy::ParticipantStrategy::MeanReversion: strategy = "MEAN_REVERSION"; break;
+                case economy::ParticipantStrategy::LiquidityTaker: strategy = "LIQUIDITY_TAKER"; break;
+                }
+                instrument = std::to_string(config->second->instrument_id ? config->second->instrument_id : snapshot.genesis.instrument_id);
+            }
+            participants.push_back({{"participant_id", std::to_string(id)}, {"strategy", std::move(strategy)}, {"instrument_id", std::move(instrument)}});
+            last = id;
+        }
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
+            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
+            {"participants", std::move(participants)}, {"next_after", it == snapshot.accounts.end() ? json(nullptr) : json(std::to_string(last))}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/catalog)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         const auto snapshot = sandbox_->snapshot();
