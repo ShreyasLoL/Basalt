@@ -8,6 +8,37 @@ vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, Candlestic
   createChart: () => ({ addSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() }) }));
 const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", issued_cash: 800, issued_assets: 4, durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 0, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it("compacts a paused durable world with its instance precondition", async () => {
+  const instance = "a".repeat(32);
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { schema_version: 1, compacted: true } : { ...snapshot, durable: true, instance_id: instance }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Compact checkpoint" }));
+  expect(await screen.findByText("Checkpoint compacted. Economic state and revision are unchanged.")).toBeInTheDocument();
+  const call = fetcher.mock.calls.find(([url]) => String(url).endsWith("/checkpoint/compact"));
+  expect(call?.[0]).toBe("/api/v1/sandbox/worlds/sandbox-default/checkpoint/compact");
+  expect(new Headers(call?.[1]?.headers).get("X-Basalt-Instance")).toBe(instance);
+  expect(call?.[1]?.body).toBe("{}");
+});
+it("prevents checkpoint compaction while running or storage is uncertain", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, clock_mode: "RUNNING" })));
+  const view = render(<Sandbox />);
+  expect(await screen.findByRole("button", { name: "Compact checkpoint" })).toBeDisabled();
+  view.unmount();
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, storage_uncertain: true })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("button", { name: "Compact checkpoint" })).toBeDisabled();
+});
+it("reports a failed compaction without retrying it", async () => {
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
+    ? Response.json({ code: "SANDBOX_COMMAND_UNAVAILABLE", message: "Checkpoint could not be committed" }, { status: 503 })
+    : Response.json({ ...snapshot, durable: true }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Compact checkpoint" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Checkpoint could not be committed");
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/checkpoint/compact"))).toHaveLength(1);
+});
 it("labels execution-based market breadth and incomplete observations", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, market_breadth: { method: "LAST_TWO_EXECUTIONS", rising: 2, falling: 1, unchanged: 0, unavailable: 3, stale: 1, unknown_age: 0 } })));
   render(<Sandbox />);

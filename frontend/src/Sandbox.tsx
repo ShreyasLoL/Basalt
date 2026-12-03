@@ -62,6 +62,8 @@ export function Sandbox() {
   const [side, setSide] = useState("BUY");
   const [orderType, setOrderType] = useState("LIMIT");
   const [message, setMessage] = useState("");
+  const [compactMessage, setCompactMessage] = useState("");
+  const [compactError, setCompactError] = useState(false);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [integrityError, setIntegrityError] = useState("");
   const [checkingIntegrity, setCheckingIntegrity] = useState(false);
@@ -78,7 +80,7 @@ export function Sandbox() {
     if (activeWorld.current === worldId) return;
     activeWorld.current = worldId;
     ++commandSequence.current; ++integritySequence.current;
-    setBusy(false); setMessage(""); setCheckingIntegrity(false); setIntegrity(null); setIntegrityError("");
+    setBusy(false); setMessage(""); setCompactMessage(""); setCompactError(false); setCheckingIntegrity(false); setIntegrity(null); setIntegrityError("");
     if (worldId !== null && worldId !== lastWorld.current) {
       setParticipant("1"); setId(""); setPrice(""); setQuantity(""); setSide("BUY"); setOrderType("LIMIT");
       setAccountPage(0); setInspectedParticipant(null); setSelectedInstrument("primary");
@@ -126,6 +128,20 @@ export function Sandbox() {
       } else setMessage("Command received; refresh the world to inspect its outcome.");
     } catch (cause) { if (sequence === commandSequence.current && worldId === activeWorld.current) setMessage(cause instanceof Error ? cause.message : "Command failed."); }
     finally { if (sequence === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
+  }
+  async function compactCheckpoint() {
+    if (!world?.durable || world.storage_uncertain || world.clock_mode !== "PAUSED") return;
+    const worldId = activeWorld.current, sequence = ++commandSequence.current;
+    setBusy(true); setCompactMessage(""); setCompactError(false);
+    try {
+      const result = await fetchSandbox<{ compacted?: boolean }>(path + "/checkpoint/compact", world.instance_id, { method: "POST", body: "{}" });
+      if (sequence !== commandSequence.current || worldId !== activeWorld.current) return;
+      if (result?.compacted !== true) throw new Error("Compaction result could not be confirmed. Refresh the world before retrying.");
+      setCompactMessage("Checkpoint compacted. Economic state and revision are unchanged.");
+      window.dispatchEvent(new Event(SANDBOX_CHANGED));
+    } catch (cause) {
+      if (sequence === commandSequence.current && worldId === activeWorld.current) { setCompactError(true); setCompactMessage(cause instanceof Error ? cause.message : "Checkpoint compaction failed."); }
+    } finally { if (sequence === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
   }
   async function checkIntegrity() {
     const worldId = activeWorld.current, sequence = ++integritySequence.current;
@@ -232,6 +248,9 @@ export function Sandbox() {
         {((world.accepted_order_capacity && world.accepted_order_count !== undefined && world.accepted_order_count >= world.accepted_order_capacity * 0.9) ||
           (world.command_capacity && world.revision >= world.command_capacity * 0.9) ||
           (world.journal_entry_capacity && world.journal_entry_count !== undefined && world.journal_entry_count >= world.journal_entry_capacity * 0.9)) ? <p role="status">World history is nearing its storage limit. Orders: {numberFormat.format(world.accepted_order_count ?? 0)} / {numberFormat.format(world.accepted_order_capacity ?? 0)}; commands: {numberFormat.format(world.revision)} / {numberFormat.format(world.command_capacity ?? 0)}; journal entries: {numberFormat.format(world.journal_entry_count ?? 0)} / {numberFormat.format(world.journal_entry_capacity ?? 0)}.</p> : null}
+        {world.durable && <div><p>Compacting the checkpoint clears the command journal while preserving the current world. Order and total command limits still apply. Pause the world first.</p>
+          <button className="subtle-button" disabled={busy || world.storage_uncertain || world.clock_mode !== "PAUSED"} onClick={() => void compactCheckpoint()}>{busy ? "Working…" : "Compact checkpoint"}</button>
+          {compactMessage && <p role={compactError ? "alert" : "status"}>{compactMessage}</p>}</div>}
       </section>
       <section className="panel sandbox-market-watch" aria-labelledby="sandbox-market-watch-title">
         <h2 id="sandbox-market-watch-title">Market watch</h2>

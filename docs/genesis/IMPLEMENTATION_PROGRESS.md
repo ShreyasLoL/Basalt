@@ -296,3 +296,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Verified image codec round trips for 1,001 executions with truncated trades and bars and overflowed notional totals. Rebuilt the server and passed real-server startup, recovery, settlement, fee, conservation and MCP checks.
 
 - Exposed explicit checkpoint compaction through the paced Sandbox runtime and guarded HTTP endpoint; running worlds reject compaction, malformed and stale-instance requests are rejected, and real-server restart with a compacted base and subsequent commands passes.
+
+- Added a scoped workstation checkpoint-compaction control for paused durable worlds, with uncertain-storage protection and accessible success/error feedback. All 106 frontend tests and the production build pass.
