@@ -22,7 +22,7 @@ struct WorldCommand {
     std::uint64_t instrument_id{};
     std::uint64_t repeat{1}; // Only step commands may represent consecutive transitions.
 };
-// Coherent in-memory image; persistent encoding is not yet defined.
+// Coherent image of a world at a single revision.
 struct RuntimeStateImage {
     std::uint32_t version{1};
     std::uint64_t revision{};
@@ -33,7 +33,7 @@ struct WorldJournal {
     GenesisConfig genesis;
     std::vector<WorldCommand> commands;
     // When present, commands are only the tail after this base. Consumers must
-    // retain it; journal-only persistence must reject the combined value.
+    // retain it when persisting or replaying the journal.
     std::shared_ptr<const RuntimeStateImage> base{};
 };
 struct AcceptedOrder {
@@ -446,8 +446,7 @@ public:
         std::lock_guard lock(mutex_);
         return {exchange_.ownership().genesis(), journal_, base_image_};
     }
-    // Restores a volatile runtime with an immutable in-memory journal base.
-    // Current checkpoint formats cannot persist this base and must reject it.
+    // Restores a runtime with an immutable journal base.
     [[nodiscard]] static common::Result<std::unique_ptr<WorldRuntime>> restore_state_image(const RuntimeStateImage& image) {
         using Result = common::Result<std::unique_ptr<WorldRuntime>>;
         const auto invalid = [] { return Result::failure({"RUNTIME_STATE_INVALID", "Runtime image is inconsistent"}); };

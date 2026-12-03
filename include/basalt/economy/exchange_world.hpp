@@ -50,7 +50,7 @@ struct WorkingOrderView {
 };
 
 // Complete in-memory exchange image, including bounded retained history.
-// This is not yet a persistent or authenticated wire format.
+// Persistent image codecs validate consistency but do not authenticate origin.
 struct ExchangeState {
     std::uint32_t version{1};
     WorldState ownership;

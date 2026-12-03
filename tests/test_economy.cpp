@@ -1301,25 +1301,47 @@ TEST(EconomyRuntime, RestoresImageContinuesAndReplaysItsTail) {
     EXPECT_FALSE(WorldRuntime::replay(mismatched));
 }
 
-TEST(EconomyRuntime, SnapshotBaseCannotBeSavedAsJournalOnlyCheckpoint) {
+TEST(EconomyRuntime, SnapshotBaseAndCommandTailSurviveCheckpoint) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-image-guard-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     ASSERT_TRUE(std::filesystem::create_directory(dir));
     const auto path = dir / "world.bcp";
     auto initial = World::create(valid_genesis()); ASSERT_TRUE(initial);
     WorldRuntime original(std::move(initial.value()));
+    ASSERT_TRUE(original.submit(2, 1, basalt::Side::Sell, 50, 4));
     ASSERT_TRUE(original.step());
     ASSERT_TRUE(save_checkpoint(original, path));
     auto restored = WorldRuntime::restore_state_image(original.capture_state_image());
     ASSERT_TRUE(restored);
     ASSERT_TRUE(restored.value()->step());
-    const auto read = [&] { std::ifstream file(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>(file), {}); };
-    const auto before = read();
-    const auto saved = save_checkpoint(*restored.value(), path);
-    ASSERT_FALSE(saved); EXPECT_EQ(saved.error().code, "WORLD_CHECKPOINT_UNSUPPORTED");
-    EXPECT_EQ(read(), before);
-    const auto recovered = load_checkpoint(path);
-    ASSERT_TRUE(recovered); EXPECT_EQ(recovered.value()->snapshot().revision, 1U);
+    ASSERT_TRUE(restored.value()->submit(1, 2, basalt::Side::Buy, 50, 2));
+    ASSERT_TRUE(save_checkpoint(*restored.value(), path));
+    auto recovered = load_checkpoint(path);
+    ASSERT_TRUE(recovered);
+    EXPECT_EQ(recovered.value()->snapshot().revision, restored.value()->snapshot().revision);
+    EXPECT_EQ(recovered.value()->snapshot().accounts.at(1).cash, restored.value()->snapshot().accounts.at(1).cash);
+    EXPECT_TRUE(recovered.value()->journal().base);
+    auto a = restored.value()->submit(1, 3, basalt::Side::Buy, 50, 2);
+    auto b = recovered.value()->submit(1, 3, basalt::Side::Buy, 50, 2);
+    ASSERT_TRUE(a); ASSERT_TRUE(b);
+    ASSERT_EQ(a.value().trades.size(), 1U); ASSERT_EQ(b.value().trades.size(), 1U);
+    EXPECT_EQ(a.value().trades[0].trade, b.value().trades[0].trade);
+    basalt::persistence::CheckpointStore store(path);
+    auto stored = store.load();
+    ASSERT_TRUE(stored);
+    auto document = nlohmann::json::parse(stored.value().state_blob);
+    ASSERT_EQ(document["schema_version"], 4);
+    document["base"]["virtual_time_ns"] = 101;
+    auto tampered = stored.value();
+    tampered.state_blob = document.dump();
+    ASSERT_TRUE(store.save(tampered));
+    EXPECT_FALSE(load_checkpoint(path));
+    tampered = stored.value();
+    ++tampered.event_sequence;
+    ASSERT_TRUE(store.save(tampered));
+    EXPECT_FALSE(load_checkpoint(path));
+    ASSERT_TRUE(store.save(stored.value()));
+    EXPECT_TRUE(load_checkpoint(path));
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }

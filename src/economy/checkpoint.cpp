@@ -500,13 +500,11 @@ common::Result<RuntimeStateImage> parse_runtime_state_json(std::string_view text
 
 common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path) {
     const auto journal = world.journal();
-    if (journal.base)
-        return common::Result<void>::failure({"WORLD_CHECKPOINT_UNSUPPORTED", "Snapshot-based runtime cannot be saved in the journal-only checkpoint format"});
     const auto& g = journal.genesis;
     if (g.allocations.size() > 10000)
         return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
     Json commands = Json::array();
-    std::uint64_t sequence = 0;
+    std::uint64_t sequence = journal.base ? journal.base->revision : 0;
     for (const auto& c : journal.commands) {
         sequence += c.repeat;
         if (c.kind == WorldCommandKind::Step) {
@@ -521,6 +519,13 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
     const bool protected_orders = std::any_of(journal.commands.begin(), journal.commands.end(), [](const auto& command) {
         return command.kind == WorldCommandKind::SubmitProtected;
     });
+    if (journal.base) {
+        auto base = serialize_runtime_state_json(*journal.base);
+        if (!base) return common::Result<void>::failure(base.error());
+        return persistence::CheckpointStore(path).save({sequence, format,
+            Json{{"schema_version", 4}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)},
+                 {"base", Json::parse(base.value())}}.dump()});
+    }
     return persistence::CheckpointStore(path).save({sequence, format,
         Json{{"schema_version", protected_orders ? 3 : 2}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
 }
@@ -532,7 +537,8 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
     try {
         const auto document = parse_bounded_json(stored.value().state_blob);
         const auto schema = u64(document.at("schema_version"));
-        if (schema != 1 && schema != 2 && schema != 3) throw std::invalid_argument("schema");
+        if (schema != 1 && schema != 2 && schema != 3 && schema != 4) throw std::invalid_argument("schema");
+        if (schema == 4 && (!document.is_object() || document.size() != 4)) throw std::invalid_argument("schema fields");
         const auto& j = document.at("genesis");
         auto g = parse_genesis(j);
         const auto& commands = document.at("commands");
@@ -540,6 +546,12 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
             stored.value().event_sequence > WorldRuntime::max_commands) throw std::invalid_argument("invalid bounds");
         WorldJournal journal{std::move(g), {}};
         std::uint64_t expanded = 0;
+        if (schema == 4) {
+            auto base = parse_runtime_state_json(document.at("base").dump());
+            if (!base) throw std::invalid_argument("base image");
+            expanded = base.value().revision;
+            journal.base = std::make_shared<const RuntimeStateImage>(std::move(base.value()));
+        }
         for (const auto& c : commands) {
             if (schema >= 2 && c.is_array() && c.size() == 2) {
                 const auto count = u64(c[1]);

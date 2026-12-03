@@ -288,3 +288,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Added bounded exchange image JSON encoding and strict decoding with full ledger and retained-history validation; settlement continuation and tampering tests pass. Durable snapshot checkpoints remain pending.
 
 - Added bounded runtime image JSON encoding with clock and revision validation; restoration and continued settlement tests pass. Checkpoint integration remains pending.
+
+- Added backward-compatible schema 4 checkpoints for runtime image bases and command tails, including checksum-valid tampering rejection and continued settlement after recovery. All 122 economy tests pass.
