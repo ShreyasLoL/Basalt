@@ -2263,6 +2263,38 @@ TEST(EconomyCheckpoint, ExchangeImageJsonPreservesSettlementAndRejectsTampering)
     EXPECT_FALSE(parse_exchange_state_json("{\"schema_version\":1,\"schema_version\":1}"));
 }
 
+TEST(EconomyCheckpoint, RuntimeImageJsonRestoresClockRevisionAndContinuation) {
+    auto world = World::create(valid_genesis());
+    ASSERT_TRUE(world);
+    WorldRuntime original(std::move(world.value()));
+    ASSERT_TRUE(original.submit(2, 1, basalt::Side::Sell, 50, 4));
+    ASSERT_TRUE(original.step());
+    ASSERT_TRUE(original.submit(1, 2, basalt::Side::Buy, 50, 2));
+    auto encoded = serialize_runtime_state_json(original.capture_state_image());
+    ASSERT_TRUE(encoded);
+    auto decoded = parse_runtime_state_json(encoded.value());
+    ASSERT_TRUE(decoded);
+    auto restored = WorldRuntime::restore_state_image(decoded.value());
+    ASSERT_TRUE(restored);
+    ASSERT_TRUE(original.step()); ASSERT_TRUE(restored.value()->step());
+    auto a = original.submit(1, 3, basalt::Side::Buy, 50, 2);
+    auto b = restored.value()->submit(1, 3, basalt::Side::Buy, 50, 2);
+    ASSERT_TRUE(a); ASSERT_TRUE(b);
+    ASSERT_EQ(a.value().trades.size(), 1U); ASSERT_EQ(b.value().trades.size(), 1U);
+    EXPECT_EQ(a.value().trades[0].trade, b.value().trades[0].trade);
+    EXPECT_EQ(original.snapshot().virtual_time_ns, restored.value()->snapshot().virtual_time_ns);
+    EXPECT_EQ(original.snapshot().revision, restored.value()->snapshot().revision);
+    auto altered = nlohmann::json::parse(encoded.value());
+    altered["virtual_time_ns"] = 101;
+    EXPECT_FALSE(parse_runtime_state_json(altered.dump()));
+    altered = nlohmann::json::parse(encoded.value());
+    altered["revision"] = 0;
+    EXPECT_FALSE(parse_runtime_state_json(altered.dump()));
+    altered = nlohmann::json::parse(encoded.value());
+    altered["extra"] = true;
+    EXPECT_FALSE(parse_runtime_state_json(altered.dump()));
+}
+
 TEST(EconomyExchangeState, RejectsTamperingWithoutChangingLiveExchange) {
     auto config = valid_genesis();
     auto initial = World::create(config);

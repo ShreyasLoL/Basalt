@@ -15,6 +15,8 @@ namespace basalt::economy {
 [[nodiscard]] common::Result<MultiInstrumentState> parse_engine_state_json(std::string_view text);
 [[nodiscard]] common::Result<std::string> serialize_exchange_state_json(const ExchangeState& state);
 [[nodiscard]] common::Result<ExchangeState> parse_exchange_state_json(std::string_view text);
+[[nodiscard]] common::Result<std::string> serialize_runtime_state_json(const RuntimeStateImage& state);
+[[nodiscard]] common::Result<RuntimeStateImage> parse_runtime_state_json(std::string_view text);
 // Explicit checkpoint; commands after this point are not automatically persisted.
 [[nodiscard]] common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path);
 [[nodiscard]] common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesystem::path& path);

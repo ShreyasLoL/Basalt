@@ -286,3 +286,5 @@ E03 OWNERSHIP IMAGE CODEC: added a versioned, bounded JSON codec for ownership i
 E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine state. It preserves order IDs, FIFO order, stops and counters, and validates decoded state through engine restoration. Tests compare subsequent fills and stop triggers, exercise IDs above JavaScript precision and reject malformed/ambiguous images; five targeted codec and legacy checkpoint tests passed. It is not yet a complete checkpoint or authenticated format.
 
 - Added bounded exchange image JSON encoding and strict decoding with full ledger and retained-history validation; settlement continuation and tampering tests pass. Durable snapshot checkpoints remain pending.
+
+- Added bounded runtime image JSON encoding with clock and revision validation; restoration and continued settlement tests pass. Checkpoint integration remains pending.

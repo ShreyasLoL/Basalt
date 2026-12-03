@@ -469,6 +469,35 @@ common::Result<ExchangeState> parse_exchange_state_json(std::string_view text) {
     } catch (const std::exception&) { return invalid(); }
 }
 
+common::Result<std::string> serialize_runtime_state_json(const RuntimeStateImage& state) {
+    using Result = common::Result<std::string>;
+    const auto invalid = [] { return Result::failure({"RUNTIME_IMAGE_INVALID", "Runtime image is invalid or exceeds its bounds"}); };
+    if (!WorldRuntime::restore_state_image(state)) return invalid();
+    auto exchange = serialize_exchange_state_json(state.exchange);
+    if (!exchange) return invalid();
+    try {
+        auto bytes = Json{{"schema_version", 1}, {"revision", state.revision}, {"virtual_time_ns", state.virtual_time_ns},
+                          {"exchange", Json::parse(exchange.value())}}.dump();
+        if (bytes.size() > 128U * 1024U * 1024U) return invalid();
+        return Result::success(std::move(bytes));
+    } catch (const std::exception&) { return invalid(); }
+}
+
+common::Result<RuntimeStateImage> parse_runtime_state_json(std::string_view text) {
+    using Result = common::Result<RuntimeStateImage>;
+    const auto invalid = [] { return Result::failure({"RUNTIME_IMAGE_INVALID", "Runtime image is invalid or exceeds its bounds"}); };
+    if (text.empty() || text.size() > 128U * 1024U * 1024U) return invalid();
+    try {
+        const auto j = parse_bounded_json(text);
+        if (!j.is_object() || j.size() != 4 || u64(j.at("schema_version")) != 1) return invalid();
+        auto exchange = parse_exchange_state_json(j.at("exchange").dump());
+        if (!exchange) return invalid();
+        RuntimeStateImage state{1, u64(j.at("revision")), i64(j.at("virtual_time_ns")), std::move(exchange.value())};
+        if (!WorldRuntime::restore_state_image(state)) return invalid();
+        return Result::success(std::move(state));
+    } catch (const std::exception&) { return invalid(); }
+}
+
 common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path) {
     const auto journal = world.journal();
     if (journal.base)
