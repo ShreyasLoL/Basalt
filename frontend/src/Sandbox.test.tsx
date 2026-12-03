@@ -32,6 +32,23 @@ it("rejects malformed exact timestamp strings", async () => {
   render(<Sandbox />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
 });
+it("shows and checks large ownership values exactly", async () => {
+  const cash = "9007199254740993", assets = "18446744073709551615";
+  const account = { participant_id: 1, cash, available_cash: "9007199254740983", reserved_cash: 10, assets, reserved_assets: 2 };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, issued_cash: cash, issued_assets: assets, accounts: [account], working_orders: [{ order_id: 17, participant_id: 1, side: "BUY", price: 1, remaining_quantity: 1, reserved_cash: "9007199254740992" }] })));
+  render(<Sandbox />);
+  const supply = await screen.findByRole("heading", { name: "Supply and ownership" });
+  expect(supply.parentElement).toHaveTextContent(new Intl.NumberFormat().format(BigInt(cash)));
+  expect(supply.parentElement).toHaveTextContent(new Intl.NumberFormat().format(BigInt(assets)));
+  expect(screen.getAllByText("Supply matches")).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "Inspect participant 1" }));
+  expect(screen.getByRole("region", { name: "Inspected participant holdings" })).toHaveTextContent(new Intl.NumberFormat().format(BigInt(assets) - 2n));
+});
+it("rejects invalid exact ownership amounts", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts: [{ ...snapshot.accounts[0], cash: "18446744073709551616" }] })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
+});
 it("renders a large exact virtual clock", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: "9007200000000000", revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"] })));
   render(<SandboxControlBar />);

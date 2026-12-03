@@ -37,9 +37,9 @@ namespace {
 
 using json = nlohmann::json;
 
-// Preserve the existing numeric form when it is exact in JavaScript; larger
-// virtual timestamps use decimal strings so clients never receive rounded time.
-json sandbox_nanoseconds(std::uint64_t value) {
+// Preserve the numeric form when exact in JavaScript; larger nonnegative
+// Sandbox quantities use decimal strings to avoid rounding.
+json sandbox_exact_integer(std::uint64_t value) {
     constexpr std::uint64_t max_exact = 9'007'199'254'740'991ULL;
     return value <= max_exact ? json(value) : json(std::to_string(value));
 }
@@ -1060,7 +1060,7 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", status.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_},
             {"scenario_name", status.scenario_name}, {"seed", std::to_string(status.seed)},
             {"primary_instrument_id", status.primary_instrument_id},
-            {"revision", status.revision}, {"virtual_time_ns", sandbox_nanoseconds(static_cast<std::uint64_t>(status.virtual_time_ns))},
+            {"revision", status.revision}, {"virtual_time_ns", sandbox_exact_integer(static_cast<std::uint64_t>(status.virtual_time_ns))},
             {"participant_count", status.participant_count}, {"instrument_count", status.instrument_count},
             {"accepted_order_count", status.accepted_order_count}, {"accepted_order_capacity", status.accepted_order_capacity},
             {"command_capacity", status.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", status.journal_entry_count},
@@ -1092,11 +1092,11 @@ void HttpServer::register_routes() {
             if (portfolio.total_value) total_value = std::to_string(*portfolio.total_value);
             json holdings = json::array();
             for (const auto& [instrument, position] : account.additional_assets)
-                holdings.push_back({{"instrument_id", instrument}, {"assets", position.quantity}, {"reserved_assets", position.reserved}});
-            accounts.push_back({{"participant_id", id}, {"cash", account.cash},
-                {"reserved_cash", account.reserved_cash}, {"assets", account.asset_quantity},
-                {"reserved_assets", account.reserved_assets}, {"additional_assets", std::move(holdings)},
-                {"available_cash", portfolio.available_cash}, {"asset_value_minor", std::move(asset_value)},
+                holdings.push_back({{"instrument_id", instrument}, {"assets", sandbox_exact_integer(position.quantity)}, {"reserved_assets", sandbox_exact_integer(position.reserved)}});
+            accounts.push_back({{"participant_id", id}, {"cash", sandbox_exact_integer(static_cast<std::uint64_t>(account.cash))},
+                {"reserved_cash", sandbox_exact_integer(static_cast<std::uint64_t>(account.reserved_cash))}, {"assets", sandbox_exact_integer(account.asset_quantity)},
+                {"reserved_assets", sandbox_exact_integer(account.reserved_assets)}, {"additional_assets", std::move(holdings)},
+                {"available_cash", sandbox_exact_integer(static_cast<std::uint64_t>(portfolio.available_cash))}, {"asset_value_minor", std::move(asset_value)},
                 {"total_value_minor", std::move(total_value)}, {"unpriced_instruments", portfolio.unpriced_instruments},
                 {"largest_position_instrument_id", std::move(largest_instrument)}, {"largest_position_value_minor", std::move(largest_value)},
                 {"valuation_status", portfolio.overflow ? "OVERFLOW" : (portfolio.unpriced_instruments.empty() ? "COMPLETE" : "UNPRICED")},
@@ -1184,14 +1184,14 @@ void HttpServer::register_routes() {
             {"buyer_account_id", execution.buyer_account_id}, {"seller_account_id", execution.seller_account_id},
             {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"},
             {"sequence", execution.trade.sequence},
-            {"virtual_time_ns", sandbox_nanoseconds(execution.trade.timestamp_ns)}});
-        for (const auto& bar : snapshot.bars) bars.push_back({{"start_ns", sandbox_nanoseconds(bar.start_ns)},
+            {"virtual_time_ns", sandbox_exact_integer(execution.trade.timestamp_ns)}});
+        for (const auto& bar : snapshot.bars) bars.push_back({{"start_ns", sandbox_exact_integer(bar.start_ns)},
             {"open", bar.open}, {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume},
             {"trade_count", bar.trade_count}, {"finalized", bar.start_ns / 60000000000ULL < static_cast<std::uint64_t>(snapshot.virtual_time_ns) / 60000000000ULL}});
         auto encode_order = [](const auto& order) { return json{{"order_id", order.id}, {"instrument_id", order.instrument_id},
             {"participant_id", order.participant}, {"side", order.side == Side::Buy ? "BUY" : "SELL"},
             {"price", order.price}, {"initial_quantity", order.initial_quantity},
-            {"remaining_quantity", order.remaining_quantity}, {"reserved_cash", order.reserved_cash}, {"autonomous", order.autonomous},
+            {"remaining_quantity", order.remaining_quantity}, {"reserved_cash", sandbox_exact_integer(static_cast<std::uint64_t>(order.reserved_cash))}, {"autonomous", order.autonomous},
             {"reserved_assets", order.reserved_assets}}; };
         const auto encode_totals = [](const economy::MarketTotals& totals) {
             const auto exact = [](const std::optional<std::uint64_t>& value) -> json {
@@ -1215,14 +1215,14 @@ void HttpServer::register_routes() {
                 {"buy_order_id", execution.trade.buy_order_id}, {"sell_order_id", execution.trade.sell_order_id},
                 {"buyer_account_id", execution.buyer_account_id}, {"seller_account_id", execution.seller_account_id},
                 {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"},
-                {"sequence", execution.trade.sequence}, {"virtual_time_ns", sandbox_nanoseconds(execution.trade.timestamp_ns)}});
-            for (const auto& bar : market.bars) market_bars.push_back({{"start_ns", sandbox_nanoseconds(bar.start_ns)}, {"open", bar.open},
+                {"sequence", execution.trade.sequence}, {"virtual_time_ns", sandbox_exact_integer(execution.trade.timestamp_ns)}});
+            for (const auto& bar : market.bars) market_bars.push_back({{"start_ns", sandbox_exact_integer(bar.start_ns)}, {"open", bar.open},
                 {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume},
                 {"trade_count", bar.trade_count}, {"finalized", bar.start_ns / 60000000000ULL < static_cast<std::uint64_t>(snapshot.virtual_time_ns) / 60000000000ULL}});
             for (const auto& order : snapshot.working_orders)
                 if (order.instrument_id == instrument.instrument_id) market_orders.push_back(encode_order(order));
             additional_markets.push_back({{"instrument_id", instrument.instrument_id}, {"asset_symbol", instrument.symbol},
-                {"tick_size", instrument.tick_size}, {"issued_assets", instrument.issued_assets},
+                {"tick_size", instrument.tick_size}, {"issued_assets", sandbox_exact_integer(instrument.issued_assets)},
                 {"bids", std::move(market_bids)}, {"asks", std::move(market_asks)},
                 {"trades", std::move(market_trades)}, {"trades_truncated", market.trades_truncated},
                 {"bars", std::move(market_bars)}, {"bars_truncated", market.bars_truncated},
@@ -1230,7 +1230,7 @@ void HttpServer::register_routes() {
         }
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
             {"world_id", snapshot.genesis.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
-            {"virtual_time_ns", sandbox_nanoseconds(static_cast<std::uint64_t>(snapshot.virtual_time_ns))}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
+            {"virtual_time_ns", sandbox_exact_integer(static_cast<std::uint64_t>(snapshot.virtual_time_ns))}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
             {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
             {"command_capacity", snapshot.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", snapshot.journal_entry_count},
             {"journal_entry_capacity", snapshot.journal_entry_capacity},
@@ -1240,12 +1240,12 @@ void HttpServer::register_routes() {
             {"participants", std::move(participants)}, {"companies", std::move(companies)}, {"sectors", std::move(sectors)}, {"indices", std::move(indices)}, {"events", std::move(events)},
             {"market_breadth", {{"method", "LAST_TWO_EXECUTIONS"}, {"rising", breadth.rising}, {"falling", breadth.falling}, {"unchanged", breadth.unchanged}, {"unavailable", breadth.unavailable}, {"stale", breadth.stale}, {"unknown_age", breadth.unknown_age}}},
             {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
-            {"issued_cash", snapshot.genesis.issued_cash}, {"instrument_id", snapshot.genesis.instrument_id},
+            {"issued_cash", sandbox_exact_integer(static_cast<std::uint64_t>(snapshot.genesis.issued_cash))}, {"instrument_id", snapshot.genesis.instrument_id},
             {"buyer_fee_bps", snapshot.genesis.buyer_fee_bps}, {"fee_recipient_participant_id", snapshot.genesis.fee_recipient_participant_id ? json(std::to_string(snapshot.genesis.fee_recipient_participant_id)) : json(nullptr)},
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"tick_size", snapshot.genesis.tick_size},
             {"book_depth_limit", economy::ExchangeWorld::book_depth_limit},
             {"max_order_price", MAX_ORDER_PRICE}, {"max_order_quantity", MAX_ORDER_QUANTITY},
-            {"issued_assets", snapshot.genesis.issued_assets},
+            {"issued_assets", sandbox_exact_integer(snapshot.genesis.issued_assets)},
             {"market_totals", encode_totals(snapshot.market_totals)},
             {"accounts", std::move(accounts)}, {"additional_markets", std::move(additional_markets)}, {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"working_orders", std::move(orders)},
             {"trades", std::move(trades)}, {"trades_truncated", snapshot.trades_truncated},
