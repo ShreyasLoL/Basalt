@@ -134,6 +134,7 @@ public:
     [[nodiscard]] virtual RuntimeIntegrity integrity() const = 0;
     [[nodiscard]] virtual std::optional<AcceptedOrder> accepted_order(std::uint64_t, OrderId) const = 0;
     [[nodiscard]] virtual bool durable() const noexcept = 0;
+    [[nodiscard]] virtual bool checkpoint_compaction_supported() const noexcept { return false; }
     [[nodiscard]] virtual common::Result<void> play(unsigned) { return common::Result<void>::failure({"PACING_UNAVAILABLE", "Automatic pacing is unavailable"}); }
     [[nodiscard]] virtual common::Result<void> pause() { return common::Result<void>::failure({"PACING_UNAVAILABLE", "Automatic pacing is unavailable"}); }
 };

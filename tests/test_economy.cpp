@@ -3453,6 +3453,7 @@ TEST(EconomyDurableWorld, PacedCompactionRequiresPauseAndPersists) {
     ASSERT_TRUE(opened);
     {
         PacedWorld paced(std::move(opened.value()));
+        EXPECT_TRUE(paced.checkpoint_compaction_supported());
         ASSERT_TRUE(paced.submit(2, 1, basalt::Side::Sell, 50, 2));
         ASSERT_TRUE(paced.play(1));
         auto running = paced.compact_checkpoint();

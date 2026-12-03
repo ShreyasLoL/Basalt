@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         with urllib.request.urlopen(request, timeout=5) as response: return json.load(response)
     proc, initial = run()
     try:
-        assert initial['durable'] is True and initial['revision'] == 0
+        assert initial['durable'] is True and initial['checkpoint_compaction_supported'] is True and initial['revision'] == 0
         competitor = subprocess.run([str(exe), '--port', str(port), '--sandbox-checkpoint', checkpoint],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))

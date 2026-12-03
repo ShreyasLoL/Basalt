@@ -87,6 +87,7 @@ std::optional<AcceptedOrder> PacedWorld::accepted_order(std::uint64_t participan
     std::lock_guard lock(mutex_); return world_->accepted_order(participant, id);
 }
 bool PacedWorld::durable() const noexcept { return world_->durable(); }
+bool PacedWorld::checkpoint_compaction_supported() const noexcept { return world_->checkpoint_compaction_supported(); }
 void PacedWorld::run() {
     std::unique_lock lock(mutex_);
     while (!stopping_) {

@@ -35,6 +35,7 @@ public:
     [[nodiscard]] RuntimeIntegrity integrity() const override;
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t, OrderId) const override;
     [[nodiscard]] bool durable() const noexcept override;
+    [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override;
 private:
     void run();
     void stop_on_uncertain_storage(const common::Error& error);

@@ -25,6 +25,7 @@ public:
     [[nodiscard]] RuntimeIntegrity integrity() const override;
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override;
     [[nodiscard]] bool durable() const noexcept override { return true; }
+    [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override { return true; }
 private:
     struct PathLock;
     DurableWorld(std::filesystem::path path, std::unique_ptr<WorldRuntime> world, std::unique_ptr<PathLock> lock);

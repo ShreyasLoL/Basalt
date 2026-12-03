@@ -10,7 +10,7 @@ const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("compacts a paused durable world with its instance precondition", async () => {
   const instance = "a".repeat(32);
-  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { schema_version: 1, compacted: true } : { ...snapshot, durable: true, instance_id: instance }));
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { schema_version: 1, compacted: true } : { ...snapshot, durable: true, checkpoint_compaction_supported: true, instance_id: instance }));
   vi.stubGlobal("fetch", fetcher);
   render(<Sandbox />);
   fireEvent.click(await screen.findByRole("button", { name: "Compact checkpoint" }));
@@ -21,23 +21,29 @@ it("compacts a paused durable world with its instance precondition", async () =>
   expect(call?.[1]?.body).toBe("{}");
 });
 it("prevents checkpoint compaction while running or storage is uncertain", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, clock_mode: "RUNNING" })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, checkpoint_compaction_supported: true, clock_mode: "RUNNING" })));
   const view = render(<Sandbox />);
   expect(await screen.findByRole("button", { name: "Compact checkpoint" })).toBeDisabled();
   view.unmount();
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, storage_uncertain: true })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, checkpoint_compaction_supported: true, storage_uncertain: true })));
   render(<Sandbox />);
   expect(await screen.findByRole("button", { name: "Compact checkpoint" })).toBeDisabled();
 });
 it("reports a failed compaction without retrying it", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
     ? Response.json({ code: "SANDBOX_COMMAND_UNAVAILABLE", message: "Checkpoint could not be committed" }, { status: 503 })
-    : Response.json({ ...snapshot, durable: true }));
+    : Response.json({ ...snapshot, durable: true, checkpoint_compaction_supported: true }));
   vi.stubGlobal("fetch", fetcher);
   render(<Sandbox />);
   fireEvent.click(await screen.findByRole("button", { name: "Compact checkpoint" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Checkpoint could not be committed");
   expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/checkpoint/compact"))).toHaveLength(1);
+});
+it("does not offer compaction when the server does not advertise it", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("heading", { name: /sandbox-default/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Compact checkpoint" })).not.toBeInTheDocument();
 });
 it("labels execution-based market breadth and incomplete observations", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, market_breadth: { method: "LAST_TWO_EXECUTIONS", rising: 2, falling: 1, unchanged: 0, unavailable: 3, stale: 1, unknown_age: 0 } })));
