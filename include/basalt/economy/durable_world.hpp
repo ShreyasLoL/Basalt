@@ -18,6 +18,8 @@ public:
     [[nodiscard]] common::Result<AdvancedOrderResult> submit_protected(std::uint64_t, std::uint64_t, OrderId, Side, Price, Quantity) override;
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id) override;
     [[nodiscard]] common::Result<void> step() override;
+    // Atomically replace the replay journal with a validated image of the current state.
+    [[nodiscard]] common::Result<void> compact_checkpoint();
     [[nodiscard]] RuntimeSnapshot snapshot() const override;
     [[nodiscard]] RuntimeStatus status() const override;
     [[nodiscard]] RuntimeIntegrity integrity() const override;

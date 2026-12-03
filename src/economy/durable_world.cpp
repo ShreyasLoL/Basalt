@@ -156,6 +156,19 @@ common::Result<void> DurableWorld::step() {
     world_.swap(staged);
     return common::Result<void>::success();
 }
+common::Result<void> DurableWorld::compact_checkpoint() {
+    std::lock_guard lock(mutex_);
+    if (storage_uncertain_) return common::Result<void>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
+    auto staged = WorldRuntime::restore_state_image(world_->capture_state_image());
+    if (!staged) return common::Result<void>::failure(staged.error());
+    auto saved = save_checkpoint(*staged.value(), path_);
+    if (!saved) {
+        if (saved.error().code == "STORAGE_COMMIT_UNCERTAIN") { world_.swap(staged.value()); storage_uncertain_ = true; }
+        return saved;
+    }
+    world_.swap(staged.value());
+    return common::Result<void>::success();
+}
 RuntimeIntegrity DurableWorld::integrity() const {
     std::lock_guard lock(mutex_);
     auto result = world_->integrity();

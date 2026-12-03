@@ -3366,6 +3366,59 @@ TEST(EconomyDurableWorld, PersistsAcceptedCommandsAndDoesNotPublishFailedWrite) 
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyDurableWorld, CompactsAndRecoversWithAtomicFailureHandling) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-durable-compact-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto opened = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(opened);
+    ASSERT_TRUE(opened.value()->submit(2, 1, basalt::Side::Sell, 50, 4));
+    ASSERT_TRUE(opened.value()->submit(1, 2, basalt::Side::Buy, 50, 2));
+    using basalt::persistence::detail::StorageFailurePoint;
+    for (const auto point : {StorageFailurePoint::Write, StorageFailurePoint::Flush, StorageFailurePoint::Close, StorageFailurePoint::Rename}) {
+        basalt::persistence::detail::ScopedStorageFailure failure(point);
+        EXPECT_FALSE(opened.value()->compact_checkpoint());
+        EXPECT_EQ(opened.value()->snapshot().revision, 2U);
+        auto disk = load_checkpoint(path);
+        ASSERT_TRUE(disk);
+        EXPECT_FALSE(disk.value()->journal().base);
+    }
+    ASSERT_TRUE(opened.value()->compact_checkpoint());
+    auto disk = load_checkpoint(path);
+    ASSERT_TRUE(disk);
+    EXPECT_TRUE(disk.value()->journal().base);
+    EXPECT_TRUE(disk.value()->journal().commands.empty());
+    ASSERT_TRUE(opened.value()->step());
+    ASSERT_TRUE(opened.value()->submit(1, 3, basalt::Side::Buy, 50, 2));
+    opened.value().reset();
+    auto recovered = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(recovered);
+    EXPECT_EQ(recovered.value()->snapshot().revision, 4U);
+    EXPECT_EQ(recovered.value()->snapshot().accounts.at(1).cash, 800);
+    EXPECT_TRUE(recovered.value()->integrity().ledger_ok);
+    EXPECT_TRUE(recovered.value()->integrity().exchange_ok);
+    ASSERT_TRUE(recovered.value()->submit(1, 3, basalt::Side::Buy, 50, 2));
+    EXPECT_EQ(recovered.value()->snapshot().revision, 4U);
+    {
+        basalt::persistence::detail::ScopedStorageFailure failure(StorageFailurePoint::DirectorySync);
+        auto result = recovered.value()->compact_checkpoint();
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code, "STORAGE_COMMIT_UNCERTAIN");
+    }
+    EXPECT_TRUE(recovered.value()->status().storage_uncertain);
+    EXPECT_FALSE(recovered.value()->step());
+    recovered.value().reset();
+    auto reopened = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(reopened);
+    EXPECT_EQ(reopened.value()->snapshot().revision, 4U);
+    EXPECT_FALSE(reopened.value()->status().storage_uncertain);
+    reopened.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyDurableWorld, RejectsDirectoryAsCheckpointWithoutReplacingIt) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-invalid-checkpoint-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
