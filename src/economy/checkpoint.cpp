@@ -559,7 +559,7 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
         if (schema == 4 && encode_genesis(g) != j) throw std::invalid_argument("noncanonical genesis");
         const auto& commands = document.at("commands");
         if (!commands.is_array() || commands.size() > WorldRuntime::max_journal_entries ||
-            stored.value().event_sequence > WorldRuntime::max_commands) throw std::invalid_argument("invalid bounds");
+            stored.value().event_sequence > WorldRuntime::max_revision) throw std::invalid_argument("invalid bounds");
         WorldJournal journal{std::move(g), {}};
         std::uint64_t expanded = 0;
         if (schema == 4) {
@@ -568,24 +568,28 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
             expanded = base.value().revision;
             journal.base = std::make_shared<const RuntimeStateImage>(std::move(base.value()));
         }
+        const auto tail_capacity = std::min<std::uint64_t>(WorldRuntime::max_commands, WorldRuntime::max_revision - expanded);
+        std::uint64_t tail_count = 0;
         for (const auto& c : commands) {
             if (schema >= 2 && c.is_array() && c.size() == 2) {
                 const auto count = u64(c[1]);
                 if (u64(c[0]) != static_cast<std::uint64_t>(WorldCommandKind::Step) || count == 0 ||
-                    count > WorldRuntime::max_commands - expanded) throw std::invalid_argument("step run");
+                    count > tail_capacity - tail_count) throw std::invalid_argument("step run");
                 WorldCommand step{WorldCommandKind::Step};
                 step.repeat = count;
                 journal.commands.push_back(step);
                 expanded += count;
+                tail_count += count;
                 continue;
             }
-            if (!c.is_array() || (c.size() != 6 && c.size() != 7) || expanded >= WorldRuntime::max_commands) throw std::invalid_argument("command");
+            if (!c.is_array() || (c.size() != 6 && c.size() != 7) || tail_count >= tail_capacity) throw std::invalid_argument("command");
             const auto kind = u64(c[0]), side = u64(c[3]);
             if (kind > (schema >= 3 ? 3U : 2U) || side > 1 || (c.size() == 7 && ((kind != 0 && kind != 3) || u64(c[6]) == 0)))
                 throw std::invalid_argument("enum or instrument");
             journal.commands.push_back({static_cast<WorldCommandKind>(kind), u64(c[1]), u64(c[2]),
                 static_cast<Side>(side), i64(c[4]), u64(c[5]), c.size() == 7 ? u64(c[6]) : 0});
             ++expanded;
+            ++tail_count;
         }
         if (stored.value().event_sequence != expanded) throw std::invalid_argument("sequence");
         return WorldRuntime::replay(journal);

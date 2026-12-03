@@ -45,6 +45,12 @@ it("does not offer compaction when the server does not advertise it", async () =
   expect(await screen.findByRole("heading", { name: /sandbox-default/ })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Compact checkpoint" })).not.toBeInTheDocument();
 });
+it("measures transition capacity relative to the current compacted window", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, revision: 1_000_000, command_capacity: 1_100_000, command_window: 100_000 })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("heading", { name: /sandbox-default/ })).toBeInTheDocument();
+  expect(screen.queryByText(/World history is nearing its storage limit/)).not.toBeInTheDocument();
+});
 it("labels execution-based market breadth and incomplete observations", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, market_breadth: { method: "LAST_TWO_EXECUTIONS", rising: 2, falling: 1, unchanged: 0, unavailable: 3, stale: 1, unknown_age: 0 } })));
   render(<Sandbox />);

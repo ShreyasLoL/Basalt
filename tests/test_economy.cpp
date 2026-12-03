@@ -1388,6 +1388,69 @@ TEST(EconomyCheckpoint, CachedImageWritesFollowEachImmutableBaseAndTail) {
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyRuntime, CompactedEpochContinuesPastOriginalTransitionLimit) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-epoch-limit-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto initial = World::create(valid_genesis()); ASSERT_TRUE(initial);
+    WorldRuntime original(std::move(initial.value()));
+    for (std::uint64_t i = 0; i < WorldRuntime::max_commands; ++i) ASSERT_TRUE(original.step());
+    EXPECT_FALSE(original.step());
+    auto resumed = WorldRuntime::restore_state_image(original.capture_state_image()); ASSERT_TRUE(resumed);
+    EXPECT_EQ(resumed.value()->status().command_capacity, 2 * WorldRuntime::max_commands);
+    ASSERT_TRUE(resumed.value()->step());
+    ASSERT_TRUE(resumed.value()->submit(2, 1, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(resumed.value()->submit(1, 2, basalt::Side::Buy, 50, 1));
+    ASSERT_TRUE(save_checkpoint(*resumed.value(), path));
+    basalt::persistence::CheckpointStore store(path);
+    auto stored = store.load(); ASSERT_TRUE(stored);
+    auto excessive = stored.value();
+    auto document = nlohmann::json::parse(excessive.state_blob);
+    document["commands"] = nlohmann::json::array({nlohmann::json::array({static_cast<int>(WorldCommandKind::Step), WorldRuntime::max_commands + 1})});
+    excessive.state_blob = document.dump();
+    excessive.event_sequence = 2 * WorldRuntime::max_commands + 1;
+    ASSERT_TRUE(store.save(excessive));
+    EXPECT_FALSE(load_checkpoint(path));
+    ASSERT_TRUE(store.save(stored.value()));
+    auto recovered = load_checkpoint(path); ASSERT_TRUE(recovered);
+    EXPECT_EQ(recovered.value()->status().revision, WorldRuntime::max_commands + 3);
+    EXPECT_EQ(recovered.value()->status().command_capacity, 2 * WorldRuntime::max_commands);
+    EXPECT_EQ(recovered.value()->snapshot().accounts.at(1).cash, 950);
+    EXPECT_TRUE(recovered.value()->integrity().ledger_ok);
+    ASSERT_TRUE(recovered.value()->step());
+    auto bad = recovered.value()->capture_state_image();
+    bad.revision = WorldRuntime::max_revision + 1;
+    EXPECT_FALSE(WorldRuntime::restore_state_image(bad));
+    auto ceiling_image = recovered.value()->capture_state_image();
+    ceiling_image.revision = WorldRuntime::max_revision;
+    auto ceiling = WorldRuntime::restore_state_image(ceiling_image); ASSERT_TRUE(ceiling);
+    EXPECT_EQ(ceiling.value()->status().command_capacity, WorldRuntime::max_revision);
+    EXPECT_FALSE(ceiling.value()->step());
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(EconomyRuntime, AutonomousSchedulerContinuesAcrossCompactedEpoch) {
+    auto initial = World::create(default_genesis()); ASSERT_TRUE(initial);
+    WorldRuntime original(std::move(initial.value()));
+    auto image = original.capture_state_image();
+    image.revision = WorldRuntime::max_commands;
+    image.virtual_time_ns += static_cast<std::int64_t>(WorldRuntime::max_commands) * 1'000'000'000LL;
+    auto first = WorldRuntime::restore_state_image(image); ASSERT_TRUE(first);
+    auto second = WorldRuntime::restore_state_image(image); ASSERT_TRUE(second);
+    for (int i = 0; i < 20; ++i) { ASSERT_TRUE(first.value()->step()); ASSERT_TRUE(second.value()->step()); }
+    const auto a = first.value()->snapshot(), b = second.value()->snapshot();
+    EXPECT_EQ(a.revision, WorldRuntime::max_commands + 20);
+    EXPECT_EQ(a.accepted_order_count, b.accepted_order_count);
+    EXPECT_GT(a.accepted_order_count, 0U);
+    EXPECT_EQ(a.working_orders.size(), b.working_orders.size());
+    for (std::size_t i = 0; i < a.working_orders.size(); ++i) EXPECT_EQ(a.working_orders[i].id, b.working_orders[i].id);
+    EXPECT_EQ(a.accounts.at(1).cash, b.accounts.at(1).cash);
+    EXPECT_TRUE(first.value()->integrity().ledger_ok);
+    EXPECT_TRUE(first.value()->integrity().exchange_ok);
+}
+
 TEST(EconomyRuntime, RejectsInvalidRuntimeImageTimeAndRevision) {
     auto initial = World::create(valid_genesis()); ASSERT_TRUE(initial);
     WorldRuntime runtime(std::move(initial.value()));

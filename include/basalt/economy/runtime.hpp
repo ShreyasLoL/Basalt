@@ -74,7 +74,7 @@ struct RuntimeSnapshot {
     std::map<std::uint64_t, InstrumentSnapshot> additional_markets{};
     std::size_t accepted_order_count{};
     std::size_t accepted_order_capacity{};
-    std::size_t command_capacity{};
+    std::uint64_t command_capacity{};
     std::size_t journal_entry_count{};
     std::size_t journal_entry_capacity{};
     std::string pacing_error_message{};
@@ -94,7 +94,7 @@ struct RuntimeStatus {
     std::size_t instrument_count{};
     std::size_t accepted_order_count{};
     std::size_t accepted_order_capacity{};
-    std::size_t command_capacity{};
+    std::uint64_t command_capacity{};
     bool durable{};
     bool running{};
     unsigned speed{1};
@@ -141,20 +141,24 @@ public:
 
 // Owns one world; commands and value snapshots share a single serialization boundary.
 class WorldRuntime : public SandboxRuntime {
+    [[nodiscard]] std::uint64_t command_capacity_locked() const noexcept {
+        const auto base = base_image_ ? base_image_->revision : 0;
+        return base + std::min<std::uint64_t>(max_commands, max_revision - base);
+    }
     [[nodiscard]] common::Result<void> validate_new_order_capacity_locked() const {
-        if (revision_ >= max_commands) return common::Result<void>::failure({"JOURNAL_FULL", "World transition limit reached"});
+        if (revision_ >= command_capacity_locked()) return common::Result<void>::failure({"JOURNAL_FULL", "World transition limit reached"});
         if (journal_.size() >= max_journal_entries) return common::Result<void>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
         return common::Result<void>::success();
     }
     [[nodiscard]] common::Result<std::int64_t> validate_step_locked() const {
         using Result = common::Result<std::int64_t>;
-        if (revision_ >= max_commands) return Result::failure({"JOURNAL_FULL", "World transition limit reached"});
+        if (revision_ >= command_capacity_locked()) return Result::failure({"JOURNAL_FULL", "World transition limit reached"});
         if (journal_.size() >= max_journal_entries && (journal_.empty() || journal_.back().kind != WorldCommandKind::Step))
             return Result::failure({"JOURNAL_FULL", "World journal entry limit reached"});
         return common::checked_add(virtual_time_ns_, 1'000'000'000LL);
     }
     [[nodiscard]] common::Result<void> validate_cancel_locked(std::uint64_t participant, OrderId id) const {
-        if (revision_ >= max_commands) return common::Result<void>::failure({"JOURNAL_FULL", "World transition limit reached"});
+        if (revision_ >= command_capacity_locked()) return common::Result<void>::failure({"JOURNAL_FULL", "World transition limit reached"});
         if (journal_.size() >= max_journal_entries) return common::Result<void>::failure({"JOURNAL_FULL", "World journal entry limit reached"});
         if (!exchange_.can_cancel(participant, id)) return common::Result<void>::failure({"ORDER_REJECTED", "Order not owned or not working"});
         return common::Result<void>::success();
@@ -170,6 +174,8 @@ class WorldRuntime : public SandboxRuntime {
     }
 public:
     static constexpr std::size_t max_commands = 100'000;
+    // Leaves deterministic autonomous order-ID allocation below its subtraction bound.
+    static constexpr std::uint64_t max_revision = 899'000'000'000ULL;
     static constexpr std::size_t max_journal_entries = 20'000;
     explicit WorldRuntime(World world) : exchange_(std::move(world)), virtual_time_ns_(exchange_.ownership().genesis().start_time_ns) {
         journal_.reserve(max_journal_entries);
@@ -397,7 +403,7 @@ public:
         const auto& genesis = exchange_.ownership().genesis();
         return {genesis.world_id, genesis.scenario_name, genesis.seed, genesis.instrument_id, revision_, virtual_time_ns_,
             exchange_.ownership().accounts().size(), genesis.additional_instruments.size() + 1,
-            exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, max_commands,
+            exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, command_capacity_locked(),
             false, false, 1, {}, false, {}, journal_.size(), max_journal_entries, {}};
     }
     [[nodiscard]] RuntimeSnapshot snapshot() const override {
@@ -405,7 +411,7 @@ public:
         RuntimeSnapshot result{exchange_.ownership().genesis(), revision_, virtual_time_ns_, exchange_.ownership().accounts(),
                 exchange_.book(), exchange_.working_orders(), exchange_.recent_trades(), exchange_.trades_truncated(),
                 exchange_.bars(), exchange_.bars_truncated(), false, 1, {}, {},
-                exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, max_commands, journal_.size(), max_journal_entries, {}};
+                exchange_.accepted_order_count(), ExchangeWorld::accepted_order_capacity, command_capacity_locked(), journal_.size(), max_journal_entries, {}};
         for (const auto& instrument : result.genesis.additional_instruments)
             result.additional_markets.emplace(instrument.instrument_id, InstrumentSnapshot{exchange_.book(instrument.instrument_id),
                 exchange_.recent_trades(instrument.instrument_id), exchange_.trades_truncated(instrument.instrument_id),
@@ -455,7 +461,7 @@ public:
         using Result = common::Result<std::unique_ptr<WorldRuntime>>;
         const auto invalid = [] { return Result::failure({"RUNTIME_STATE_INVALID", "Runtime image is inconsistent"}); };
         const auto start = image.exchange.ownership.genesis.start_time_ns;
-        if (image.version != 1 || image.revision > max_commands || start < 0 || image.virtual_time_ns < start) return invalid();
+        if (image.version != 1 || image.revision > max_revision || start < 0 || image.virtual_time_ns < start) return invalid();
         const auto elapsed = image.virtual_time_ns - start;
         const auto steps = static_cast<std::uint64_t>(elapsed / 1'000'000'000LL);
         if (elapsed % 1'000'000'000LL != 0 || steps > image.revision) return invalid();
@@ -502,7 +508,7 @@ public:
         }
         for (const auto& command : journal.commands) {
             if (command.repeat == 0 || (command.kind != WorldCommandKind::Step && command.repeat != 1) ||
-                command.repeat > max_commands - runtime->revision_)
+                command.repeat > runtime->command_capacity_locked() - runtime->revision_)
                 return Result::failure({"INVALID_JOURNAL", "Invalid command run length"});
             for (std::uint64_t i = 0; i < command.repeat; ++i) {
                 const auto previous_revision = runtime->revision_;

@@ -310,3 +310,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Cached the validated immutable image encoding for durable checkpoint writes, retaining full checksummed atomic replacement and invalidating by base identity. All 125 economy tests and real-server recovery pass. One local five-write benchmark measured 99.6 ms uncached versus 16.9 ms warmed; this includes storage and is not a guarantee.
 
 - Verified repeated durable compactions invalidate the prior cached base and preserve order retries and later steps; the populated 100-participant multi-instrument world also compacts and restarts through the real server with identical observations.
+
+- Replaced the lifetime 100,000-transition stop with bounded 100,000-transition checkpoint epochs; compaction renews the window, preserves cumulative revisions and retries, and retains the separate order cap and an absolute ID-safe revision ceiling. Added scheduler, oversized replay tail and UI-window tests. All 127 economy tests, 57 focused frontend tests, production build and real-server restart checks pass.
