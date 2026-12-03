@@ -219,12 +219,23 @@ public:
             const auto genesis = staged.ownership().genesis();
             const auto step_number = static_cast<std::uint64_t>((next.value() - genesis.start_time_ns) / 1'000'000'000LL);
             OrderId candidate = 9'000'000'000'000'000ULL - revision_ * 10001;
+            // A cycle visits each participant once. No participant can create an
+            // order on another's behalf, so group the initial working IDs once.
+            // Earlier participants may fill them; recheck liveness before use.
+            std::optional<std::map<std::uint64_t, std::vector<OrderId>>> initial_orders;
+            const std::vector<OrderId> empty_orders;
             for (const auto& participant : genesis.participants) {
                 if (step_number % participant.interval_steps != participant.phase) continue;
+                if (!initial_orders) {
+                    initial_orders.emplace();
+                    for (const auto& order : staged.working_orders()) (*initial_orders)[order.participant].push_back(order.id);
+                }
                 // Only replace orders created by the scheduler, never manually submitted orders.
-                for (const auto id : staged.working_order_ids(participant.participant_id)) {
+                const auto found_orders = initial_orders->find(participant.participant_id);
+                const auto& participant_orders = found_orders == initial_orders->end() ? empty_orders : found_orders->second;
+                for (const auto id : participant_orders) {
                     const auto* existing = staged.receipt(id);
-                    if (existing && existing->autonomous && !staged.cancel(participant.participant_id, id))
+                    if (existing && existing->autonomous && staged.can_cancel(participant.participant_id, id) && !staged.cancel(participant.participant_id, id))
                         return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order replacement failed"});
                 }
                 const auto instrument = participant.instrument_id == 0 ? genesis.instrument_id : participant.instrument_id;
@@ -264,9 +275,9 @@ public:
                 std::uint64_t pending_buys = 0;
                 if (genesis.participant_model_version >= 10 && total_assets < participant.inventory_limit) {
                     const auto remaining_room = participant.inventory_limit - total_assets;
-                    for (const auto id : staged.working_order_ids(participant.participant_id)) {
+                    for (const auto id : participant_orders) {
                         const auto* order = staged.receipt(id);
-                        if (!order || order->instrument_id != instrument || order->side != Side::Buy) continue;
+                        if (!order || !staged.can_cancel(participant.participant_id, id) || order->instrument_id != instrument || order->side != Side::Buy) continue;
                         const auto remaining = order->quantity - order->cumulative_filled;
                         if (remaining >= remaining_room - pending_buys) { pending_buys = remaining_room; break; }
                         pending_buys += remaining;

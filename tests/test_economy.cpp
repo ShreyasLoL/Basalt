@@ -1854,6 +1854,56 @@ TEST(EconomyExchange, ParticipantWorkingIdsIncludeAllMarketsOnlyForOwner) {
     EXPECT_EQ(exchange.working_order_ids(1), (std::vector<basalt::OrderId>{10}));
 }
 
+TEST(EconomyExchange, ParticipantWorkingIdsTrackFillsSelfTradeAndCopies) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    ExchangeWorld exchange(std::move(initial.value()));
+    ASSERT_TRUE(exchange.submit(2, 12, basalt::Side::Sell, 50, 3));
+    ASSERT_TRUE(exchange.submit(1, 10, basalt::Side::Buy, 40, 2));
+    ASSERT_TRUE(exchange.submit(1, 11, basalt::Side::Buy, 41, 1));
+    ASSERT_TRUE(exchange.submit(2, 13, basalt::Side::Sell, 40, 2));
+    EXPECT_EQ(exchange.working_order_ids(1), (std::vector<basalt::OrderId>{10}));
+    EXPECT_EQ(exchange.working_order_ids(2), (std::vector<basalt::OrderId>{12}));
+    ASSERT_TRUE(exchange.submit(1, 14, basalt::Side::Sell, 55, 1));
+    const auto ioc = exchange.submit_instrument(1, 1, 15, basalt::Side::Buy, 60, 5, 0, 0, false, true);
+    ASSERT_TRUE(ioc);
+    EXPECT_EQ(ioc.value().filled_quantity, 3U);
+    EXPECT_FALSE(ioc.value().stp_cancellations.empty());
+    EXPECT_EQ(exchange.working_order_ids(1), (std::vector<basalt::OrderId>{10, 14}));
+    EXPECT_TRUE(exchange.working_order_ids(2).empty());
+    EXPECT_TRUE(exchange.verify_invariants());
+    ExchangeWorld copied(exchange);
+    ASSERT_TRUE(copied.cancel(1, 14));
+    EXPECT_EQ(copied.working_order_ids(1), (std::vector<basalt::OrderId>{10}));
+    EXPECT_EQ(exchange.working_order_ids(1), (std::vector<basalt::OrderId>{10, 14}));
+    EXPECT_TRUE(copied.verify_invariants());
+}
+
+TEST(EconomyRuntime, ScheduledParticipantSkipsOrdersFilledEarlierInSameCycle) {
+    auto config = valid_genesis();
+    config.allocations = {{1, 500, 0}, {2, 500, 10}};
+    config.autonomous_demo = true;
+    config.participant_model_version = 10;
+    config.participants = {{1, 2, 0, 54, 10, ParticipantStrategy::MarketMaker},
+                           {2, 1, 0, 50, 20, ParticipantStrategy::MarketMaker}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.step());
+    const auto first = runtime.snapshot();
+    ASSERT_EQ(first.working_orders.size(), 2U);
+    ASSERT_TRUE(runtime.step());
+    const auto second = runtime.snapshot();
+    ASSERT_FALSE(second.trades.empty());
+    EXPECT_EQ(second.trades.front().buyer_account_id, "1");
+    EXPECT_EQ(second.trades.front().seller_account_id, "2");
+    EXPECT_TRUE(runtime.integrity().exchange_ok);
+    const auto replay = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replay);
+    EXPECT_EQ(replay.value()->snapshot().trades.front().trade, second.trades.front().trade);
+    EXPECT_TRUE(replay.value()->integrity().exchange_ok);
+}
+
 TEST(EconomyRuntime, ParticipantScheduleDoesNotReplaceManualOrders) {
     auto config = valid_genesis();
     config.allocations = {{1, 500, 5}, {2, 500, 5}};
