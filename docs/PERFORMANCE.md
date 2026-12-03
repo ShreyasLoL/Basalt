@@ -22,6 +22,8 @@ After the retry fast path, one run of the same workload measured 60,900 ns for 1
 
 After cancellation prevalidation, a separate run measured 98,200 ns for 1,000 rejected durable cancellations and 74,921,800 ns for the clone-before-cancellation reference. It used the same bounded local workload and does not measure successful cancellations or disk writes.
 
+The optional fifth argument creates 1–2,000 non-crossing resting buy orders across 99 funded participants, then compares 100 rounds of per-participant scans with 100 rounds of grouping the working-order snapshot. It checks every participant's ordered ID list and final exchange integrity. For example, `basalt_world_bench 1 1 1 1 500` uses 500 orders. This is a lookup-only comparison across 100 participants: it excludes order creation and scheduler execution, and a real cycle may schedule fewer participants. One unpinned Windows run measured 22.15 ms for scans and 3.97 ms for grouping at 500 orders; at 2,000 orders it measured 103.86 ms and 13.16 ms respectively. These single observations are not end-to-end speedups or performance guarantees.
+
 ## Twelve deterministic workloads
 
 1. Balanced buy/sell flow.

@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <string_view>
+#include <vector>
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -35,12 +37,13 @@ struct TemporaryCheckpoint {
 }
 
 int main(int argc, char** argv) {
-    std::uint64_t steps = 200, pairs = 1000, snapshots = 100, durable_steps = 0;
-    if (argc > 5 || (argc > 1 && !parse_count(argv[1], 10000, steps)) ||
+    std::uint64_t steps = 200, pairs = 1000, snapshots = 100, durable_steps = 0, dense_orders = 0;
+    if (argc > 6 || (argc > 1 && !parse_count(argv[1], 10000, steps)) ||
         (argc > 2 && !parse_count(argv[2], 20000, pairs)) ||
         (argc > 3 && !parse_count(argv[3], 10000, snapshots)) ||
-        (argc > 4 && !parse_count(argv[4], 200, durable_steps))) {
-        std::cerr << "Usage: basalt_world_bench [steps:1..10000] [settled_pairs:1..20000] [snapshots:1..10000] [durable_steps:1..200]\n";
+        (argc > 4 && !parse_count(argv[4], 200, durable_steps)) ||
+        (argc > 5 && !parse_count(argv[5], 2000, dense_orders))) {
+        std::cerr << "Usage: basalt_world_bench [steps:1..10000] [settled_pairs:1..20000] [snapshots:1..10000] [durable_steps:1..200] [dense_orders:1..2000]\n";
         return 2;
     }
     auto population = basalt::economy::World::create(basalt::economy::default_genesis());
@@ -95,6 +98,50 @@ int main(int argc, char** argv) {
               << "Settled order pairs: " << pairs << ", submissions: " << pairs * 2 << ", elapsed ns: " << settlement_ns << '\n'
               << "Settlement includes reservations, matching, bilateral settlement, invariant checks and journal updates.\n"
               << "Above measurements exclude persistence, HTTP, serialization and browser time. Results are not exchange latency claims.\n";
+    if (dense_orders != 0) {
+        auto dense_world = basalt::economy::World::create(basalt::economy::default_genesis());
+        if (!dense_world) { std::cerr << "Dense world creation failed\n"; return 1; }
+        basalt::economy::ExchangeWorld dense(std::move(dense_world.value()));
+        for (std::uint64_t i = 0; i < dense_orders; ++i) {
+            const auto participant = i % 99 == 0 ? 1 : i % 99 + 2; // Account 2 has no initial cash.
+            if (!dense.submit(participant, i + 1, basalt::Side::Buy, 1, 1)) {
+                std::cerr << "Dense order creation failed at " << i << '\n'; return 1;
+            }
+        }
+        using Groups = std::map<std::uint64_t, std::vector<basalt::OrderId>>;
+        const auto group = [&] {
+            Groups groups;
+            for (const auto& order : dense.working_orders()) groups[order.participant].push_back(order.id);
+            return groups;
+        };
+        const auto grouped = group();
+        for (std::uint64_t id = 1; id <= 100; ++id) {
+            const auto found = grouped.find(id);
+            const auto reference = dense.working_order_ids(id);
+            if ((found == grouped.end() && !reference.empty()) ||
+                (found != grouped.end() && found->second != reference)) {
+                std::cerr << "Dense lookup results differ\n"; return 1;
+            }
+        }
+        constexpr std::uint64_t repetitions = 100;
+        std::uint64_t scan_count = 0, group_count = 0;
+        start = Clock::now();
+        for (std::uint64_t repeat = 0; repeat < repetitions; ++repeat)
+            for (std::uint64_t id = 1; id <= 100; ++id) scan_count += dense.working_order_ids(id).size();
+        const auto scans_ns = elapsed_ns(start);
+        start = Clock::now();
+        for (std::uint64_t repeat = 0; repeat < repetitions; ++repeat) {
+            const auto groups = group();
+            for (const auto& [id, orders] : groups) { static_cast<void>(id); group_count += orders.size(); }
+        }
+        const auto groups_ns = elapsed_ns(start);
+        if (scan_count != group_count || scan_count != dense_orders * repetitions || !dense.verify_invariants()) {
+            std::cerr << "Dense lookup integrity failed\n"; return 1;
+        }
+        std::cout << "Dense order lookup: " << dense_orders << " resting orders, 100 participants, " << repetitions << " repetitions\n"
+                  << "Repeated scans ns: " << scans_ns << "; grouped lookup ns: " << groups_ns << '\n'
+                  << "Lookup-only comparison excludes order creation and scheduler execution.\n";
+    }
     if (durable_steps != 0) {
         TemporaryCheckpoint temporary;
         std::error_code error;
