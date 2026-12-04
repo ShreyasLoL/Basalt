@@ -2,7 +2,6 @@
 #include "basalt/economy/fees.hpp"
 #include <algorithm>
 #include <limits>
-#include <queue>
 #include <utility>
 
 namespace basalt::economy {
@@ -42,6 +41,17 @@ bool ExchangeWorld::State::update_receipt(OrderId id, Quantity fill, bool cancel
     item.current_status = cancelled ? OrderStatus::Cancelled : item.cumulative_filled == item.quantity ? OrderStatus::Filled : item.cumulative_filled ? OrderStatus::PartiallyFilled : OrderStatus::New;
     return true;
 }
+void ExchangeWorld::State::index_execution(std::uint64_t instrument, TradeId trade, OrderId order, std::size_t offset) {
+    auto& chunks = execution_index[instrument];
+    if (chunks.empty() || chunks.back()->size() == execution_chunk_size) {
+        chunks.push_back(std::make_shared<ExecutionChunk>());
+        chunks.back()->reserve(execution_chunk_size);
+    } else if (chunks.back().use_count() != 1) {
+        chunks.back() = std::make_shared<ExecutionChunk>(*chunks.back());
+        chunks.back()->reserve(execution_chunk_size);
+    }
+    chunks.back()->push_back({trade, order, offset});
+}
 ExchangeWorld::ExchangeWorld(World world) : state_(std::make_unique<State>(std::move(world))) {}
 ExchangeWorld::ExchangeWorld(const ExchangeWorld& other) : state_(std::make_unique<State>(*other.state_)) {}
 const World& ExchangeWorld::ownership() const noexcept { return state_->world; }
@@ -55,31 +65,23 @@ std::vector<InstrumentTrade> ExchangeWorld::recent_trades(std::uint64_t instrume
 }
 ExecutionPage ExchangeWorld::execution_history(std::uint64_t instrument, TradeId after, std::size_t limit) const {
     ExecutionPage page;
-    if (limit == 0) return page;
-    const auto earlier = [](const InstrumentTrade* a, const InstrumentTrade* b) { return a->trade.trade_id < b->trade.trade_id; };
-    std::priority_queue<const InstrumentTrade*, std::vector<const InstrumentTrade*>, decltype(earlier)> selected(earlier);
-    bool more = false;
-    for (const auto& shard : state_->receipts) if (shard) {
-        for (const auto& [id, receipt] : *shard) {
-            static_cast<void>(id);
-            if (receipt.instrument_id != instrument) continue;
-            for (const auto& execution : receipt.result.trades) {
-                if (execution.trade.trade_id <= after) continue;
-                if (selected.size() < limit) selected.push(&execution);
-                else {
-                    more = true;
-                    if (execution.trade.trade_id < selected.top()->trade.trade_id) {
-                        selected.pop(); selected.push(&execution);
-                    }
-                }
+    const auto found = state_->execution_index.find(instrument);
+    if (limit == 0 || found == state_->execution_index.end()) return page;
+    const auto& chunks = found->second;
+    auto chunk = std::upper_bound(chunks.begin(), chunks.end(), after,
+        [](TradeId id, const auto& item) { return id < item->back().trade_id; });
+    for (; chunk != chunks.end(); ++chunk) {
+        auto ref = std::upper_bound((*chunk)->begin(), (*chunk)->end(), after,
+            [](TradeId id, const State::ExecutionRef& item) { return id < item.trade_id; });
+        for (; ref != (*chunk)->end(); ++ref) {
+            if (page.executions.size() == limit) {
+                page.next_after = page.executions.back().trade.trade_id;
+                return page;
             }
+            const auto* receipt = state_->receipt(ref->order_id);
+            page.executions.push_back(receipt->result.trades[ref->offset]);
         }
     }
-    page.executions.resize(selected.size());
-    for (auto i = page.executions.size(); i > 0; --i) {
-        page.executions[i - 1] = *selected.top(); selected.pop();
-    }
-    if (more) page.next_after = page.executions.back().trade.trade_id;
     return page;
 }
 std::array<std::optional<Price>, 2> ExchangeWorld::recent_trade_prices(std::uint64_t instrument) const noexcept {
@@ -349,6 +351,15 @@ common::Result<void> ExchangeWorld::restore_state(const ExchangeState& image) {
             if (actual == found->second.additional_assets.end() || actual->second.quantity != position.quantity) return invalid();
         }
     }
+    for (const auto& [trade_id, execution] : executions) {
+        const auto order_id = execution.trade.aggressor_order_id;
+        const auto* receipt = state.receipt(order_id);
+        const auto& trades = receipt->result.trades;
+        const auto item = std::lower_bound(trades.begin(), trades.end(), trade_id,
+            [](const auto& trade, TradeId id) { return trade.trade.trade_id < id; });
+        if (item == trades.end() || item->trade.trade_id != trade_id) return invalid();
+        state.index_execution(execution.instrument_id, trade_id, order_id, static_cast<std::size_t>(item - trades.begin()));
+    }
     state.trades = image.trades; state.totals = image.totals; state.trades_truncated = image.trades_truncated;
     state.bars = image.bars; state.bars_truncated = image.bars_truncated;
     if (!consistent(state)) return invalid();
@@ -539,6 +550,8 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
         result.remaining_quantity = 0;
     }
     staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument, result.filled_quantity, result.stp_cancellations.empty() ? result.status : OrderStatus::Cancelled, accepted_revision, autonomous, immediate, incoming_buyer_fees});
+    for (std::size_t i = 0; i < result.trades.size(); ++i)
+        staged->index_execution(instrument, result.trades[i].trade.trade_id, id, i);
     if (!consistent(*staged))
         return Result::failure(error("Post-trade invariant failed"));
     state_.swap(staged);

@@ -134,6 +134,13 @@ private:
         [[nodiscard]] ReceiptMap& writable_receipts(OrderId id);
         void record_receipt(OrderId id, OrderReceipt receipt);
         bool update_receipt(OrderId id, Quantity fill, bool cancelled, std::uint64_t buyer_fee = 0);
+        // Derived from immutable receipt executions; chunks are shared by
+        // staged worlds and copied only when their tail is extended.
+        struct ExecutionRef { TradeId trade_id; OrderId order_id; std::size_t offset; };
+        using ExecutionChunk = std::vector<ExecutionRef>;
+        static constexpr std::size_t execution_chunk_size = 256;
+        std::map<std::uint64_t, std::vector<std::shared_ptr<ExecutionChunk>>> execution_index;
+        void index_execution(std::uint64_t instrument, TradeId trade, OrderId order, std::size_t offset);
         std::map<std::uint64_t, std::deque<InstrumentTrade>> trades;
         std::map<std::uint64_t, MarketTotals> totals;
         std::set<std::uint64_t> trades_truncated;
