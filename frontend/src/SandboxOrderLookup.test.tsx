@@ -2,6 +2,18 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SandboxOrderLookup } from "./SandboxOrderLookup";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it("looks up and matches full-width order IDs exactly", async () => {
+  const id = "18446744073709551615";
+  const fetcher = vi.fn(async (_url: RequestInfo | URL) => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: id, instrument_id: 1, accepted_revision: 2, observed_revision: 2, side: "BUY", type: "LIMIT", price: 50, quantity: 2, origin: "MANUAL", current_status: "PARTIALLY_FILLED", cumulative_filled: 1, cancelled_quantity: 0, cancellation_reason: null, durable: true }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={2} workingOrders={[{ order_id: id, participant_id: 1, remaining_quantity: 1 }]} markets={[{ instrument_id: 1, trades_truncated: false, trades: [{ trade_id: 1, buy_order_id: id, sell_order_id: "18446744073709551614", price: 50, quantity: 1 }] }]} />);
+  fireEvent.change(screen.getByLabelText("Receipt participant ID"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Receipt order ID"), { target: { value: id } });
+  fireEvent.click(screen.getByRole("button", { name: "Find order receipt" }));
+  expect(await screen.findByText(/Working-book observation/)).toHaveTextContent("working, 1 units remaining");
+  expect(screen.getByText(/Retained executions at revision/)).toHaveTextContent("Retained filled quantity 1");
+  expect(fetcher.mock.calls[0][0]).toBe(`/api/v1/sandbox/worlds/sandbox-default/orders/${id}?participant_id=1`);
+});
 it("shows protected market cancellation and protection price", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 1, accepted_revision: 2, observed_revision: 2, side: "BUY", type: "MARKET", price: 50, quantity: 4, origin: "MANUAL", current_status: "CANCELLED", cumulative_filled: 2, cancelled_quantity: 2, cancellation_reason: "UNFILLED_IMMEDIATE", durable: true })));
   render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={2} workingOrders={[]} markets={[]} />);

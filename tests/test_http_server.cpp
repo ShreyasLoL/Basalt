@@ -1574,6 +1574,33 @@ TEST_F(HttpServerTest, SandboxManualStepAdvancesVirtualTime) {
     EXPECT_EQ(body.at("clock_mode"), "PAUSED");
 }
 
+TEST_F(HttpServerTest, SandboxFullWidthOrderIdsSurviveSubmitLookupAndSnapshot) {
+    auto cli = client();
+    const std::string base = "/api/v1/sandbox/worlds/test-world/orders";
+    const auto sell = cli.Post(base, R"({"participant_id":2,"id":"18446744073709551615","side":"SELL","type":"LIMIT","price":50,"quantity":2})", "application/json");
+    ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200);
+    EXPECT_EQ(Json::parse(sell->body).at("order_id"), "18446744073709551615");
+    const auto buy = cli.Post(base, R"({"participant_id":1,"id":"18446744073709551614","side":"BUY","type":"LIMIT","price":50,"quantity":1})", "application/json");
+    ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200);
+    EXPECT_EQ(Json::parse(buy->body).at("order_id"), "18446744073709551614");
+    const auto snapshot = cli.Get("/api/v1/sandbox/worlds/test-world");
+    ASSERT_TRUE(snapshot); ASSERT_EQ(snapshot->status, 200);
+    const auto state = Json::parse(snapshot->body);
+    EXPECT_EQ(state.at("working_orders").at(0).at("order_id"), "18446744073709551615");
+    EXPECT_EQ(state.at("trades").at(0).at("buy_order_id"), "18446744073709551614");
+    EXPECT_EQ(state.at("trades").at(0).at("sell_order_id"), "18446744073709551615");
+    const auto receipt = cli.Get(base + "/18446744073709551615?participant_id=2");
+    ASSERT_TRUE(receipt); ASSERT_EQ(receipt->status, 200);
+    EXPECT_EQ(Json::parse(receipt->body).at("order_id"), "18446744073709551615");
+    const auto cancelled = cli.Post(base + "/18446744073709551615/cancel", R"({"participant_id":2})", "application/json");
+    ASSERT_TRUE(cancelled); ASSERT_EQ(cancelled->status, 200);
+    EXPECT_EQ(Json::parse(cancelled->body).at("order_id"), "18446744073709551615");
+    for (const auto& id : {"01", "18446744073709551616", "+1", "0"}) {
+        const auto invalid = cli.Post(base, std::string("{\"participant_id\":1,\"id\":\"") + id + "\",\"side\":\"BUY\",\"type\":\"LIMIT\",\"price\":50,\"quantity\":1}", "application/json");
+        ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+    }
+}
+
 TEST(SandboxHttpPrecision, EncodesLargeVirtualTimesWithoutRounding) {
     const basalt::economy::GenesisConfig genesis{1, "large-time", 42, 9'007'200'000'000'001LL, "BSC", 2,
         1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};

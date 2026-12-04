@@ -217,6 +217,10 @@ bool parse_unsigned_path(const std::string& text, std::uint64_t& value) {
     return error == std::errc{} && end == text.data() + text.size();
 }
 
+bool sandbox_order_id_value(const json& value, std::uint64_t& output) {
+    return value.is_string() ? parse_unsigned_path(value.get_ref<const std::string&>(), output) : json_unsigned_value(value, output);
+}
+
 common::Result<json> replay_saved_research(const json& bundle, const std::string& world_id) {
     using Result = common::Result<json>;
     const auto invalid = [] { return Result::failure({"RESEARCH_REPLAY_INVALID", "Saved run cannot be replayed because its metadata or hashes are inconsistent"}); };
@@ -1180,7 +1184,7 @@ void HttpServer::register_routes() {
         for (const auto& execution : snapshot.trades) trades.push_back({{"trade_id", execution.trade.trade_id},
             {"price", execution.trade.price}, {"quantity", execution.trade.quantity},
             {"buyer_fee_minor", std::to_string(execution.buyer_fee_minor)}, {"fee_recipient_participant_id", execution.fee_recipient_participant_id ? json(std::to_string(execution.fee_recipient_participant_id)) : json(nullptr)},
-            {"buy_order_id", execution.trade.buy_order_id}, {"sell_order_id", execution.trade.sell_order_id},
+            {"buy_order_id", sandbox_exact_integer(execution.trade.buy_order_id)}, {"sell_order_id", sandbox_exact_integer(execution.trade.sell_order_id)},
             {"buyer_account_id", execution.buyer_account_id}, {"seller_account_id", execution.seller_account_id},
             {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"},
             {"sequence", execution.trade.sequence},
@@ -1188,7 +1192,7 @@ void HttpServer::register_routes() {
         for (const auto& bar : snapshot.bars) bars.push_back({{"start_ns", sandbox_exact_integer(bar.start_ns)},
             {"open", bar.open}, {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume},
             {"trade_count", bar.trade_count}, {"finalized", bar.start_ns / 60000000000ULL < static_cast<std::uint64_t>(snapshot.virtual_time_ns) / 60000000000ULL}});
-        auto encode_order = [](const auto& order) { return json{{"order_id", order.id}, {"instrument_id", order.instrument_id},
+        auto encode_order = [](const auto& order) { return json{{"order_id", sandbox_exact_integer(order.id)}, {"instrument_id", order.instrument_id},
             {"participant_id", order.participant}, {"side", order.side == Side::Buy ? "BUY" : "SELL"},
             {"price", order.price}, {"initial_quantity", order.initial_quantity},
             {"remaining_quantity", order.remaining_quantity}, {"reserved_cash", sandbox_exact_integer(static_cast<std::uint64_t>(order.reserved_cash))}, {"autonomous", order.autonomous},
@@ -1212,7 +1216,7 @@ void HttpServer::register_routes() {
             for (const auto& execution : market.trades) market_trades.push_back({{"trade_id", execution.trade.trade_id},
                 {"price", execution.trade.price}, {"quantity", execution.trade.quantity},
                 {"buyer_fee_minor", std::to_string(execution.buyer_fee_minor)}, {"fee_recipient_participant_id", execution.fee_recipient_participant_id ? json(std::to_string(execution.fee_recipient_participant_id)) : json(nullptr)},
-                {"buy_order_id", execution.trade.buy_order_id}, {"sell_order_id", execution.trade.sell_order_id},
+                {"buy_order_id", sandbox_exact_integer(execution.trade.buy_order_id)}, {"sell_order_id", sandbox_exact_integer(execution.trade.sell_order_id)},
                 {"buyer_account_id", execution.buyer_account_id}, {"seller_account_id", execution.seller_account_id},
                 {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"},
                 {"sequence", execution.trade.sequence}, {"virtual_time_ns", sandbox_exact_integer(execution.trade.timestamp_ns)}});
@@ -1266,7 +1270,7 @@ void HttpServer::register_routes() {
         const auto order = sandbox_->accepted_order(participant, id);
         if (!order) { send_v1_error(response, request, 404, "ORDER_NOT_FOUND", "Accepted order was not found"); return; }
         send_json(response, json{{"schema_version", 1}, {"world_id", sandbox_->status().world_id},
-            {"participant_id", participant}, {"order_id", id}, {"instrument_id", order->command.instrument_id == 0 ? sandbox_->status().primary_instrument_id : order->command.instrument_id}, {"accepted_revision", order->accepted_revision},
+            {"participant_id", participant}, {"order_id", sandbox_exact_integer(id)}, {"instrument_id", order->command.instrument_id == 0 ? sandbox_->status().primary_instrument_id : order->command.instrument_id}, {"accepted_revision", order->accepted_revision},
             {"side", order->command.side == Side::Buy ? "BUY" : "SELL"}, {"type", order->command.kind == economy::WorldCommandKind::SubmitProtected ? "MARKET" : "LIMIT"},
             {"price", order->command.price}, {"quantity", order->command.quantity},
             {"origin", order->autonomous ? "PARTICIPANT" : "MANUAL"},
@@ -1331,7 +1335,7 @@ void HttpServer::register_routes() {
         std::int64_t price = 0;
         Side side{};
         static_cast<void>(json_unsigned_value(body.at("participant_id"), participant));
-        static_cast<void>(json_unsigned_value(body.at("id"), id));
+        static_cast<void>(sandbox_order_id_value(body.at("id"), id));
         static_cast<void>(json_unsigned_value(body.at("quantity"), quantity));
         static_cast<void>(json_signed_range(body.at("price"), 1, MAX_ORDER_PRICE, price));
         static_cast<void>(parse_side(body.at("side").get<std::string>(), side));
@@ -1342,7 +1346,7 @@ void HttpServer::register_routes() {
                                    : sandbox_->submit_instrument(instrument, participant, id, side, price, quantity);
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         const bool stp_cancelled = !result.value().stp_cancellations.empty();
-        send_json(response, json{{"schema_version", 1}, {"order_id", id},
+        send_json(response, json{{"schema_version", 1}, {"order_id", sandbox_exact_integer(id)},
             {"instrument_id", result.value().instrument_id}, {"status", std::string(to_string(stp_cancelled ? OrderStatus::Cancelled : result.value().status))},
             {"filled_quantity", result.value().filled_quantity}, {"remaining_quantity", stp_cancelled ? 0 : result.value().remaining_quantity},
             {"cancellation_reason", stp_cancelled ? json("SELF_TRADE_PREVENTION") : market && result.value().status == OrderStatus::Cancelled ? json("UNFILLED_IMMEDIATE") : json(nullptr)}});
@@ -1362,7 +1366,7 @@ void HttpServer::register_routes() {
         static_cast<void>(json_unsigned_value(validated.body.at("participant_id"), participant));
         const auto result = sandbox_->cancel(participant, id);
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
-        send_json(response, json{{"schema_version", 1}, {"order_id", id}, {"status", "CANCELLED"}});
+        send_json(response, json{{"schema_version", 1}, {"order_id", sandbox_exact_integer(id)}, {"status", "CANCELLED"}});
     });
     server_.new_task_queue = [] { return new httplib::ThreadPool(8, 8, 32); };
 #ifdef BASALT_FRONTEND_DIST_DIR

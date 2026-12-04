@@ -7,7 +7,7 @@ import { SandboxOrderLookup } from "./SandboxOrderLookup";
 import { SandboxResearch } from "./SandboxResearch";
 import { SANDBOX_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration } from "./sandboxSignals";
 import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
-import { maxSandboxCash, validSandboxAmount, type SandboxAmount } from "./sandboxAmount";
+import { maxSandboxCash, validSandboxAmount, validSandboxOrderId, type SandboxAmount } from "./sandboxAmount";
 
 type IntegrityReport = { world_id: string; revision: number; ledger_ok: boolean; exchange_ok: boolean; storage_uncertain?: boolean };
 type Holding = { instrument_id: number; assets: SandboxAmount; reserved_assets: SandboxAmount };
@@ -15,8 +15,8 @@ type Account = { participant_id: number; cash: SandboxAmount; reserved_cash: San
 type Participant = { participant_id: number; strategy: string; interval_steps: number; phase: number; instrument_id?: number; reference_ticks?: number; inventory_limit?: SandboxAmount };
 type Level = { price: number; quantity: number };
 type MarketTotals = { execution_count: string | null; volume: string | null; notional_minor: string | null; buyer_fees_minor: string | null };
-type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number; reserved_cash?: SandboxAmount; autonomous?: boolean };
-type Trade = { trade_id: number; buy_order_id?: number; sell_order_id?: number; price: number; quantity: number; virtual_time_ns?: SandboxNanoseconds; buyer_account_id: string; seller_account_id: string; buyer_fee_minor?: string; fee_recipient_participant_id?: string | null };
+type Order = { order_id: SandboxAmount; participant_id: number; side: string; price: number; remaining_quantity: number; reserved_cash?: SandboxAmount; autonomous?: boolean };
+type Trade = { trade_id: number; buy_order_id?: SandboxAmount; sell_order_id?: SandboxAmount; price: number; quantity: number; virtual_time_ns?: SandboxNanoseconds; buyer_account_id: string; seller_account_id: string; buyer_fee_minor?: string; fee_recipient_participant_id?: string | null };
 type Market = { instrument_id: number; asset_symbol: string; tick_size?: number; issued_assets?: SandboxAmount; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[]; trades_truncated: boolean; bars: SandboxBar[]; bars_truncated: boolean; market_totals?: MarketTotals };
 type Company = { name: string; sector: string; instrument_id: number; outstanding_shares: string; fundamental_reference: number; last_trade_price: number | null; previous_trade_price?: number | null; last_trade_change_minor?: number | null; market_cap_minor: string | null; market_cap_status: string; price_freshness?: string };
 type Sector = { sector: string; company_count: number; priced_companies: number; stale_companies?: number; unknown_age_companies?: number; market_cap_minor: string | null; market_cap_status: string };
@@ -108,8 +108,10 @@ export function Sandbox() {
           (result.issued_assets !== undefined && !validSandboxAmount(result.issued_assets)) || !result.accounts.every(validAccount) ||
           !(result.additional_markets ?? []).every(m => m.issued_assets === undefined || validSandboxAmount(m.issued_assets))) throw new Error("Sandbox data cannot be displayed safely.");
       if (!(result.participants ?? []).every(p => p.inventory_limit === undefined || (validSandboxAmount(p.inventory_limit) && BigInt(p.inventory_limit) > 0n))) throw new Error("Sandbox data cannot be displayed safely.");
-      const validOrder = (order: Order) => !!order && (order.reserved_cash === undefined || validSandboxAmount(order.reserved_cash, maxSandboxCash));
+      const validOrder = (order: Order) => !!order && validSandboxOrderId(order.order_id) && (order.reserved_cash === undefined || validSandboxAmount(order.reserved_cash, maxSandboxCash));
       if (!result.working_orders.every(validOrder) || !(result.additional_markets ?? []).every(m => m.working_orders.every(validOrder))) throw new Error("Sandbox data cannot be displayed safely.");
+      const validTradeIds = (market: { trades: Trade[] }) => market.trades.every(t => (t.buy_order_id === undefined || validSandboxOrderId(t.buy_order_id)) && (t.sell_order_id === undefined || validSandboxOrderId(t.sell_order_id)));
+      if (!validTradeIds(result) || !(result.additional_markets ?? []).every(validTradeIds)) throw new Error("Sandbox data cannot be displayed safely.");
       if (sequence !== requestSequence.current) return;
       const scope = sandboxScope(result.world_id, result.instance_id);
       if (result.instance_id && lastRevision.current?.scope === scope && (result.revision < lastRevision.current.revision || (lastRevision.current.pacing !== undefined && (result.pacing_generation === undefined || BigInt(result.pacing_generation) < BigInt(lastRevision.current.pacing))))) return;
@@ -134,14 +136,14 @@ export function Sandbox() {
     const worldId = activeWorld.current, sequence = ++commandSequence.current;
     setBusy(true); setMessage("");
     try {
-      const result = await fetchSandbox<{ order_id?: number; status?: string; filled_quantity?: number; remaining_quantity?: number; cancellation_reason?: string | null }>(url, world?.instance_id, { method: "POST", body: JSON.stringify(body) });
+      const result = await fetchSandbox<{ order_id?: SandboxAmount; status?: string; filled_quantity?: number; remaining_quantity?: number; cancellation_reason?: string | null }>(url, world?.instance_id, { method: "POST", body: JSON.stringify(body) });
       if (sequence !== commandSequence.current || worldId !== activeWorld.current) return;
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
-      if (result && Number.isSafeInteger(result.order_id) && result.order_id! > 0 && typeof result.status === "string" && /^[A-Z_]+$/.test(result.status)) {
+      if (result && validSandboxOrderId(result.order_id) && typeof result.status === "string" && /^[A-Z_]+$/.test(result.status)) {
         const quantities = kind === "submit" && Number.isSafeInteger(result.filled_quantity) && result.filled_quantity! >= 0 && Number.isSafeInteger(result.remaining_quantity) && result.remaining_quantity! >= 0
           ? ` · Filled ${numberFormat.format(result.filled_quantity!)} · Remaining ${numberFormat.format(result.remaining_quantity!)}` : "";
         const reason = result.cancellation_reason === "SELF_TRADE_PREVENTION" ? " · Remaining quantity cancelled by self-trade prevention" : result.cancellation_reason === "UNFILLED_IMMEDIATE" ? " · Unfilled quantity cancelled immediately" : "";
-        setMessage(`Order ${numberFormat.format(result.order_id!)} · ${result.status.replaceAll("_", " ")}${quantities}${reason}`);
+        setMessage(`Order ${numberFormat.format(BigInt(result.order_id))} · ${result.status.replaceAll("_", " ")}${quantities}${reason}`);
       } else setMessage("Command received; refresh the world to inspect its outcome.");
     } catch (cause) { if (sequence === commandSequence.current && worldId === activeWorld.current) setMessage(cause instanceof Error ? cause.message : "Command failed."); }
     finally { if (sequence === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
@@ -174,13 +176,14 @@ export function Sandbox() {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (world?.storage_uncertain) return;
-    const values = [participant, id, price, quantity].map(Number);
-    if ([participant, id, price, quantity].some(value => !/^[1-9]\d*$/.test(value)) || values.some(value => !Number.isSafeInteger(value) || value <= 0)) { setMessage("Enter positive whole numbers within the safe integer range."); return; }
+    const values = [participant, price, quantity].map(Number);
+    if ([participant, price, quantity].some(value => !/^[1-9]\d*$/.test(value)) || values.some(value => !Number.isSafeInteger(value) || value <= 0) || !validSandboxOrderId(id)) { setMessage("Enter positive whole numbers within the supported range."); return; }
     const selected = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
     const tick = selected ? selected.tick_size : world?.tick_size;
-    if (tick !== undefined && values[2] % tick !== 0) { setMessage(`Price must be a multiple of ${numberFormat.format(tick)} minor units.`); return; }
-    if ((world?.max_order_price !== undefined && values[2] > world.max_order_price) || (world?.max_order_quantity !== undefined && values[3] > world.max_order_quantity)) { setMessage("Price or quantity exceeds the exchange limit."); return; }
-    void command(path + "/orders", { participant_id: values[0], id: values[1], side, type: orderType, price: values[2], quantity: values[3], ...(selected ? { instrument_id: selected.instrument_id } : {}) }, "submit");
+    if (tick !== undefined && values[1] % tick !== 0) { setMessage(`Price must be a multiple of ${numberFormat.format(tick)} minor units.`); return; }
+    if ((world?.max_order_price !== undefined && values[1] > world.max_order_price) || (world?.max_order_quantity !== undefined && values[2] > world.max_order_quantity)) { setMessage("Price or quantity exceeds the exchange limit."); return; }
+    const orderId = BigInt(id) <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(id) : id;
+    void command(path + "/orders", { participant_id: values[0], id: orderId, side, type: orderType, price: values[1], quantity: values[2], ...(selected ? { instrument_id: selected.instrument_id } : {}) }, "submit");
   }
   const selectedMarket = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
   const market = selectedMarket ?? world;

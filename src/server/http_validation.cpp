@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
@@ -80,6 +81,14 @@ bool unsigned_range(const Json& value, const std::uint64_t minimum,
     return unsigned_value(value, output) && output >= minimum && output <= maximum;
 }
 
+bool sandbox_order_id(const Json& value, std::uint64_t& output) {
+    if (!value.is_string()) return unsigned_value(value, output);
+    const auto& text = value.get_ref<const std::string&>();
+    if (text.empty() || text.size() > 20 || (text.size() > 1 && text.front() == '0')) return false;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), output);
+    return error == std::errc{} && end == text.data() + text.size();
+}
+
 bool signed_range(const Json& value, const std::int64_t minimum,
                   const std::int64_t maximum, std::int64_t& output) {
     if (value.type() == Json::value_t::number_integer) {
@@ -121,13 +130,13 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
             if (body.contains("instrument_id") && !unsigned_range(body.at("instrument_id"), 1, UINT64_MAX, instrument))
                 return invalid("INVALID_FIELD", "instrument_id must be positive");
             if (!unsigned_range(body.at("participant_id"), 1, UINT64_MAX, participant) ||
-                !unsigned_range(body.at("id"), 1, UINT64_MAX, id) || !body.contains("price") ||
+                !sandbox_order_id(body.at("id"), id) || id == 0 || !body.contains("price") ||
                 !body.at("type").is_string() || (body.at("type") != "LIMIT" && body.at("type") != "MARKET"))
                 return invalid("INVALID_FIELD", "Sandbox requires participant_id, id and a LIMIT price or MARKET protection price");
         }
         if (body.contains("id")) {
             std::uint64_t id = 0;
-            if (!unsigned_value(body.at("id"), id))
+            if (!(schema == MutationBodySchema::SandboxOrder ? sandbox_order_id(body.at("id"), id) : unsigned_value(body.at("id"), id)))
                 return invalid("INVALID_FIELD", "id must be an unsigned integer");
         }
         const auto& side = body.at("side");

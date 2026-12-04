@@ -330,3 +330,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - In an isolated checkpoint-backed Sandbox, real browser interaction advanced to revision 1, compacted the checkpoint, advanced to revision 2, and reported ledger and exchange/reservation integrity passed. The isolated server was stopped; this was a focused workflow check, not a visual or responsive audit.
 
 - Extended exact ownership display to full-width participant inventory limits and autonomous buy-capacity arithmetic. Checkpoint/HTTP boundary coverage at UINT64_MAX, 65 focused frontend tests, typechecking and production build pass.
+
+- Added exact unsigned 64-bit Sandbox order IDs end-to-end: canonical decimal-string submission, safe snapshot/receipt responses, workstation submission/cancellation/lookup and retained-execution matching, plus MCP response compatibility. Full-width HTTP settlement and malformed-ID checks, 16 MCP tests, 72 focused frontend tests, 118-test frontend suite, production build and real-server high-ID recovery passed.

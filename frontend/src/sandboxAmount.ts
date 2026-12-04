@@ -6,3 +6,6 @@ export function validSandboxAmount(value: unknown, maximum = 18_446_744_073_709_
 }
 
 export const maxSandboxCash = 9_223_372_036_854_775_807n;
+export function validSandboxOrderId(value: unknown): value is SandboxAmount {
+  return validSandboxAmount(value) && BigInt(value) > 0n;
+}
