@@ -54,6 +54,10 @@ common::Result<void> PacedWorld::compact_checkpoint() {
     if (!result) stop_on_uncertain_storage(result.error());
     return result;
 }
+common::Result<CheckpointExport> PacedWorld::export_checkpoint() const {
+    std::lock_guard lock(mutex_);
+    return world_->export_checkpoint();
+}
 common::Result<void> PacedWorld::play(unsigned speed) {
     if (speed != 1 && speed != 10 && speed != 100)
         return common::Result<void>::failure({"INVALID_SPEED", "Speed must be 1, 10 or 100"});
@@ -95,6 +99,7 @@ bool PacedWorld::durable() const noexcept { return world_->durable(); }
 bool PacedWorld::conditional_step_supported() const noexcept { return world_->conditional_step_supported(); }
 bool PacedWorld::checkpoint_compaction_supported() const noexcept { return world_->checkpoint_compaction_supported(); }
 bool PacedWorld::automatic_checkpoint_rollover_supported() const noexcept { return world_->automatic_checkpoint_rollover_supported(); }
+bool PacedWorld::checkpoint_export_supported() const noexcept { return world_->checkpoint_export_supported(); }
 void PacedWorld::run() {
     std::unique_lock lock(mutex_);
     while (!stopping_) {

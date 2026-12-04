@@ -29,6 +29,7 @@ public:
     [[nodiscard]] common::Result<void> step() override;
     [[nodiscard]] common::Result<void> step_if_revision(std::uint64_t expected) override;
     [[nodiscard]] common::Result<void> compact_checkpoint() override;
+    [[nodiscard]] common::Result<CheckpointExport> export_checkpoint() const override;
     [[nodiscard]] common::Result<void> play(unsigned speed) override;
     [[nodiscard]] common::Result<void> pause() override;
     [[nodiscard]] RuntimeSnapshot snapshot() const override;
@@ -39,6 +40,7 @@ public:
     [[nodiscard]] bool conditional_step_supported() const noexcept override;
     [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override;
     [[nodiscard]] bool automatic_checkpoint_rollover_supported() const noexcept override;
+    [[nodiscard]] bool checkpoint_export_supported() const noexcept override;
 private:
     void run();
     void stop_on_uncertain_storage(const common::Error& error);

@@ -40,8 +40,28 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert json.load(response)['compacted'] is True
         with urllib.request.urlopen(url, timeout=5) as response:
             assert json.load(response)['revision'] == 2
+        backup_path = pathlib.Path(directory) / 'downloaded.bcp'
+        with urllib.request.urlopen(url + '/checkpoint.bcp?instance_id=' + initial['instance_id'], timeout=10) as response:
+            assert response.headers['X-Basalt-World-Revision'] == '2'
+            backup_path.write_bytes(response.read())
+        assert backup_path.read_bytes() == pathlib.Path(checkpoint).read_bytes()
     finally:
         proc.terminate(); proc.wait(timeout=10)
+    backup_proc = subprocess.Popen([str(exe), '--port', str(port), '--sandbox-checkpoint', str(backup_path), '--sandbox-warmup', '0'],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    try:
+        for _ in range(100):
+            if backup_proc.poll() is not None: raise RuntimeError(backup_proc.stderr.read().decode())
+            try:
+                with urllib.request.urlopen(url, timeout=1) as response:
+                    backup_state = json.load(response)
+                    break
+            except (OSError, urllib.error.URLError): time.sleep(.05)
+        else: raise RuntimeError('backup startup timeout')
+        assert backup_state['revision'] == 2 and backup_state['accounts'][0]['cash'] == 999800
+        assert backup_state['accounts'][1]['cash'] == 200 and len(backup_state['trades']) == 1
+    finally:
+        backup_proc.terminate(); backup_proc.wait(timeout=10)
     proc, restored = run()
     try:
         assert restored['revision'] == 2 and len(restored['trades']) == 1

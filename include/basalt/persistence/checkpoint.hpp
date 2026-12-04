@@ -16,11 +16,18 @@ struct Checkpoint {
     friend bool operator==(const Checkpoint&, const Checkpoint&) = default;
 };
 
+struct EncodedCheckpoint {
+    Checkpoint checkpoint;
+    std::string bytes;
+};
+
 class CheckpointStore {
 public:
     explicit CheckpointStore(std::filesystem::path path) : path_(std::move(path)) {}
     [[nodiscard]] common::Result<void> save(const Checkpoint& checkpoint) const;
     [[nodiscard]] common::Result<Checkpoint> load() const;
+    // Return the exact bytes and decoded metadata from the same checksum-validated read.
+    [[nodiscard]] common::Result<EncodedCheckpoint> load_encoded() const;
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
 
 private:

@@ -493,9 +493,26 @@ bool HttpServer::guard_request(const httplib::Request& request, httplib::Respons
     }
     if (origin) response.set_header("Access-Control-Allow-Origin", std::string(*origin));
     const bool sandbox_path = request.path.starts_with("/api/v1/sandbox/worlds/");
-    const bool download = sandbox_path && request.method == "GET" &&
-        (request.path.ends_with("/genesis.json") || request.path.ends_with("/history.csv") || request.path.ends_with("/history.json"));
-    if (download && request.params.count("instance_id") > 1) {
+    const bool download = sandbox_path && (request.method == "GET" || request.method == "HEAD") &&
+        (request.path.ends_with("/genesis.json") || request.path.ends_with("/history.csv") || request.path.ends_with("/history.json") || request.path.ends_with("/checkpoint.bcp"));
+    // cpp-httplib deduplicates identical query pairs in request.params, so
+    // inspect the original target when enforcing a single precondition.
+    std::size_t instance_parameters = 0;
+    if (download) {
+        const auto query = request.target.find('?');
+        if (query != std::string::npos) {
+            auto start = query + 1;
+            while (start <= request.target.size()) {
+                const auto end = request.target.find('&', start);
+                const auto field = request.target.substr(start, end == std::string::npos ? std::string::npos : end - start);
+                const auto separator = field.find('=');
+                if (httplib::decode_query_component(field.substr(0, separator)) == "instance_id") ++instance_parameters;
+                if (end == std::string::npos) break;
+                start = end + 1;
+            }
+        }
+    }
+    if (download && instance_parameters > 1) {
         send_json(response, json{{"error", "INVALID_ARGUMENT"}, {"code", "INVALID_ARGUMENT"},
                                  {"message", "Instance identifier must not be repeated"}}, 400);
         return false;
@@ -1062,6 +1079,36 @@ void HttpServer::register_routes() {
         response.set_header("X-Basalt-Genesis-SHA256", persistence::HistoryStore::sha256(genesis_json));
         response.set_content(genesis_json, "application/json; charset=utf-8");
     });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/checkpoint\.bcp)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        if (!sandbox_->checkpoint_export_supported()) {
+            send_v1_error(response, request, 409, "CHECKPOINT_EXPORT_UNAVAILABLE", "This world has no exportable checkpoint"); return;
+        }
+        bool expected = false;
+        const auto busy = checkpoint_export_busy_;
+        if (!busy->compare_exchange_strong(expected, true)) {
+            send_v1_error(response, request, 429, "CHECKPOINT_EXPORT_BUSY", "Another checkpoint export is in progress"); return;
+        }
+        const auto permit = std::shared_ptr<void>(nullptr, [busy](void*) { busy->store(false); });
+        auto exported = sandbox_->export_checkpoint();
+        if (!exported && exported.error().code == "STORAGE_COMMIT_UNCERTAIN") {
+            send_v1_error(response, request, 409, "SANDBOX_STORAGE_UNCERTAIN", "Reopen the Sandbox before exporting its checkpoint"); return;
+        }
+        if (!exported) { send_v1_error(response, request, 503, "CHECKPOINT_EXPORT_FAILED", "Checkpoint could not be exported"); return; }
+        auto bytes = std::make_shared<std::string>(std::move(exported.value().bytes));
+        response.set_header("Cache-Control", "no-store");
+        response.set_header("Content-Disposition", "attachment; filename=basalt-sandbox-checkpoint.bcp");
+        response.set_header("X-Basalt-World-Revision", std::to_string(exported.value().revision));
+        response.set_header("X-Basalt-Storage-Uncertain", exported.value().storage_uncertain ? "true" : "false");
+        response.set_content_provider(bytes->size(), "application/octet-stream", [bytes, permit](std::size_t offset, std::size_t length, httplib::DataSink& sink) {
+            static_cast<void>(permit);
+            if (offset > bytes->size() || length > bytes->size() - offset) return false;
+            return sink.write(bytes->data() + offset, length);
+        });
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/integrity)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
@@ -1088,7 +1135,7 @@ void HttpServer::register_routes() {
             {"participant_count", status.participant_count}, {"instrument_count", status.instrument_count},
             {"accepted_order_count", status.accepted_order_count}, {"accepted_order_capacity", status.accepted_order_capacity},
             {"command_capacity", status.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", status.journal_entry_count},
-            {"journal_entry_capacity", status.journal_entry_capacity}, {"durable", status.durable}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"automatic_checkpoint_rollover_supported", sandbox_->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", status.storage_uncertain},
+            {"journal_entry_capacity", status.journal_entry_capacity}, {"durable", status.durable}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"checkpoint_export_supported", sandbox_->checkpoint_export_supported()}, {"automatic_checkpoint_rollover_supported", sandbox_->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", status.storage_uncertain},
             {"clock_mode", status.running ? "RUNNING" : "PAUSED"}, {"speed", status.speed},
             {"pacing_error", status.pacing_error}, {"pacing_error_message", status.pacing_error_message}, {"pacing_generation", std::to_string(status.pacing_generation)}, {"observed_speed_milli", std::move(observed_speed)}, {"controls", std::move(controls)}});
     });
@@ -1279,7 +1326,7 @@ void HttpServer::register_routes() {
             {"accounts", std::move(accounts)}, {"additional_markets", std::move(additional_markets)}, {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"working_orders", std::move(orders)},
             {"trades", std::move(trades)}, {"trades_truncated", snapshot.trades_truncated},
             {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
-            {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"automatic_checkpoint_rollover_supported", sandbox_->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", snapshot.storage_uncertain}});
+            {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"checkpoint_export_supported", sandbox_->checkpoint_export_supported()}, {"automatic_checkpoint_rollover_supported", sandbox_->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", snapshot.storage_uncertain}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }

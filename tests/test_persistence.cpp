@@ -327,6 +327,12 @@ TEST(CheckpointTest, AtomicallyPersistsStateAndDetectsCorruption) {
     const auto loaded = store.load();
     ASSERT_TRUE(loaded);
     EXPECT_EQ(loaded.value(), (Checkpoint{42, "state-hash", "authoritative-state"}));
+    const auto encoded = store.load_encoded(); ASSERT_TRUE(encoded);
+    EXPECT_EQ(encoded.value().checkpoint, loaded.value());
+    std::ifstream source(path, std::ios::binary);
+    const std::string original_bytes(std::istreambuf_iterator<char>(source), {});
+    EXPECT_EQ(encoded.value().bytes, original_bytes);
+    source.close();
 
     ASSERT_TRUE(store.save({43, "next-hash", "next-state"}));
     EXPECT_EQ(store.load().value().event_sequence, 43U);
@@ -337,6 +343,7 @@ TEST(CheckpointTest, AtomicallyPersistsStateAndDetectsCorruption) {
         file.write(&damaged, 1);
     }
     EXPECT_EQ(store.load().error().code, "CHECKPOINT_CRC");
+    EXPECT_EQ(store.load_encoded().error().code, "CHECKPOINT_CRC");
 }
 
 TEST(CheckpointTest, FailedWriteAndRenameKeepPreviousCheckpointAuthoritative) {

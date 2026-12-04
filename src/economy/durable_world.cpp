@@ -1,4 +1,5 @@
 #include "basalt/economy/durable_world.hpp"
+#include "basalt/persistence/checkpoint.hpp"
 #include "../persistence/storage_io.hpp"
 #ifdef _WIN32
 #include <windows.h>
@@ -197,6 +198,18 @@ common::Result<void> DurableWorld::compact_checkpoint() {
     }
     world_.swap(staged.value());
     return common::Result<void>::success();
+}
+common::Result<CheckpointExport> DurableWorld::export_checkpoint() const {
+    using Result = common::Result<CheckpointExport>;
+    std::lock_guard lock(mutex_);
+    if (storage_uncertain_) return Result::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before export"});
+    auto encoded = persistence::CheckpointStore(path_).load_encoded();
+    if (!encoded) return Result::failure(encoded.error());
+    const auto revision = world_->status().revision;
+    if (encoded.value().checkpoint.state_hash != "basalt-world-journal-v1" ||
+        encoded.value().checkpoint.event_sequence != revision)
+        return Result::failure({"CHECKPOINT_EXPORT_MISMATCH", "Checkpoint does not match the current world revision"});
+    return Result::success({std::move(encoded.value().bytes), revision, storage_uncertain_});
 }
 RuntimeIntegrity DurableWorld::integrity() const {
     std::lock_guard lock(mutex_);

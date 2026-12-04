@@ -241,6 +241,18 @@ it("does not offer compaction when the server does not advertise it", async () =
   expect(await screen.findByRole("heading", { name: /sandbox-default/ })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Compact checkpoint" })).not.toBeInTheDocument();
 });
+it("offers an instance-scoped checkpoint download only when supported and confirmed", async () => {
+  const instance = "a".repeat(32);
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, checkpoint_export_supported: true, instance_id: instance })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("link", { name: "Download world checkpoint" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/sandbox-default/checkpoint.bcp?instance_id=${instance}`);
+});
+it("does not offer checkpoint download while durability is uncertain", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, checkpoint_export_supported: true, storage_uncertain: true })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("durability could not be confirmed");
+  expect(screen.queryByRole("link", { name: "Download world checkpoint" })).not.toBeInTheDocument();
+});
 it("measures transition capacity relative to the current compacted window", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, revision: 1_000_000, command_capacity: 1_100_000, command_window: 100_000 })));
   render(<Sandbox />);

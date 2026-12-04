@@ -116,6 +116,12 @@ struct RuntimeIntegrity {
     bool storage_uncertain{};
 };
 
+struct CheckpointExport {
+    std::string bytes;
+    std::uint64_t revision{};
+    bool storage_uncertain{};
+};
+
 class SandboxRuntime {
 public:
     virtual ~SandboxRuntime() = default;
@@ -132,6 +138,9 @@ public:
     [[nodiscard]] virtual common::Result<void> compact_checkpoint() {
         return common::Result<void>::failure({"COMPACTION_UNAVAILABLE", "Checkpoint compaction is unavailable in this runtime"});
     }
+    [[nodiscard]] virtual common::Result<CheckpointExport> export_checkpoint() const {
+        return common::Result<CheckpointExport>::failure({"CHECKPOINT_EXPORT_UNAVAILABLE", "Checkpoint export is unavailable in this runtime"});
+    }
     [[nodiscard]] virtual RuntimeSnapshot snapshot() const = 0;
     [[nodiscard]] virtual RuntimeStatus status() const = 0;
     [[nodiscard]] virtual RuntimeIntegrity integrity() const = 0;
@@ -140,6 +149,7 @@ public:
     [[nodiscard]] virtual bool conditional_step_supported() const noexcept { return false; }
     [[nodiscard]] virtual bool checkpoint_compaction_supported() const noexcept { return false; }
     [[nodiscard]] virtual bool automatic_checkpoint_rollover_supported() const noexcept { return false; }
+    [[nodiscard]] virtual bool checkpoint_export_supported() const noexcept { return false; }
     [[nodiscard]] virtual common::Result<void> play(unsigned) { return common::Result<void>::failure({"PACING_UNAVAILABLE", "Automatic pacing is unavailable"}); }
     [[nodiscard]] virtual common::Result<void> pause() { return common::Result<void>::failure({"PACING_UNAVAILABLE", "Automatic pacing is unavailable"}); }
 };

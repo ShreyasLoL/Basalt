@@ -10,6 +10,8 @@
 #include <httplib.h>
 
 #include <cstdint>
+#include <atomic>
+#include <memory>
 #include <chrono>
 #include <deque>
 #include <mutex>
@@ -64,6 +66,7 @@ private:
     std::mutex sandbox_research_mutex_{};
     std::mutex research_import_request_mutex_{};
     std::mutex history_import_request_mutex_{};
+    std::shared_ptr<std::atomic_bool> checkpoint_export_busy_{std::make_shared<std::atomic_bool>(false)};
     std::deque<std::chrono::steady_clock::time_point> benchmark_request_times_{};
 
     void register_routes();

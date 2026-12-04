@@ -1702,6 +1702,16 @@ TEST_F(HttpServerTest, SandboxManualStepAdvancesVirtualTime) {
     EXPECT_EQ(body.at("clock_mode"), "PAUSED");
 }
 
+TEST_F(HttpServerTest, VolatileWorldDoesNotOfferCheckpointExport) {
+    auto cli = client();
+    const auto status = cli.Get("/api/v1/sandbox/active/status");
+    ASSERT_TRUE(status); ASSERT_EQ(status->status, 200);
+    EXPECT_FALSE(Json::parse(status->body).at("checkpoint_export_supported").get<bool>());
+    const auto response = cli.Get("/api/v1/sandbox/worlds/test-world/checkpoint.bcp");
+    ASSERT_TRUE(response); EXPECT_EQ(response->status, 409);
+    EXPECT_EQ(Json::parse(response->body).at("code"), "CHECKPOINT_EXPORT_UNAVAILABLE");
+}
+
 TEST_F(HttpServerTest, ConditionalStepAllowsOnlyOneConcurrentAdvance) {
     const std::string path = "/api/v1/sandbox/worlds/test-world/step";
     auto discovery = client();
@@ -1966,6 +1976,39 @@ TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
         EXPECT_TRUE(sell); EXPECT_TRUE(buy);
         if (sell) EXPECT_EQ(sell->status, 200);
         if (buy) EXPECT_EQ(buy->status, 200);
+        const auto export_path = "/api/v1/sandbox/worlds/durable-test/checkpoint.bcp";
+        const auto active = cli.Get("/api/v1/sandbox/active/status");
+        EXPECT_TRUE(active);
+        if (active && active->status == 200) {
+            const auto status = Json::parse(active->body);
+            EXPECT_TRUE(status.at("checkpoint_export_supported").get<bool>());
+            const auto instance = status.at("instance_id").get<std::string>();
+            const auto stale = cli.Get(std::string(export_path) + "?instance_id=" + std::string(32, '0'));
+            EXPECT_TRUE(stale); if (stale) EXPECT_EQ(stale->status, 409);
+            const auto stale_head = cli.Head(std::string(export_path) + "?instance_id=" + std::string(32, '0'));
+            EXPECT_TRUE(stale_head); if (stale_head) EXPECT_EQ(stale_head->status, 409);
+            const auto duplicate = cli.Get(std::string(export_path) + "?instance_id=" + instance + "&instance_id=" + instance);
+            EXPECT_TRUE(duplicate); if (duplicate) EXPECT_EQ(duplicate->status, 400);
+            const auto encoded_duplicate = cli.Get(std::string(export_path) + "?instance_id=" + instance + "&instance%5fid=" + instance);
+            EXPECT_TRUE(encoded_duplicate); if (encoded_duplicate) EXPECT_EQ(encoded_duplicate->status, 400);
+            const auto exported = cli.Get(std::string(export_path) + "?instance_id=" + instance);
+            EXPECT_TRUE(exported);
+            if (exported && exported->status == 200) {
+                EXPECT_EQ(exported->get_header_value("X-Basalt-World-Revision"), "2");
+                EXPECT_EQ(exported->get_header_value("X-Basalt-Storage-Uncertain"), "false");
+                const auto copy = dir / "download.bcp";
+                { std::ofstream output(copy, std::ios::binary); output.write(exported->body.data(), static_cast<std::streamsize>(exported->body.size())); }
+                auto downloaded = basalt::economy::load_checkpoint(copy);
+                EXPECT_TRUE(downloaded);
+                if (downloaded) {
+                    EXPECT_EQ(downloaded.value()->status().revision, 2U);
+                    EXPECT_EQ(downloaded.value()->snapshot().accounts.at(1).cash, 800);
+                    EXPECT_EQ(downloaded.value()->snapshot().accounts.at(2).asset_quantity, 6U);
+                    EXPECT_TRUE(downloaded.value()->integrity().ledger_ok);
+                }
+                EXPECT_TRUE(std::filesystem::remove(copy));
+            } else if (exported) EXPECT_EQ(exported->status, 200);
+        }
         auto temp_path = path; temp_path += ".tmp";
         EXPECT_TRUE(std::filesystem::create_directory(temp_path));
         const auto failed = cli.Post(base, R"({"participant_id":2,"id":3,"side":"SELL","type":"LIMIT","price":70,"quantity":1})", "application/json");
@@ -2053,6 +2096,9 @@ TEST(DurableSandboxHttp, UncertainReplacementBlocksFurtherCommandsAndReportsStat
         const auto receipt = cli.Get(base + "/orders/1?participant_id=2");
         EXPECT_TRUE(receipt);
         if (receipt) EXPECT_TRUE(Json::parse(receipt->body).at("storage_uncertain").get<bool>());
+        const auto export_attempt = cli.Get(base + "/checkpoint.bcp");
+        EXPECT_TRUE(export_attempt);
+        if (export_attempt) { EXPECT_EQ(export_attempt->status, 409); EXPECT_EQ(Json::parse(export_attempt->body).at("code"), "SANDBOX_STORAGE_UNCERTAIN"); }
         for (const auto* suffix : {"/events", "/participants", "/catalog", "/companies/1", "/participants/2/account", "/markets/1/public", "/integrity"}) {
             const auto observation = cli.Get(base + suffix);
             EXPECT_TRUE(observation);

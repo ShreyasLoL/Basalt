@@ -21,6 +21,7 @@ public:
     [[nodiscard]] common::Result<void> step_if_revision(std::uint64_t expected) override;
     // Atomically replace the replay journal with a validated image of the current state.
     [[nodiscard]] common::Result<void> compact_checkpoint() override;
+    [[nodiscard]] common::Result<CheckpointExport> export_checkpoint() const override;
     [[nodiscard]] RuntimeSnapshot snapshot() const override;
     [[nodiscard]] RuntimeStatus status() const override;
     [[nodiscard]] RuntimeIntegrity integrity() const override;
@@ -29,6 +30,7 @@ public:
     [[nodiscard]] bool conditional_step_supported() const noexcept override { return true; }
     [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override { return true; }
     [[nodiscard]] bool automatic_checkpoint_rollover_supported() const noexcept override { return true; }
+    [[nodiscard]] bool checkpoint_export_supported() const noexcept override { return true; }
 private:
     [[nodiscard]] common::Result<std::unique_ptr<WorldRuntime>> stage_after_preflight(const common::Result<void>& validation);
     [[nodiscard]] common::Result<void> step_impl(std::optional<std::uint64_t> expected);
