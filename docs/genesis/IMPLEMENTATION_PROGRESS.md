@@ -402,3 +402,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Execution-history pages now use a copy-on-write, per-instrument index of receipt references instead of scanning all receipts. The index is rebuilt from validated executions on image recovery and does not alter checkpoint format. Chunk boundaries, multi-fill orders, clone isolation, all 136 economy tests, six HTTP tests and actual post-compaction server restart passed. Receipt history remains bounded.
 
 - Added indexed newest-first execution pagination with an exclusive before cursor and a status/snapshot capability flag; ascending paging remains compatible. Thirteen economy/checkpoint tests, four HTTP tests and real-server compaction/restart verification passed.
+
+- The execution-history browser opens newest-first when advertised and falls back to ascending history for older servers. Ninety-eight focused frontend tests and the typechecked production build passed; browser rendering was not rechecked.
