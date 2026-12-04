@@ -218,6 +218,24 @@ it("sends clock commands to the discovered custom world", async () => {
   render(<SandboxControlBar />);
   fireEvent.click(await screen.findByRole("button", { name: "Advance one second" }));
   await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url) === "/api/v1/sandbox/worlds/custom-world/step" && init?.method === "POST")).toBe(true));
+  const call = fetcher.mock.calls.find(([url, init]) => String(url).endsWith("/step") && init?.method === "POST");
+  expect(JSON.parse(String(call?.[1]?.body))).toEqual({});
+});
+it("conditions a step on its displayed revision and refreshes on conflict", async () => {
+  const initial = { environment: "SANDBOX", world_id: "custom-world", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 7, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"], conditional_step_supported: true };
+  let requests = 0;
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return Response.json({ code: "REVISION_MISMATCH", message: "World revision changed" }, { status: 409 });
+    requests++;
+    return Response.json({ ...initial, revision: requests > 1 ? 8 : 7 });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxControlBar />);
+  fireEvent.click(await screen.findByRole("button", { name: "Advance one second" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Review the refreshed state");
+  const call = fetcher.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(JSON.parse(String(call?.[1]?.body))).toEqual({ expected_revision: 7 });
+  await waitFor(() => expect(requests).toBeGreaterThan(1));
 });
 it("sends clock commands through the route alias for a legacy world ID", async () => {
   const route = `w-${"b".repeat(64)}`;

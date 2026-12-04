@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchOptional } from "./api";
+import { ApiError, fetchOptional } from "./api";
 import { fetchSandbox } from "./sandboxApi";
 import { SANDBOX_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration } from "./sandboxSignals";
 import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
 
 type WorldStatus = { environment: string; world_id: string; world_route_id?: string; instance_id?: string; pacing_generation?: string; scenario_name: string; seed: string;
   virtual_time_ns: SandboxNanoseconds; revision: number; durable: boolean; storage_uncertain?: boolean; clock_mode: "RUNNING" | "PAUSED";
-  speed: number; participant_count?: number; pacing_error: string; pacing_error_message?: string; observed_speed_milli?: number | null; controls: string[] };
+  speed: number; participant_count?: number; conditional_step_supported?: boolean; pacing_error: string; pacing_error_message?: string; observed_speed_milli?: number | null; controls: string[] };
 const activePath = "/api/v1/sandbox/active";
 
 function virtualTime(nanoseconds: SandboxNanoseconds): string {
@@ -35,6 +35,7 @@ export function SandboxControlBar() {
           typeof next.scenario_name !== "string" || !Number.isSafeInteger(next.revision) || next.revision < 0 || !Number.isSafeInteger(next.speed) ||
           !validSandboxNanoseconds(next.virtual_time_ns) ||
           (next.storage_uncertain !== undefined && typeof next.storage_uncertain !== "boolean") ||
+          (next.conditional_step_supported !== undefined && typeof next.conditional_step_supported !== "boolean") ||
           (next.participant_count !== undefined && (!Number.isSafeInteger(next.participant_count) || next.participant_count < 0)) ||
           (next.observed_speed_milli != null && (!Number.isSafeInteger(next.observed_speed_milli) || next.observed_speed_milli < 0)) ||
           !Array.isArray(next.controls) || (next.clock_mode !== "RUNNING" && next.clock_mode !== "PAUSED"))
@@ -69,10 +70,16 @@ export function SandboxControlBar() {
     setBusy(true); setCommandError("");
     try {
       if (!status) throw new Error("Sandbox status unavailable.");
-      await fetchSandbox(`/api/v1/sandbox/worlds/${encodeURIComponent(status.world_route_id ?? status.world_id)}/${action}`, status.instance_id, { method: "POST", body: JSON.stringify(action === "play" ? { speed: Number(speed) } : {}) });
+      const body = action === "play" ? { speed: Number(speed) } : action === "step" && status.conditional_step_supported ? { expected_revision: status.revision } : {};
+      await fetchSandbox(`/api/v1/sandbox/worlds/${encodeURIComponent(status.world_route_id ?? status.world_id)}/${action}`, status.instance_id, { method: "POST", body: JSON.stringify(body) });
       if (request !== commandSequence.current || worldId !== activeWorld.current) return;
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
-    } catch (cause) { if (request === commandSequence.current && worldId === activeWorld.current) setCommandError(cause instanceof Error ? cause.message : "Sandbox command failed."); }
+    } catch (cause) { if (request === commandSequence.current && worldId === activeWorld.current) {
+      if (cause instanceof ApiError && cause.code === "REVISION_MISMATCH") {
+        setCommandError("The world changed before the step. Review the refreshed state before advancing again.");
+        window.dispatchEvent(new Event(SANDBOX_CHANGED));
+      } else setCommandError(cause instanceof Error ? cause.message : "Sandbox command failed.");
+    } }
     finally { if (request === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
   }
   return <section className="sandbox-control-bar" aria-label="Sandbox world controls">
