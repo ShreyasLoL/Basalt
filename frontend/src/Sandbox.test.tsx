@@ -397,6 +397,15 @@ it("paginates the participant table", async () => {
   expect(screen.getByRole("button", { name: "Next participants" })).toBeDisabled();
 });
 
+it("displays full-width company, index and event identifiers", async () => {
+  const id = "18446744073709551615";
+  const registry = { ...snapshot, companies: [{ company_id: id, name: "Copper Labs", sector: "Technology", instrument_id: 1, outstanding_shares: "10", fundamental_reference: 50, last_trade_price: null, market_cap_minor: null, market_cap_status: "NO_TRADE" }], indices: [{ index_id: id, name: "Broad", base_value: "10000", company_ids: [1, id], priced_companies: 0, value: null, status: "MISSING_PRICES" }], events: [{ event_id: id, name: "Demand shift", instrument_id: 1, start_step: 20, duration_steps: 10, reference_delta_ticks: 5, status: "SCHEDULED" }] };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(registry)));
+  render(<Sandbox />);
+  expect(await screen.findByText(`1, ${id}`)).toBeInTheDocument();
+  expect(screen.getByText("Demand shift")).toBeInTheDocument();
+});
+
 it("switches market data and routes the ticket to the selected instrument", async () => {
   const market = { instrument_id: 9002, asset_symbol: "SLATE", issued_assets: 75, bids: [{ price: 37, quantity: 2 }], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
   const multi = { ...snapshot, instrument_id: 9001, events: [{ event_id: 1, name: "Demand shift", instrument_id: 9002, start_step: 20, duration_steps: 10, reference_delta_ticks: 5, status: "SCHEDULED" }], indices: [{ index_id: 1, name: "Broad", base_value: "10000", company_ids: [1, 2], priced_companies: 1, value: null, status: "MISSING_PRICES" }], sectors: [{ sector: "Technology", company_count: 2, priced_companies: 1, market_cap_minor: null, market_cap_status: "MISSING_PRICES" }], companies: [{ name: "Slate Systems", sector: "Technology", instrument_id: 9002, outstanding_shares: "10000", fundamental_reference: 50, last_trade_price: null, price_freshness: "NO_TRADE", market_cap_minor: null, market_cap_status: "NO_TRADE" }], accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: 9002, assets: 75, reserved_assets: 0 }] }], additional_markets: [market] };

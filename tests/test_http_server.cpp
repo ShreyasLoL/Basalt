@@ -450,6 +450,7 @@ protected:
     [[nodiscard]] virtual bool scenario_event() const { return false; }
     [[nodiscard]] virtual bool inventory_risk_model() const { return false; }
     [[nodiscard]] virtual bool charge_fees() const { return false; }
+    [[nodiscard]] virtual bool large_registry_ids() const { return false; }
     [[nodiscard]] virtual std::uint64_t configured_primary_instrument() const { return 1; }
     [[nodiscard]] virtual std::string configured_world_id() const { return "test-world"; }
     [[nodiscard]] virtual basalt::server::ResearchArchive* configured_archive() const { return nullptr; }
@@ -485,6 +486,12 @@ protected:
         if (inventory_risk_model()) {
             genesis.participant_model_version = 10;
             genesis.participants = {{1, 1, 0, 50, 2, basalt::economy::ParticipantStrategy::MarketMaker}};
+        }
+        if (large_registry_ids()) {
+            genesis.companies[1].company_id = UINT64_MAX;
+            genesis.indices[0].index_id = UINT64_MAX;
+            genesis.indices[0].company_ids[1] = UINT64_MAX;
+            genesis.events[0].event_id = UINT64_MAX;
         }
         auto world = basalt::economy::World::create(std::move(genesis));
         ASSERT_TRUE(world);
@@ -1119,6 +1126,28 @@ class MultiAssetSandboxHttpTest : public HttpServerTest {
 protected:
     [[nodiscard]] bool multi_asset() const override { return true; }
 };
+
+class LargeRegistryIdHttpTest : public MultiAssetSandboxHttpTest {
+protected:
+    [[nodiscard]] bool scenario_event() const override { return true; }
+    [[nodiscard]] bool large_registry_ids() const override { return true; }
+};
+
+TEST_F(LargeRegistryIdHttpTest, SnapshotPreservesCompanyIndexAndEventIdentifiers) {
+    auto cli = client();
+    const auto response = cli.Get("/api/v1/sandbox/active");
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    const auto body = Json::parse(response->body);
+    const std::string id = "18446744073709551615";
+    EXPECT_EQ(body.at("companies").at(1).at("company_id"), id);
+    EXPECT_EQ(body.at("indices").at(0).at("index_id"), id);
+    EXPECT_EQ(body.at("indices").at(0).at("company_ids").at(0), 1);
+    EXPECT_EQ(body.at("indices").at(0).at("company_ids").at(1), id);
+    EXPECT_EQ(body.at("events").at(0).at("event_id"), id);
+    const auto company = cli.Get("/api/v1/sandbox/worlds/test-world/companies/" + id);
+    ASSERT_TRUE(company); ASSERT_EQ(company->status, 200);
+    EXPECT_EQ(Json::parse(company->body).at("company_id"), id);
+}
 
 TEST_F(MultiAssetSandboxHttpTest, CompanyInspectionUsesActualInstrumentExecutions) {
     auto cli = client();

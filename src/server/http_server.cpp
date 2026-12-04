@@ -1147,7 +1147,7 @@ void HttpServer::register_routes() {
             if (item.price_age) price_age = std::to_string(*item.price_age);
             const char* freshness = !item.last_trade_price ? "NO_TRADE" : !item.price_age ? "UNKNOWN" :
                 (*item.price_age > economy::price_stale_after_ns ? "STALE" : "FRESH");
-            companies.push_back({{"company_id", item.company.company_id}, {"name", item.company.name},
+            companies.push_back({{"company_id", sandbox_exact_integer(item.company.company_id)}, {"name", item.company.name},
                 {"sector", item.company.sector}, {"instrument_id", sandbox_exact_integer(item.company.instrument_id)},
                 {"outstanding_shares", std::to_string(item.outstanding_shares)},
                 {"fundamental_reference", item.fundamental_reference}, {"last_trade_price", std::move(last_price)},
@@ -1170,8 +1170,8 @@ void HttpServer::register_routes() {
         for (const auto& item : economy::observe_indices(snapshot.genesis.indices, company_observations)) {
             json value = nullptr;
             if (item.value) value = std::to_string(*item.value);
-            indices.push_back({{"index_id", item.index.index_id}, {"name", item.index.name},
-                {"base_value", std::to_string(item.index.base_value)}, {"company_ids", item.index.company_ids},
+            indices.push_back({{"index_id", sandbox_exact_integer(item.index.index_id)}, {"name", item.index.name},
+                {"base_value", std::to_string(item.index.base_value)}, {"company_ids", encode_instrument_ids(item.index.company_ids)},
                 {"priced_companies", item.priced_companies}, {"stale_companies", item.stale_companies},
                 {"unknown_age_companies", item.unknown_age_companies}, {"value", std::move(value)}, {"status", item.status},
                 {"weighting", "ISSUED_SHARE_CAPITALIZATION"}, {"base", "GENESIS_FUNDAMENTAL_REFERENCES"},
@@ -1182,7 +1182,7 @@ void HttpServer::register_routes() {
         for (const auto& event : snapshot.genesis.events) {
             const char* status = step_number < event.start_step ? "SCHEDULED" :
                 (step_number - event.start_step < event.duration_steps ? "ACTIVE" : "COMPLETED");
-            events.push_back({{"event_id", event.event_id}, {"name", event.name}, {"instrument_id", sandbox_exact_integer(event.instrument_id)},
+            events.push_back({{"event_id", sandbox_exact_integer(event.event_id)}, {"name", event.name}, {"instrument_id", sandbox_exact_integer(event.instrument_id)},
                 {"start_step", event.start_step}, {"duration_steps", event.duration_steps},
                 {"reference_delta_ticks", event.reference_delta_ticks}, {"cadence_multiplier", event.cadence_multiplier},
                 {"jitter_ticks", event.jitter_ticks}, {"status", status}});
