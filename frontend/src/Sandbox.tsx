@@ -156,7 +156,7 @@ export function Sandbox() {
         setMessage(`Order ${numberFormat.format(BigInt(result.order_id))} · ${result.status.replaceAll("_", " ")}${quantities}${reason}`);
       } else setMessage("Order response could not be verified. Inspect the refreshed world and use order lookup before retrying.");
     } catch (cause) { if (sequence === commandSequence.current && worldId === activeWorld.current) {
-      if (!(cause instanceof ApiError) || cause.status >= 500) {
+      if (!(cause instanceof ApiError) || cause.status < 400 || cause.status === 408 || cause.status >= 500) {
         setMessage(`${kind === "submit" ? "Order" : "Cancellation"} outcome is unknown. Inspect the refreshed world and use order lookup before retrying.`);
         window.dispatchEvent(new Event(SANDBOX_CHANGED));
       } else setMessage(cause.message);

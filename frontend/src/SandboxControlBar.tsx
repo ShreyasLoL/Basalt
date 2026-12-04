@@ -71,14 +71,15 @@ export function SandboxControlBar() {
     try {
       if (!status) throw new Error("Sandbox status unavailable.");
       const body = action === "play" ? { speed: Number(speed) } : action === "step" && status.conditional_step_supported ? { expected_revision: status.revision } : {};
-      await fetchSandbox(`/api/v1/sandbox/worlds/${encodeURIComponent(status.world_route_id ?? status.world_id)}/${action}`, status.instance_id, { method: "POST", body: JSON.stringify(body) });
+      const result = await fetchSandbox<{ advanced_ns?: unknown }>(`/api/v1/sandbox/worlds/${encodeURIComponent(status.world_route_id ?? status.world_id)}/${action}`, status.instance_id, { method: "POST", body: JSON.stringify(body) });
       if (request !== commandSequence.current || worldId !== activeWorld.current) return;
+      if (action === "step" && result?.advanced_ns !== 1_000_000_000) throw new Error("Step response could not be verified.");
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
     } catch (cause) { if (request === commandSequence.current && worldId === activeWorld.current) {
       if (cause instanceof ApiError && cause.code === "REVISION_MISMATCH") {
         setCommandError("The world changed before the step. Review the refreshed state before advancing again.");
         window.dispatchEvent(new Event(SANDBOX_CHANGED));
-      } else if (action === "step" && (!(cause instanceof ApiError) || cause.status >= 500)) {
+      } else if (action === "step" && (!(cause instanceof ApiError) || cause.status < 400 || cause.status === 408 || cause.status >= 500)) {
         setCommandError("The step outcome is unknown. Review the refreshed world before advancing again.");
         window.dispatchEvent(new Event(SANDBOX_CHANGED));
       } else setCommandError(cause instanceof Error ? cause.message : "Sandbox command failed.");

@@ -90,6 +90,21 @@ it("refreshes after an unknown order outcome without retrying the order", async 
   expect(writes).toBe(1);
 });
 
+it("treats an unreadable successful order response as an unknown outcome", async () => {
+  let writes = 0;
+  vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") { writes++; return new Response("unreadable", { status: 200 }); }
+    return Response.json(snapshot);
+  }));
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  expect(await screen.findByText(/Order outcome is unknown/)).toBeInTheDocument();
+  expect(writes).toBe(1);
+});
+
 it("keeps a confirmed order rejection distinct from an unknown outcome", async () => {
   vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
     ? Response.json({ code: "ORDER_REJECTED", message: "Insufficient available ownership" }, { status: 400 }) : Response.json(snapshot)));
@@ -291,6 +306,21 @@ it("reports an unknown step outcome after a lost response and refreshes without 
   expect(await screen.findByRole("alert")).toHaveTextContent("step outcome is unknown");
   await waitFor(() => expect(reads).toBeGreaterThan(1));
   expect(writes).toBe(1);
+});
+it("reports an unreadable successful step response as unknown", async () => {
+  const current = { environment: "SANDBOX", world_id: "custom-world", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 7, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"], conditional_step_supported: true };
+  vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
+    ? new Response("unreadable", { status: 200 }) : Response.json(current)));
+  render(<SandboxControlBar />);
+  fireEvent.click(await screen.findByRole("button", { name: "Advance one second" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("step outcome is unknown");
+});
+it("does not confirm a step from an incomplete success response", async () => {
+  const current = { environment: "SANDBOX", world_id: "custom-world", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 7, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"], conditional_step_supported: true };
+  vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {} : current)));
+  render(<SandboxControlBar />);
+  fireEvent.click(await screen.findByRole("button", { name: "Advance one second" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("step outcome is unknown");
 });
 it("sends clock commands through the route alias for a legacy world ID", async () => {
   const route = `w-${"b".repeat(64)}`;
