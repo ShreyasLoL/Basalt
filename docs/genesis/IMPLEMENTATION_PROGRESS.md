@@ -386,3 +386,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Receipt shards now detach once per staged exchange transaction and reuse their private copy for subsequent fills and inserts. A colliding-ID multi-fill test checks clone and cancellation isolation; all 134 economy tests and real-server startup/recovery checks passed. The lifetime receipt limit remains.
 
 - Public Sandbox market observations now support 1m, 5m, 15m and 1h candles aggregated from committed one-minute history. Responses mark finalized intervals and a potentially incomplete retained-history boundary; overflow fails explicitly. Twelve focused economy/checkpoint tests and all 70 HTTP tests passed, including settlement on both sides of a five-minute boundary.
+
+- Public Sandbox market observations now expose revision-coherent best quotes, spread, visible depth quantities and lifetime committed execution totals, with exact strings and explicit overflow handling. Eight focused market/durable HTTP tests and two lifetime-total, replay and overflow tests passed.

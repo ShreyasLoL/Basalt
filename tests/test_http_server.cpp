@@ -1352,6 +1352,40 @@ TEST_F(MultiAssetSandboxHttpTest, PublicMarketAggregatesCommittedCandlesAtReques
     }
 }
 
+TEST_F(MultiAssetSandboxHttpTest, PublicMarketStatisticsUseVisibleDepthAndLifetimeExecutions) {
+    auto cli = client();
+    const std::string path = "/api/v1/sandbox/worlds/test-world/markets/2/public";
+    auto empty = cli.Get(path);
+    ASSERT_TRUE(empty); ASSERT_EQ(empty->status, 200);
+    auto statistics = Json::parse(empty->body).at("statistics");
+    EXPECT_TRUE(statistics.at("spread_minor").is_null());
+    EXPECT_EQ(statistics.at("visible_bid_quantity"), "0");
+    EXPECT_EQ(statistics.at("execution_count"), "0");
+    ASSERT_TRUE(sandbox->submit_instrument(2, 2, 1, basalt::Side::Sell, 40, 3));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 2, 2, basalt::Side::Sell, 42, 2));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 3, basalt::Side::Buy, 36, 4));
+    auto quoted = cli.Get(path);
+    ASSERT_TRUE(quoted); ASSERT_EQ(quoted->status, 200);
+    statistics = Json::parse(quoted->body).at("statistics");
+    EXPECT_EQ(statistics.at("best_bid_minor"), "36");
+    EXPECT_EQ(statistics.at("best_ask_minor"), "40");
+    EXPECT_EQ(statistics.at("spread_minor"), "4");
+    EXPECT_EQ(statistics.at("visible_bid_quantity"), "4");
+    EXPECT_EQ(statistics.at("visible_ask_quantity"), "5");
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 4, basalt::Side::Buy, 40, 2));
+    auto traded = cli.Get(path);
+    ASSERT_TRUE(traded); ASSERT_EQ(traded->status, 200);
+    statistics = Json::parse(traded->body).at("statistics");
+    EXPECT_EQ(statistics.at("visible_ask_quantity"), "3");
+    EXPECT_EQ(statistics.at("execution_count"), "1");
+    EXPECT_EQ(statistics.at("executed_quantity"), "2");
+    EXPECT_EQ(statistics.at("executed_notional_minor"), "80");
+    EXPECT_EQ(statistics.at("buyer_fees_minor"), "0");
+    auto primary = cli.Get("/api/v1/sandbox/worlds/test-world/markets/1/public");
+    ASSERT_TRUE(primary); ASSERT_EQ(primary->status, 200);
+    EXPECT_EQ(Json::parse(primary->body).at("statistics").at("execution_count"), "0");
+}
+
 TEST_F(MultiAssetSandboxHttpTest, BreadthReflectsTwoRealSecondaryMarketExecutions) {
     auto cli = client();
     const std::string base = "/api/v1/sandbox/worlds/test-world";

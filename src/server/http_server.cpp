@@ -988,6 +988,7 @@ void HttpServer::register_routes() {
         const BookSnapshot* book = &snapshot.book;
         const std::vector<InstrumentTrade>* trades = &snapshot.trades;
         const std::vector<economy::TradeBar>* bars = &snapshot.bars;
+        const economy::MarketTotals* totals = &snapshot.market_totals;
         bool trades_truncated = snapshot.trades_truncated, bars_truncated = snapshot.bars_truncated;
         std::string symbol = snapshot.genesis.asset_symbol;
         Price tick = snapshot.genesis.tick_size;
@@ -999,6 +1000,7 @@ void HttpServer::register_routes() {
                 send_v1_error(response, request, 404, "INSTRUMENT_NOT_FOUND", "Sandbox instrument was not found"); return;
             }
             book = &market->second.book; trades = &market->second.trades; bars = &market->second.bars;
+            totals = &market->second.market_totals;
             trades_truncated = market->second.trades_truncated; bars_truncated = market->second.bars_truncated;
             symbol = definition->symbol; tick = definition->tick_size;
         }
@@ -1020,12 +1022,34 @@ void HttpServer::register_routes() {
             {"finalized", observed.finalized}, {"partial_history", observed.partial_history}});
         }
         const json last = trades->empty() ? json(nullptr) : json(std::to_string(trades->back().trade.price));
+        const auto exact_total = [](const std::optional<std::uint64_t>& value) -> json {
+            return value ? json(std::to_string(*value)) : json(nullptr);
+        };
+        const auto depth_total = [](const auto& levels) -> std::optional<std::uint64_t> {
+            std::uint64_t total = 0;
+            for (const auto& level : levels) {
+                if (level.total_volume > std::numeric_limits<std::uint64_t>::max() - total) return std::nullopt;
+                total += level.total_volume;
+            }
+            return total;
+        };
+        const json statistics = {
+            {"best_bid_minor", book->has_best_bid ? json(std::to_string(book->best_bid)) : json(nullptr)},
+            {"best_ask_minor", book->has_best_ask ? json(std::to_string(book->best_ask)) : json(nullptr)},
+            {"spread_minor", book->has_spread ? json(std::to_string(book->spread)) : json(nullptr)},
+            {"visible_bid_quantity", exact_total(depth_total(book->bids))},
+            {"visible_ask_quantity", exact_total(depth_total(book->asks))},
+            {"execution_count", exact_total(totals->execution_count)},
+            {"executed_quantity", exact_total(totals->volume)},
+            {"executed_notional_minor", exact_total(totals->notional_minor)},
+            {"buyer_fees_minor", exact_total(totals->buyer_fees_minor)}};
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
             {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
             {"storage_uncertain", snapshot.storage_uncertain}, {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"instrument_id", std::to_string(instrument)},
             {"symbol", symbol}, {"currency", snapshot.genesis.currency}, {"tick_size_minor", std::to_string(tick)},
             {"last_trade_price_minor", last}, {"book_depth_limit", economy::ExchangeWorld::book_depth_limit},
+            {"statistics", statistics},
             {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"executions", std::move(executions)},
             {"executions_truncated", trades_truncated}, {"candles", std::move(candles)}, {"candles_truncated", bars_truncated},
             {"candle_interval_ns", std::to_string(interval_ns)}});
