@@ -3406,6 +3406,37 @@ TEST(EconomyDurableWorld, FullCheckpointStillRecognizesRetriesBeforeCapacityReje
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyDurableWorld, EntryLimitRollsOverAndPreservesReceipts) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-entry-rollover-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto initial = World::create(valid_genesis()); ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    for (std::uint64_t id = 1; id <= WorldRuntime::max_journal_entries / 2; ++id) {
+        ASSERT_TRUE(runtime.submit(1, id, basalt::Side::Buy, 1, 1));
+        ASSERT_TRUE(runtime.cancel(1, id));
+    }
+    ASSERT_EQ(runtime.status().journal_entry_count, WorldRuntime::max_journal_entries);
+    ASSERT_TRUE(save_checkpoint(runtime, path));
+    auto opened = DurableWorld::open(path, valid_genesis()); ASSERT_TRUE(opened);
+    ASSERT_TRUE(opened.value()->step());
+    EXPECT_EQ(opened.value()->status().revision, WorldRuntime::max_journal_entries + 1);
+    EXPECT_EQ(opened.value()->status().journal_entry_count, 1U);
+    const auto receipt = opened.value()->accepted_order(1, 1); ASSERT_TRUE(receipt);
+    EXPECT_EQ(receipt->current_status, basalt::OrderStatus::Cancelled);
+    opened.value().reset();
+    auto recovered = DurableWorld::open(path, valid_genesis()); ASSERT_TRUE(recovered);
+    EXPECT_EQ(recovered.value()->status().revision, WorldRuntime::max_journal_entries + 1);
+    EXPECT_TRUE(recovered.value()->submit(1, 1, basalt::Side::Buy, 1, 1));
+    EXPECT_EQ(recovered.value()->status().revision, WorldRuntime::max_journal_entries + 1);
+    EXPECT_TRUE(recovered.value()->integrity().exchange_ok);
+    recovered.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyDurableWorld, AbsoluteRevisionCeilingRejectsWithoutReplacingCheckpoint) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-revision-ceiling-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
