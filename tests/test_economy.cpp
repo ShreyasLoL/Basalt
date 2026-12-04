@@ -405,10 +405,29 @@ TEST(EconomyMarketTotals, RetainsLifetimeTotalsBeyondTradeWindowAndReplays) {
     EXPECT_EQ(state.market_totals.volume, 1001U);
     EXPECT_EQ(state.market_totals.notional_minor, 50050U);
     EXPECT_EQ(state.market_totals.buyer_fees_minor, 0U);
+    auto first_page = world.execution_history(1, 0, 2);
+    ASSERT_TRUE(first_page); ASSERT_EQ(first_page.value().page.executions.size(), 2U);
+    EXPECT_EQ(first_page.value().page.executions[0].trade.trade_id, 1U);
+    EXPECT_EQ(first_page.value().page.executions[1].trade.trade_id, 2U);
+    EXPECT_EQ(first_page.value().page.next_after, 2U);
+    auto final_page = world.execution_history(1, 999, 2);
+    ASSERT_TRUE(final_page); ASSERT_EQ(final_page.value().page.executions.size(), 2U);
+    EXPECT_EQ(final_page.value().page.executions[1].trade.trade_id, 1001U);
+    EXPECT_FALSE(final_page.value().page.next_after);
+    EXPECT_FALSE(world.execution_history(999, 0, 1));
+    EXPECT_FALSE(world.execution_history(1, 0, 101));
     auto recovered = WorldRuntime::replay(world.journal());
     ASSERT_TRUE(recovered);
     EXPECT_EQ(recovered.value()->snapshot().market_totals.notional_minor, 50050U);
     EXPECT_EQ(recovered.value()->snapshot().market_totals.execution_count, 1001U);
+    auto replay_page = recovered.value()->execution_history(1, 0, 1);
+    ASSERT_TRUE(replay_page); ASSERT_EQ(replay_page.value().page.executions.size(), 1U);
+    EXPECT_EQ(replay_page.value().page.executions[0].trade.trade_id, 1U);
+    auto restored = WorldRuntime::restore_state_image(world.capture_state_image());
+    ASSERT_TRUE(restored);
+    auto restored_page = restored.value()->execution_history(1, 1000, 100);
+    ASSERT_TRUE(restored_page); ASSERT_EQ(restored_page.value().page.executions.size(), 1U);
+    EXPECT_EQ(restored_page.value().page.executions[0].trade.trade_id, 1001U);
     EXPECT_TRUE(recovered.value()->integrity().ledger_ok);
 }
 

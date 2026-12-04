@@ -99,6 +99,9 @@ RuntimeSnapshot PacedWorld::snapshot() const {
 std::optional<AcceptedOrder> PacedWorld::accepted_order(std::uint64_t participant, OrderId id) const {
     std::lock_guard lock(mutex_); return world_->accepted_order(participant, id);
 }
+common::Result<RuntimeExecutionPage> PacedWorld::execution_history(std::uint64_t instrument, TradeId after, std::size_t limit) const {
+    std::lock_guard lock(mutex_); return world_->execution_history(instrument, after, limit);
+}
 bool PacedWorld::durable() const noexcept { return world_->durable(); }
 bool PacedWorld::conditional_step_supported() const noexcept { return world_->conditional_step_supported(); }
 bool PacedWorld::checkpoint_compaction_supported() const noexcept { return world_->checkpoint_compaction_supported(); }

@@ -2,6 +2,7 @@
 #include "basalt/economy/fees.hpp"
 #include <algorithm>
 #include <limits>
+#include <queue>
 #include <utility>
 
 namespace basalt::economy {
@@ -51,6 +52,35 @@ std::vector<InstrumentTrade> ExchangeWorld::recent_trades(std::uint64_t instrume
     const auto found = state_->trades.find(instrument);
     return found == state_->trades.end() ? std::vector<InstrumentTrade>{} :
         std::vector<InstrumentTrade>{found->second.begin(), found->second.end()};
+}
+ExecutionPage ExchangeWorld::execution_history(std::uint64_t instrument, TradeId after, std::size_t limit) const {
+    ExecutionPage page;
+    if (limit == 0) return page;
+    const auto earlier = [](const InstrumentTrade* a, const InstrumentTrade* b) { return a->trade.trade_id < b->trade.trade_id; };
+    std::priority_queue<const InstrumentTrade*, std::vector<const InstrumentTrade*>, decltype(earlier)> selected(earlier);
+    bool more = false;
+    for (const auto& shard : state_->receipts) if (shard) {
+        for (const auto& [id, receipt] : *shard) {
+            static_cast<void>(id);
+            if (receipt.instrument_id != instrument) continue;
+            for (const auto& execution : receipt.result.trades) {
+                if (execution.trade.trade_id <= after) continue;
+                if (selected.size() < limit) selected.push(&execution);
+                else {
+                    more = true;
+                    if (execution.trade.trade_id < selected.top()->trade.trade_id) {
+                        selected.pop(); selected.push(&execution);
+                    }
+                }
+            }
+        }
+    }
+    page.executions.resize(selected.size());
+    for (auto i = page.executions.size(); i > 0; --i) {
+        page.executions[i - 1] = *selected.top(); selected.pop();
+    }
+    if (more) page.next_after = page.executions.back().trade.trade_id;
+    return page;
 }
 std::array<std::optional<Price>, 2> ExchangeWorld::recent_trade_prices(std::uint64_t instrument) const noexcept {
     std::array<std::optional<Price>, 2> prices{};

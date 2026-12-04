@@ -394,3 +394,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - The workstation control bar labels playback failure and required recovery separately, rejects contradictory lifecycle status, and retains legacy-server compatibility. All 89 Sandbox component tests and the typechecked production build passed; browser rendering was not rechecked.
 
 - Checkpoint atomic replacement now writes the header, hash and state from separate buffers, avoiding a full additional encoded-checkpoint copy while preserving BCP1 and staging/flush semantics. All 22 persistence tests, 29 checkpoint/durable-world tests and real-server restart/recovery checks passed. This does not remove the lifetime receipt limit.
+
+- Added cursor-paginated receipt-backed Sandbox execution history beyond the 1,000-trade display window, scoped by instrument and revision, with counterparties omitted and storage uncertainty reported. The implementation scans receipts under the world lock and retains the lifetime receipt limit. Thirty-one targeted economy/checkpoint tests, six HTTP tests, and actual post-compaction server restart comparison passed.

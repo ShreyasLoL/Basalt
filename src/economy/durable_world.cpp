@@ -236,4 +236,10 @@ std::optional<AcceptedOrder> DurableWorld::accepted_order(std::uint64_t particip
     if (result) result->storage_uncertain = storage_uncertain_;
     return result;
 }
+common::Result<RuntimeExecutionPage> DurableWorld::execution_history(std::uint64_t instrument, TradeId after, std::size_t limit) const {
+    std::lock_guard lock(mutex_);
+    auto result = world_->execution_history(instrument, after, limit);
+    if (result) result.value().storage_uncertain = storage_uncertain_;
+    return result;
+}
 }

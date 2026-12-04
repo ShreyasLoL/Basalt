@@ -1386,6 +1386,37 @@ TEST_F(MultiAssetSandboxHttpTest, PublicMarketStatisticsUseVisibleDepthAndLifeti
     EXPECT_EQ(Json::parse(primary->body).at("statistics").at("execution_count"), "0");
 }
 
+TEST_F(MultiAssetSandboxHttpTest, ExecutionHistoryPaginatesCommittedTradesByInstrument) {
+    auto cli = client();
+    ASSERT_TRUE(sandbox->submit_instrument(2, 2, 1, basalt::Side::Sell, 40, 3));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 2, basalt::Side::Buy, 40, 1));
+    ASSERT_TRUE(sandbox->submit_instrument(1, 2, 3, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(sandbox->submit_instrument(1, 1, 4, basalt::Side::Buy, 50, 1));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 5, basalt::Side::Buy, 40, 1));
+    const std::string path = "/api/v1/sandbox/worlds/test-world/markets/2/executions";
+    const auto first = cli.Get(path + "?limit=1");
+    ASSERT_TRUE(first); ASSERT_EQ(first->status, 200);
+    EXPECT_EQ(first->get_header_value("Cache-Control"), "no-store");
+    const auto page = Json::parse(first->body);
+    EXPECT_EQ(page.at("revision"), "5"); EXPECT_EQ(page.at("instrument_id"), "2");
+    ASSERT_EQ(page.at("executions").size(), 1U);
+    EXPECT_EQ(page.at("executions").at(0).at("trade_id"), "1");
+    EXPECT_FALSE(page.at("executions").at(0).contains("buyer_account_id"));
+    EXPECT_EQ(page.at("next_after"), "1");
+    const auto second = cli.Get(path + "?after=1&limit=1");
+    ASSERT_TRUE(second); ASSERT_EQ(second->status, 200);
+    const auto next = Json::parse(second->body);
+    ASSERT_EQ(next.at("executions").size(), 1U);
+    EXPECT_EQ(next.at("executions").at(0).at("trade_id"), "3");
+    EXPECT_TRUE(next.at("next_after").is_null());
+    for (const auto* query : {"?limit=0", "?limit=101", "?after=-1", "?after=1&after=2"}) {
+        const auto invalid = cli.Get(path + query);
+        ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+    }
+    const auto missing = cli.Get("/api/v1/sandbox/worlds/test-world/markets/99/executions");
+    ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
+}
+
 TEST_F(MultiAssetSandboxHttpTest, BreadthReflectsTwoRealSecondaryMarketExecutions) {
     auto cli = client();
     const std::string base = "/api/v1/sandbox/worlds/test-world";
@@ -2169,7 +2200,7 @@ TEST(DurableSandboxHttp, UncertainReplacementBlocksFurtherCommandsAndReportsStat
         const auto export_attempt = cli.Get(base + "/checkpoint.bcp");
         EXPECT_TRUE(export_attempt);
         if (export_attempt) { EXPECT_EQ(export_attempt->status, 409); EXPECT_EQ(Json::parse(export_attempt->body).at("code"), "SANDBOX_STORAGE_UNCERTAIN"); }
-        for (const auto* suffix : {"/events", "/participants", "/catalog", "/companies/1", "/participants/2/account", "/markets/1/public", "/integrity"}) {
+        for (const auto* suffix : {"/events", "/participants", "/catalog", "/companies/1", "/participants/2/account", "/markets/1/public", "/markets/1/executions", "/integrity"}) {
             const auto observation = cli.Get(base + suffix);
             EXPECT_TRUE(observation);
             if (observation) { EXPECT_EQ(observation->status, 200); EXPECT_TRUE(Json::parse(observation->body).at("storage_uncertain").get<bool>()); }

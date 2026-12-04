@@ -36,6 +36,7 @@ public:
     [[nodiscard]] RuntimeStatus status() const override;
     [[nodiscard]] RuntimeIntegrity integrity() const override;
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t, OrderId) const override;
+    [[nodiscard]] common::Result<RuntimeExecutionPage> execution_history(std::uint64_t, TradeId, std::size_t) const override;
     [[nodiscard]] bool durable() const noexcept override;
     [[nodiscard]] bool conditional_step_supported() const noexcept override;
     [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override;

@@ -49,6 +49,11 @@ struct WorkingOrderView {
     bool autonomous{};
 };
 
+struct ExecutionPage {
+    std::vector<InstrumentTrade> executions;
+    std::optional<TradeId> next_after;
+};
+
 // Complete in-memory exchange image, including bounded retained history.
 // Persistent image codecs validate consistency but do not authenticate origin.
 struct ExchangeState {
@@ -88,6 +93,9 @@ public:
     // Most recent committed executions, oldest first; capped at 1000.
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades() const;
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades(std::uint64_t instrument) const;
+    // Complete receipt-backed history, ordered by global trade ID. The caller
+    // supplies a bounded nonzero limit and serializes access to this exchange.
+    [[nodiscard]] ExecutionPage execution_history(std::uint64_t instrument, TradeId after, std::size_t limit) const;
     // Latest and previous committed trade prices, without copying retained history.
     [[nodiscard]] std::array<std::optional<Price>, 2> recent_trade_prices(std::uint64_t instrument) const noexcept;
     // All committed executions since genesis, including those outside retention.

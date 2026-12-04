@@ -501,6 +501,9 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             post({'participant_id':2,'id':1,'instrument_id':9002,'side':'SELL','type':'LIMIT','price':50,'quantity':4})
             post({'participant_id':1,'id':2,'instrument_id':9002,'side':'BUY','type':'LIMIT','price':50,'quantity':4})
             with urllib.request.urlopen(url, timeout=5) as response: before_restart = json.load(response)
+            with urllib.request.urlopen(url + '/markets/9002/executions?limit=100', timeout=5) as response:
+                before_history = json.load(response)
+                assert before_history['executions'] and before_history['revision'] == '42'
             assert before_restart['trades']
             assert before_restart['additional_markets'][0]['trades']
             assert sum(a['additional_assets'][0]['assets'] for a in before_restart['accounts']) == 10000
@@ -518,6 +521,11 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert restored_default['accounts'] == before_restart['accounts']
             assert restored_default['trades'] == before_restart['trades']
             assert restored_default['additional_markets'] == before_restart['additional_markets']
+            with urllib.request.urlopen(url + '/markets/9002/executions?limit=100', timeout=5) as response:
+                restored_history = json.load(response)
+                assert restored_history['executions'] == before_history['executions']
+                assert restored_history['next_after'] == before_history['next_after']
+                assert restored_history['revision'] == '42' and not restored_history['storage_uncertain']
             assert restored_default['indices'] == before_restart['indices']
             company = restored_default['companies'][0]
             company_requests = [

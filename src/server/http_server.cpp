@@ -1060,6 +1060,37 @@ void HttpServer::register_routes() {
             {"executions_truncated", trades_truncated}, {"candles", std::move(candles)}, {"candles_truncated", bars_truncated},
             {"candle_interval_ns", std::to_string(interval_ns)}});
     });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/executions)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        std::uint64_t instrument = 0, after = 0, limit = 100;
+        if (!parse_unsigned_path(request.matches[2], instrument) || instrument == 0 ||
+            request.params.count("after") > 1 || request.params.count("limit") > 1 ||
+            (request.has_param("after") && !parse_unsigned_path(request.get_param_value("after"), after)) ||
+            (request.has_param("limit") && (!parse_unsigned_path(request.get_param_value("limit"), limit) || limit == 0 || limit > 100))) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Valid instrument, cursor and limit are required"); return;
+        }
+        const auto status = sandbox_->status();
+        if (!matches_world(request.matches[1].str(), status.world_id)) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        const auto history = sandbox_->execution_history(instrument, after, static_cast<std::size_t>(limit));
+        if (!history) {
+            const auto& error = history.error();
+            send_v1_error(response, request, error.code == "INSTRUMENT_NOT_FOUND" ? 404 : 503, error.code, error.message); return;
+        }
+        json executions = json::array();
+        for (const auto& item : history.value().page.executions) executions.push_back({
+            {"trade_id", std::to_string(item.trade.trade_id)}, {"price_minor", std::to_string(item.trade.price)},
+            {"quantity", std::to_string(item.trade.quantity)}, {"virtual_time_ns", std::to_string(item.trade.timestamp_ns)},
+            {"aggressor_side", item.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"}});
+        const auto& observed = history.value();
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", observed.world_id},
+            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"instrument_id", std::to_string(instrument)},
+            {"revision", std::to_string(observed.revision)}, {"virtual_time_ns", std::to_string(observed.virtual_time_ns)},
+            {"storage_uncertain", observed.storage_uncertain}, {"executions", std::move(executions)},
+            {"next_after", observed.page.next_after ? json(std::to_string(*observed.page.next_after)) : json(nullptr)}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.(csv|json))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         std::uint64_t instrument = 0;
