@@ -326,3 +326,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Verified two complete 100,000-transition epochs, a second image rollover, continued trading ownership, and recovery at revision 200,001; deterministic scheduler continuation remains covered.
 
 - Verified the HTTP snapshot and status report the renewed transition window at revision 100,001 and accept the next step; precision and durable recovery HTTP regressions also pass.
+
+- In an isolated checkpoint-backed Sandbox, real browser interaction advanced to revision 1, compacted the checkpoint, advanced to revision 2, and reported ledger and exchange/reservation integrity passed. The isolated server was stopped; this was a focused workflow check, not a visual or responsive audit.
