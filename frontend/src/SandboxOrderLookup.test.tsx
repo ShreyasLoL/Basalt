@@ -25,6 +25,21 @@ it("shows protected market cancellation and protection price", async () => {
   expect(await screen.findByText(/Unfilled quantity cancelled immediately/)).toBeInTheDocument();
   expect(screen.getByText(/BUY protected market/)).toHaveTextContent("with protection 50 BSC minor units");
 });
+
+it.each([
+  { current_status: "NEW", cumulative_filled: 1, cancelled_quantity: 0 },
+  { current_status: "PARTIALLY_FILLED", cumulative_filled: 0, cancelled_quantity: 0 },
+  { current_status: "PARTIALLY_FILLED", cumulative_filled: 2, cancelled_quantity: 0 },
+  { current_status: "FILLED", cumulative_filled: 1, cancelled_quantity: 0 },
+  { current_status: "CANCELLED", cumulative_filled: 2, cancelled_quantity: 0 },
+])("rejects a contradictory $current_status receipt", async lifecycle => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 1, accepted_revision: 2, observed_revision: 3, side: "BUY", type: "LIMIT", price: 50, quantity: 2, origin: "MANUAL", cancellation_reason: null, durable: true, ...lifecycle })));
+  render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={3} workingOrders={[]} markets={[]} />);
+  fireEvent.change(screen.getByLabelText("Receipt participant ID"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Receipt order ID"), { target: { value: "42" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find order receipt" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Order receipt cannot be displayed safely");
+});
 it("retrieves accepted order lifecycle and compares the working book", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({ world_id: "sandbox-default", participant_id: 1, order_id: 42, instrument_id: 2, accepted_revision: 17, side: "BUY", type: "LIMIT", price: 50, quantity: 4, origin: "MANUAL", current_status: "PARTIALLY_FILLED", cancellation_reason: null, cancelled_quantity: 0, cumulative_filled: 2, cumulative_buyer_fee_minor: "17", observed_revision: 18, durable: true }));
   vi.stubGlobal("fetch", fetcher);

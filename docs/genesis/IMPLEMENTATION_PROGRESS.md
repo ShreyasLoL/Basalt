@@ -374,3 +374,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Sandbox order acknowledgments now validate filled and remaining quantities against the submitted quantity and returned status before confirming a result. Inconsistent or missing quantities trigger reconciliation; all 141 frontend tests and the typechecked production build passed.
 
 - In an isolated volatile server with the current workstation, browser interaction advanced the clock, submitted a real simulated buy against participant liquidity, displayed the filled acknowledgment and both counterparties' updated balances, and reported ledger and exchange/reservation integrity passed at revision 2. The task-owned server was stopped. This focused check does not establish responsive or full visual QA.
+
+- Order lookup rejects lifecycle states that contradict cumulative fills, so an uncertain command cannot be reconciled against an internally inconsistent receipt. All 146 frontend tests and the typechecked production build passed.
