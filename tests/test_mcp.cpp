@@ -139,6 +139,10 @@ TEST_F(McpTest, SandboxReadsRequireExplicitLoopbackConfigurationAndSafeIdentifie
         {"instance_id", std::string(32, 'a')}, {"participant_id", "18446744073709551616"}});
     ASSERT_TRUE(is_tool_error(bad_id));
     EXPECT_EQ(bad_id["result"]["structuredContent"]["error"]["code"], "ARGUMENT_RANGE");
+    const auto bad_revision = call("bad-revision", "step_sandbox", {{"world_route_id", "world"},
+        {"instance_id", std::string(32, 'a')}, {"expected_revision", -1}});
+    ASSERT_TRUE(is_tool_error(bad_revision));
+    EXPECT_EQ(bad_revision["result"]["structuredContent"]["error"]["code"], "ARGUMENT_RANGE");
     const auto killed = call("kill", "trigger_kill_switch", {{"scope", "global"}, {"reason", "test"}});
     ASSERT_FALSE(is_tool_error(killed));
     const auto step = call("step", "step_sandbox", {{"world_route_id", "world"}, {"instance_id", std::string(32, 'a')}});

@@ -321,8 +321,8 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'get_sandbox_market', 'arguments': {'world_route_id': route, 'instance_id': instance, 'instrument_id': 1}}},
             {'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call', 'params': {'name': 'get_sandbox_account', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 1}}},
             {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'get_sandbox_market', 'arguments': {'world_route_id': route, 'instance_id': ('0' if instance[0] != '0' else '1') + instance[1:], 'instrument_id': 1}}},
-            {'jsonrpc': '2.0', 'id': 6, 'method': 'tools/call', 'params': {'name': 'step_sandbox', 'arguments': {'world_route_id': route, 'instance_id': instance}}},
-            {'jsonrpc': '2.0', 'id': 6, 'method': 'tools/call', 'params': {'name': 'step_sandbox', 'arguments': {'world_route_id': route, 'instance_id': instance}}},
+            {'jsonrpc': '2.0', 'id': 6, 'method': 'tools/call', 'params': {'name': 'step_sandbox', 'arguments': {'world_route_id': route, 'instance_id': instance, 'expected_revision': 2}}},
+            {'jsonrpc': '2.0', 'id': 6, 'method': 'tools/call', 'params': {'name': 'step_sandbox', 'arguments': {'world_route_id': route, 'instance_id': instance, 'expected_revision': 2}}},
             {'jsonrpc': '2.0', 'id': 7, 'method': 'tools/call', 'params': {'name': 'get_sandbox_status', 'arguments': {}}},
             {'jsonrpc': '2.0', 'id': 8, 'method': 'tools/call', 'params': {'name': 'step_sandbox', 'arguments': {'world_route_id': route, 'instance_id': ('0' if instance[0] != '0' else '1') + instance[1:]}}},
             {'jsonrpc': '2.0', 'id': 9, 'method': 'tools/call', 'params': {'name': 'submit_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 2, 'order_id': 3, 'instrument_id': 1, 'side': 'SELL', 'type': 'LIMIT', 'price': 42, 'quantity': 2}}},
@@ -339,6 +339,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             {'jsonrpc': '2.0', 'id': 19, 'method': 'tools/call', 'params': {'name': 'submit_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 1, 'order_id': 7, 'instrument_id': 1, 'side': 'SELL', 'type': 'LIMIT', 'price': 42, 'quantity': 3}}},
             {'jsonrpc': '2.0', 'id': 20, 'method': 'tools/call', 'params': {'name': 'submit_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 1, 'order_id': 4, 'instrument_id': 1, 'side': 'BUY', 'type': 'LIMIT', 'price': 43, 'quantity': 1}}},
             {'jsonrpc': '2.0', 'id': 21, 'method': 'tools/call', 'params': {'name': 'get_sandbox_order', 'arguments': {'world_route_id': route, 'instance_id': instance, 'participant_id': 1, 'order_id': 3}}},
+            {'jsonrpc': '2.0', 'id': 22, 'method': 'tools/call', 'params': {'name': 'step_sandbox', 'arguments': {'world_route_id': route, 'instance_id': instance, 'expected_revision': 2}}},
         ]
         mcp_env = dict(os.environ, BASALT_DATA_DIR=str(pathlib.Path(directory) / 'mcp-data'))
         mcp = subprocess.run([str(exe), '--mcp-stdio', '--mcp-sandbox-port', str(port)],
@@ -346,7 +347,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             capture_output=True, timeout=20, env=mcp_env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         assert mcp.returncode == 0, mcp.stderr
         replies = [json.loads(line) for line in mcp.stdout.splitlines()]
-        assert len(replies) == 23
+        assert len(replies) == 24
         assert replies[1]['result']['structuredContent']['instance_id'] == instance
         assert replies[2]['result']['structuredContent']['executions'] == recovered_market['executions']
         assert replies[3]['result']['structuredContent']['positions'] == recovered_account['positions']
@@ -365,6 +366,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         assert replies[17]['result']['structuredContent']['current_status'] == 'CANCELLED'
         assert replies[18]['result']['structuredContent']['revision'] == 6
         assert all(item['result']['isError'] for item in replies[19:23])
+        assert replies[23]['result']['structuredContent']['error']['code'] == 'REVISION_MISMATCH'
         with urllib.request.urlopen(route_base + '/status', timeout=5) as response:
             assert json.load(response)['revision'] == 6
     finally:

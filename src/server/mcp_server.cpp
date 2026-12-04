@@ -145,9 +145,10 @@ std::vector<ToolDefinition> tool_definitions() {
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
                            {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
                            {"participant_id", sandbox_id_schema()}}, {"world_route_id", "instance_id", "participant_id"}), true},
-        {"step_sandbox", "Advance a paused, explicitly selected Sandbox by one virtual second.",
+        {"step_sandbox", "Advance a paused Sandbox by one second; optionally require an observed world revision.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
-                           {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}}},
+                           {"instance_id", Json{{"type", "string"}, {"minLength", 32}, {"maxLength", 32}}},
+                           {"expected_revision", integer_schema(0, 899'000'000'000LL)}},
                           {"world_route_id", "instance_id"}), false},
         {"get_sandbox_order", "Look up a participant-owned Sandbox order after submission or an uncertain outcome.",
             object_schema({{"world_route_id", Json{{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
@@ -1006,12 +1007,15 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
             {"instrument_id", id_value("instrument_id")}, {"side", args.at("side")}, {"type", args.at("type")},
             {"price", args.at("price")}, {"quantity", args.at("quantity")}};
         else if (cancel) payload = Json{{"participant_id", id_value("participant_id")}};
+        else if (step && args.contains("expected_revision")) payload["expected_revision"] = args.at("expected_revision");
         const auto response = mutation ? client.Post(path, headers, payload.dump(), "application/json", receive) : client.Get(path, headers, receive);
         if (!response) return mutation ? ToolOutcome{error_content("SANDBOX_OUTCOME_UNKNOWN", "The command may have been applied; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"} :
             ToolOutcome{error_content("SANDBOX_UNAVAILABLE", "The local Sandbox did not return a bounded response."), true, "SANDBOX_UNAVAILABLE"};
         auto result = Json::parse(body, nullptr, false);
         if (response->status == 409 && result.is_object() && result.value("code", std::string{}) == "SANDBOX_INSTANCE_CHANGED")
             return {error_content("SANDBOX_INSTANCE_CHANGED", "The Sandbox server instance changed; discover it again."), true, "SANDBOX_INSTANCE_CHANGED"};
+        if (step && response->status == 409 && result.is_object() && result.value("code", std::string{}) == "REVISION_MISMATCH")
+            return {error_content("REVISION_MISMATCH", "The world changed before the step; inspect it before continuing."), true, "REVISION_MISMATCH"};
         if (mutation && response->status != 200 && (response->status < 400 || response->status >= 500))
             return {error_content("SANDBOX_OUTCOME_UNKNOWN", "The server could not confirm the command; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"};
         if (response->status != 200) return {error_content("SANDBOX_REQUEST_FAILED", "The local Sandbox rejected the request."), true, "SANDBOX_REQUEST_FAILED"};
