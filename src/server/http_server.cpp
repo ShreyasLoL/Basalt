@@ -218,7 +218,9 @@ bool parse_unsigned_path(const std::string& text, std::uint64_t& value) {
 }
 
 bool sandbox_identifier_value(const json& value, std::uint64_t& output) {
-    return value.is_string() ? parse_unsigned_path(value.get_ref<const std::string&>(), output) : json_unsigned_value(value, output);
+    if (!value.is_string()) return json_unsigned_value(value, output);
+    const auto& text = value.get_ref<const std::string&>();
+    return !text.empty() && text.size() <= 20 && (text.size() == 1 || text.front() != '0') && parse_unsigned_path(text, output);
 }
 
 common::Result<json> replay_saved_research(const json& bundle, const std::string& world_id) {
@@ -251,7 +253,8 @@ common::Result<json> replay_saved_research(const json& bundle, const std::string
             if (n > max) throw std::runtime_error("number out of range");
             return n;
         };
-        const auto instrument = number("instrument_id", std::numeric_limits<std::uint64_t>::max());
+        std::uint64_t instrument = 0;
+        if (!sandbox_identifier_value(bundle.at("instrument_id"), instrument) || instrument == 0) return invalid();
         const auto revision = number("world_revision", std::numeric_limits<std::uint64_t>::max());
         const auto fast = number("fast_period", 999), slow = number("slow_period", 1000);
         const auto quantity = number("order_quantity", 100), slippage = number("slippage_ticks", 10), fee = number("fee_basis_points", 1000);
@@ -545,6 +548,7 @@ void HttpServer::register_routes() {
         if (!run) { send_v1_error(response, request, run.error().code == "INSTRUMENT_NOT_FOUND" ? 404 : 422, run.error().code, run.error().message); return; }
         response.set_header("Cache-Control", "no-store");
         json payload = baseline_payload(run.value(), fast, slow, quantity, slippage, fee, initial_cash, snapshot.storage_uncertain, sandbox_->durable());
+        payload["instrument_id"] = sandbox_exact_integer(instrument);
         if (save_run) {
             const auto saved = research_archive_->save(payload.dump());
             if (!saved) { send_v1_error(response, request, 503, saved.error().code, saved.error().message); return; }
@@ -562,9 +566,10 @@ void HttpServer::register_routes() {
         try {
             for (const auto& entry : entries.value()) {
                 const auto bundle = json::parse(entry.bundle);
+                std::uint64_t instrument = 0;
                 if (bundle.at("environment") != "SANDBOX" || !bundle.at("world_id").is_string() ||
-                    !bundle.at("instrument_id").is_number_unsigned() || !bundle.at("world_revision").is_number_unsigned()) throw std::runtime_error("invalid bundle");
-                if (bundle.at("world_id") == world_id) runs.push_back({{"id", entry.id}, {"instrument_id", bundle.at("instrument_id")}, {"world_revision", bundle.at("world_revision")}});
+                    !sandbox_identifier_value(bundle.at("instrument_id"), instrument) || instrument == 0 || !bundle.at("world_revision").is_number_unsigned()) throw std::runtime_error("invalid bundle");
+                if (bundle.at("world_id") == world_id) runs.push_back({{"id", entry.id}, {"instrument_id", sandbox_exact_integer(instrument)}, {"world_revision", bundle.at("world_revision")}});
             }
         } catch (const std::exception&) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_CORRUPT", "Research archive contains an invalid bundle"); return; }
         response.set_header("Cache-Control", "no-store");
@@ -690,7 +695,9 @@ void HttpServer::register_routes() {
         auto& bundle = parsed.body;
         try {
             constexpr std::uint64_t max_safe_integer = 9'007'199'254'740'991ULL;
-            if (!bundle.at("instrument_id").is_number_unsigned() || bundle.at("instrument_id").get<std::uint64_t>() > max_safe_integer ||
+            std::uint64_t imported_instrument = 0;
+            if (!sandbox_identifier_value(bundle.at("instrument_id"), imported_instrument) || imported_instrument == 0 ||
+                (!bundle.at("instrument_id").is_string() && imported_instrument > max_safe_integer) ||
                 !bundle.at("world_revision").is_number_unsigned() || bundle.at("world_revision").get<std::uint64_t>() > max_safe_integer ||
                 !bundle.at("valid").is_boolean() || !bundle.at("equity_curve").is_array() || !bundle.at("fills").is_array() ||
                 !bundle.at("signals").is_array() || !bundle.at("metrics").is_array() || !bundle.at("warnings").is_array())
@@ -710,7 +717,7 @@ void HttpServer::register_routes() {
             if (!saved) { send_v1_error(response, request, 503, saved.error().code, saved.error().message); return; }
             research_import_.discard(world_id, hash);
             send_json(response, json{{"schema_version", 1}, {"received", progress.value().received}, {"complete", true},
-                {"saved_run_id", saved.value()}, {"instrument_id", bundle.at("instrument_id")}, {"input_events_match", replay.value().at("input_events_match")},
+                {"saved_run_id", saved.value()}, {"instrument_id", sandbox_exact_integer(imported_instrument)}, {"input_events_match", replay.value().at("input_events_match")},
                 {"output_match", replay.value().at("output_match")}, {"assumptions_match", replay.value().at("assumptions_match")},
                 {"displayed_results_match", replay.value().at("displayed_results_match")}});
         } catch (const std::exception&) {
@@ -750,6 +757,7 @@ void HttpServer::register_routes() {
             auto replay = replay_saved_research(bundle, world_id);
             if (!replay) { send_v1_error(response, request, 422, replay.error().code, replay.error().message); return; }
             replay.value()["saved_run_id"] = id;
+            replay.value()["instrument_id"] = sandbox_exact_integer(replay.value().at("instrument_id").get<std::uint64_t>());
             response.set_header("Cache-Control", "no-store");
             send_json(response, replay.value());
         } catch (const std::exception&) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_CORRUPT", "Research archive contains an invalid bundle"); }
@@ -1063,7 +1071,7 @@ void HttpServer::register_routes() {
         if (status.playback_supported) { controls.push_back("PLAY"); controls.push_back("PAUSE"); }
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", status.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_},
             {"scenario_name", status.scenario_name}, {"seed", std::to_string(status.seed)},
-            {"primary_instrument_id", status.primary_instrument_id},
+            {"primary_instrument_id", sandbox_exact_integer(status.primary_instrument_id)},
             {"revision", status.revision}, {"virtual_time_ns", sandbox_exact_integer(static_cast<std::uint64_t>(status.virtual_time_ns))},
             {"participant_count", status.participant_count}, {"instrument_count", status.instrument_count},
             {"accepted_order_count", status.accepted_order_count}, {"accepted_order_capacity", status.accepted_order_capacity},
@@ -1083,6 +1091,11 @@ void HttpServer::register_routes() {
             return;
         }
         json accounts = json::array();
+        const auto encode_instrument_ids = [](const auto& ids) {
+            json result = json::array();
+            for (const auto id : ids) result.push_back(sandbox_exact_integer(id));
+            return result;
+        };
         std::map<std::uint64_t, economy::PortfolioObservation> portfolio_observations;
         for (auto& portfolio : economy::observe_portfolios(snapshot))
             portfolio_observations.emplace(portfolio.participant_id, std::move(portfolio));
@@ -1091,21 +1104,21 @@ void HttpServer::register_routes() {
             json asset_value = nullptr, total_value = nullptr;
             if (portfolio.asset_value) asset_value = std::to_string(*portfolio.asset_value);
             json largest_instrument = nullptr, largest_value = nullptr;
-            if (portfolio.largest_position_instrument_id) largest_instrument = *portfolio.largest_position_instrument_id;
+            if (portfolio.largest_position_instrument_id) largest_instrument = sandbox_exact_integer(*portfolio.largest_position_instrument_id);
             if (portfolio.largest_position_value) largest_value = std::to_string(*portfolio.largest_position_value);
             if (portfolio.total_value) total_value = std::to_string(*portfolio.total_value);
             json holdings = json::array();
             for (const auto& [instrument, position] : account.additional_assets)
-                holdings.push_back({{"instrument_id", instrument}, {"assets", sandbox_exact_integer(position.quantity)}, {"reserved_assets", sandbox_exact_integer(position.reserved)}});
+                holdings.push_back({{"instrument_id", sandbox_exact_integer(instrument)}, {"assets", sandbox_exact_integer(position.quantity)}, {"reserved_assets", sandbox_exact_integer(position.reserved)}});
             accounts.push_back({{"participant_id", sandbox_exact_integer(id)}, {"cash", sandbox_exact_integer(static_cast<std::uint64_t>(account.cash))},
                 {"reserved_cash", sandbox_exact_integer(static_cast<std::uint64_t>(account.reserved_cash))}, {"assets", sandbox_exact_integer(account.asset_quantity)},
                 {"reserved_assets", sandbox_exact_integer(account.reserved_assets)}, {"additional_assets", std::move(holdings)},
                 {"available_cash", sandbox_exact_integer(static_cast<std::uint64_t>(portfolio.available_cash))}, {"asset_value_minor", std::move(asset_value)},
-                {"total_value_minor", std::move(total_value)}, {"unpriced_instruments", portfolio.unpriced_instruments},
+                {"total_value_minor", std::move(total_value)}, {"unpriced_instruments", encode_instrument_ids(portfolio.unpriced_instruments)},
                 {"largest_position_instrument_id", std::move(largest_instrument)}, {"largest_position_value_minor", std::move(largest_value)},
                 {"valuation_status", portfolio.overflow ? "OVERFLOW" : (portfolio.unpriced_instruments.empty() ? "COMPLETE" : "UNPRICED")},
                 {"valuation_basis", "LATEST_COMMITTED_EXECUTION"},
-                {"stale_instruments", portfolio.stale_instruments}, {"unknown_age_instruments", portfolio.unknown_age_instruments},
+                {"stale_instruments", encode_instrument_ids(portfolio.stale_instruments)}, {"unknown_age_instruments", encode_instrument_ids(portfolio.unknown_age_instruments)},
                 {"price_stale_after_ns", std::to_string(economy::price_stale_after_ns)}});
         }
         const auto company_observations = economy::observe_companies(snapshot);
@@ -1123,7 +1136,7 @@ void HttpServer::register_routes() {
             const char* freshness = !item.last_trade_price ? "NO_TRADE" : !item.price_age ? "UNKNOWN" :
                 (*item.price_age > economy::price_stale_after_ns ? "STALE" : "FRESH");
             companies.push_back({{"company_id", item.company.company_id}, {"name", item.company.name},
-                {"sector", item.company.sector}, {"instrument_id", item.company.instrument_id},
+                {"sector", item.company.sector}, {"instrument_id", sandbox_exact_integer(item.company.instrument_id)},
                 {"outstanding_shares", std::to_string(item.outstanding_shares)},
                 {"fundamental_reference", item.fundamental_reference}, {"last_trade_price", std::move(last_price)},
                 {"previous_trade_price", std::move(previous_price)}, {"last_trade_change_minor", std::move(last_change)},
@@ -1157,7 +1170,7 @@ void HttpServer::register_routes() {
         for (const auto& event : snapshot.genesis.events) {
             const char* status = step_number < event.start_step ? "SCHEDULED" :
                 (step_number - event.start_step < event.duration_steps ? "ACTIVE" : "COMPLETED");
-            events.push_back({{"event_id", event.event_id}, {"name", event.name}, {"instrument_id", event.instrument_id},
+            events.push_back({{"event_id", event.event_id}, {"name", event.name}, {"instrument_id", sandbox_exact_integer(event.instrument_id)},
                 {"start_step", event.start_step}, {"duration_steps", event.duration_steps},
                 {"reference_delta_ticks", event.reference_delta_ticks}, {"cadence_multiplier", event.cadence_multiplier},
                 {"jitter_ticks", event.jitter_ticks}, {"status", status}});
@@ -1174,7 +1187,7 @@ void HttpServer::register_routes() {
             case economy::ParticipantStrategy::LiquidityTaker: strategy = "LIQUIDITY_TAKER"; break;
             }
             participants.push_back({{"participant_id", sandbox_exact_integer(participant.participant_id)}, {"strategy", strategy},
-                {"instrument_id", participant.instrument_id == 0 ? snapshot.genesis.instrument_id : participant.instrument_id},
+                {"instrument_id", sandbox_exact_integer(participant.instrument_id == 0 ? snapshot.genesis.instrument_id : participant.instrument_id)},
                 {"interval_steps", participant.interval_steps}, {"phase", participant.phase},
                 {"reference_ticks", participant.reference_ticks}, {"inventory_limit", sandbox_exact_integer(participant.inventory_limit)}});
         }
@@ -1192,7 +1205,7 @@ void HttpServer::register_routes() {
         for (const auto& bar : snapshot.bars) bars.push_back({{"start_ns", sandbox_exact_integer(bar.start_ns)},
             {"open", bar.open}, {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume},
             {"trade_count", bar.trade_count}, {"finalized", bar.start_ns / 60000000000ULL < static_cast<std::uint64_t>(snapshot.virtual_time_ns) / 60000000000ULL}});
-        auto encode_order = [](const auto& order) { return json{{"order_id", sandbox_exact_integer(order.id)}, {"instrument_id", order.instrument_id},
+        auto encode_order = [](const auto& order) { return json{{"order_id", sandbox_exact_integer(order.id)}, {"instrument_id", sandbox_exact_integer(order.instrument_id)},
             {"participant_id", sandbox_exact_integer(order.participant)}, {"side", order.side == Side::Buy ? "BUY" : "SELL"},
             {"price", order.price}, {"initial_quantity", order.initial_quantity},
             {"remaining_quantity", order.remaining_quantity}, {"reserved_cash", sandbox_exact_integer(static_cast<std::uint64_t>(order.reserved_cash))}, {"autonomous", order.autonomous},
@@ -1225,7 +1238,7 @@ void HttpServer::register_routes() {
                 {"trade_count", bar.trade_count}, {"finalized", bar.start_ns / 60000000000ULL < static_cast<std::uint64_t>(snapshot.virtual_time_ns) / 60000000000ULL}});
             for (const auto& order : snapshot.working_orders)
                 if (order.instrument_id == instrument.instrument_id) market_orders.push_back(encode_order(order));
-            additional_markets.push_back({{"instrument_id", instrument.instrument_id}, {"asset_symbol", instrument.symbol},
+            additional_markets.push_back({{"instrument_id", sandbox_exact_integer(instrument.instrument_id)}, {"asset_symbol", instrument.symbol},
                 {"tick_size", instrument.tick_size}, {"issued_assets", sandbox_exact_integer(instrument.issued_assets)},
                 {"bids", std::move(market_bids)}, {"asks", std::move(market_asks)},
                 {"trades", std::move(market_trades)}, {"trades_truncated", market.trades_truncated},
@@ -1244,7 +1257,7 @@ void HttpServer::register_routes() {
             {"participants", std::move(participants)}, {"companies", std::move(companies)}, {"sectors", std::move(sectors)}, {"indices", std::move(indices)}, {"events", std::move(events)},
             {"market_breadth", {{"method", "LAST_TWO_EXECUTIONS"}, {"rising", breadth.rising}, {"falling", breadth.falling}, {"unchanged", breadth.unchanged}, {"unavailable", breadth.unavailable}, {"stale", breadth.stale}, {"unknown_age", breadth.unknown_age}}},
             {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
-            {"issued_cash", sandbox_exact_integer(static_cast<std::uint64_t>(snapshot.genesis.issued_cash))}, {"instrument_id", snapshot.genesis.instrument_id},
+            {"issued_cash", sandbox_exact_integer(static_cast<std::uint64_t>(snapshot.genesis.issued_cash))}, {"instrument_id", sandbox_exact_integer(snapshot.genesis.instrument_id)},
             {"buyer_fee_bps", snapshot.genesis.buyer_fee_bps}, {"fee_recipient_participant_id", snapshot.genesis.fee_recipient_participant_id ? json(std::to_string(snapshot.genesis.fee_recipient_participant_id)) : json(nullptr)},
             {"asset_symbol", snapshot.genesis.asset_symbol}, {"tick_size", snapshot.genesis.tick_size},
             {"book_depth_limit", economy::ExchangeWorld::book_depth_limit},
@@ -1270,7 +1283,7 @@ void HttpServer::register_routes() {
         const auto order = sandbox_->accepted_order(participant, id);
         if (!order) { send_v1_error(response, request, 404, "ORDER_NOT_FOUND", "Accepted order was not found"); return; }
         send_json(response, json{{"schema_version", 1}, {"world_id", sandbox_->status().world_id},
-            {"participant_id", sandbox_exact_integer(participant)}, {"order_id", sandbox_exact_integer(id)}, {"instrument_id", order->command.instrument_id == 0 ? sandbox_->status().primary_instrument_id : order->command.instrument_id}, {"accepted_revision", order->accepted_revision},
+            {"participant_id", sandbox_exact_integer(participant)}, {"order_id", sandbox_exact_integer(id)}, {"instrument_id", sandbox_exact_integer(order->command.instrument_id == 0 ? sandbox_->status().primary_instrument_id : order->command.instrument_id)}, {"accepted_revision", order->accepted_revision},
             {"side", order->command.side == Side::Buy ? "BUY" : "SELL"}, {"type", order->command.kind == economy::WorldCommandKind::SubmitProtected ? "MARKET" : "LIMIT"},
             {"price", order->command.price}, {"quantity", order->command.quantity},
             {"origin", order->autonomous ? "PARTICIPANT" : "MANUAL"},
@@ -1340,14 +1353,14 @@ void HttpServer::register_routes() {
         static_cast<void>(json_signed_range(body.at("price"), 1, MAX_ORDER_PRICE, price));
         static_cast<void>(parse_side(body.at("side").get<std::string>(), side));
         std::uint64_t instrument = 0;
-        if (body.contains("instrument_id")) static_cast<void>(json_unsigned_value(body.at("instrument_id"), instrument));
+        if (body.contains("instrument_id")) static_cast<void>(sandbox_identifier_value(body.at("instrument_id"), instrument));
         const bool market = body.at("type") == "MARKET";
         const auto result = market ? sandbox_->submit_protected(instrument, participant, id, side, price, quantity)
                                    : sandbox_->submit_instrument(instrument, participant, id, side, price, quantity);
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         const bool stp_cancelled = !result.value().stp_cancellations.empty();
         send_json(response, json{{"schema_version", 1}, {"order_id", sandbox_exact_integer(id)},
-            {"instrument_id", result.value().instrument_id}, {"status", std::string(to_string(stp_cancelled ? OrderStatus::Cancelled : result.value().status))},
+            {"instrument_id", sandbox_exact_integer(result.value().instrument_id)}, {"status", std::string(to_string(stp_cancelled ? OrderStatus::Cancelled : result.value().status))},
             {"filled_quantity", result.value().filled_quantity}, {"remaining_quantity", stp_cancelled ? 0 : result.value().remaining_quantity},
             {"cancellation_reason", stp_cancelled ? json("SELF_TRADE_PREVENTION") : market && result.value().status == OrderStatus::Cancelled ? json("UNFILLED_IMMEDIATE") : json(nullptr)}});
     });

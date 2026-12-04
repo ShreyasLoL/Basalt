@@ -127,7 +127,7 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
         if (schema == MutationBodySchema::SandboxOrder) {
             std::uint64_t participant = 0, id = 0;
             std::uint64_t instrument = 0;
-            if (body.contains("instrument_id") && !unsigned_range(body.at("instrument_id"), 1, UINT64_MAX, instrument))
+            if (body.contains("instrument_id") && (!sandbox_identifier(body.at("instrument_id"), instrument) || instrument == 0))
                 return invalid("INVALID_FIELD", "instrument_id must be positive");
             if (!sandbox_identifier(body.at("participant_id"), participant) || participant == 0 ||
                 !sandbox_identifier(body.at("id"), id) || id == 0 || !body.contains("price") ||

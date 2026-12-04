@@ -89,6 +89,22 @@ it("inspects and submits for full-width participant IDs", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
   await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/orders") && JSON.parse(String(init?.body)).participant_id === participant)).toBe(true));
 });
+it("selects and trades a full-width instrument ID", async () => {
+  const instrument = "18446744073709551615";
+  const market = { instrument_id: instrument, asset_symbol: "COPPER", tick_size: 1, issued_assets: 4, bids: [], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST"
+    ? { order_id: 12, status: "NEW", filled_quantity: 0, remaining_quantity: 1 }
+    : { ...snapshot, instrument_id: 1, accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: instrument, assets: 4, reserved_assets: 0 }] }], additional_markets: [market] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Market"), { target: { value: instrument } });
+  expect(screen.getByText("4 / 4 units")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "12" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/orders") && JSON.parse(String(init?.body)).instrument_id === instrument)).toBe(true));
+});
 it("renders a large exact virtual clock", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: "9007200000000000", revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"] })));
   render(<SandboxControlBar />);

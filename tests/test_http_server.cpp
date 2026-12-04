@@ -450,6 +450,7 @@ protected:
     [[nodiscard]] virtual bool scenario_event() const { return false; }
     [[nodiscard]] virtual bool inventory_risk_model() const { return false; }
     [[nodiscard]] virtual bool charge_fees() const { return false; }
+    [[nodiscard]] virtual std::uint64_t configured_primary_instrument() const { return 1; }
     [[nodiscard]] virtual std::string configured_world_id() const { return "test-world"; }
     [[nodiscard]] virtual basalt::server::ResearchArchive* configured_archive() const { return nullptr; }
 
@@ -460,6 +461,7 @@ protected:
         config.cors_allowed_origins = configured_origins();
         basalt::economy::GenesisConfig genesis{1, "test-world", 42, 1, "BSC", 2,
             1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+        genesis.instrument_id = configured_primary_instrument();
         genesis.world_id = configured_world_id();
         genesis.autonomous_demo = autonomous_demo();
         if (charge_fees()) {
@@ -590,6 +592,78 @@ protected:
     }
     [[nodiscard]] basalt::server::ResearchArchive* configured_archive() const override { return archive.get(); }
 };
+
+class LargeInstrumentResearchHttpTest : public ResearchArchiveHttpTest {
+protected:
+    [[nodiscard]] std::uint64_t configured_primary_instrument() const override { return UINT64_MAX; }
+};
+
+TEST_F(LargeInstrumentResearchHttpTest, PreservesExactIdentifierThroughTradingResearchAndArchive) {
+    const std::string id = "18446744073709551615";
+    auto cli = client();
+    const std::string base = "/api/v1/sandbox/worlds/test-world";
+    const auto first = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"instrument_id":"18446744073709551615","side":"SELL","type":"LIMIT","price":50,"quantity":1})", "application/json");
+    ASSERT_TRUE(first); ASSERT_EQ(first->status, 200);
+    EXPECT_EQ(Json::parse(first->body).at("instrument_id"), id);
+    ASSERT_TRUE(sandbox->submit(1, 2, basalt::Side::Buy, 50, 1));
+    for (int step = 0; step < 60; ++step) ASSERT_TRUE(sandbox->step());
+    for (std::uint64_t i = 1; i < 8; ++i) {
+        const auto seller = i % 2 == 0 ? 2 : 1, buyer = i % 2 == 0 ? 1 : 2;
+        ASSERT_TRUE(sandbox->submit(seller, 2 * i + 1, basalt::Side::Sell, 50, 1));
+        ASSERT_TRUE(sandbox->submit(buyer, 2 * i + 2, basalt::Side::Buy, 50, 1));
+        for (int step = 0; step < 60; ++step) ASSERT_TRUE(sandbox->step());
+    }
+    const auto snapshot = cli.Get(base);
+    ASSERT_TRUE(snapshot); ASSERT_EQ(snapshot->status, 200);
+    EXPECT_EQ(Json::parse(snapshot->body).at("instrument_id"), id);
+    const auto receipt = cli.Get(base + "/orders/1?participant_id=2");
+    ASSERT_TRUE(receipt); ASSERT_EQ(receipt->status, 200);
+    EXPECT_EQ(Json::parse(receipt->body).at("instrument_id"), id);
+    const auto run = cli.Post(base + "/markets/" + id + "/research/baseline", R"({"save":true})", "application/json");
+    ASSERT_TRUE(run); ASSERT_EQ(run->status, 200) << run->body;
+    auto result = Json::parse(run->body);
+    EXPECT_EQ(result.at("instrument_id"), id);
+    const auto saved_id = result.at("saved_run_id").get<std::string>();
+    result.erase("saved_run_id");
+    const auto retrieved = cli.Get(base + "/research/runs/" + saved_id);
+    ASSERT_TRUE(retrieved); ASSERT_EQ(retrieved->status, 200);
+    EXPECT_EQ(Json::parse(retrieved->body), result);
+    EXPECT_EQ(basalt::persistence::HistoryStore::sha256(retrieved->body), saved_id);
+    const auto listing = cli.Get(base + "/research/runs");
+    ASSERT_TRUE(listing); ASSERT_EQ(listing->status, 200);
+    EXPECT_EQ(Json::parse(listing->body).at("runs").at(0).at("instrument_id"), id);
+    const auto replay = cli.Post(base + "/research/runs/" + saved_id + "/replay", "{}", "application/json");
+    ASSERT_TRUE(replay); ASSERT_EQ(replay->status, 200) << replay->body;
+    EXPECT_EQ(Json::parse(replay->body).at("instrument_id"), id);
+    EXPECT_TRUE(Json::parse(replay->body).at("manifest_match").get<bool>());
+    const auto exported = result.dump();
+    const auto hash = basalt::persistence::HistoryStore::sha256(exported);
+    Json imported;
+    for (std::size_t offset = 0; offset < exported.size();) {
+        const auto length = std::min<std::size_t>(8192, exported.size() - offset);
+        std::string hex; hex.reserve(length * 2);
+        constexpr char digits[] = "0123456789abcdef";
+        for (std::size_t i = 0; i < length; ++i) {
+            const auto byte = static_cast<unsigned char>(exported[offset + i]);
+            hex.push_back(digits[byte >> 4]); hex.push_back(digits[byte & 15]);
+        }
+        const auto payload = Json{{"sha256", hash}, {"total", exported.size()}, {"offset", offset}, {"hex", hex}}.dump();
+        const auto response = cli.Post(base + "/research/import/chunk", payload, "application/json");
+        ASSERT_TRUE(response); ASSERT_EQ(response->status, 200) << response->body;
+        imported = Json::parse(response->body);
+        offset += length;
+    }
+    EXPECT_TRUE(imported.at("complete").get<bool>());
+    EXPECT_EQ(imported.at("instrument_id"), id);
+    EXPECT_TRUE(imported.at("displayed_results_match").get<bool>());
+    const auto imported_id = imported.at("saved_run_id").get<std::string>();
+    const auto imported_run = cli.Get(base + "/research/runs/" + imported_id);
+    ASSERT_TRUE(imported_run); ASSERT_EQ(imported_run->status, 200);
+    EXPECT_EQ(basalt::persistence::HistoryStore::sha256(imported_run->body), imported_id);
+    const auto imported_replay = cli.Post(base + "/research/runs/" + imported_id + "/replay", "{}", "application/json");
+    ASSERT_TRUE(imported_replay); ASSERT_EQ(imported_replay->status, 200) << imported_replay->body;
+    EXPECT_EQ(Json::parse(imported_replay->body).at("instrument_id"), id);
+}
 
 TEST_F(ResearchArchiveHttpTest, SavesAndRetrievesAnActualRunWithoutChangingWorld) {
     for (std::uint64_t i = 0; i < 20; ++i) {

@@ -4,6 +4,27 @@ import { SandboxResearchLab } from "./SandboxResearchLab";
 import { createHash, webcrypto } from "node:crypto";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it("routes research to an exact full-width instrument ID", async () => {
+  const instrument = "18446744073709551615";
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
+    ? Response.json({ message: "No finalized candles" }, { status: 422 })
+    : Response.json({ environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instrument_id: instrument, asset_symbol: "ORE" }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxResearchLab />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run Sandbox baseline" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("No finalized candles");
+  expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith(`/markets/${instrument}/research/baseline`) && init?.method === "POST")).toBe(true);
+});
+it("displays a research result for a full-width instrument ID", async () => {
+  const instrument = "18446744073709551615";
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {
+    environment: "SANDBOX", world_id: "sandbox-default", instrument_id: instrument, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 10, test_bar_count: 2, empty_intervals_between_bars: 0, equity_curve: [], fills: [], metrics: [], signals: [], execution_count: 0, valid: true, invalid_reason: "", history_truncated: false, manifest_json: "{}", manifest_sha256: "manifest", dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "dataset", output_sha256: "output", total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10000000", warnings: []
+  } : { environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instrument_id: instrument, asset_symbol: "ORE" }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxResearchLab />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run Sandbox baseline" }));
+  expect(await screen.findByText(new RegExp(`Instrument ${instrument} · world revision`))).toBeInTheDocument();
+});
 it("routes research through the safe alias for a legacy world", async () => {
   const route = `w-${"c".repeat(64)}`;
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"

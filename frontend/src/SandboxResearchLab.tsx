@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchOptional } from "./api";
 import { SandboxResearch } from "./SandboxResearch";
 import { SANDBOX_INSTANCE_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute } from "./sandboxSignals";
+import { validSandboxId, type SandboxAmount } from "./sandboxAmount";
 
-type Market = { instrument_id: number; asset_symbol: string };
-type World = { world_id: string; world_route_id?: string; instance_id?: string; environment: string; currency: string; instrument_id: number; asset_symbol: string; additional_markets?: Market[] };
+type Market = { instrument_id: SandboxAmount; asset_symbol: string };
+type World = { world_id: string; world_route_id?: string; instance_id?: string; environment: string; currency: string; instrument_id: SandboxAmount; asset_symbol: string; additional_markets?: Market[] };
 const worldPath = "/api/v1/sandbox/active";
 
 export function SandboxResearchLab() {
@@ -19,7 +20,7 @@ export function SandboxResearchLab() {
     setLoading(true);
     try {
       const data = await fetchOptional<World>(worldPath);
-      const marketValid = (m: Market) => m && Number.isSafeInteger(m.instrument_id) && m.instrument_id > 0 && typeof m.asset_symbol === "string" && m.asset_symbol.length > 0;
+      const marketValid = (m: Market) => m && validSandboxId(m.instrument_id) && typeof m.asset_symbol === "string" && m.asset_symbol.length > 0;
       if (!data || !validSandboxRoute(data.world_id, data.world_route_id) || !validSandboxInstance(data.instance_id) || data.environment !== "SANDBOX" || typeof data.currency !== "string" || !data.currency || !marketValid(data) || (data.additional_markets !== undefined && (!Array.isArray(data.additional_markets) || !data.additional_markets.every(marketValid)))) throw new Error("Sandbox market catalog cannot be displayed safely.");
       if (request !== sequence.current) return;
       const scope = sandboxScope(data.world_id, data.instance_id), sameWorld = lastScope.current === scope;

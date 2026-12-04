@@ -1032,7 +1032,12 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
                 return {error_content("SANDBOX_OUTCOME_UNKNOWN", "The order response was invalid; inspect the order before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"};
             result["environment"] = "SANDBOX";
             result["order_id_exact"] = std::to_string(id_value("order_id"));
-            if (result.contains("instrument_id")) result["instrument_id_exact"] = std::to_string(result.at("instrument_id").get<std::uint64_t>());
+            if (result.contains("instrument_id")) {
+                std::uint64_t instrument = 0;
+                if (!sandbox_id_value(result.at("instrument_id"), instrument))
+                    return {error_content("SANDBOX_OUTCOME_UNKNOWN", "The order response was invalid; inspect the order before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"};
+                result["instrument_id_exact"] = std::to_string(instrument);
+            }
             result["world_route_id"] = args.at("world_route_id");
             result["instance_id"] = args.at("instance_id");
             return {std::move(result), false, {}};
@@ -1044,7 +1049,12 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
             result["environment"] = "SANDBOX";
             result["order_id_exact"] = std::to_string(id_value("order_id"));
             result["participant_id_exact"] = std::to_string(id_value("participant_id"));
-            if (result.contains("instrument_id")) result["instrument_id_exact"] = std::to_string(result.at("instrument_id").get<std::uint64_t>());
+            if (result.contains("instrument_id")) {
+                std::uint64_t instrument = 0;
+                if (!sandbox_id_value(result.at("instrument_id"), instrument))
+                    return {error_content("SANDBOX_INVALID_RESPONSE", "The local Sandbox order response is invalid."), true, "SANDBOX_INVALID_RESPONSE"};
+                result["instrument_id_exact"] = std::to_string(instrument);
+            }
             result["world_route_id"] = args.at("world_route_id");
             result["instance_id"] = args.at("instance_id");
             return {std::move(result), false, {}};

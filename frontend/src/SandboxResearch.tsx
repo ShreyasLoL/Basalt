@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { fetchSandbox } from "./sandboxApi";
+import { validSandboxId, type SandboxAmount } from "./sandboxAmount";
 import { SandboxEquityChart, type EquityPoint } from "./SandboxEquityChart";
 import { verifyResearchIntegrity } from "./researchIntegrity";
 
@@ -7,7 +8,7 @@ type Fill = { execution_id: string; order_id: string; time_ns: string; side: "BU
 type Signal = { event_sequence: string; time_ns: string; signal_id: string; reason: string; side: "BUY" | "SELL"; quantity: string; reference_price_research_units: string; approved: boolean; risk_code: string };
 type Metric = { name: string; value: string | null; status: string; units: string; amount_research_units: string | null };
 type ImportedHistoryResult = { history_source: string; history_file_sha256: string; world_id: string; world_revision: string; instrument_id: string; currency: string; world_durable: boolean; storage_uncertain: boolean; bar_count: number; valid: boolean; invalid_reason: string; execution_count: number; final_equity_research_units: string | null; dataset_sha256: string; output_sha256: string; fast_period: number; slow_period: number; order_quantity: number; slippage_ticks: number; fee_basis_points: number; initial_cash_research_units: string; [key: string]: unknown };
-type ResearchResult = { environment: string; world_id: string; world_revision: number; world_durable?: boolean; storage_uncertain?: boolean; instrument_id: number; currency: string; saved_run_id?: string; imported?: boolean; imported_file_sha256?: string; import_check?: { input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean };
+type ResearchResult = { environment: string; world_id: string; world_revision: number; world_durable?: boolean; storage_uncertain?: boolean; instrument_id: SandboxAmount; currency: string; saved_run_id?: string; imported?: boolean; imported_file_sha256?: string; import_check?: { input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean };
   seed: string; source: string; strategy: string; fast_period: number; slow_period: number; order_quantity: number; slippage_ticks: number; fee_basis_points: number; price_scale: number; cost_model: string; execution_model: string; test_start_ns: string; test_end_ns: string; bar_count: number; test_bar_count: number; empty_intervals_between_bars: number; history_truncated: boolean;
   dataset_sha256: string; dataset_csv: string; output_sha256: string; manifest_json: string; manifest_sha256: string; valid: boolean; invalid_reason: string; execution_count: number;
   final_equity_research_units: string | null; total_fees_research_units: string; slippage_cost_research_units: string; initial_cash_research_units: string; equity_curve: EquityPoint[]; fills: Fill[]; signals: Signal[]; metrics: Metric[]; warnings: string[] };
@@ -35,11 +36,11 @@ function validateImportedHistoryResult(result: ImportedHistoryResult) {
     throw new Error("The imported history result cannot be displayed safely.");
 }
 
-function validateResearchResult(result: ResearchResult, worldId: string, instrument: number, currency: string) {
+function validateResearchResult(result: ResearchResult, worldId: string, instrument: SandboxAmount, currency: string) {
   if ((result?.world_durable !== undefined && typeof result.world_durable !== "boolean") ||
       (result?.storage_uncertain !== undefined && typeof result.storage_uncertain !== "boolean") ||
       (result?.storage_uncertain === true && result.world_durable === false)) throw new Error("Research result cannot be displayed safely.");
-  if (!result || !safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== worldId || result.instrument_id !== instrument ||
+  if (!result || !safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== worldId || !validSandboxId(result.instrument_id) || String(result.instrument_id) !== String(instrument) ||
           (result.imported !== undefined && (result.imported !== true || typeof result.imported_file_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(result.imported_file_sha256))) ||
           (result.import_check !== undefined && (!result.imported || !result.import_check || ![result.import_check.input_events_match, result.import_check.output_match, result.import_check.assumptions_match, result.import_check.displayed_results_match].every(value => typeof value === "boolean"))) ||
           ![result.world_revision, result.bar_count, result.test_bar_count, result.empty_intervals_between_bars, result.execution_count].every(value => Number.isSafeInteger(value) && value >= 0) ||
@@ -70,7 +71,7 @@ function testReturn(initial: string, final: string | null): { change: string; pe
   return { change: `${sign}${absolute}`, percent: `${sign}${hundredths / 100n}.${String(hundredths % 100n).padStart(2, "0")}%` };
 }
 
-export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, symbol, currency }: { worldId: string; routeId?: string; instanceId?: string; instrumentId?: number; symbol: string; currency: string }) {
+export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, symbol, currency }: { worldId: string; routeId?: string; instanceId?: string; instrumentId?: SandboxAmount; symbol: string; currency: string }) {
   const scopedFetch = <T,>(path: string, init: RequestInit = {}) => fetchSandbox<T>(path, instanceId, init);
   const [researchResult, setResearchResult] = useState<ResearchResult | null>(null);
   const [researchError, setResearchError] = useState("");
@@ -80,7 +81,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
   const [researchBusy, setResearchBusy] = useState(false);
   const [saveRun, setSaveRun] = useState(false);
   const [savedRunId, setSavedRunId] = useState("");
-  const [savedRuns, setSavedRuns] = useState<{ id: string; instrument_id: number; world_revision: number }[] | null>(null);
+  const [savedRuns, setSavedRuns] = useState<{ id: string; instrument_id: SandboxAmount; world_revision: number }[] | null>(null);
   const [archiveError, setArchiveError] = useState("");
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archivePage, setArchivePage] = useState(0);
@@ -111,7 +112,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
   const [equityPage, setEquityPage] = useState(0);
   const [fillPage, setFillPage] = useState(0);
   const [signalPage, setSignalPage] = useState(0);
-  async function runResearch(instrument: number) {
+  async function runResearch(instrument: SandboxAmount) {
     setResearchBusy(true); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setReplayMessage(""); setSavedRunId(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
     try {
       const result = await scopedFetch<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash), ...(saveRun ? { save: true } : {}) }) });
@@ -127,9 +128,9 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
   async function listSavedRuns() {
     setArchiveBusy(true); setArchiveError("");
     try {
-      const response = await scopedFetch<{ world_id: string; runs: { id: string; instrument_id: number; world_revision: number }[] }>(archivePath);
-      if (!response || response.world_id !== worldId || !Array.isArray(response.runs) || !response.runs.every(run => run && typeof run.id === "string" && /^[0-9a-f]{64}$/.test(run.id) && Number.isSafeInteger(run.instrument_id) && run.instrument_id > 0 && Number.isSafeInteger(run.world_revision) && run.world_revision >= 0)) throw new Error("Saved runs cannot be displayed safely.");
-      setSavedRuns(response.runs.filter(run => run.instrument_id === instrumentId)); setArchivePage(0);
+      const response = await scopedFetch<{ world_id: string; runs: { id: string; instrument_id: SandboxAmount; world_revision: number }[] }>(archivePath);
+      if (!response || response.world_id !== worldId || !Array.isArray(response.runs) || !response.runs.every(run => run && typeof run.id === "string" && /^[0-9a-f]{64}$/.test(run.id) && validSandboxId(run.instrument_id) && Number.isSafeInteger(run.world_revision) && run.world_revision >= 0)) throw new Error("Saved runs cannot be displayed safely.");
+      setSavedRuns(response.runs.filter(run => String(run.instrument_id) === String(instrumentId))); setArchivePage(0);
     } catch (cause) { setArchiveError(cause instanceof Error ? cause.message : "Saved runs unavailable."); setSavedRuns(null); }
     finally { setArchiveBusy(false); }
   }
@@ -149,8 +150,8 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
     if (!savedRunId || !researchResult) return;
     setArchiveBusy(true); setReplayMessage("");
     try {
-      const replay = await scopedFetch<{ saved_run_id: string; world_id: string; instrument_id: number; input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean; manifest_match: boolean; valid: boolean; invalid_reason: string; original_output_sha256: string }>(`${archivePath}/${savedRunId}/replay`, { method: "POST", body: "{}" });
-      if (!replay || replay.saved_run_id !== savedRunId || replay.world_id !== worldId || replay.instrument_id !== instrumentId || replay.original_output_sha256 !== researchResult.output_sha256 || ![replay.input_events_match, replay.output_match, replay.assumptions_match, replay.displayed_results_match, replay.manifest_match, replay.valid].every(value => typeof value === "boolean") || typeof replay.invalid_reason !== "string") throw new Error("Replay result cannot be displayed safely.");
+      const replay = await scopedFetch<{ saved_run_id: string; world_id: string; instrument_id: SandboxAmount; input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean; manifest_match: boolean; valid: boolean; invalid_reason: string; original_output_sha256: string }>(`${archivePath}/${savedRunId}/replay`, { method: "POST", body: "{}" });
+      if (!replay || replay.saved_run_id !== savedRunId || replay.world_id !== worldId || !validSandboxId(replay.instrument_id) || String(replay.instrument_id) !== String(instrumentId) || replay.original_output_sha256 !== researchResult.output_sha256 || ![replay.input_events_match, replay.output_match, replay.assumptions_match, replay.displayed_results_match, replay.manifest_match, replay.valid].every(value => typeof value === "boolean") || typeof replay.invalid_reason !== "string") throw new Error("Replay result cannot be displayed safely.");
       setReplayMessage(`Replay ${replay.valid ? "valid" : `invalid: ${replay.invalid_reason}`}. Input events ${replay.input_events_match ? "match" : "differ"}; output ${replay.output_match ? "matches" : "differs"}; assumptions ${replay.assumptions_match ? "match" : "differ"}; displayed figures ${replay.displayed_results_match ? "match" : "differ"}; complete manifest ${replay.manifest_match ? "matches" : "differs"}.`);
     } catch (cause) { setReplayMessage(cause instanceof Error ? cause.message : "Replay unavailable."); }
     finally { setArchiveBusy(false); }
@@ -180,10 +181,10 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
       for (let offset = 0; offset < bytes.length; offset += 16384) {
         const chunk = bytes.subarray(offset, Math.min(offset + 16384, bytes.length));
         const hex = Array.from(chunk, byte => byte.toString(16).padStart(2, "0")).join("");
-        const result = await scopedFetch<{ received: number; complete: boolean; saved_run_id?: string; instrument_id?: number; input_events_match?: boolean; output_match?: boolean; assumptions_match?: boolean; displayed_results_match?: boolean }>(`${importPath}/chunk`, { method: "POST", body: JSON.stringify({ sha256: hash, total: bytes.length, offset, hex }) });
+        const result = await scopedFetch<{ received: number; complete: boolean; saved_run_id?: string; instrument_id?: SandboxAmount; input_events_match?: boolean; output_match?: boolean; assumptions_match?: boolean; displayed_results_match?: boolean }>(`${importPath}/chunk`, { method: "POST", body: JSON.stringify({ sha256: hash, total: bytes.length, offset, hex }) });
         if (!result || result.received !== offset + chunk.length || typeof result.complete !== "boolean" || result.complete !== (result.received === bytes.length)) throw new Error("The archive returned an invalid import response.");
         if (result.complete) {
-          if (typeof result.saved_run_id !== "string" || !/^[0-9a-f]{64}$/.test(result.saved_run_id) || !Number.isSafeInteger(result.instrument_id) || result.instrument_id! <= 0 || ![result.input_events_match, result.output_match, result.assumptions_match, result.displayed_results_match].every(value => typeof value === "boolean")) throw new Error("The archive did not confirm the imported run.");
+          if (typeof result.saved_run_id !== "string" || !/^[0-9a-f]{64}$/.test(result.saved_run_id) || !validSandboxId(result.instrument_id) || ![result.input_events_match, result.output_match, result.assumptions_match, result.displayed_results_match].every(value => typeof value === "boolean")) throw new Error("The archive did not confirm the imported run.");
           committed = true; setSavedRuns(null);
           setImportMessage(`Imported run ${result.saved_run_id} for instrument ${result.instrument_id}. Input events ${result.input_events_match ? "match" : "differ"}; output ${result.output_match ? "matches" : "differs"}; assumptions ${result.assumptions_match ? "match" : "differ"}; displayed figures ${result.displayed_results_match ? "match" : "differ"}. Refresh saved runs to open it.`);
         } else setImportMessage(`Importing ${result.received} of ${bytes.length} bytes…`);

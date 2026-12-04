@@ -388,6 +388,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     custom_path.write_text(json.dumps(large_genesis), encoding='utf-8')
     proc, large_state = custom_run()
     try:
+        assert large_state['instrument_id'] == str(large_instrument)
         route, instance = large_state['world_route_id'], large_state['instance_id']
         def tool_request(request_id, name, arguments):
             return {'jsonrpc': '2.0', 'id': request_id, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments}}

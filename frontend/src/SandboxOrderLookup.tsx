@@ -2,10 +2,10 @@ import { useState, type FormEvent } from "react";
 import { fetchSandbox } from "./sandboxApi";
 import { validSandboxId, validSandboxOrderId, type SandboxAmount } from "./sandboxAmount";
 
-type Receipt = { world_id: string; participant_id: SandboxAmount; order_id: SandboxAmount; instrument_id: number; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT" | "MARKET"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; current_status: string; cancellation_reason: string | null; cumulative_filled: number; cumulative_buyer_fee_minor?: string; cancelled_quantity: number; observed_revision: number; durable: boolean; storage_uncertain?: boolean };
+type Receipt = { world_id: string; participant_id: SandboxAmount; order_id: SandboxAmount; instrument_id: SandboxAmount; accepted_revision: number; side: "BUY" | "SELL"; type: "LIMIT" | "MARKET"; price: number; quantity: number; origin: "MANUAL" | "PARTICIPANT"; current_status: string; cancellation_reason: string | null; cumulative_filled: number; cumulative_buyer_fee_minor?: string; cancelled_quantity: number; observed_revision: number; durable: boolean; storage_uncertain?: boolean };
 type WorkingOrder = { order_id: SandboxAmount; participant_id: SandboxAmount; remaining_quantity: number };
 type RetainedTrade = { trade_id: number; buy_order_id?: SandboxAmount; sell_order_id?: SandboxAmount; price: number; quantity: number; buyer_fee_minor?: string };
-type MarketHistory = { instrument_id?: number; trades: RetainedTrade[]; trades_truncated: boolean };
+type MarketHistory = { instrument_id?: SandboxAmount; trades: RetainedTrade[]; trades_truncated: boolean };
 export function SandboxOrderLookup({ worldId, routeId, instanceId, currency, revision, workingOrders, markets, storageUncertain }: { worldId: string; routeId?: string; instanceId?: string; currency: string; revision: number; workingOrders: WorkingOrder[]; markets: MarketHistory[]; storageUncertain?: boolean }) {
   const [participant, setParticipant] = useState("");
   const [order, setOrder] = useState("");
@@ -20,7 +20,7 @@ export function SandboxOrderLookup({ worldId, routeId, instanceId, currency, rev
       const result = await fetchSandbox<Receipt>(`/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/orders/${order}?participant_id=${participant}`, instanceId);
       if (result?.storage_uncertain !== undefined && typeof result.storage_uncertain !== "boolean") throw new Error("Order receipt cannot be displayed safely.");
       if (!result || result.world_id !== worldId || !validSandboxId(result.participant_id) || BigInt(result.participant_id) !== BigInt(participant) || !validSandboxOrderId(result.order_id) || BigInt(result.order_id) !== BigInt(order) ||
-          ![result.instrument_id, result.price, result.quantity].every(value => Number.isSafeInteger(value) && value > 0) ||
+          !validSandboxId(result.instrument_id) || ![result.price, result.quantity].every(value => Number.isSafeInteger(value) && value > 0) ||
           !Number.isSafeInteger(result.accepted_revision) || result.accepted_revision < 0 || !Number.isSafeInteger(result.observed_revision) || result.observed_revision < result.accepted_revision || !Number.isSafeInteger(result.cumulative_filled) || result.cumulative_filled < 0 || result.cumulative_filled > result.quantity || !Number.isSafeInteger(result.cancelled_quantity) || result.cancelled_quantity < 0 || result.cancelled_quantity !== (result.current_status === "CANCELLED" ? result.quantity - result.cumulative_filled : 0) || !["NEW", "PARTIALLY_FILLED", "FILLED", "CANCELLED"].includes(result.current_status) ||
           (result.cancellation_reason !== null && !["SELF_TRADE_PREVENTION", "UNFILLED_IMMEDIATE"].includes(result.cancellation_reason)) || (result.cancellation_reason === "UNFILLED_IMMEDIATE" && (result.type !== "MARKET" || result.current_status !== "CANCELLED")) || (result.cancellation_reason === "SELF_TRADE_PREVENTION" && result.current_status !== "CANCELLED") || (result.type === "MARKET" && !["FILLED", "CANCELLED"].includes(result.current_status)) || !["BUY", "SELL"].includes(result.side) || !["LIMIT", "MARKET"].includes(result.type) || !["MANUAL", "PARTICIPANT"].includes(result.origin) || typeof result.durable !== "boolean") throw new Error("Order receipt cannot be displayed safely.");
       setReceipt(result);
@@ -28,7 +28,7 @@ export function SandboxOrderLookup({ worldId, routeId, instanceId, currency, rev
     finally { setBusy(false); }
   }
   const working = receipt ? workingOrders.find(item => validSandboxOrderId(item.order_id) && BigInt(item.order_id) === BigInt(receipt.order_id) && validSandboxId(item.participant_id) && BigInt(item.participant_id) === BigInt(receipt.participant_id)) : undefined;
-  const history = receipt ? markets.find(item => item.instrument_id === receipt.instrument_id) : undefined;
+  const history = receipt ? markets.find(item => item.instrument_id !== undefined && String(item.instrument_id) === String(receipt.instrument_id)) : undefined;
   const hasOrderIds = history?.trades.every(trade => trade && validSandboxOrderId(trade.buy_order_id) && validSandboxOrderId(trade.sell_order_id) && [trade.trade_id, trade.price, trade.quantity].every(value => Number.isSafeInteger(value) && value > 0)) ?? false;
   const executions = receipt && history && hasOrderIds ? history.trades.filter(trade => BigInt((receipt.side === "BUY" ? trade.buy_order_id : trade.sell_order_id)!) === BigInt(receipt.order_id)) : [];
   const retainedQuantity = executions.reduce((total, trade) => total + BigInt(trade.quantity), 0n);

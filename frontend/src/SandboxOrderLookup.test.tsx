@@ -5,9 +5,10 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("looks up and matches full-width order IDs exactly", async () => {
   const id = "18446744073709551615";
   const participant = "18446744073709551614";
-  const fetcher = vi.fn(async (_url: RequestInfo | URL) => Response.json({ world_id: "sandbox-default", participant_id: participant, order_id: id, instrument_id: 1, accepted_revision: 2, observed_revision: 2, side: "BUY", type: "LIMIT", price: 50, quantity: 2, origin: "MANUAL", current_status: "PARTIALLY_FILLED", cumulative_filled: 1, cancelled_quantity: 0, cancellation_reason: null, durable: true }));
+  const instrument = "18446744073709551613";
+  const fetcher = vi.fn(async (_url: RequestInfo | URL) => Response.json({ world_id: "sandbox-default", participant_id: participant, order_id: id, instrument_id: instrument, accepted_revision: 2, observed_revision: 2, side: "BUY", type: "LIMIT", price: 50, quantity: 2, origin: "MANUAL", current_status: "PARTIALLY_FILLED", cumulative_filled: 1, cancelled_quantity: 0, cancellation_reason: null, durable: true }));
   vi.stubGlobal("fetch", fetcher);
-  render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={2} workingOrders={[{ order_id: id, participant_id: participant, remaining_quantity: 1 }]} markets={[{ instrument_id: 1, trades_truncated: false, trades: [{ trade_id: 1, buy_order_id: id, sell_order_id: "18446744073709551614", price: 50, quantity: 1 }] }]} />);
+  render(<SandboxOrderLookup worldId="sandbox-default" currency="BSC" revision={2} workingOrders={[{ order_id: id, participant_id: participant, remaining_quantity: 1 }]} markets={[{ instrument_id: instrument, trades_truncated: false, trades: [{ trade_id: 1, buy_order_id: id, sell_order_id: "18446744073709551614", price: 50, quantity: 1 }] }]} />);
   fireEvent.change(screen.getByLabelText("Receipt participant ID"), { target: { value: participant } });
   fireEvent.change(screen.getByLabelText("Receipt order ID"), { target: { value: id } });
   fireEvent.click(screen.getByRole("button", { name: "Find order receipt" }));
