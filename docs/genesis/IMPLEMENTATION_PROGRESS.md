@@ -332,3 +332,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Extended exact ownership display to full-width participant inventory limits and autonomous buy-capacity arithmetic. Checkpoint/HTTP boundary coverage at UINT64_MAX, 65 focused frontend tests, typechecking and production build pass.
 
 - Added exact unsigned 64-bit Sandbox order IDs end-to-end: canonical decimal-string submission, safe snapshot/receipt responses, workstation submission/cancellation/lookup and retained-execution matching, plus MCP response compatibility. Full-width HTTP settlement and malformed-ID checks, 16 MCP tests, 72 focused frontend tests, 118-test frontend suite, production build and real-server high-ID recovery passed.
+
+- Added full-width participant IDs to Sandbox snapshot, submission, cancellation, inspection and receipt lookup, retaining numeric compatibility for safe values and strict canonical decimal-string validation. MCP high-ID recovery, nine targeted HTTP/security tests, all 119 frontend tests and the production build pass. Instrument IDs remain a separate limitation.

@@ -7,15 +7,15 @@ import { SandboxOrderLookup } from "./SandboxOrderLookup";
 import { SandboxResearch } from "./SandboxResearch";
 import { SANDBOX_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration } from "./sandboxSignals";
 import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
-import { maxSandboxCash, validSandboxAmount, validSandboxOrderId, type SandboxAmount } from "./sandboxAmount";
+import { maxSandboxCash, sandboxWireId, validSandboxAmount, validSandboxId, validSandboxOrderId, type SandboxAmount } from "./sandboxAmount";
 
 type IntegrityReport = { world_id: string; revision: number; ledger_ok: boolean; exchange_ok: boolean; storage_uncertain?: boolean };
 type Holding = { instrument_id: number; assets: SandboxAmount; reserved_assets: SandboxAmount };
-type Account = { participant_id: number; cash: SandboxAmount; reserved_cash: SandboxAmount; assets: SandboxAmount; reserved_assets: SandboxAmount; additional_assets?: Holding[]; available_cash?: SandboxAmount; asset_value_minor?: string | null; total_value_minor?: string | null; largest_position_instrument_id?: number | null; largest_position_value_minor?: string | null; unpriced_instruments?: number[]; valuation_status?: string; stale_instruments?: number[]; unknown_age_instruments?: number[] };
-type Participant = { participant_id: number; strategy: string; interval_steps: number; phase: number; instrument_id?: number; reference_ticks?: number; inventory_limit?: SandboxAmount };
+type Account = { participant_id: SandboxAmount; cash: SandboxAmount; reserved_cash: SandboxAmount; assets: SandboxAmount; reserved_assets: SandboxAmount; additional_assets?: Holding[]; available_cash?: SandboxAmount; asset_value_minor?: string | null; total_value_minor?: string | null; largest_position_instrument_id?: number | null; largest_position_value_minor?: string | null; unpriced_instruments?: number[]; valuation_status?: string; stale_instruments?: number[]; unknown_age_instruments?: number[] };
+type Participant = { participant_id: SandboxAmount; strategy: string; interval_steps: number; phase: number; instrument_id?: number; reference_ticks?: number; inventory_limit?: SandboxAmount };
 type Level = { price: number; quantity: number };
 type MarketTotals = { execution_count: string | null; volume: string | null; notional_minor: string | null; buyer_fees_minor: string | null };
-type Order = { order_id: SandboxAmount; participant_id: number; side: string; price: number; remaining_quantity: number; reserved_cash?: SandboxAmount; autonomous?: boolean };
+type Order = { order_id: SandboxAmount; participant_id: SandboxAmount; side: string; price: number; remaining_quantity: number; reserved_cash?: SandboxAmount; autonomous?: boolean };
 type Trade = { trade_id: number; buy_order_id?: SandboxAmount; sell_order_id?: SandboxAmount; price: number; quantity: number; virtual_time_ns?: SandboxNanoseconds; buyer_account_id: string; seller_account_id: string; buyer_fee_minor?: string; fee_recipient_participant_id?: string | null };
 type Market = { instrument_id: number; asset_symbol: string; tick_size?: number; issued_assets?: SandboxAmount; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[]; trades_truncated: boolean; bars: SandboxBar[]; bars_truncated: boolean; market_totals?: MarketTotals };
 type Company = { name: string; sector: string; instrument_id: number; outstanding_shares: string; fundamental_reference: number; last_trade_price: number | null; previous_trade_price?: number | null; last_trade_change_minor?: number | null; market_cap_minor: string | null; market_cap_status: string; price_freshness?: string };
@@ -70,7 +70,7 @@ export function Sandbox() {
   const [integrityError, setIntegrityError] = useState("");
   const [checkingIntegrity, setCheckingIntegrity] = useState(false);
   const [accountPage, setAccountPage] = useState(0);
-  const [inspectedParticipant, setInspectedParticipant] = useState<number | null>(null);
+  const [inspectedParticipant, setInspectedParticipant] = useState<string | null>(null);
   const [selectedInstrument, setSelectedInstrument] = useState("primary");
   const requestSequence = useRef(0);
   const activeWorld = useRef<string | null>(null);
@@ -100,15 +100,15 @@ export function Sandbox() {
       const validTimes = (market: { bars: SandboxBar[]; trades: Trade[] }) => market.bars.every(bar => bar && validSandboxNanoseconds(bar.start_ns)) && market.trades.every(trade => trade && (trade.virtual_time_ns === undefined || validSandboxNanoseconds(trade.virtual_time_ns)));
       if (!validSandboxNanoseconds(result.virtual_time_ns) || !validTimes(result) || !(result.additional_markets ?? []).every(validTimes)) throw new Error("Sandbox data cannot be displayed safely.");
       const validHolding = (holding: Pick<Holding, "assets" | "reserved_assets">) => !!holding && validSandboxAmount(holding.assets) && validSandboxAmount(holding.reserved_assets) && BigInt(holding.reserved_assets) <= BigInt(holding.assets);
-      const validAccount = (account: Account) => !!account && validSandboxAmount(account.cash, maxSandboxCash) && validSandboxAmount(account.reserved_cash, maxSandboxCash) &&
+      const validAccount = (account: Account) => !!account && validSandboxId(account.participant_id) && validSandboxAmount(account.cash, maxSandboxCash) && validSandboxAmount(account.reserved_cash, maxSandboxCash) &&
         BigInt(account.reserved_cash) <= BigInt(account.cash) && validHolding(account) &&
         (account.available_cash === undefined || (validSandboxAmount(account.available_cash, maxSandboxCash) && BigInt(account.available_cash) === BigInt(account.cash) - BigInt(account.reserved_cash))) &&
         (account.additional_assets === undefined || (Array.isArray(account.additional_assets) && account.additional_assets.every(validHolding)));
       if ((result.issued_cash !== undefined && !validSandboxAmount(result.issued_cash, maxSandboxCash)) ||
           (result.issued_assets !== undefined && !validSandboxAmount(result.issued_assets)) || !result.accounts.every(validAccount) ||
           !(result.additional_markets ?? []).every(m => m.issued_assets === undefined || validSandboxAmount(m.issued_assets))) throw new Error("Sandbox data cannot be displayed safely.");
-      if (!(result.participants ?? []).every(p => p.inventory_limit === undefined || (validSandboxAmount(p.inventory_limit) && BigInt(p.inventory_limit) > 0n))) throw new Error("Sandbox data cannot be displayed safely.");
-      const validOrder = (order: Order) => !!order && validSandboxOrderId(order.order_id) && (order.reserved_cash === undefined || validSandboxAmount(order.reserved_cash, maxSandboxCash));
+      if (!(result.participants ?? []).every(p => validSandboxId(p.participant_id) && (p.inventory_limit === undefined || (validSandboxAmount(p.inventory_limit) && BigInt(p.inventory_limit) > 0n)))) throw new Error("Sandbox data cannot be displayed safely.");
+      const validOrder = (order: Order) => !!order && validSandboxOrderId(order.order_id) && validSandboxId(order.participant_id) && (order.reserved_cash === undefined || validSandboxAmount(order.reserved_cash, maxSandboxCash));
       if (!result.working_orders.every(validOrder) || !(result.additional_markets ?? []).every(m => m.working_orders.every(validOrder))) throw new Error("Sandbox data cannot be displayed safely.");
       const validTradeIds = (market: { trades: Trade[] }) => market.trades.every(t => (t.buy_order_id === undefined || validSandboxOrderId(t.buy_order_id)) && (t.sell_order_id === undefined || validSandboxOrderId(t.sell_order_id)));
       if (!validTradeIds(result) || !(result.additional_markets ?? []).every(validTradeIds)) throw new Error("Sandbox data cannot be displayed safely.");
@@ -176,14 +176,13 @@ export function Sandbox() {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (world?.storage_uncertain) return;
-    const values = [participant, price, quantity].map(Number);
-    if ([participant, price, quantity].some(value => !/^[1-9]\d*$/.test(value)) || values.some(value => !Number.isSafeInteger(value) || value <= 0) || !validSandboxOrderId(id)) { setMessage("Enter positive whole numbers within the supported range."); return; }
+    const values = [price, quantity].map(Number);
+    if ([price, quantity].some(value => !/^[1-9]\d*$/.test(value)) || values.some(value => !Number.isSafeInteger(value) || value <= 0) || !validSandboxId(participant) || !validSandboxOrderId(id)) { setMessage("Enter positive whole numbers within the supported range."); return; }
     const selected = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
     const tick = selected ? selected.tick_size : world?.tick_size;
-    if (tick !== undefined && values[1] % tick !== 0) { setMessage(`Price must be a multiple of ${numberFormat.format(tick)} minor units.`); return; }
-    if ((world?.max_order_price !== undefined && values[1] > world.max_order_price) || (world?.max_order_quantity !== undefined && values[2] > world.max_order_quantity)) { setMessage("Price or quantity exceeds the exchange limit."); return; }
-    const orderId = BigInt(id) <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(id) : id;
-    void command(path + "/orders", { participant_id: values[0], id: orderId, side, type: orderType, price: values[1], quantity: values[2], ...(selected ? { instrument_id: selected.instrument_id } : {}) }, "submit");
+    if (tick !== undefined && values[0] % tick !== 0) { setMessage(`Price must be a multiple of ${numberFormat.format(tick)} minor units.`); return; }
+    if ((world?.max_order_price !== undefined && values[0] > world.max_order_price) || (world?.max_order_quantity !== undefined && values[1] > world.max_order_quantity)) { setMessage("Price or quantity exceeds the exchange limit."); return; }
+    void command(path + "/orders", { participant_id: sandboxWireId(participant), id: sandboxWireId(id), side, type: orderType, price: values[0], quantity: values[1], ...(selected ? { instrument_id: selected.instrument_id } : {}) }, "submit");
   }
   const selectedMarket = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
   const market = selectedMarket ?? world;
@@ -219,10 +218,10 @@ export function Sandbox() {
   const orderBound = ticketNumbers[0] !== null && ticketNumbers[1] !== null ? (ticketNumbers[0] + (side === "BUY" ? (ticketNumbers[0] * feeBps + 9999n) / 10000n : 0n)) * ticketNumbers[1] : null;
   const cashShortfall = side === "BUY" && orderBound !== null && availableCash !== undefined && orderBound > BigInt(availableCash) ? orderBound - BigInt(availableCash) : null;
   const assetShortfall = side === "SELL" && ticketNumbers[1] !== null && availableAssets !== undefined && ticketNumbers[1] > BigInt(availableAssets) ? ticketNumbers[1] - BigInt(availableAssets) : null;
-  const inspectedAccount = world?.accounts.find(account => account.participant_id === inspectedParticipant);
-  const inspectedConfig = world?.participants?.find(item => item.participant_id === inspectedParticipant);
+  const inspectedAccount = world?.accounts.find(account => String(account.participant_id) === inspectedParticipant);
+  const inspectedConfig = world?.participants?.find(item => String(item.participant_id) === inspectedParticipant);
   const researchMarkets = world ? [{ instrument_id: world.instrument_id, asset_symbol: world.asset_symbol, working_orders: world.working_orders, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])] : [];
-  const researchOrders = researchMarkets.flatMap(item => item.working_orders.filter(order => order.participant_id === inspectedParticipant).map(order => ({ ...order, symbol: item.asset_symbol })));
+  const researchOrders = researchMarkets.flatMap(item => item.working_orders.filter(order => String(order.participant_id) === inspectedParticipant).map(order => ({ ...order, symbol: item.asset_symbol })));
   const researchTrades = researchMarkets.flatMap(item => item.trades.filter(trade => trade.buyer_account_id === String(inspectedParticipant) || trade.seller_account_id === String(inspectedParticipant)).map(trade => ({ ...trade, symbol: item.asset_symbol })));
   const inventoryRisk = (() => {
     if (!world || !inspectedAccount || !inspectedConfig || inspectedConfig.inventory_limit === undefined || !Number.isSafeInteger(world.participant_model_version)) return null;
@@ -232,7 +231,7 @@ export function Sandbox() {
     const owned = instrument === world.instrument_id ? inspectedAccount.assets : inspectedAccount.additional_assets?.find(item => item.instrument_id === instrument)?.assets;
     if (!market || owned === undefined) return null;
     const countsPending = world.participant_model_version! >= 10;
-    const ownBuys = market.working_orders.filter(order => order.participant_id === inspectedParticipant && order.side === "BUY");
+    const ownBuys = market.working_orders.filter(order => String(order.participant_id) === inspectedParticipant && order.side === "BUY");
     if (countsPending && ownBuys.some(order => typeof order.autonomous !== "boolean" || !Number.isSafeInteger(order.remaining_quantity) || order.remaining_quantity < 0)) return null;
     const limit = BigInt(inspectedConfig.inventory_limit), held = BigInt(owned);
     let room = held >= limit ? 0n : limit - held;
@@ -303,12 +302,12 @@ export function Sandbox() {
       {(world.indices?.length ?? 0) > 0 && <section className="panel sandbox-indices"><h2>Market indices</h2><p>Issued-share capitalization weighted against genesis fundamental references; all constituents must trade. Values are rounded down and membership is fixed.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox market indices"><table><thead><tr><th>Index</th><th>Value</th><th>Base</th><th>Priced</th><th>Stale</th><th>Unknown age</th><th>Company IDs</th></tr></thead><tbody>{world.indices?.map(index => <tr key={index.index_id}><td>{index.name}</td><td>{index.value ?? (index.status === "OVERFLOW" ? "Overflow" : index.status === "INVALID_BASE" ? "Invalid base" : "Awaiting prices")}</td><td>{index.base_value}</td><td>{index.priced_companies} / {index.company_ids.length}</td><td>{index.stale_companies ?? "—"}</td><td>{index.unknown_age_companies ?? "—"}</td><td>{index.company_ids.join(", ")}</td></tr>)}</tbody></table></div></section>}
       {(world.events?.length ?? 0) > 0 && <section className="panel sandbox-events"><h2>Scheduled events</h2><p>Events adjust participant references and decision cadence; exchange executions determine prices.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox events"><table><thead><tr><th>Event</th><th>Market</th><th>Start step</th><th>Duration</th><th>Reference shift</th><th>Cadence divisor</th><th>Jitter</th><th>Status</th></tr></thead><tbody>{world.events?.map(event => <tr key={event.event_id}><td>{event.name}</td><td>{event.instrument_id === world.instrument_id ? world.asset_symbol : world.additional_markets?.find(m => m.instrument_id === event.instrument_id)?.asset_symbol ?? String(event.instrument_id)}</td><td>{numberFormat.format(event.start_step)}</td><td>{numberFormat.format(event.duration_steps)} steps</td><td>{event.reference_delta_ticks > 0 ? "+" : ""}{numberFormat.format(event.reference_delta_ticks)} ticks</td><td>{event.cadence_multiplier ?? 1}</td><td>{event.jitter_ticks ?? 0} ticks</td><td>{event.status.toLowerCase()}</td></tr>)}</tbody></table></div></section>}
       <section className="panel sandbox-ownership"><h2>Participant ownership</h2><p>Researcher view: account balances, strategy parameters, and order ownership are privileged world information.</p><p>Total value includes cash and all owned assets marked at their latest committed trade; it is unavailable if a held asset has no trade price. Marks older than five virtual minutes are labelled stale.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Participant ownership"><table><thead><tr><th>Participant</th><th>Strategy</th><th>Schedule</th><th>Cash</th><th>Available cash</th><th>Cash reserved</th><th>Assets</th><th>Assets reserved</th><th>Total value</th><th>Inspect</th></tr></thead><tbody>{world.accounts.slice(visiblePage * 20, visiblePage * 20 + 20).map(a => {
-        const configured = world.participants?.find(p => p.participant_id === a.participant_id);
+        const configured = world.participants?.find(p => String(p.participant_id) === String(a.participant_id));
         const strategy = configured ? configured.strategy.toLowerCase().replaceAll("_", " ") : "Manual or legacy";
         const strategyMarket = configured?.instrument_id && configured.instrument_id !== world.instrument_id
           ? world.additional_markets?.find(m => m.instrument_id === configured.instrument_id)?.asset_symbol : world.asset_symbol;
         const holding = selectedMarket ? a.additional_assets?.find(h => h.instrument_id === selectedMarket.instrument_id) : undefined;
-        return <tr key={a.participant_id}><td>{a.participant_id}</td><td>{strategy}{configured && strategyMarket ? ` (${strategyMarket})` : ""}{configured && !world.autonomous_demo ? " (disabled)" : ""}</td><td>{configured ? `Every ${numberFormat.format(configured.interval_steps)} ${configured.interval_steps === 1 ? "step" : "steps"}, phase ${numberFormat.format(configured.phase)}` : "-"}</td><td>{numberFormat.format(BigInt(a.cash))}</td><td>{a.available_cash === undefined ? "-" : numberFormat.format(BigInt(a.available_cash))}</td><td>{numberFormat.format(BigInt(a.reserved_cash))}</td><td>{selectedMarket ? (holding ? numberFormat.format(BigInt(holding.assets)) : "-") : numberFormat.format(BigInt(a.assets))}</td><td>{selectedMarket ? (holding ? numberFormat.format(BigInt(holding.reserved_assets)) : "-") : numberFormat.format(BigInt(a.reserved_assets))}</td><td>{a.total_value_minor ?? (a.valuation_status === "OVERFLOW" ? "Overflow" : "Unavailable")}{(a.stale_instruments?.length ?? 0) > 0 ? " · stale marks" : ""}{(a.unknown_age_instruments?.length ?? 0) > 0 ? " · mark age unavailable" : ""}</td><td><button onClick={() => setInspectedParticipant(a.participant_id)} aria-label={`Inspect participant ${a.participant_id}`}>Inspect</button></td></tr>;
+        return <tr key={a.participant_id}><td>{a.participant_id}</td><td>{strategy}{configured && strategyMarket ? ` (${strategyMarket})` : ""}{configured && !world.autonomous_demo ? " (disabled)" : ""}</td><td>{configured ? `Every ${numberFormat.format(configured.interval_steps)} ${configured.interval_steps === 1 ? "step" : "steps"}, phase ${numberFormat.format(configured.phase)}` : "-"}</td><td>{numberFormat.format(BigInt(a.cash))}</td><td>{a.available_cash === undefined ? "-" : numberFormat.format(BigInt(a.available_cash))}</td><td>{numberFormat.format(BigInt(a.reserved_cash))}</td><td>{selectedMarket ? (holding ? numberFormat.format(BigInt(holding.assets)) : "-") : numberFormat.format(BigInt(a.assets))}</td><td>{selectedMarket ? (holding ? numberFormat.format(BigInt(holding.reserved_assets)) : "-") : numberFormat.format(BigInt(a.reserved_assets))}</td><td>{a.total_value_minor ?? (a.valuation_status === "OVERFLOW" ? "Overflow" : "Unavailable")}{(a.stale_instruments?.length ?? 0) > 0 ? " · stale marks" : ""}{(a.unknown_age_instruments?.length ?? 0) > 0 ? " · mark age unavailable" : ""}</td><td><button onClick={() => setInspectedParticipant(String(a.participant_id))} aria-label={`Inspect participant ${a.participant_id}`}>Inspect</button></td></tr>;
       })}</tbody></table></div>{pageCount > 1 && <div className="button-row"><button className="subtle-button" disabled={visiblePage === 0} onClick={() => setAccountPage(visiblePage - 1)}>Previous participants</button><span aria-live="polite">Page {visiblePage + 1} of {pageCount}</span><button className="subtle-button" disabled={visiblePage + 1 >= pageCount} onClick={() => setAccountPage(visiblePage + 1)}>Next participants</button></div>}</section>
       {inspectedAccount && <section className="panel sandbox-participant" aria-labelledby="participant-detail-title">
         <h2 id="participant-detail-title">Participant {inspectedAccount.participant_id} · researcher inspection</h2>

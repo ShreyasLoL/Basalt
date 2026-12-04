@@ -1021,13 +1021,13 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
             return {Json{{"environment", "SANDBOX"}, {"world_route_id", args.at("world_route_id")},
                          {"instance_id", args.at("instance_id")}, {"advanced_ns", "1000000000"}}, false, {}};
         }
-        const auto matches_order_id = [&](const Json& value) {
-            const auto expected = id_value("order_id");
+        const auto matches_identifier = [&](const Json& value, const char* field) {
+            const auto expected = id_value(field);
             if (value.is_string()) return value.get_ref<const std::string&>() == std::to_string(expected);
             return value.is_number_integer() && value == expected;
         };
         if (submit || cancel) {
-            if (!result.is_object() || !result.contains("order_id") || !matches_order_id(result.at("order_id")) ||
+            if (!result.is_object() || !result.contains("order_id") || !matches_identifier(result.at("order_id"), "order_id") ||
                 !result.contains("status") || !result.at("status").is_string())
                 return {error_content("SANDBOX_OUTCOME_UNKNOWN", "The order response was invalid; inspect the order before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"};
             result["environment"] = "SANDBOX";
@@ -1038,8 +1038,8 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
             return {std::move(result), false, {}};
         }
         if (name == "get_sandbox_order") {
-            if (!result.is_object() || !result.contains("order_id") || !matches_order_id(result.at("order_id")) ||
-                !result.contains("participant_id") || result.at("participant_id") != id_value("participant_id"))
+            if (!result.is_object() || !result.contains("order_id") || !matches_identifier(result.at("order_id"), "order_id") ||
+                !result.contains("participant_id") || !matches_identifier(result.at("participant_id"), "participant_id"))
                 return {error_content("SANDBOX_INVALID_RESPONSE", "The local Sandbox order response is invalid."), true, "SANDBOX_INVALID_RESPONSE"};
             result["environment"] = "SANDBOX";
             result["order_id_exact"] = std::to_string(id_value("order_id"));

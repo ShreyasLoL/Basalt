@@ -217,7 +217,7 @@ bool parse_unsigned_path(const std::string& text, std::uint64_t& value) {
     return error == std::errc{} && end == text.data() + text.size();
 }
 
-bool sandbox_order_id_value(const json& value, std::uint64_t& output) {
+bool sandbox_identifier_value(const json& value, std::uint64_t& output) {
     return value.is_string() ? parse_unsigned_path(value.get_ref<const std::string&>(), output) : json_unsigned_value(value, output);
 }
 
@@ -1097,7 +1097,7 @@ void HttpServer::register_routes() {
             json holdings = json::array();
             for (const auto& [instrument, position] : account.additional_assets)
                 holdings.push_back({{"instrument_id", instrument}, {"assets", sandbox_exact_integer(position.quantity)}, {"reserved_assets", sandbox_exact_integer(position.reserved)}});
-            accounts.push_back({{"participant_id", id}, {"cash", sandbox_exact_integer(static_cast<std::uint64_t>(account.cash))},
+            accounts.push_back({{"participant_id", sandbox_exact_integer(id)}, {"cash", sandbox_exact_integer(static_cast<std::uint64_t>(account.cash))},
                 {"reserved_cash", sandbox_exact_integer(static_cast<std::uint64_t>(account.reserved_cash))}, {"assets", sandbox_exact_integer(account.asset_quantity)},
                 {"reserved_assets", sandbox_exact_integer(account.reserved_assets)}, {"additional_assets", std::move(holdings)},
                 {"available_cash", sandbox_exact_integer(static_cast<std::uint64_t>(portfolio.available_cash))}, {"asset_value_minor", std::move(asset_value)},
@@ -1173,7 +1173,7 @@ void HttpServer::register_routes() {
             case economy::ParticipantStrategy::MeanReversion: strategy = "MEAN_REVERSION"; break;
             case economy::ParticipantStrategy::LiquidityTaker: strategy = "LIQUIDITY_TAKER"; break;
             }
-            participants.push_back({{"participant_id", participant.participant_id}, {"strategy", strategy},
+            participants.push_back({{"participant_id", sandbox_exact_integer(participant.participant_id)}, {"strategy", strategy},
                 {"instrument_id", participant.instrument_id == 0 ? snapshot.genesis.instrument_id : participant.instrument_id},
                 {"interval_steps", participant.interval_steps}, {"phase", participant.phase},
                 {"reference_ticks", participant.reference_ticks}, {"inventory_limit", sandbox_exact_integer(participant.inventory_limit)}});
@@ -1193,7 +1193,7 @@ void HttpServer::register_routes() {
             {"open", bar.open}, {"high", bar.high}, {"low", bar.low}, {"close", bar.close}, {"volume", bar.volume},
             {"trade_count", bar.trade_count}, {"finalized", bar.start_ns / 60000000000ULL < static_cast<std::uint64_t>(snapshot.virtual_time_ns) / 60000000000ULL}});
         auto encode_order = [](const auto& order) { return json{{"order_id", sandbox_exact_integer(order.id)}, {"instrument_id", order.instrument_id},
-            {"participant_id", order.participant}, {"side", order.side == Side::Buy ? "BUY" : "SELL"},
+            {"participant_id", sandbox_exact_integer(order.participant)}, {"side", order.side == Side::Buy ? "BUY" : "SELL"},
             {"price", order.price}, {"initial_quantity", order.initial_quantity},
             {"remaining_quantity", order.remaining_quantity}, {"reserved_cash", sandbox_exact_integer(static_cast<std::uint64_t>(order.reserved_cash))}, {"autonomous", order.autonomous},
             {"reserved_assets", order.reserved_assets}}; };
@@ -1270,7 +1270,7 @@ void HttpServer::register_routes() {
         const auto order = sandbox_->accepted_order(participant, id);
         if (!order) { send_v1_error(response, request, 404, "ORDER_NOT_FOUND", "Accepted order was not found"); return; }
         send_json(response, json{{"schema_version", 1}, {"world_id", sandbox_->status().world_id},
-            {"participant_id", participant}, {"order_id", sandbox_exact_integer(id)}, {"instrument_id", order->command.instrument_id == 0 ? sandbox_->status().primary_instrument_id : order->command.instrument_id}, {"accepted_revision", order->accepted_revision},
+            {"participant_id", sandbox_exact_integer(participant)}, {"order_id", sandbox_exact_integer(id)}, {"instrument_id", order->command.instrument_id == 0 ? sandbox_->status().primary_instrument_id : order->command.instrument_id}, {"accepted_revision", order->accepted_revision},
             {"side", order->command.side == Side::Buy ? "BUY" : "SELL"}, {"type", order->command.kind == economy::WorldCommandKind::SubmitProtected ? "MARKET" : "LIMIT"},
             {"price", order->command.price}, {"quantity", order->command.quantity},
             {"origin", order->autonomous ? "PARTICIPANT" : "MANUAL"},
@@ -1334,8 +1334,8 @@ void HttpServer::register_routes() {
         std::uint64_t participant = 0, id = 0, quantity = 0;
         std::int64_t price = 0;
         Side side{};
-        static_cast<void>(json_unsigned_value(body.at("participant_id"), participant));
-        static_cast<void>(sandbox_order_id_value(body.at("id"), id));
+        static_cast<void>(sandbox_identifier_value(body.at("participant_id"), participant));
+        static_cast<void>(sandbox_identifier_value(body.at("id"), id));
         static_cast<void>(json_unsigned_value(body.at("quantity"), quantity));
         static_cast<void>(json_signed_range(body.at("price"), 1, MAX_ORDER_PRICE, price));
         static_cast<void>(parse_side(body.at("side").get<std::string>(), side));
@@ -1363,7 +1363,7 @@ void HttpServer::register_routes() {
         if (!parse_unsigned_path(request.matches[2], id) || id == 0) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Order ID must be positive"); return;
         }
-        static_cast<void>(json_unsigned_value(validated.body.at("participant_id"), participant));
+        static_cast<void>(sandbox_identifier_value(validated.body.at("participant_id"), participant));
         const auto result = sandbox_->cancel(participant, id);
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         send_json(response, json{{"schema_version", 1}, {"order_id", sandbox_exact_integer(id)}, {"status", "CANCELLED"}});

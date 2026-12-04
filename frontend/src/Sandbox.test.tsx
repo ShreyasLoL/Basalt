@@ -73,6 +73,22 @@ it("submits full-width order IDs and displays existing full-width orders", async
   await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/orders") && JSON.parse(String(init?.body)).id === id)).toBe(true));
   expect(await screen.findByText(new RegExp(`Order ${new Intl.NumberFormat().format(BigInt(id))} · NEW`))).toBeInTheDocument();
 });
+it("inspects and submits for full-width participant IDs", async () => {
+  const participant = "18446744073709551615";
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST"
+    ? { order_id: 12, status: "NEW", filled_quantity: 0, remaining_quantity: 1 }
+    : { ...snapshot, accounts: [{ ...snapshot.accounts[0], participant_id: participant }], participants: [{ ...snapshot.participants[0], participant_id: participant }], working_orders: [{ order_id: 11, participant_id: participant, side: "BUY", price: 1, remaining_quantity: 1 }] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: `Inspect participant ${participant}` }));
+  expect(screen.getByRole("heading", { name: `Participant ${participant} · researcher inspection` })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Participant ID"), { target: { value: participant } });
+  fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "12" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/orders") && JSON.parse(String(init?.body)).participant_id === participant)).toBe(true));
+});
 it("renders a large exact virtual clock", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: "9007200000000000", revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"] })));
   render(<SandboxControlBar />);

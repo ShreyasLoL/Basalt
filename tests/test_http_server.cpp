@@ -1701,6 +1701,45 @@ TEST(SandboxHttpEpoch, ReportsAndAdvancesRenewedTransitionWindow) {
     server.stop(); worker.join();
 }
 
+TEST(SandboxHttpPrecision, FullWidthParticipantsTradeAndRemainIdentifiable) {
+    constexpr std::uint64_t buyer = UINT64_MAX - 1, seller = UINT64_MAX;
+    const basalt::economy::GenesisConfig genesis{1, "large-participants", 42, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{buyer, 1000, 0}, {seller, 0, 10}}};
+    auto world = basalt::economy::World::create(genesis); ASSERT_TRUE(world);
+    basalt::economy::WorldRuntime runtime(std::move(world.value()));
+    basalt::common::AppConfig config;
+    basalt::server::HttpServer server(config, nullptr, &runtime);
+    ASSERT_TRUE(server.bind_to_any_port());
+    std::thread worker([&] { static_cast<void>(server.run_bound()); });
+    server.wait_until_ready();
+    httplib::Client cli("127.0.0.1", server.port());
+    const std::string base = "/api/v1/sandbox/worlds/large-participants/orders";
+    const auto sell = cli.Post(base, R"({"participant_id":"18446744073709551615","id":1,"side":"SELL","type":"LIMIT","price":50,"quantity":2})", "application/json");
+    const auto buy = cli.Post(base, R"({"participant_id":"18446744073709551614","id":2,"side":"BUY","type":"LIMIT","price":50,"quantity":1})", "application/json");
+    EXPECT_TRUE(sell); if (sell) EXPECT_EQ(sell->status, 200);
+    EXPECT_TRUE(buy); if (buy) EXPECT_EQ(buy->status, 200);
+    const auto snapshot = cli.Get("/api/v1/sandbox/worlds/large-participants");
+    EXPECT_TRUE(snapshot);
+    if (snapshot && snapshot->status == 200) {
+        const auto body = Json::parse(snapshot->body);
+        EXPECT_EQ(body.at("accounts").at(0).at("participant_id"), "18446744073709551614");
+        EXPECT_EQ(body.at("accounts").at(1).at("participant_id"), "18446744073709551615");
+        EXPECT_EQ(body.at("working_orders").at(0).at("participant_id"), "18446744073709551615");
+        EXPECT_EQ(body.at("trades").at(0).at("buyer_account_id"), "18446744073709551614");
+    } else if (snapshot) { EXPECT_EQ(snapshot->status, 200); }
+    const auto receipt = cli.Get(base + "/1?participant_id=18446744073709551615");
+    EXPECT_TRUE(receipt);
+    if (receipt && receipt->status == 200) EXPECT_EQ(Json::parse(receipt->body).at("participant_id"), "18446744073709551615");
+    else if (receipt) { EXPECT_EQ(receipt->status, 200); }
+    const auto cancelled = cli.Post(base + "/1/cancel", R"({"participant_id":"18446744073709551615"})", "application/json");
+    EXPECT_TRUE(cancelled); if (cancelled) EXPECT_EQ(cancelled->status, 200);
+    const auto invalid = cli.Post(base, R"({"participant_id":"018446744073709551615","id":3,"side":"BUY","type":"LIMIT","price":50,"quantity":1})", "application/json");
+    EXPECT_TRUE(invalid); if (invalid) EXPECT_EQ(invalid->status, 400);
+    EXPECT_TRUE(runtime.integrity().ledger_ok);
+    EXPECT_TRUE(runtime.integrity().exchange_ok);
+    server.stop(); worker.join();
+}
+
 TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-http-world-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

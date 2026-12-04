@@ -418,7 +418,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     proc, recovered_large = custom_run()
     try:
         assert recovered_large['revision'] == 2
-        assert recovered_large['accounts'][0]['participant_id'] == large_buyer
+        assert recovered_large['accounts'][0]['participant_id'] == str(large_buyer)
         assert recovered_large['accounts'][0]['cash'] == 960 and recovered_large['accounts'][0]['assets'] == 1
         assert sum(item['cash'] for item in recovered_large['accounts']) == recovered_large['issued_cash']
         assert sum(item['assets'] for item in recovered_large['accounts']) == recovered_large['issued_assets']
