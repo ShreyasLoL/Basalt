@@ -237,6 +237,20 @@ it("conditions a step on its displayed revision and refreshes on conflict", asyn
   expect(JSON.parse(String(call?.[1]?.body))).toEqual({ expected_revision: 7 });
   await waitFor(() => expect(requests).toBeGreaterThan(1));
 });
+it("reports an unknown step outcome after a lost response and refreshes without retrying", async () => {
+  const current = { environment: "SANDBOX", world_id: "custom-world", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 7, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"], conditional_step_supported: true };
+  let reads = 0, writes = 0;
+  vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") { writes++; throw new TypeError("Connection lost"); }
+    reads++;
+    return Response.json({ ...current, revision: reads > 1 ? 8 : 7 });
+  }));
+  render(<SandboxControlBar />);
+  fireEvent.click(await screen.findByRole("button", { name: "Advance one second" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("step outcome is unknown");
+  await waitFor(() => expect(reads).toBeGreaterThan(1));
+  expect(writes).toBe(1);
+});
 it("sends clock commands through the route alias for a legacy world ID", async () => {
   const route = `w-${"b".repeat(64)}`;
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {} : { environment: "SANDBOX", world_id: "legacy/world", world_route_id: route, scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"] }));

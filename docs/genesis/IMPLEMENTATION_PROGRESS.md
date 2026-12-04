@@ -346,3 +346,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - The workstation now uses the observed revision when stepping servers that advertise conditional stepping. A stale step refreshes the world and asks the user to review the updated state; older servers retain their original request body. Seventy focused frontend tests and the typechecked production build passed.
 
 - MCP step_sandbox accepts an optional observed revision and reports stale revisions distinctly while preserving its instance check, kill switch, audit and request cache. All 16 MCP tests passed; a real server/MCP integration verified a guarded step, duplicate request and stale retry without a second advance, plus recovery.
+
+- A lost or server-error step response now tells the workstation user that the outcome is unknown and refreshes without automatically retrying. Seventy-one focused frontend tests and the typechecked production build passed.

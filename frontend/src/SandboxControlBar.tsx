@@ -78,6 +78,9 @@ export function SandboxControlBar() {
       if (cause instanceof ApiError && cause.code === "REVISION_MISMATCH") {
         setCommandError("The world changed before the step. Review the refreshed state before advancing again.");
         window.dispatchEvent(new Event(SANDBOX_CHANGED));
+      } else if (action === "step" && (!(cause instanceof ApiError) || cause.status >= 500)) {
+        setCommandError("The step outcome is unknown. Review the refreshed world before advancing again.");
+        window.dispatchEvent(new Event(SANDBOX_CHANGED));
       } else setCommandError(cause instanceof Error ? cause.message : "Sandbox command failed.");
     } }
     finally { if (request === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
