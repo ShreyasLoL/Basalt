@@ -140,9 +140,12 @@ common::Result<void> DurableWorld::cancel(std::uint64_t participant, OrderId id)
     world_.swap(staged);
     return common::Result<void>::success();
 }
-common::Result<void> DurableWorld::step() {
+common::Result<void> DurableWorld::step() { return step_impl(std::nullopt); }
+common::Result<void> DurableWorld::step_if_revision(std::uint64_t expected) { return step_impl(expected); }
+common::Result<void> DurableWorld::step_impl(std::optional<std::uint64_t> expected) {
     std::lock_guard lock(mutex_);
     if (storage_uncertain_) return common::Result<void>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
+    if (expected && world_->status().revision != *expected) return common::Result<void>::failure({"REVISION_MISMATCH", "World revision changed; refresh before stepping"});
     const auto validation = world_->validate_step();
     if (!validation) return common::Result<void>::failure(validation.error());
     auto staged = world_->clone();

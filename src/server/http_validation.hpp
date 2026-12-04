@@ -6,7 +6,7 @@
 
 namespace basalt::server::detail {
 
-enum class MutationBodySchema { Order, SandboxOrder, SandboxCancel, SandboxPlay, SandboxPause, SandboxResearch, SandboxImportChunk, SandboxHistoryChunk, SandboxImportCancel, Step, Reset, Benchmark };
+enum class MutationBodySchema { Order, SandboxOrder, SandboxCancel, SandboxPlay, SandboxPause, SandboxResearch, SandboxImportChunk, SandboxHistoryChunk, SandboxImportCancel, SandboxStep, Step, Reset, Benchmark };
 
 struct MutationBodyValidation {
     nlohmann::json body{};

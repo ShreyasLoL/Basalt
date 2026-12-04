@@ -3308,6 +3308,37 @@ TEST(EconomyDurableWorld, UnfundedOrdersLeaveCheckpointAndReservationsUnchanged)
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyDurableWorld, ConditionalStepsRemainProtectedAcrossRecoveryAndCompaction) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-conditional-step-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto opened = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(opened);
+    {
+        PacedWorld paced(std::move(opened.value()));
+        ASSERT_TRUE(paced.step_if_revision(0));
+        auto stale = paced.step_if_revision(0);
+        ASSERT_FALSE(stale); EXPECT_EQ(stale.error().code, "REVISION_MISMATCH");
+        ASSERT_TRUE(paced.compact_checkpoint());
+        ASSERT_TRUE(paced.play(1));
+        auto running = paced.step_if_revision(1);
+        ASSERT_FALSE(running); EXPECT_EQ(running.error().code, "WORLD_RUNNING");
+        ASSERT_TRUE(paced.pause());
+    }
+    auto restored = DurableWorld::open(path, valid_genesis());
+    ASSERT_TRUE(restored);
+    const auto stale = restored.value()->step_if_revision(0);
+    ASSERT_FALSE(stale); EXPECT_EQ(stale.error().code, "REVISION_MISMATCH");
+    EXPECT_EQ(restored.value()->status().revision, 1U);
+    ASSERT_TRUE(restored.value()->step_if_revision(1));
+    EXPECT_EQ(restored.value()->status().revision, 2U);
+    restored.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyDurableWorld, RejectsClockOverflowWithoutChangingCheckpoint) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-clock-limit-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

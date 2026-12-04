@@ -27,6 +27,7 @@ public:
     [[nodiscard]] common::Result<AdvancedOrderResult> submit_protected(std::uint64_t, std::uint64_t, OrderId, Side, Price, Quantity) override;
     [[nodiscard]] common::Result<void> cancel(std::uint64_t, OrderId) override;
     [[nodiscard]] common::Result<void> step() override;
+    [[nodiscard]] common::Result<void> step_if_revision(std::uint64_t expected) override;
     [[nodiscard]] common::Result<void> compact_checkpoint() override;
     [[nodiscard]] common::Result<void> play(unsigned speed) override;
     [[nodiscard]] common::Result<void> pause() override;
@@ -35,6 +36,7 @@ public:
     [[nodiscard]] RuntimeIntegrity integrity() const override;
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t, OrderId) const override;
     [[nodiscard]] bool durable() const noexcept override;
+    [[nodiscard]] bool conditional_step_supported() const noexcept override;
     [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override;
 private:
     void run();

@@ -42,6 +42,11 @@ common::Result<void> PacedWorld::step() {
     if (running_) return common::Result<void>::failure({"WORLD_RUNNING", "Pause before manually stepping"});
     return world_->step();
 }
+common::Result<void> PacedWorld::step_if_revision(std::uint64_t expected) {
+    std::lock_guard lock(mutex_);
+    if (running_) return common::Result<void>::failure({"WORLD_RUNNING", "Pause before manually stepping"});
+    return world_->step_if_revision(expected);
+}
 common::Result<void> PacedWorld::compact_checkpoint() {
     std::lock_guard lock(mutex_);
     if (running_) return common::Result<void>::failure({"WORLD_RUNNING", "Pause before compacting the checkpoint"});
@@ -87,6 +92,7 @@ std::optional<AcceptedOrder> PacedWorld::accepted_order(std::uint64_t participan
     std::lock_guard lock(mutex_); return world_->accepted_order(participant, id);
 }
 bool PacedWorld::durable() const noexcept { return world_->durable(); }
+bool PacedWorld::conditional_step_supported() const noexcept { return world_->conditional_step_supported(); }
 bool PacedWorld::checkpoint_compaction_supported() const noexcept { return world_->checkpoint_compaction_supported(); }
 void PacedWorld::run() {
     std::unique_lock lock(mutex_);

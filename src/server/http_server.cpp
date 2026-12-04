@@ -345,7 +345,7 @@ void send_sandbox_command_error(httplib::Response& response, const httplib::Requ
                                 const common::Error& error) {
     if (error.code == "STORAGE_COMMIT_UNCERTAIN") {
         send_v1_error(response, request, 503, "SANDBOX_STORAGE_UNCERTAIN", "Checkpoint replacement could not be confirmed durable; reopen the world before further commands");
-    } else if (error.code == "WORLD_RUNNING" || error.code == "ORDER_CAPACITY" || error.code == "JOURNAL_FULL") {
+    } else if (error.code == "WORLD_RUNNING" || error.code == "ORDER_CAPACITY" || error.code == "JOURNAL_FULL" || error.code == "REVISION_MISMATCH") {
         send_v1_error(response, request, 409, error.code, error.message);
     } else if (error.code == "PROTECTED_ORDER_UNAVAILABLE") {
         send_v1_error(response, request, 503, error.code, "Protected orders are unavailable in this runtime");
@@ -1088,7 +1088,7 @@ void HttpServer::register_routes() {
             {"participant_count", status.participant_count}, {"instrument_count", status.instrument_count},
             {"accepted_order_count", status.accepted_order_count}, {"accepted_order_capacity", status.accepted_order_capacity},
             {"command_capacity", status.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", status.journal_entry_count},
-            {"journal_entry_capacity", status.journal_entry_capacity}, {"durable", status.durable}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"storage_uncertain", status.storage_uncertain},
+            {"journal_entry_capacity", status.journal_entry_capacity}, {"durable", status.durable}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", status.storage_uncertain},
             {"clock_mode", status.running ? "RUNNING" : "PAUSED"}, {"speed", status.speed},
             {"pacing_error", status.pacing_error}, {"pacing_error_message", status.pacing_error_message}, {"pacing_generation", std::to_string(status.pacing_generation)}, {"observed_speed_milli", std::move(observed_speed)}, {"controls", std::move(controls)}});
     });
@@ -1279,7 +1279,7 @@ void HttpServer::register_routes() {
             {"accounts", std::move(accounts)}, {"additional_markets", std::move(additional_markets)}, {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"working_orders", std::move(orders)},
             {"trades", std::move(trades)}, {"trades_truncated", snapshot.trades_truncated},
             {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
-            {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"storage_uncertain", snapshot.storage_uncertain}});
+            {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", snapshot.storage_uncertain}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
@@ -1326,12 +1326,13 @@ void HttpServer::register_routes() {
         if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
-        auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::Step);
+        auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxStep);
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
         if (validated.body.contains("count") && validated.body.at("count") != 1) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Only one step is supported"); return;
         }
-        const auto result = sandbox_->step();
+        const auto result = validated.body.contains("expected_revision")
+            ? sandbox_->step_if_revision(validated.body.at("expected_revision").get<std::uint64_t>()) : sandbox_->step();
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         send_json(response, json{{"schema_version", 1}, {"advanced_ns", 1000000000}});
     });

@@ -126,6 +126,9 @@ public:
     }
     [[nodiscard]] virtual common::Result<void> cancel(std::uint64_t, OrderId) = 0;
     [[nodiscard]] virtual common::Result<void> step() = 0;
+    [[nodiscard]] virtual common::Result<void> step_if_revision(std::uint64_t) {
+        return common::Result<void>::failure({"REVISION_PRECONDITION_UNAVAILABLE", "Conditional stepping is unavailable in this runtime"});
+    }
     [[nodiscard]] virtual common::Result<void> compact_checkpoint() {
         return common::Result<void>::failure({"COMPACTION_UNAVAILABLE", "Checkpoint compaction is unavailable in this runtime"});
     }
@@ -134,6 +137,7 @@ public:
     [[nodiscard]] virtual RuntimeIntegrity integrity() const = 0;
     [[nodiscard]] virtual std::optional<AcceptedOrder> accepted_order(std::uint64_t, OrderId) const = 0;
     [[nodiscard]] virtual bool durable() const noexcept = 0;
+    [[nodiscard]] virtual bool conditional_step_supported() const noexcept { return false; }
     [[nodiscard]] virtual bool checkpoint_compaction_supported() const noexcept { return false; }
     [[nodiscard]] virtual common::Result<void> play(unsigned) { return common::Result<void>::failure({"PACING_UNAVAILABLE", "Automatic pacing is unavailable"}); }
     [[nodiscard]] virtual common::Result<void> pause() { return common::Result<void>::failure({"PACING_UNAVAILABLE", "Automatic pacing is unavailable"}); }
@@ -239,8 +243,12 @@ public:
         return result;
     }
     // One step is one virtual second and, if configured, one deterministic participant cycle.
-    [[nodiscard]] common::Result<void> step() override {
+    [[nodiscard]] common::Result<void> step() override { return step_impl(std::nullopt); }
+    [[nodiscard]] common::Result<void> step_if_revision(std::uint64_t expected) override { return step_impl(expected); }
+    [[nodiscard]] bool conditional_step_supported() const noexcept override { return true; }
+    [[nodiscard]] common::Result<void> step_impl(std::optional<std::uint64_t> expected) {
         std::lock_guard lock(mutex_);
+        if (expected && *expected != revision_) return common::Result<void>::failure({"REVISION_MISMATCH", "World revision changed; refresh before stepping"});
         const auto next = validate_step_locked();
         if (!next) return common::Result<void>::failure(next.error());
         if (exchange_.ownership().genesis().autonomous_demo && exchange_.ownership().genesis().participant_model_version >= 3) {

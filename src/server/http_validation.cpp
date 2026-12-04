@@ -226,6 +226,13 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
             return invalid("INVALID_FIELD", "initial_cash_units must be an integer between 1 and 1000000");
         break;
     }
+    case MutationBodySchema::SandboxStep:
+        if (body.contains("expected_revision")) {
+            std::uint64_t revision = 0;
+            if (!unsigned_range(body.at("expected_revision"), 0, 899'000'000'000ULL, revision))
+                return invalid("INVALID_FIELD", "expected_revision must be a supported nonnegative revision");
+        }
+        [[fallthrough]];
     case MutationBodySchema::Step:
         if (body.contains("count")) {
             std::uint64_t count = 0;
@@ -309,6 +316,7 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
     static constexpr std::array<std::string_view, 10> history_chunk{"sha256", "total", "offset", "hex", "fast_period", "slow_period", "order_quantity", "slippage_ticks", "fee_basis_points", "initial_cash_units"};
     static constexpr std::array<std::string_view, 1> import_cancel{"sha256"};
     static constexpr std::array<std::string_view, 1> step_allowed{"count"};
+    static constexpr std::array<std::string_view, 2> sandbox_step_allowed{"count", "expected_revision"};
     static constexpr std::array<std::string_view, 1> reset_allowed{"seed_demo"};
     static constexpr std::array<std::string_view, 3> benchmark_allowed{"profile", "order_count", "compare_baseline"};
     std::span<const std::string_view> required = no_fields;
@@ -335,6 +343,7 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
     case MutationBodySchema::SandboxImportChunk: required = import_chunk; allowed = import_chunk; break;
     case MutationBodySchema::SandboxHistoryChunk: required = import_chunk; allowed = history_chunk; break;
     case MutationBodySchema::SandboxImportCancel: required = import_cancel; allowed = import_cancel; break;
+    case MutationBodySchema::SandboxStep: allowed = sandbox_step_allowed; break;
     case MutationBodySchema::Step:
         allowed = step_allowed;
         break;

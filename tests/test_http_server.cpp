@@ -1696,6 +1696,33 @@ TEST_F(HttpServerTest, SandboxManualStepAdvancesVirtualTime) {
     EXPECT_EQ(body.at("clock_mode"), "PAUSED");
 }
 
+TEST_F(HttpServerTest, ConditionalStepAllowsOnlyOneConcurrentAdvance) {
+    const std::string path = "/api/v1/sandbox/worlds/test-world/step";
+    auto discovery = client();
+    const auto status = discovery.Get("/api/v1/sandbox/active/status");
+    ASSERT_TRUE(status); ASSERT_EQ(status->status, 200);
+    EXPECT_TRUE(Json::parse(status->body).at("conditional_step_supported").get<bool>());
+    const auto snapshot = discovery.Get("/api/v1/sandbox/active");
+    ASSERT_TRUE(snapshot); ASSERT_EQ(snapshot->status, 200);
+    EXPECT_TRUE(Json::parse(snapshot->body).at("conditional_step_supported").get<bool>());
+    int statuses[2]{};
+    std::thread a([&] { auto cli = client(); const auto r = cli.Post(path, R"({"expected_revision":0})", "application/json"); statuses[0] = r ? r->status : 0; });
+    std::thread b([&] { auto cli = client(); const auto r = cli.Post(path, R"({"expected_revision":0})", "application/json"); statuses[1] = r ? r->status : 0; });
+    a.join(); b.join();
+    EXPECT_TRUE((statuses[0] == 200 && statuses[1] == 409) || (statuses[0] == 409 && statuses[1] == 200));
+    auto cli = client();
+    const auto retry = cli.Post(path, R"({"expected_revision":0})", "application/json");
+    ASSERT_TRUE(retry); EXPECT_EQ(retry->status, 409);
+    EXPECT_EQ(Json::parse(retry->body).at("code"), "REVISION_MISMATCH");
+    const auto invalid = cli.Post(path, R"({"expected_revision":-1})", "application/json");
+    ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+    EXPECT_EQ(sandbox->snapshot().revision, 1U);
+    EXPECT_EQ(sandbox->snapshot().virtual_time_ns, 1'000'000'001LL);
+    const auto next = cli.Post(path, R"({"expected_revision":1})", "application/json");
+    ASSERT_TRUE(next); EXPECT_EQ(next->status, 200);
+    EXPECT_EQ(sandbox->snapshot().revision, 2U);
+}
+
 TEST_F(HttpServerTest, SandboxFullWidthOrderIdsSurviveSubmitLookupAndSnapshot) {
     auto cli = client();
     const std::string base = "/api/v1/sandbox/worlds/test-world/orders";

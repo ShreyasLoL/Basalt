@@ -18,6 +18,7 @@ public:
     [[nodiscard]] common::Result<AdvancedOrderResult> submit_protected(std::uint64_t, std::uint64_t, OrderId, Side, Price, Quantity) override;
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id) override;
     [[nodiscard]] common::Result<void> step() override;
+    [[nodiscard]] common::Result<void> step_if_revision(std::uint64_t expected) override;
     // Atomically replace the replay journal with a validated image of the current state.
     [[nodiscard]] common::Result<void> compact_checkpoint() override;
     [[nodiscard]] RuntimeSnapshot snapshot() const override;
@@ -25,8 +26,10 @@ public:
     [[nodiscard]] RuntimeIntegrity integrity() const override;
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override;
     [[nodiscard]] bool durable() const noexcept override { return true; }
+    [[nodiscard]] bool conditional_step_supported() const noexcept override { return true; }
     [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override { return true; }
 private:
+    [[nodiscard]] common::Result<void> step_impl(std::optional<std::uint64_t> expected);
     struct PathLock;
     DurableWorld(std::filesystem::path path, std::unique_ptr<WorldRuntime> world, std::unique_ptr<PathLock> lock);
     std::filesystem::path path_;
