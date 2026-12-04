@@ -1608,6 +1608,8 @@ TEST(SandboxHttpPrecision, EncodesLargeOwnershipAndReservationsWithoutRounding) 
     basalt::economy::GenesisConfig genesis{2, "large-ownership", 42, 1, "BSC", 2,
         cash, 1, "ORE", 1, assets, {{1, cash, 0}, {2, 0, assets}}};
     genesis.additional_instruments = {{2, "COPPER", 1, assets, {{2, assets}}}};
+    genesis.participant_model_version = 3;
+    genesis.participants = {{1, 1, 0, 50, assets}};
     auto world = basalt::economy::World::create(genesis); ASSERT_TRUE(world);
     basalt::economy::WorldRuntime runtime(std::move(world.value()));
     ASSERT_TRUE(runtime.submit(1, 1, basalt::Side::Buy, 1'000'000'000'000LL, 1'000'000));
@@ -1636,6 +1638,7 @@ TEST(SandboxHttpPrecision, EncodesLargeOwnershipAndReservationsWithoutRounding) 
         EXPECT_EQ(body.at("accounts").at(1).at("assets"), "18446744073709551615");
         EXPECT_EQ(body.at("accounts").at(1).at("additional_assets").at(0).at("assets"), "18446744073709551615");
         EXPECT_EQ(body.at("additional_markets").at(0).at("issued_assets"), "18446744073709551615");
+        EXPECT_EQ(body.at("participants").at(0).at("inventory_limit"), "18446744073709551615");
         EXPECT_EQ(body.at("working_orders").at(0).at("reserved_cash"), "1000000000000000000");
     } else if (snapshot) { EXPECT_EQ(snapshot->status, 200); }
     server.stop(); worker.join();

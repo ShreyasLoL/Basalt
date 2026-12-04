@@ -12,7 +12,7 @@ import { maxSandboxCash, validSandboxAmount, type SandboxAmount } from "./sandbo
 type IntegrityReport = { world_id: string; revision: number; ledger_ok: boolean; exchange_ok: boolean; storage_uncertain?: boolean };
 type Holding = { instrument_id: number; assets: SandboxAmount; reserved_assets: SandboxAmount };
 type Account = { participant_id: number; cash: SandboxAmount; reserved_cash: SandboxAmount; assets: SandboxAmount; reserved_assets: SandboxAmount; additional_assets?: Holding[]; available_cash?: SandboxAmount; asset_value_minor?: string | null; total_value_minor?: string | null; largest_position_instrument_id?: number | null; largest_position_value_minor?: string | null; unpriced_instruments?: number[]; valuation_status?: string; stale_instruments?: number[]; unknown_age_instruments?: number[] };
-type Participant = { participant_id: number; strategy: string; interval_steps: number; phase: number; instrument_id?: number; reference_ticks?: number; inventory_limit?: number };
+type Participant = { participant_id: number; strategy: string; interval_steps: number; phase: number; instrument_id?: number; reference_ticks?: number; inventory_limit?: SandboxAmount };
 type Level = { price: number; quantity: number };
 type MarketTotals = { execution_count: string | null; volume: string | null; notional_minor: string | null; buyer_fees_minor: string | null };
 type Order = { order_id: number; participant_id: number; side: string; price: number; remaining_quantity: number; reserved_cash?: SandboxAmount; autonomous?: boolean };
@@ -107,6 +107,7 @@ export function Sandbox() {
       if ((result.issued_cash !== undefined && !validSandboxAmount(result.issued_cash, maxSandboxCash)) ||
           (result.issued_assets !== undefined && !validSandboxAmount(result.issued_assets)) || !result.accounts.every(validAccount) ||
           !(result.additional_markets ?? []).every(m => m.issued_assets === undefined || validSandboxAmount(m.issued_assets))) throw new Error("Sandbox data cannot be displayed safely.");
+      if (!(result.participants ?? []).every(p => p.inventory_limit === undefined || (validSandboxAmount(p.inventory_limit) && BigInt(p.inventory_limit) > 0n))) throw new Error("Sandbox data cannot be displayed safely.");
       const validOrder = (order: Order) => !!order && (order.reserved_cash === undefined || validSandboxAmount(order.reserved_cash, maxSandboxCash));
       if (!result.working_orders.every(validOrder) || !(result.additional_markets ?? []).every(m => m.working_orders.every(validOrder))) throw new Error("Sandbox data cannot be displayed safely.");
       if (sequence !== requestSequence.current) return;
@@ -221,12 +222,12 @@ export function Sandbox() {
   const researchOrders = researchMarkets.flatMap(item => item.working_orders.filter(order => order.participant_id === inspectedParticipant).map(order => ({ ...order, symbol: item.asset_symbol })));
   const researchTrades = researchMarkets.flatMap(item => item.trades.filter(trade => trade.buyer_account_id === String(inspectedParticipant) || trade.seller_account_id === String(inspectedParticipant)).map(trade => ({ ...trade, symbol: item.asset_symbol })));
   const inventoryRisk = (() => {
-    if (!world || !inspectedAccount || !inspectedConfig || !Number.isSafeInteger(inspectedConfig.inventory_limit) || !Number.isSafeInteger(world.participant_model_version)) return null;
+    if (!world || !inspectedAccount || !inspectedConfig || inspectedConfig.inventory_limit === undefined || !Number.isSafeInteger(world.participant_model_version)) return null;
     const instrument = inspectedConfig.instrument_id ?? world.instrument_id;
     if (!Number.isSafeInteger(instrument) || !instrument || instrument < 1) return null;
     const market = researchMarkets.find(item => item.instrument_id === instrument);
     const owned = instrument === world.instrument_id ? inspectedAccount.assets : inspectedAccount.additional_assets?.find(item => item.instrument_id === instrument)?.assets;
-    if (!market || owned === undefined || !inspectedConfig.inventory_limit || inspectedConfig.inventory_limit < 1) return null;
+    if (!market || owned === undefined) return null;
     const countsPending = world.participant_model_version! >= 10;
     const ownBuys = market.working_orders.filter(order => order.participant_id === inspectedParticipant && order.side === "BUY");
     if (countsPending && ownBuys.some(order => typeof order.autonomous !== "boolean" || !Number.isSafeInteger(order.remaining_quantity) || order.remaining_quantity < 0)) return null;
@@ -309,7 +310,7 @@ export function Sandbox() {
       {inspectedAccount && <section className="panel sandbox-participant" aria-labelledby="participant-detail-title">
         <h2 id="participant-detail-title">Participant {inspectedAccount.participant_id} · researcher inspection</h2>
         <p>Private balances and configured strategy parameters are shown for research. Executions are limited to the histories retained in this snapshot{researchMarkets.some(item => item.trades_truncated) ? "; at least one market has older executions omitted" : ""}.</p>
-        <p>Strategy: {inspectedConfig ? inspectedConfig.strategy.toLowerCase().replaceAll("_", " ") : "manual or legacy"}{inspectedConfig && !world.autonomous_demo ? " (disabled)" : ""} · Schedule: {inspectedConfig ? `every ${numberFormat.format(inspectedConfig.interval_steps)} steps, phase ${numberFormat.format(inspectedConfig.phase)}` : "unavailable"} · Reference ticks: {inspectedConfig?.reference_ticks ?? "unavailable"} · Inventory limit: {inspectedConfig?.inventory_limit ?? "unavailable"}</p>
+        <p>Strategy: {inspectedConfig ? inspectedConfig.strategy.toLowerCase().replaceAll("_", " ") : "manual or legacy"}{inspectedConfig && !world.autonomous_demo ? " (disabled)" : ""} · Schedule: {inspectedConfig ? `every ${numberFormat.format(inspectedConfig.interval_steps)} steps, phase ${numberFormat.format(inspectedConfig.phase)}` : "unavailable"} · Reference ticks: {inspectedConfig?.reference_ticks ?? "unavailable"} · Inventory limit: {inspectedConfig?.inventory_limit === undefined ? "unavailable" : numberFormat.format(BigInt(inspectedConfig.inventory_limit))}</p>
         {inventoryRisk && <p>Autonomous buy capacity in {inventoryRisk.symbol}: {numberFormat.format(inventoryRisk.room)} units at this revision. {inventoryRisk.countsPending ? `${numberFormat.format(inventoryRisk.counted)} units of outstanding manual buys count toward the limit; scheduler orders are replaced before the next decision.` : "This older participant model does not count pending buys."} Capacity can change before the next decision; manual orders are not limited by this setting.</p>}
         <p>Cash: {numberFormat.format(BigInt(inspectedAccount.cash))} {world.currency} minor units · Reserved: {numberFormat.format(BigInt(inspectedAccount.reserved_cash))} · Available: {numberFormat.format(inspectedAccount.available_cash === undefined ? BigInt(inspectedAccount.cash) - BigInt(inspectedAccount.reserved_cash) : BigInt(inspectedAccount.available_cash))}</p>
         <h3>Portfolio valuation</h3><p>At revision {numberFormat.format(world.revision)} · Asset value: {inspectedAccount.asset_value_minor ?? "Unavailable"} · Total cash plus assets: {inspectedAccount.total_value_minor ?? "Unavailable"} {world.currency} minor units · Status: {inspectedAccount.valuation_status?.toLowerCase() ?? "unavailable"}.</p>

@@ -328,3 +328,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Verified the HTTP snapshot and status report the renewed transition window at revision 100,001 and accept the next step; precision and durable recovery HTTP regressions also pass.
 
 - In an isolated checkpoint-backed Sandbox, real browser interaction advanced to revision 1, compacted the checkpoint, advanced to revision 2, and reported ledger and exchange/reservation integrity passed. The isolated server was stopped; this was a focused workflow check, not a visual or responsive audit.
+
+- Extended exact ownership display to full-width participant inventory limits and autonomous buy-capacity arithmetic. Checkpoint/HTTP boundary coverage at UINT64_MAX, 65 focused frontend tests, typechecking and production build pass.

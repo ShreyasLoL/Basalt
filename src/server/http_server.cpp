@@ -1172,7 +1172,7 @@ void HttpServer::register_routes() {
             participants.push_back({{"participant_id", participant.participant_id}, {"strategy", strategy},
                 {"instrument_id", participant.instrument_id == 0 ? snapshot.genesis.instrument_id : participant.instrument_id},
                 {"interval_steps", participant.interval_steps}, {"phase", participant.phase},
-                {"reference_ticks", participant.reference_ticks}, {"inventory_limit", participant.inventory_limit}});
+                {"reference_ticks", participant.reference_ticks}, {"inventory_limit", sandbox_exact_integer(participant.inventory_limit)}});
         }
         json bids = json::array(), asks = json::array(), trades = json::array(), bars = json::array(), orders = json::array();
         for (const auto& level : snapshot.book.bids) bids.push_back({{"price", level.price}, {"quantity", level.total_volume}});

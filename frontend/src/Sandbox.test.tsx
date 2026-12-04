@@ -437,6 +437,16 @@ it("shows autonomous buy capacity using only manual same-market bids", async () 
   expect(screen.getByText(/Autonomous buy capacity in SLATE/)).toHaveTextContent("manual orders are not limited");
 });
 
+it("computes participant capacity with a full-width inventory limit", async () => {
+  const limit = "18446744073709551615";
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, participant_model_version: 10,
+    participants: [{ ...snapshot.participants[0], inventory_limit: limit }] })));
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
+  expect(screen.getByText(/Inventory limit:/)).toHaveTextContent(new Intl.NumberFormat().format(BigInt(limit)));
+  expect(screen.getByText(/Autonomous buy capacity in BASALT/)).toHaveTextContent(new Intl.NumberFormat().format(BigInt(limit) - 4n));
+});
+
 it("distinguishes unpriced holdings from a zero-valued portfolio", async () => {
   const market = { instrument_id: 2, asset_symbol: "SLATE", bids: [], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, accounts: [{ ...snapshot.accounts[0], asset_value_minor: null, total_value_minor: null, valuation_status: "UNPRICED", unpriced_instruments: [2], stale_instruments: [], unknown_age_instruments: [], additional_assets: [{ instrument_id: 2, assets: 8, reserved_assets: 0 }] }, { participant_id: 2, cash: 0, reserved_cash: 0, assets: 0, reserved_assets: 0, asset_value_minor: "0", total_value_minor: "0", valuation_status: "COMPLETE", unpriced_instruments: [], stale_instruments: [], unknown_age_instruments: [], additional_assets: [{ instrument_id: 2, assets: 0, reserved_assets: 0 }] }], additional_markets: [market] })));
