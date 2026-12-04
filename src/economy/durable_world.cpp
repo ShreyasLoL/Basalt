@@ -86,6 +86,7 @@ common::Result<std::unique_ptr<WorldRuntime>> DurableWorld::stage_after_prefligh
     using Result = common::Result<std::unique_ptr<WorldRuntime>>;
     if (validation) return Result::success(world_->clone());
     if (validation.error().code != "JOURNAL_FULL") return Result::failure(validation.error());
+    if (world_->status().revision >= WorldRuntime::max_revision) return Result::failure(validation.error());
     // The new base remains private until the command and checkpoint both succeed.
     return WorldRuntime::restore_state_image(world_->capture_state_image());
 }
@@ -95,6 +96,10 @@ common::Result<AdvancedOrderResult> DurableWorld::submit_instrument(std::uint64_
     if (storage_uncertain_) return common::Result<AdvancedOrderResult>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     if (auto existing = world_->existing_order(instrument, participant, id, side, limit, quantity, false)) return std::move(*existing);
     const auto validation = world_->validate_new_order(instrument, participant, id, side, limit, quantity);
+    if (!validation && validation.error().code == "JOURNAL_FULL") {
+        const auto admissible = world_->validate_order_ownership(instrument, participant, id, side, limit, quantity);
+        if (!admissible) return common::Result<AdvancedOrderResult>::failure(admissible.error());
+    }
     auto prepared = stage_after_preflight(validation);
     if (!prepared) return common::Result<AdvancedOrderResult>::failure(prepared.error());
     const auto committed_revision = world_->status().revision;
@@ -119,6 +124,10 @@ common::Result<AdvancedOrderResult> DurableWorld::submit_protected(std::uint64_t
     if (storage_uncertain_) return common::Result<AdvancedOrderResult>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     if (auto existing = world_->existing_order(instrument, participant, id, side, protection, quantity, true)) return std::move(*existing);
     const auto validation = world_->validate_new_order(instrument, participant, id, side, protection, quantity);
+    if (!validation && validation.error().code == "JOURNAL_FULL") {
+        const auto admissible = world_->validate_order_ownership(instrument, participant, id, side, protection, quantity);
+        if (!admissible) return common::Result<AdvancedOrderResult>::failure(admissible.error());
+    }
     auto prepared = stage_after_preflight(validation);
     if (!prepared) return common::Result<AdvancedOrderResult>::failure(prepared.error());
     const auto committed_revision = world_->status().revision;
@@ -137,6 +146,10 @@ common::Result<void> DurableWorld::cancel(std::uint64_t participant, OrderId id)
     std::lock_guard lock(mutex_);
     if (storage_uncertain_) return common::Result<void>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     const auto validation = world_->validate_cancel(participant, id);
+    if (!validation && validation.error().code == "JOURNAL_FULL") {
+        const auto admissible = world_->validate_cancel_ownership(participant, id);
+        if (!admissible) return admissible;
+    }
     auto prepared = stage_after_preflight(validation);
     if (!prepared) return common::Result<void>::failure(prepared.error());
     auto staged = std::move(prepared.value());

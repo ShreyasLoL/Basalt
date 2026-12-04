@@ -193,6 +193,19 @@ public:
         std::lock_guard lock(mutex_);
         return validate_cancel_locked(participant, id);
     }
+    // Capacity-independent checks let durable callers reject invalid commands
+    // before preparing a potentially large checkpoint rollover.
+    [[nodiscard]] common::Result<void> validate_cancel_ownership(std::uint64_t participant, OrderId id) const {
+        std::lock_guard lock(mutex_);
+        if (!exchange_.can_cancel(participant, id)) return common::Result<void>::failure({"ORDER_REJECTED", "Order not owned or not working"});
+        return common::Result<void>::success();
+    }
+    [[nodiscard]] common::Result<void> validate_order_ownership(std::uint64_t instrument, std::uint64_t participant,
+        OrderId id, Side side, Price limit, Quantity quantity) const {
+        std::lock_guard lock(mutex_);
+        if (instrument == 0) instrument = exchange_.ownership().genesis().instrument_id;
+        return exchange_.validate_submission(instrument, participant, id, side, limit, quantity);
+    }
 
     // These preflights do not admit a command; callers must still execute it.
     [[nodiscard]] common::Result<void> validate_new_order_capacity() const {

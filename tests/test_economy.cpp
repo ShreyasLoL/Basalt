@@ -3406,6 +3406,31 @@ TEST(EconomyDurableWorld, FullCheckpointStillRecognizesRetriesBeforeCapacityReje
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyDurableWorld, AbsoluteRevisionCeilingRejectsWithoutReplacingCheckpoint) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-revision-ceiling-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto initial = World::create(valid_genesis()); ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    auto image = runtime.capture_state_image(); image.revision = WorldRuntime::max_revision;
+    auto ceiling = WorldRuntime::restore_state_image(image); ASSERT_TRUE(ceiling);
+    ASSERT_TRUE(save_checkpoint(*ceiling.value(), path));
+    auto opened = DurableWorld::open(path, valid_genesis()); ASSERT_TRUE(opened);
+    const auto read = [&] { std::ifstream file(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>(file), {}); };
+    const auto before = read();
+    const auto step = opened.value()->step();
+    ASSERT_FALSE(step); EXPECT_EQ(step.error().code, "JOURNAL_FULL");
+    const auto order = opened.value()->submit(1, 1, basalt::Side::Buy, 50, 1);
+    ASSERT_FALSE(order); EXPECT_EQ(order.error().code, "JOURNAL_FULL");
+    EXPECT_EQ(read(), before);
+    EXPECT_EQ(opened.value()->status().revision, WorldRuntime::max_revision);
+    opened.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyDurableWorld, UncertainRolloverBlocksCommandsUntilRecovery) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-uncertain-rollover-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -3452,7 +3477,12 @@ TEST(EconomyDurableWorld, FullJournalRollsOverAtomicallyForOrderCommands) {
         auto opened = DurableWorld::open(path, valid_genesis()); ASSERT_TRUE(opened);
         const auto read = [&] { std::ifstream file(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>(file), {}); };
         const auto before = read();
-        EXPECT_FALSE(opened.value()->cancel(1, 1));
+        const auto invalid_cancel = opened.value()->cancel(1, 1);
+        ASSERT_FALSE(invalid_cancel); EXPECT_EQ(invalid_cancel.error().code, "ORDER_REJECTED");
+        const auto invalid_order = opened.value()->submit(1, 77, basalt::Side::Buy, 1000, 2);
+        ASSERT_FALSE(invalid_order); EXPECT_EQ(invalid_order.error().code, "ORDER_REJECTED");
+        const auto invalid_protected = opened.value()->submit_protected(1, 1, 78, basalt::Side::Buy, 1000, 2);
+        ASSERT_FALSE(invalid_protected); EXPECT_EQ(invalid_protected.error().code, "ORDER_REJECTED");
         EXPECT_EQ(read(), before);
         const auto perform = [&]() -> bool {
             if (operation == 0) return static_cast<bool>(opened.value()->submit(1, 2, basalt::Side::Buy, 50, 1));

@@ -356,3 +356,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Verified a real HTTP order crosses a full durable journal, settles against a resting order, reports the renewed window, and recovers both receipts and ownership after reopen. Five targeted HTTP rollover and durable recovery tests passed.
 
 - Status and snapshots now advertise automatic checkpoint rollover, including through paced runtimes. The workstation distinguishes journal rollover from the remaining order-history and absolute revision limits, with legacy-server compatibility. Three targeted HTTP tests, 73 focused frontend tests and the typechecked production build passed.
+
+- Durable admission now rejects invalid ownership and resource requests before reconstructing a full journal image, and rejects the absolute revision ceiling without attempting compaction. Targeted full-journal, uncertainty and ceiling tests passed; real-server admission and restart checks passed.
