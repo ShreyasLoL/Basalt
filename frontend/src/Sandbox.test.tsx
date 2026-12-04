@@ -105,6 +105,27 @@ it("treats an unreadable successful order response as an unknown outcome", async
   expect(writes).toBe(1);
 });
 
+it("does not confirm a response for another order", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST"
+    ? { order_id: 43, status: "NEW", filled_quantity: 0, remaining_quantity: 1 } : snapshot)));
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  expect(await screen.findByText(/Order response could not be verified/)).toBeInTheDocument();
+  expect(screen.queryByText(/Order 43 · NEW/)).not.toBeInTheDocument();
+});
+
+it("does not confirm cancellation from a non-cancelled response", async () => {
+  const state = { ...snapshot, working_orders: [{ order_id: 17, participant_id: 1, side: "BUY", price: 50, remaining_quantity: 1 }] };
+  vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST"
+    ? { order_id: 17, status: "NEW" } : state)));
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(await screen.findByText(/Order response could not be verified/)).toBeInTheDocument();
+});
+
 it("keeps a confirmed order rejection distinct from an unknown outcome", async () => {
   vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
     ? Response.json({ code: "ORDER_REJECTED", message: "Insufficient available ownership" }, { status: 400 }) : Response.json(snapshot)));

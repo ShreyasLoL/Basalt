@@ -368,3 +368,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - The workstation distinguishes rejected orders from unknown submission or cancellation outcomes, refreshes paused worlds after ambiguous responses, and directs the user to order lookup without automatically retrying. Seventy-six focused frontend tests passed; the production build passed before a final copy-only clarification.
 
 - Unreadable successful responses and timeouts now report order or step outcomes as unknown, and step acknowledgments are checked before confirmation. Seventy-nine focused frontend tests and the production build passed; no automatic mutation retry was added.
+
+- The workstation now verifies order acknowledgments match the submitted or cancelled order ID and validates the returned status before claiming success. Mismatched or invalid acknowledgments direct users to reconciliation; 81 focused frontend tests and the production build passed.
