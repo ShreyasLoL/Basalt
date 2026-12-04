@@ -242,4 +242,10 @@ common::Result<RuntimeExecutionPage> DurableWorld::execution_history(std::uint64
     if (result) result.value().storage_uncertain = storage_uncertain_;
     return result;
 }
+common::Result<RuntimeExecutionPage> DurableWorld::execution_history_reverse(std::uint64_t instrument, std::optional<TradeId> before, std::size_t limit) const {
+    std::lock_guard lock(mutex_);
+    auto result = world_->execution_history_reverse(instrument, before, limit);
+    if (result) result.value().storage_uncertain = storage_uncertain_;
+    return result;
+}
 }

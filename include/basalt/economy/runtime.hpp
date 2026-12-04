@@ -156,11 +156,15 @@ public:
     [[nodiscard]] virtual common::Result<RuntimeExecutionPage> execution_history(std::uint64_t, TradeId, std::size_t) const {
         return common::Result<RuntimeExecutionPage>::failure({"HISTORY_UNAVAILABLE", "Execution history is unavailable"});
     }
+    [[nodiscard]] virtual common::Result<RuntimeExecutionPage> execution_history_reverse(std::uint64_t, std::optional<TradeId>, std::size_t) const {
+        return common::Result<RuntimeExecutionPage>::failure({"HISTORY_UNAVAILABLE", "Execution history is unavailable"});
+    }
     [[nodiscard]] virtual bool durable() const noexcept = 0;
     [[nodiscard]] virtual bool conditional_step_supported() const noexcept { return false; }
     [[nodiscard]] virtual bool checkpoint_compaction_supported() const noexcept { return false; }
     [[nodiscard]] virtual bool automatic_checkpoint_rollover_supported() const noexcept { return false; }
     [[nodiscard]] virtual bool checkpoint_export_supported() const noexcept { return false; }
+    [[nodiscard]] virtual bool reverse_execution_history_supported() const noexcept { return false; }
     [[nodiscard]] virtual common::Result<void> play(unsigned) { return common::Result<void>::failure({"PACING_UNAVAILABLE", "Automatic pacing is unavailable"}); }
     [[nodiscard]] virtual common::Result<void> pause() { return common::Result<void>::failure({"PACING_UNAVAILABLE", "Automatic pacing is unavailable"}); }
 };
@@ -480,6 +484,7 @@ public:
             static_cast<bool>(exchange_.ownership().verify_invariants()), exchange_.verify_invariants()};
     }
     [[nodiscard]] bool durable() const noexcept override { return false; }
+    [[nodiscard]] bool reverse_execution_history_supported() const noexcept override { return true; }
     [[nodiscard]] common::Result<RuntimeExecutionPage> execution_history(std::uint64_t instrument, TradeId after, std::size_t limit) const override {
         std::lock_guard lock(mutex_);
         if (limit == 0 || limit > 100) return common::Result<RuntimeExecutionPage>::failure({"INVALID_ARGUMENT", "History limit must be between 1 and 100"});
@@ -489,6 +494,16 @@ public:
             return common::Result<RuntimeExecutionPage>::failure({"INSTRUMENT_NOT_FOUND", "Sandbox instrument was not found"});
         return common::Result<RuntimeExecutionPage>::success({genesis.world_id, revision_, virtual_time_ns_, false,
             exchange_.execution_history(instrument, after, limit)});
+    }
+    [[nodiscard]] common::Result<RuntimeExecutionPage> execution_history_reverse(std::uint64_t instrument, std::optional<TradeId> before, std::size_t limit) const override {
+        std::lock_guard lock(mutex_);
+        if (limit == 0 || limit > 100) return common::Result<RuntimeExecutionPage>::failure({"INVALID_ARGUMENT", "History limit must be between 1 and 100"});
+        const auto& genesis = exchange_.ownership().genesis();
+        if (instrument != genesis.instrument_id && std::none_of(genesis.additional_instruments.begin(), genesis.additional_instruments.end(),
+                [instrument](const auto& item) { return item.instrument_id == instrument; }))
+            return common::Result<RuntimeExecutionPage>::failure({"INSTRUMENT_NOT_FOUND", "Sandbox instrument was not found"});
+        return common::Result<RuntimeExecutionPage>::success({genesis.world_id, revision_, virtual_time_ns_, false,
+            exchange_.execution_history_reverse(instrument, before, limit)});
     }
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override {
         std::lock_guard lock(mutex_);

@@ -415,6 +415,20 @@ TEST(EconomyMarketTotals, RetainsLifetimeTotalsBeyondTradeWindowAndReplays) {
     EXPECT_EQ(boundary.value().page.executions[0].trade.trade_id, 256U);
     EXPECT_EQ(boundary.value().page.executions[2].trade.trade_id, 258U);
     EXPECT_EQ(boundary.value().page.next_after, 258U);
+    auto newest = world.execution_history_reverse(1, std::nullopt, 2);
+    ASSERT_TRUE(newest); ASSERT_EQ(newest.value().page.executions.size(), 2U);
+    EXPECT_EQ(newest.value().page.executions[0].trade.trade_id, 1001U);
+    EXPECT_EQ(newest.value().page.executions[1].trade.trade_id, 1000U);
+    EXPECT_EQ(newest.value().page.next_after, 1000U);
+    auto reverse_boundary = world.execution_history_reverse(1, 258, 3);
+    ASSERT_TRUE(reverse_boundary); ASSERT_EQ(reverse_boundary.value().page.executions.size(), 3U);
+    EXPECT_EQ(reverse_boundary.value().page.executions[0].trade.trade_id, 257U);
+    EXPECT_EQ(reverse_boundary.value().page.executions[2].trade.trade_id, 255U);
+    EXPECT_EQ(reverse_boundary.value().page.next_after, 255U);
+    auto no_earlier = world.execution_history_reverse(1, 1, 3);
+    ASSERT_TRUE(no_earlier); EXPECT_TRUE(no_earlier.value().page.executions.empty());
+    auto past_end = world.execution_history_reverse(1, std::numeric_limits<basalt::TradeId>::max(), 1);
+    ASSERT_TRUE(past_end); EXPECT_EQ(past_end.value().page.executions[0].trade.trade_id, 1001U);
     auto final_page = world.execution_history(1, 999, 2);
     ASSERT_TRUE(final_page); ASSERT_EQ(final_page.value().page.executions.size(), 2U);
     EXPECT_EQ(final_page.value().page.executions[1].trade.trade_id, 1001U);
@@ -441,6 +455,9 @@ TEST(EconomyMarketTotals, RetainsLifetimeTotalsBeyondTradeWindowAndReplays) {
     auto restored_page = restored.value()->execution_history(1, 1000, 100);
     ASSERT_TRUE(restored_page); ASSERT_EQ(restored_page.value().page.executions.size(), 1U);
     EXPECT_EQ(restored_page.value().page.executions[0].trade.trade_id, 1001U);
+    auto restored_reverse = restored.value()->execution_history_reverse(1, 258, 3);
+    ASSERT_TRUE(restored_reverse); ASSERT_EQ(restored_reverse.value().page.executions.size(), 3U);
+    EXPECT_EQ(restored_reverse.value().page.executions[2].trade.trade_id, 255U);
     EXPECT_TRUE(recovered.value()->integrity().ledger_ok);
 }
 

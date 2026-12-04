@@ -102,11 +102,15 @@ std::optional<AcceptedOrder> PacedWorld::accepted_order(std::uint64_t participan
 common::Result<RuntimeExecutionPage> PacedWorld::execution_history(std::uint64_t instrument, TradeId after, std::size_t limit) const {
     std::lock_guard lock(mutex_); return world_->execution_history(instrument, after, limit);
 }
+common::Result<RuntimeExecutionPage> PacedWorld::execution_history_reverse(std::uint64_t instrument, std::optional<TradeId> before, std::size_t limit) const {
+    std::lock_guard lock(mutex_); return world_->execution_history_reverse(instrument, before, limit);
+}
 bool PacedWorld::durable() const noexcept { return world_->durable(); }
 bool PacedWorld::conditional_step_supported() const noexcept { return world_->conditional_step_supported(); }
 bool PacedWorld::checkpoint_compaction_supported() const noexcept { return world_->checkpoint_compaction_supported(); }
 bool PacedWorld::automatic_checkpoint_rollover_supported() const noexcept { return world_->automatic_checkpoint_rollover_supported(); }
 bool PacedWorld::checkpoint_export_supported() const noexcept { return world_->checkpoint_export_supported(); }
+bool PacedWorld::reverse_execution_history_supported() const noexcept { return world_->reverse_execution_history_supported(); }
 void PacedWorld::run() {
     std::unique_lock lock(mutex_);
     while (!stopping_) {

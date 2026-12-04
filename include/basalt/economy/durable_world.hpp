@@ -27,11 +27,13 @@ public:
     [[nodiscard]] RuntimeIntegrity integrity() const override;
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override;
     [[nodiscard]] common::Result<RuntimeExecutionPage> execution_history(std::uint64_t, TradeId, std::size_t) const override;
+    [[nodiscard]] common::Result<RuntimeExecutionPage> execution_history_reverse(std::uint64_t, std::optional<TradeId>, std::size_t) const override;
     [[nodiscard]] bool durable() const noexcept override { return true; }
     [[nodiscard]] bool conditional_step_supported() const noexcept override { return true; }
     [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override { return true; }
     [[nodiscard]] bool automatic_checkpoint_rollover_supported() const noexcept override { return true; }
     [[nodiscard]] bool checkpoint_export_supported() const noexcept override { return true; }
+    [[nodiscard]] bool reverse_execution_history_supported() const noexcept override { return true; }
 private:
     [[nodiscard]] common::Result<std::unique_ptr<WorldRuntime>> stage_after_preflight(const common::Result<void>& validation);
     [[nodiscard]] common::Result<void> step_impl(std::optional<std::uint64_t> expected);

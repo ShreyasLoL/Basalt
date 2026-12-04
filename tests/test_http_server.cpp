@@ -1204,12 +1204,27 @@ TEST_F(MultiAssetSandboxHttpTest, ParticipantDirectoryPagesStableAccountIdentiti
     EXPECT_EQ(page.at("participants").at(0).at("participant_id"), "1");
     EXPECT_TRUE(page.at("participants").at(0).at("strategy").is_null());
     EXPECT_EQ(page.at("next_after"), "1");
+    const auto snapshot = cli.Get("/api/v1/sandbox/worlds/test-world");
+    ASSERT_TRUE(snapshot); ASSERT_EQ(snapshot->status, 200);
+    EXPECT_TRUE(Json::parse(snapshot->body).at("reverse_execution_history_supported").get<bool>());
     const auto second = cli.Get(path + "?after=1&limit=1");
     ASSERT_TRUE(second); ASSERT_EQ(second->status, 200);
     const auto next = Json::parse(second->body);
     ASSERT_EQ(next.at("participants").size(), 1U);
     EXPECT_EQ(next.at("participants").at(0).at("participant_id"), "2");
     EXPECT_TRUE(next.at("next_after").is_null());
+    const auto newest = cli.Get(path + "?order=desc&limit=1");
+    ASSERT_TRUE(newest); ASSERT_EQ(newest->status, 200);
+    const auto reverse = Json::parse(newest->body);
+    ASSERT_EQ(reverse.at("executions").size(), 1U);
+    EXPECT_EQ(reverse.at("executions").at(0).at("trade_id"), "3");
+    EXPECT_EQ(reverse.at("next_before"), "3");
+    const auto older = cli.Get(path + "?order=desc&before=3&limit=1");
+    ASSERT_TRUE(older); ASSERT_EQ(older->status, 200);
+    const auto old_page = Json::parse(older->body);
+    ASSERT_EQ(old_page.at("executions").size(), 1U);
+    EXPECT_EQ(old_page.at("executions").at(0).at("trade_id"), "1");
+    EXPECT_TRUE(old_page.at("next_before").is_null());
     const auto empty = cli.Get(path + "?after=18446744073709551615");
     ASSERT_TRUE(empty); EXPECT_TRUE(Json::parse(empty->body).at("participants").empty());
     for (const auto& query : {"?limit=0", "?limit=101", "?after=-1", "?after=1&after=2"}) {
@@ -1409,7 +1424,7 @@ TEST_F(MultiAssetSandboxHttpTest, ExecutionHistoryPaginatesCommittedTradesByInst
     ASSERT_EQ(next.at("executions").size(), 1U);
     EXPECT_EQ(next.at("executions").at(0).at("trade_id"), "3");
     EXPECT_TRUE(next.at("next_after").is_null());
-    for (const auto* query : {"?limit=0", "?limit=101", "?after=-1", "?after=1&after=2"}) {
+    for (const auto* query : {"?limit=0", "?limit=101", "?after=-1", "?after=1&after=2", "?order=desc&after=1", "?before=3", "?order=desc&before=-1", "?order=random"}) {
         const auto invalid = cli.Get(path + query);
         ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
     }

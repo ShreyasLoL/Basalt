@@ -1062,10 +1062,13 @@ void HttpServer::register_routes() {
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/executions)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        std::uint64_t instrument = 0, after = 0, limit = 100;
+        std::uint64_t instrument = 0, after = 0, before = 0, limit = 100;
+        const auto order = request.has_param("order") ? request.get_param_value("order") : "asc";
         if (!parse_unsigned_path(request.matches[2], instrument) || instrument == 0 ||
-            request.params.count("after") > 1 || request.params.count("limit") > 1 ||
+            request.params.count("after") > 1 || request.params.count("before") > 1 || request.params.count("limit") > 1 || request.params.count("order") > 1 ||
+            (order != "asc" && order != "desc") || (order == "asc" && request.has_param("before")) || (order == "desc" && request.has_param("after")) ||
             (request.has_param("after") && !parse_unsigned_path(request.get_param_value("after"), after)) ||
+            (request.has_param("before") && !parse_unsigned_path(request.get_param_value("before"), before)) ||
             (request.has_param("limit") && (!parse_unsigned_path(request.get_param_value("limit"), limit) || limit == 0 || limit > 100))) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Valid instrument, cursor and limit are required"); return;
         }
@@ -1073,7 +1076,9 @@ void HttpServer::register_routes() {
         if (!matches_world(request.matches[1].str(), status.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
-        const auto history = sandbox_->execution_history(instrument, after, static_cast<std::size_t>(limit));
+        const auto history = order == "desc" ? sandbox_->execution_history_reverse(instrument,
+            request.has_param("before") ? std::optional<TradeId>{before} : std::nullopt, static_cast<std::size_t>(limit))
+            : sandbox_->execution_history(instrument, after, static_cast<std::size_t>(limit));
         if (!history) {
             const auto& error = history.error();
             send_v1_error(response, request, error.code == "INSTRUMENT_NOT_FOUND" ? 404 : 503, error.code, error.message); return;
@@ -1085,11 +1090,12 @@ void HttpServer::register_routes() {
             {"aggressor_side", item.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"}});
         const auto& observed = history.value();
         response.set_header("Cache-Control", "no-store");
-        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", observed.world_id},
+        json result{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", observed.world_id},
             {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"instrument_id", std::to_string(instrument)},
             {"revision", std::to_string(observed.revision)}, {"virtual_time_ns", std::to_string(observed.virtual_time_ns)},
-            {"storage_uncertain", observed.storage_uncertain}, {"executions", std::move(executions)},
-            {"next_after", observed.page.next_after ? json(std::to_string(*observed.page.next_after)) : json(nullptr)}});
+            {"storage_uncertain", observed.storage_uncertain}, {"executions", std::move(executions)}};
+        result[order == "desc" ? "next_before" : "next_after"] = observed.page.next_after ? json(std::to_string(*observed.page.next_after)) : json(nullptr);
+        send_json(response, result);
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.(csv|json))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
@@ -1211,6 +1217,7 @@ void HttpServer::register_routes() {
             {"accepted_order_count", status.accepted_order_count}, {"accepted_order_capacity", status.accepted_order_capacity},
             {"command_capacity", status.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", status.journal_entry_count},
             {"journal_entry_capacity", status.journal_entry_capacity}, {"durable", status.durable}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"checkpoint_export_supported", sandbox_->checkpoint_export_supported()}, {"automatic_checkpoint_rollover_supported", sandbox_->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", status.storage_uncertain},
+            {"reverse_execution_history_supported", sandbox_->reverse_execution_history_supported()},
             {"clock_mode", status.running ? "RUNNING" : "PAUSED"}, {"lifecycle_state", lifecycle_state(status.running, status.storage_uncertain, status.pacing_error)}, {"speed", status.speed},
             {"pacing_error", status.pacing_error}, {"pacing_error_message", status.pacing_error_message}, {"pacing_generation", std::to_string(status.pacing_generation)}, {"observed_speed_milli", std::move(observed_speed)}, {"controls", std::move(controls)}});
     });
@@ -1382,7 +1389,7 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
             {"world_id", snapshot.genesis.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
             {"virtual_time_ns", sandbox_exact_integer(static_cast<std::uint64_t>(snapshot.virtual_time_ns))}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
-            {"lifecycle_state", lifecycle_state(snapshot.running, snapshot.storage_uncertain, snapshot.pacing_error)},
+            {"lifecycle_state", lifecycle_state(snapshot.running, snapshot.storage_uncertain, snapshot.pacing_error)}, {"reverse_execution_history_supported", sandbox_->reverse_execution_history_supported()},
             {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
             {"command_capacity", snapshot.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", snapshot.journal_entry_count},
             {"journal_entry_capacity", snapshot.journal_entry_capacity},

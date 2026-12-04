@@ -84,6 +84,32 @@ ExecutionPage ExchangeWorld::execution_history(std::uint64_t instrument, TradeId
     }
     return page;
 }
+ExecutionPage ExchangeWorld::execution_history_reverse(std::uint64_t instrument, std::optional<TradeId> before, std::size_t limit) const {
+    ExecutionPage page;
+    const auto found = state_->execution_index.find(instrument);
+    if (limit == 0 || found == state_->execution_index.end() || found->second.empty()) return page;
+    const auto& chunks = found->second;
+    auto chunk = before ? std::lower_bound(chunks.begin(), chunks.end(), *before,
+        [](const auto& item, TradeId id) { return item->back().trade_id < id; }) : chunks.end();
+    if (chunk == chunks.end()) --chunk;
+    auto ref = before ? std::lower_bound((*chunk)->begin(), (*chunk)->end(), *before,
+        [](const State::ExecutionRef& item, TradeId id) { return item.trade_id < id; }) : (*chunk)->end();
+    for (;;) {
+        while (ref != (*chunk)->begin()) {
+            --ref;
+            if (page.executions.size() == limit) {
+                page.next_after = page.executions.back().trade.trade_id;
+                return page;
+            }
+            const auto* receipt = state_->receipt(ref->order_id);
+            page.executions.push_back(receipt->result.trades[ref->offset]);
+        }
+        if (chunk == chunks.begin()) break;
+        --chunk;
+        ref = (*chunk)->end();
+    }
+    return page;
+}
 std::array<std::optional<Price>, 2> ExchangeWorld::recent_trade_prices(std::uint64_t instrument) const noexcept {
     std::array<std::optional<Price>, 2> prices{};
     const auto found = state_->trades.find(instrument);

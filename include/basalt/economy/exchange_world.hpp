@@ -96,6 +96,8 @@ public:
     // Complete receipt-backed history, ordered by global trade ID. The caller
     // supplies a bounded nonzero limit and serializes access to this exchange.
     [[nodiscard]] ExecutionPage execution_history(std::uint64_t instrument, TradeId after, std::size_t limit) const;
+    // Descending trade IDs; an absent cursor starts at the most recent trade.
+    [[nodiscard]] ExecutionPage execution_history_reverse(std::uint64_t instrument, std::optional<TradeId> before, std::size_t limit) const;
     // Latest and previous committed trade prices, without copying retained history.
     [[nodiscard]] std::array<std::optional<Price>, 2> recent_trade_prices(std::uint64_t instrument) const noexcept;
     // All committed executions since genesis, including those outside retention.
