@@ -364,3 +364,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Manual limit-order cancellations now safely accept an identical owner retry without another revision or checkpoint write, including after partial fills, compaction and recovery. Wrong-owner, immediate, self-trade-prevented and autonomous cancellations are not treated as retries. Five targeted economy tests, all 68 HTTP tests and real-server settlement/recovery checks passed.
 
 - Verified an owner cancellation retry through a newly started MCP process after an actual Sandbox server restart. The retry returned cancelled without changing the recovered revision or account balances.
+
+- The workstation distinguishes rejected orders from unknown submission or cancellation outcomes, refreshes paused worlds after ambiguous responses, and directs the user to order lookup without automatically retrying. Seventy-six focused frontend tests passed; the production build passed before a final copy-only clarification.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { fetchOptional } from "./api";
+import { ApiError, fetchOptional } from "./api";
 import { fetchSandbox } from "./sandboxApi";
 import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
@@ -154,8 +154,13 @@ export function Sandbox() {
           ? ` · Filled ${numberFormat.format(result.filled_quantity!)} · Remaining ${numberFormat.format(result.remaining_quantity!)}` : "";
         const reason = result.cancellation_reason === "SELF_TRADE_PREVENTION" ? " · Remaining quantity cancelled by self-trade prevention" : result.cancellation_reason === "UNFILLED_IMMEDIATE" ? " · Unfilled quantity cancelled immediately" : "";
         setMessage(`Order ${numberFormat.format(BigInt(result.order_id))} · ${result.status.replaceAll("_", " ")}${quantities}${reason}`);
-      } else setMessage("Command received; refresh the world to inspect its outcome.");
-    } catch (cause) { if (sequence === commandSequence.current && worldId === activeWorld.current) setMessage(cause instanceof Error ? cause.message : "Command failed."); }
+      } else setMessage("Order response could not be verified. Inspect the refreshed world and use order lookup before retrying.");
+    } catch (cause) { if (sequence === commandSequence.current && worldId === activeWorld.current) {
+      if (!(cause instanceof ApiError) || cause.status >= 500) {
+        setMessage(`${kind === "submit" ? "Order" : "Cancellation"} outcome is unknown. Inspect the refreshed world and use order lookup before retrying.`);
+        window.dispatchEvent(new Event(SANDBOX_CHANGED));
+      } else setMessage(cause.message);
+    } }
     finally { if (sequence === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
   }
   async function compactCheckpoint() {

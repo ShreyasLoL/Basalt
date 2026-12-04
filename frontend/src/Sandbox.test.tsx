@@ -73,6 +73,47 @@ it("submits full-width order IDs and displays existing full-width orders", async
   await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/orders") && JSON.parse(String(init?.body)).id === id)).toBe(true));
   expect(await screen.findByText(new RegExp(`Order ${new Intl.NumberFormat().format(BigInt(id))} · NEW`))).toBeInTheDocument();
 });
+
+it("refreshes after an unknown order outcome without retrying the order", async () => {
+  let reads = 0, writes = 0;
+  vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") { writes++; throw new TypeError("Connection lost"); }
+    reads++; return Response.json(snapshot);
+  }));
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  expect(await screen.findByText(/Order outcome is unknown/)).toHaveTextContent("use order lookup before retrying");
+  await waitFor(() => expect(reads).toBeGreaterThan(1));
+  expect(writes).toBe(1);
+});
+
+it("keeps a confirmed order rejection distinct from an unknown outcome", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
+    ? Response.json({ code: "ORDER_REJECTED", message: "Insufficient available ownership" }, { status: 400 }) : Response.json(snapshot)));
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  expect(await screen.findByText("Insufficient available ownership")).toBeInTheDocument();
+});
+
+it("refreshes an uncertain cancellation without sending another cancellation", async () => {
+  let reads = 0, writes = 0;
+  const state = { ...snapshot, working_orders: [{ order_id: 17, participant_id: 1, side: "BUY", price: 50, remaining_quantity: 1 }] };
+  vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") { writes++; return Response.json({ code: "SANDBOX_COMMAND_UNAVAILABLE", message: "Unavailable" }, { status: 503 }); }
+    reads++; return Response.json(state);
+  }));
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(await screen.findByText(/Cancellation outcome is unknown/)).toHaveTextContent("use order lookup before retrying");
+  await waitFor(() => expect(reads).toBeGreaterThan(1));
+  expect(writes).toBe(1);
+});
 it("inspects and submits for full-width participant IDs", async () => {
   const participant = "18446744073709551615";
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST"
