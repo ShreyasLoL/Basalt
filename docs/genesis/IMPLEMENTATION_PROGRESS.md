@@ -384,3 +384,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Replaced per-bit CRC calculation with a compile-time lookup table for checkpoint and event-log validation, retaining the existing CRC-32 format. Independent binary vectors and chunked updates passed, along with all 21 persistence tests, 29 checkpoint/durable-world tests, 5 targeted HTTP tests, and real-server recovery checks.
 
 - Receipt shards now detach once per staged exchange transaction and reuse their private copy for subsequent fills and inserts. A colliding-ID multi-fill test checks clone and cancellation isolation; all 134 economy tests and real-server startup/recovery checks passed. The lifetime receipt limit remains.
+
+- Public Sandbox market observations now support 1m, 5m, 15m and 1h candles aggregated from committed one-minute history. Responses mark finalized intervals and a potentially incomplete retained-history boundary; overflow fails explicitly. Twelve focused economy/checkpoint tests and all 70 HTTP tests passed, including settlement on both sides of a five-minute boundary.

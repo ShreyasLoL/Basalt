@@ -3,6 +3,7 @@
 #include "basalt/economy/company_observation.hpp"
 #include "basalt/economy/portfolio_observation.hpp"
 #include "basalt/economy/exchange_world.hpp"
+#include "basalt/economy/bar_aggregation.hpp"
 #include "basalt/economy/runtime.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/economy/history_export.hpp"
@@ -30,6 +31,33 @@
 #include <thread>
 
 using namespace basalt::economy;
+
+TEST(EconomyBars, AggregatesTradedMinutesAndMarksIncompleteRetention) {
+    constexpr std::uint64_t minute = 60'000'000'000ULL;
+    const std::vector<TradeBar> input{
+        {minute, 10, 13, 9, 12, 3, 2},
+        {3 * minute, 12, 14, 11, 11, 4, 1},
+        {6 * minute, 20, 20, 19, 19, 2, 1}};
+    const auto result = aggregate_bars(input, 5 * minute, 7 * minute, true);
+    ASSERT_TRUE(result); ASSERT_EQ(result->size(), 2U);
+    const auto& first = result->at(0);
+    EXPECT_EQ(first.bar.start_ns, 0U);
+    EXPECT_EQ(first.bar.open, 10); EXPECT_EQ(first.bar.high, 14);
+    EXPECT_EQ(first.bar.low, 9); EXPECT_EQ(first.bar.close, 11);
+    EXPECT_EQ(first.bar.volume, 7U); EXPECT_EQ(first.bar.trade_count, 3U);
+    EXPECT_TRUE(first.finalized); EXPECT_TRUE(first.partial_history);
+    EXPECT_EQ(result->at(1).bar.start_ns, 5 * minute);
+    EXPECT_FALSE(result->at(1).finalized); EXPECT_FALSE(result->at(1).partial_history);
+    const auto one_minute = aggregate_bars(input, minute, 7 * minute, true);
+    ASSERT_TRUE(one_minute); EXPECT_FALSE(one_minute->at(0).partial_history);
+    auto overflow = input;
+    overflow[0].volume = std::numeric_limits<basalt::Quantity>::max();
+    EXPECT_FALSE(aggregate_bars(overflow, 5 * minute, 7 * minute, false));
+    overflow = input;
+    overflow[0].trade_count = std::numeric_limits<std::uint64_t>::max();
+    EXPECT_FALSE(aggregate_bars(overflow, 5 * minute, 7 * minute, false));
+    EXPECT_FALSE(aggregate_bars(input, 0, 0, false));
+}
 
 static GenesisConfig valid_genesis() {
     return {1, "world-1", 42, 100, "BSC", 2, 1000, 1, "ORE", 1, 10,

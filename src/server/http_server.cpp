@@ -1,5 +1,6 @@
 #include "basalt/server/http_server.hpp"
 #include "basalt/economy/company_observation.hpp"
+#include "basalt/economy/bar_aggregation.hpp"
 #include "basalt/economy/history_export.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/persistence/history.hpp"
@@ -970,6 +971,12 @@ void HttpServer::register_routes() {
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/public)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        const auto interval = request.has_param("interval") ? request.get_param_value("interval") : "1m";
+        if (request.params.count("interval") > 1 || (interval != "1m" && interval != "5m" && interval != "15m" && interval != "1h")) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Interval must be 1m, 5m, 15m or 1h"); return;
+        }
+        constexpr std::uint64_t minute_ns = 60'000'000'000ULL;
+        const auto interval_ns = minute_ns * (interval == "5m" ? 5 : interval == "15m" ? 15 : interval == "1h" ? 60 : 1);
         std::uint64_t instrument = 0;
         if (!parse_unsigned_path(request.matches[2], instrument) || instrument == 0) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive instrument ID is required"); return;
@@ -1001,10 +1008,17 @@ void HttpServer::register_routes() {
         for (const auto& execution : *trades) executions.push_back({{"trade_id", std::to_string(execution.trade.trade_id)},
             {"price_minor", std::to_string(execution.trade.price)}, {"quantity", std::to_string(execution.trade.quantity)},
             {"virtual_time_ns", std::to_string(execution.trade.timestamp_ns)}, {"aggressor_side", execution.trade.aggressor_side == Side::Buy ? "BUY" : "SELL"}});
-        for (const auto& bar : *bars) candles.push_back({{"start_ns", std::to_string(bar.start_ns)}, {"open_minor", std::to_string(bar.open)},
+        const auto aggregated_bars = economy::aggregate_bars(*bars, interval_ns, static_cast<std::uint64_t>(snapshot.virtual_time_ns), bars_truncated);
+        if (!aggregated_bars) {
+            send_v1_error(response, request, 422, "CANDLE_AGGREGATION_OVERFLOW", "Candle volume or trade count exceeds the supported range"); return;
+        }
+        for (const auto& observed : *aggregated_bars) {
+            const auto& bar = observed.bar;
+            candles.push_back({{"start_ns", std::to_string(bar.start_ns)}, {"open_minor", std::to_string(bar.open)},
             {"high_minor", std::to_string(bar.high)}, {"low_minor", std::to_string(bar.low)}, {"close_minor", std::to_string(bar.close)},
             {"volume", std::to_string(bar.volume)}, {"trade_count", std::to_string(bar.trade_count)},
-            {"finalized", bar.start_ns / 60000000000ULL < static_cast<std::uint64_t>(snapshot.virtual_time_ns) / 60000000000ULL}});
+            {"finalized", observed.finalized}, {"partial_history", observed.partial_history}});
+        }
         const json last = trades->empty() ? json(nullptr) : json(std::to_string(trades->back().trade.price));
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
@@ -1014,7 +1028,7 @@ void HttpServer::register_routes() {
             {"last_trade_price_minor", last}, {"book_depth_limit", economy::ExchangeWorld::book_depth_limit},
             {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"executions", std::move(executions)},
             {"executions_truncated", trades_truncated}, {"candles", std::move(candles)}, {"candles_truncated", bars_truncated},
-            {"candle_interval_ns", "60000000000"}});
+            {"candle_interval_ns", std::to_string(interval_ns)}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.(csv|json))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }

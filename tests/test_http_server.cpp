@@ -1317,6 +1317,41 @@ TEST_F(MultiAssetSandboxHttpTest, PublicMarketViewUsesCommittedTradesWithoutPriv
     ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
 }
 
+TEST_F(MultiAssetSandboxHttpTest, PublicMarketAggregatesCommittedCandlesAtRequestedInterval) {
+    auto cli = client();
+    const std::string path = "/api/v1/sandbox/worlds/test-world/markets/2/public";
+    ASSERT_TRUE(sandbox->submit_instrument(2, 2, 1, basalt::Side::Sell, 40, 1));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 2, basalt::Side::Buy, 40, 1));
+    for (int i = 0; i < 60; ++i) ASSERT_TRUE(sandbox->step());
+    ASSERT_TRUE(sandbox->submit_instrument(2, 2, 3, basalt::Side::Sell, 42, 1));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 4, basalt::Side::Buy, 42, 1));
+    const auto response = cli.Get(path + "?interval=5m");
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    const auto body = Json::parse(response->body);
+    EXPECT_EQ(body.at("candle_interval_ns"), "300000000000");
+    ASSERT_EQ(body.at("candles").size(), 1U);
+    const auto& candle = body.at("candles").at(0);
+    EXPECT_EQ(candle.at("open_minor"), "40"); EXPECT_EQ(candle.at("close_minor"), "42");
+    EXPECT_EQ(candle.at("high_minor"), "42"); EXPECT_EQ(candle.at("low_minor"), "40");
+    EXPECT_EQ(candle.at("volume"), "2"); EXPECT_EQ(candle.at("trade_count"), "2");
+    EXPECT_FALSE(candle.at("finalized").get<bool>());
+    EXPECT_FALSE(candle.at("partial_history").get<bool>());
+    for (int i = 0; i < 240; ++i) ASSERT_TRUE(sandbox->step());
+    ASSERT_TRUE(sandbox->submit_instrument(2, 2, 5, basalt::Side::Sell, 44, 1));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 6, basalt::Side::Buy, 44, 1));
+    const auto later = cli.Get(path + "?interval=5m");
+    ASSERT_TRUE(later); ASSERT_EQ(later->status, 200);
+    const auto later_body = Json::parse(later->body);
+    ASSERT_EQ(later_body.at("candles").size(), 2U);
+    EXPECT_TRUE(later_body.at("candles").at(0).at("finalized").get<bool>());
+    EXPECT_FALSE(later_body.at("candles").at(1).at("finalized").get<bool>());
+    EXPECT_EQ(later_body.at("candles").at(1).at("start_ns"), "300000000000");
+    for (const auto* query : {"?interval=2m", "?interval=", "?interval=1m&interval=5m"}) {
+        const auto invalid = cli.Get(path + query);
+        ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+    }
+}
+
 TEST_F(MultiAssetSandboxHttpTest, BreadthReflectsTwoRealSecondaryMarketExecutions) {
     auto cli = client();
     const std::string base = "/api/v1/sandbox/worlds/test-world";
