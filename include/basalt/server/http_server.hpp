@@ -12,10 +12,12 @@
 #include <cstdint>
 #include <atomic>
 #include <memory>
+#include <map>
 #include <chrono>
 #include <deque>
 #include <mutex>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -56,6 +58,15 @@ private:
     platform::PlatformRunner* platform_runner_{};
     economy::SandboxRuntime* sandbox_{};
     std::string world_route_id_{};
+    struct WorldSelection {
+        economy::SandboxRuntime* runtime{};
+        std::shared_ptr<economy::SandboxRuntime> owner;
+        std::string route;
+    };
+    mutable std::mutex worlds_mutex_{};
+    std::map<std::string, std::shared_ptr<economy::SandboxRuntime>> volatile_worlds_{};
+    std::set<std::string> retired_world_ids_{};
+    [[nodiscard]] WorldSelection select_world(const std::string& route) const;
     ResearchArchive* research_archive_{};
     ResearchImportBuffer research_import_{};
     ResearchImportBuffer history_import_{};

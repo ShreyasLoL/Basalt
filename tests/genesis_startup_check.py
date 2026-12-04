@@ -512,6 +512,32 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert sum(a['additional_assets'][0]['assets'] for a in before_restart['accounts']) == 10000
             assert sum(account['cash'] for account in before_restart['accounts']) == before_restart['issued_cash']
             assert sum(account['assets'] for account in before_restart['accounts']) == before_restart['issued_assets']
+            registry_url = url.rsplit('/worlds/', 1)[0] + '/worlds'
+            transient_id = 'v-' + before_restart['instance_id'] + '-integration'
+            transient_genesis = dict(small, world_id=transient_id)
+            create = urllib.request.Request(registry_url, json.dumps({'storage':'VOLATILE', 'genesis':transient_genesis}).encode(),
+                {'Content-Type':'application/json', 'X-Basalt-Instance':before_restart['instance_id']}, method='POST')
+            with urllib.request.urlopen(create, timeout=5) as response:
+                assert response.status == 201 and not json.load(response)['durable']
+            transient_url = registry_url + '/' + transient_id
+            for order in ({'participant_id':2,'id':1,'side':'SELL','type':'LIMIT','price':50,'quantity':2},
+                          {'participant_id':1,'id':2,'side':'BUY','type':'LIMIT','price':50,'quantity':2}):
+                request = urllib.request.Request(transient_url + '/orders', json.dumps(order).encode(), {'Content-Type':'application/json'}, method='POST')
+                with urllib.request.urlopen(request, timeout=5) as response: assert response.status == 200
+            with urllib.request.urlopen(transient_url, timeout=5) as response:
+                transient = json.load(response)
+                assert transient['revision'] == 2 and transient['accounts'][0]['cash'] == 900
+            with urllib.request.urlopen(transient_url + '/integrity', timeout=5) as response:
+                integrity = json.load(response)
+                assert integrity['ledger_ok'] and integrity['exchange_ok']
+            with urllib.request.urlopen(transient_url + '/orders/2?participant_id=1', timeout=5) as response:
+                assert json.load(response)['current_status'] == 'FILLED'
+            with urllib.request.urlopen(transient_url + '/genesis.json', timeout=5) as response:
+                assert json.load(response)['world_id'] == transient_id
+            advance = urllib.request.Request(transient_url + '/step', b'{}', {'Content-Type':'application/json'}, method='POST')
+            with urllib.request.urlopen(advance, timeout=5) as response: assert response.status == 200
+            with urllib.request.urlopen(transient_url + '/status', timeout=5) as response:
+                assert json.load(response)['revision'] == 3
             compact = urllib.request.Request(url + '/checkpoint/compact', b'{}', {'Content-Type':'application/json'}, method='POST')
             with urllib.request.urlopen(compact, timeout=20) as response:
                 assert json.load(response)['compacted'] is True
@@ -534,6 +560,11 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
                 assert restored_reverse['executions'] == before_reverse['executions']
                 assert restored_reverse['next_before'] == before_reverse['next_before']
             assert restored_default['indices'] == before_restart['indices']
+            try:
+                urllib.request.urlopen(transient_url, timeout=5)
+                raise AssertionError('volatile world survived restart')
+            except urllib.error.HTTPError as error:
+                assert error.code == 404
             company = restored_default['companies'][0]
             company_requests = [
                 {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25'}},

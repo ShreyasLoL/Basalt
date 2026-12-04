@@ -1129,6 +1129,83 @@ protected:
     [[nodiscard]] bool multi_asset() const override { return true; }
 };
 
+TEST_F(HttpServerTest, CreatesIsolatedVolatileWorldAndTradesWithoutChangingDefault) {
+    auto cli = client();
+    const auto initial = cli.Get("/api/v1/sandbox/active/status");
+    ASSERT_TRUE(initial); ASSERT_EQ(initial->status, 200);
+    const auto instance = Json::parse(initial->body).at("instance_id").get<std::string>();
+    const auto id = "v-" + instance + "-experiment";
+    basalt::economy::GenesisConfig config{1, id, 7, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    const auto body = Json{{"storage", "VOLATILE"}, {"genesis", Json::parse(basalt::economy::serialize_genesis_json(config))}}.dump();
+    const auto rejected = cli.Post("/api/v1/sandbox/worlds", httplib::Headers{{"Origin", "http://example.com"}}, body, "application/json");
+    ASSERT_TRUE(rejected); EXPECT_EQ(rejected->status, 403);
+    const auto stale = cli.Post("/api/v1/sandbox/worlds", httplib::Headers{{"X-Basalt-Instance", std::string(32, '0')}}, body, "application/json");
+    ASSERT_TRUE(stale); EXPECT_EQ(stale->status, 409);
+    const auto created = cli.Post("/api/v1/sandbox/worlds", httplib::Headers{{"X-Basalt-Instance", instance}}, body, "application/json");
+    ASSERT_TRUE(created); ASSERT_EQ(created->status, 201);
+    EXPECT_FALSE(Json::parse(created->body).at("durable").get<bool>());
+    const auto duplicate = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
+    ASSERT_TRUE(duplicate); EXPECT_EQ(duplicate->status, 409);
+    const auto listing = cli.Get("/api/v1/sandbox/worlds");
+    ASSERT_TRUE(listing); ASSERT_EQ(listing->status, 200);
+    EXPECT_EQ(Json::parse(listing->body).at("worlds").size(), 2U);
+    const auto base = "/api/v1/sandbox/worlds/" + id;
+    const auto sell = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"side":"SELL","type":"LIMIT","price":50,"quantity":4})", "application/json");
+    const auto buy = cli.Post(base + "/orders", R"({"participant_id":1,"id":2,"side":"BUY","type":"LIMIT","price":60,"quantity":4})", "application/json");
+    ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200); ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200);
+    const auto second = cli.Get(base);
+    ASSERT_TRUE(second); ASSERT_EQ(second->status, 200);
+    const auto state = Json::parse(second->body);
+    EXPECT_EQ(state.at("world_id"), id); EXPECT_EQ(state.at("world_route_id"), id);
+    EXPECT_EQ(state.at("revision"), 2); EXPECT_EQ(state.at("accounts").at(0).at("cash"), 800);
+    EXPECT_EQ(state.at("accounts").at(1).at("cash"), 200);
+    EXPECT_EQ(state.at("trades").size(), 1U);
+    const auto history = cli.Get(base + "/markets/1/executions?order=desc");
+    ASSERT_TRUE(history); ASSERT_EQ(history->status, 200);
+    EXPECT_EQ(Json::parse(history->body).at("executions").size(), 1U);
+    const auto primary = cli.Get("/api/v1/sandbox/active");
+    ASSERT_TRUE(primary); ASSERT_EQ(primary->status, 200);
+    EXPECT_EQ(Json::parse(primary->body).at("world_id"), "test-world");
+    EXPECT_EQ(Json::parse(primary->body).at("revision"), 0);
+    const auto removed = cli.Delete(base, "{}", "application/json");
+    ASSERT_TRUE(removed); EXPECT_EQ(removed->status, 200);
+    const auto absent = cli.Get(base);
+    ASSERT_TRUE(absent); EXPECT_EQ(absent->status, 404);
+    const auto reuse = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
+    ASSERT_TRUE(reuse); EXPECT_EQ(reuse->status, 409);
+    const auto default_delete = cli.Delete("/api/v1/sandbox/worlds/test-world", "{}", "application/json");
+    ASSERT_TRUE(default_delete); EXPECT_EQ(default_delete->status, 404);
+}
+
+TEST_F(HttpServerTest, VolatileWorldCreationValidatesIdentityGenesisAndCapacity) {
+    auto cli = client();
+    const auto status = cli.Get("/api/v1/sandbox/active/status");
+    ASSERT_TRUE(status); ASSERT_EQ(status->status, 200);
+    const auto instance = Json::parse(status->body).at("instance_id").get<std::string>();
+    basalt::economy::GenesisConfig config{1, "wrong-prefix", 7, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    const auto request = [&] { return Json{{"storage", "VOLATILE"}, {"genesis", Json::parse(basalt::economy::serialize_genesis_json(config))}}.dump(); };
+    const auto wrong_id = cli.Post("/api/v1/sandbox/worlds", request(), "application/json");
+    ASSERT_TRUE(wrong_id); EXPECT_EQ(wrong_id->status, 400);
+    config.world_id = "v-" + instance + "-invalid";
+    config.issued_cash = 999;
+    const auto invalid = cli.Post("/api/v1/sandbox/worlds", request(), "application/json");
+    ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+    config.issued_cash = 1000;
+    for (int i = 0; i < 8; ++i) {
+        config.world_id = "v-" + instance + "-world" + std::to_string(i);
+        const auto created = cli.Post("/api/v1/sandbox/worlds", request(), "application/json");
+        ASSERT_TRUE(created); ASSERT_EQ(created->status, 201);
+    }
+    config.world_id = "v-" + instance + "-overflow";
+    const auto full = cli.Post("/api/v1/sandbox/worlds", request(), "application/json");
+    ASSERT_TRUE(full); EXPECT_EQ(full->status, 409);
+    EXPECT_EQ(Json::parse(full->body).at("code"), "WORLD_CAPACITY");
+    const auto listing = cli.Get("/api/v1/sandbox/worlds");
+    ASSERT_TRUE(listing); EXPECT_EQ(Json::parse(listing->body).at("worlds").size(), 9U);
+}
+
 class LargeRegistryIdHttpTest : public MultiAssetSandboxHttpTest {
 protected:
     [[nodiscard]] bool scenario_event() const override { return true; }
@@ -1204,27 +1281,12 @@ TEST_F(MultiAssetSandboxHttpTest, ParticipantDirectoryPagesStableAccountIdentiti
     EXPECT_EQ(page.at("participants").at(0).at("participant_id"), "1");
     EXPECT_TRUE(page.at("participants").at(0).at("strategy").is_null());
     EXPECT_EQ(page.at("next_after"), "1");
-    const auto snapshot = cli.Get("/api/v1/sandbox/worlds/test-world");
-    ASSERT_TRUE(snapshot); ASSERT_EQ(snapshot->status, 200);
-    EXPECT_TRUE(Json::parse(snapshot->body).at("reverse_execution_history_supported").get<bool>());
     const auto second = cli.Get(path + "?after=1&limit=1");
     ASSERT_TRUE(second); ASSERT_EQ(second->status, 200);
     const auto next = Json::parse(second->body);
     ASSERT_EQ(next.at("participants").size(), 1U);
     EXPECT_EQ(next.at("participants").at(0).at("participant_id"), "2");
     EXPECT_TRUE(next.at("next_after").is_null());
-    const auto newest = cli.Get(path + "?order=desc&limit=1");
-    ASSERT_TRUE(newest); ASSERT_EQ(newest->status, 200);
-    const auto reverse = Json::parse(newest->body);
-    ASSERT_EQ(reverse.at("executions").size(), 1U);
-    EXPECT_EQ(reverse.at("executions").at(0).at("trade_id"), "3");
-    EXPECT_EQ(reverse.at("next_before"), "3");
-    const auto older = cli.Get(path + "?order=desc&before=3&limit=1");
-    ASSERT_TRUE(older); ASSERT_EQ(older->status, 200);
-    const auto old_page = Json::parse(older->body);
-    ASSERT_EQ(old_page.at("executions").size(), 1U);
-    EXPECT_EQ(old_page.at("executions").at(0).at("trade_id"), "1");
-    EXPECT_TRUE(old_page.at("next_before").is_null());
     const auto empty = cli.Get(path + "?after=18446744073709551615");
     ASSERT_TRUE(empty); EXPECT_TRUE(Json::parse(empty->body).at("participants").empty());
     for (const auto& query : {"?limit=0", "?limit=101", "?after=-1", "?after=1&after=2"}) {
@@ -1424,6 +1486,21 @@ TEST_F(MultiAssetSandboxHttpTest, ExecutionHistoryPaginatesCommittedTradesByInst
     ASSERT_EQ(next.at("executions").size(), 1U);
     EXPECT_EQ(next.at("executions").at(0).at("trade_id"), "3");
     EXPECT_TRUE(next.at("next_after").is_null());
+    const auto snapshot = cli.Get("/api/v1/sandbox/worlds/test-world");
+    ASSERT_TRUE(snapshot); ASSERT_EQ(snapshot->status, 200);
+    EXPECT_TRUE(Json::parse(snapshot->body).at("reverse_execution_history_supported").get<bool>());
+    const auto newest = cli.Get(path + "?order=desc&limit=1");
+    ASSERT_TRUE(newest); ASSERT_EQ(newest->status, 200);
+    const auto reverse = Json::parse(newest->body);
+    ASSERT_EQ(reverse.at("executions").size(), 1U);
+    EXPECT_EQ(reverse.at("executions").at(0).at("trade_id"), "3");
+    EXPECT_EQ(reverse.at("next_before"), "3");
+    const auto older = cli.Get(path + "?order=desc&before=3&limit=1");
+    ASSERT_TRUE(older); ASSERT_EQ(older->status, 200);
+    const auto old_page = Json::parse(older->body);
+    ASSERT_EQ(old_page.at("executions").size(), 1U);
+    EXPECT_EQ(old_page.at("executions").at(0).at("trade_id"), "1");
+    EXPECT_TRUE(old_page.at("next_before").is_null());
     for (const auto* query : {"?limit=0", "?limit=101", "?after=-1", "?after=1&after=2", "?order=desc&after=1", "?before=3", "?order=desc&before=-1", "?order=random"}) {
         const auto invalid = cli.Get(path + query);
         ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
