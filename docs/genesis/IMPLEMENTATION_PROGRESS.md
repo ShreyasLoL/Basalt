@@ -372,3 +372,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - The workstation now verifies order acknowledgments match the submitted or cancelled order ID and validates the returned status before claiming success. Mismatched or invalid acknowledgments direct users to reconciliation; 81 focused frontend tests and the production build passed.
 
 - Sandbox order acknowledgments now validate filled and remaining quantities against the submitted quantity and returned status before confirming a result. Inconsistent or missing quantities trigger reconciliation; all 141 frontend tests and the typechecked production build passed.
+
+- In an isolated volatile server with the current workstation, browser interaction advanced the clock, submitted a real simulated buy against participant liquidity, displayed the filled acknowledgment and both counterparties' updated balances, and reported ledger and exchange/reservation integrity passed at revision 2. The task-owned server was stopped. This focused check does not establish responsive or full visual QA.
