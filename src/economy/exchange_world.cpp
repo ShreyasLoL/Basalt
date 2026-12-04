@@ -20,11 +20,14 @@ const OrderReceipt* ExchangeWorld::State::receipt(OrderId id) const noexcept {
     const auto found = shard->find(id);
     return found == shard->end() ? nullptr : &found->second;
 }
-void ExchangeWorld::State::record_receipt(OrderId id, OrderReceipt value) {
+ExchangeWorld::State::ReceiptMap& ExchangeWorld::State::writable_receipts(OrderId id) {
     auto& shard = receipts[receipt_shard(id)];
-    auto updated = shard ? std::make_shared<ReceiptMap>(*shard) : std::make_shared<ReceiptMap>();
-    updated->emplace(id, std::move(value));
-    shard = std::move(updated);
+    if (!shard) shard = std::make_shared<ReceiptMap>();
+    else if (shard.use_count() != 1) shard = std::make_shared<ReceiptMap>(*shard);
+    return *shard;
+}
+void ExchangeWorld::State::record_receipt(OrderId id, OrderReceipt value) {
+    writable_receipts(id).emplace(id, std::move(value));
     ++receipt_count;
 }
 bool ExchangeWorld::State::update_receipt(OrderId id, Quantity fill, bool cancelled, std::uint64_t buyer_fee) {
@@ -32,12 +35,10 @@ bool ExchangeWorld::State::update_receipt(OrderId id, Quantity fill, bool cancel
     if (!current || (current->current_status != OrderStatus::New && current->current_status != OrderStatus::PartiallyFilled) ||
         current->cumulative_filled > current->quantity || fill > current->quantity - current->cumulative_filled ||
         buyer_fee > std::numeric_limits<std::uint64_t>::max() - current->cumulative_buyer_fee_minor) return false;
-    auto updated = std::make_shared<ReceiptMap>(*receipts[receipt_shard(id)]);
-    auto& item = updated->at(id);
+    auto& item = writable_receipts(id).at(id);
     item.cumulative_filled += fill;
     item.cumulative_buyer_fee_minor += buyer_fee;
     item.current_status = cancelled ? OrderStatus::Cancelled : item.cumulative_filled == item.quantity ? OrderStatus::Filled : item.cumulative_filled ? OrderStatus::PartiallyFilled : OrderStatus::New;
-    receipts[receipt_shard(id)] = std::move(updated);
     return true;
 }
 ExchangeWorld::ExchangeWorld(World world) : state_(std::make_unique<State>(std::move(world))) {}

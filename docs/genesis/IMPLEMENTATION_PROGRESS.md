@@ -382,3 +382,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Checkpoint export and loading validate CRC incrementally over existing byte ranges, avoiding full-size checksum and decoded-state copies while retaining BCP1 compatibility. Verified 21 persistence tests, 29 checkpoint/durable-world tests, 6 targeted HTTP tests, and real-server startup/recovery checks.
 
 - Replaced per-bit CRC calculation with a compile-time lookup table for checkpoint and event-log validation, retaining the existing CRC-32 format. Independent binary vectors and chunked updates passed, along with all 21 persistence tests, 29 checkpoint/durable-world tests, 5 targeted HTTP tests, and real-server recovery checks.
+
+- Receipt shards now detach once per staged exchange transaction and reuse their private copy for subsequent fills and inserts. A colliding-ID multi-fill test checks clone and cancellation isolation; all 134 economy tests and real-server startup/recovery checks passed. The lifetime receipt limit remains.

@@ -119,10 +119,11 @@ private:
         std::map<OrderId, WorkingOrder> working;
         using ReceiptMap = std::map<OrderId, OrderReceipt>;
         static constexpr std::size_t receipt_shards = 256;
-        std::array<std::shared_ptr<const ReceiptMap>, receipt_shards> receipts{};
+        std::array<std::shared_ptr<ReceiptMap>, receipt_shards> receipts{};
         std::size_t receipt_count{};
         [[nodiscard]] static std::size_t receipt_shard(OrderId id) noexcept;
         [[nodiscard]] const OrderReceipt* receipt(OrderId id) const noexcept;
+        [[nodiscard]] ReceiptMap& writable_receipts(OrderId id);
         void record_receipt(OrderId id, OrderReceipt receipt);
         bool update_receipt(OrderId id, Quantity fill, bool cancelled, std::uint64_t buyer_fee = 0);
         std::map<std::uint64_t, std::deque<InstrumentTrade>> trades;

@@ -1652,6 +1652,30 @@ TEST(EconomyExchange, RetainsOrderIdentityBeyondTenThousandOrders) {
     ASSERT_NE(clone.receipt(10002), nullptr);
 }
 
+TEST(EconomyExchange, SharedReceiptShardIsIsolatedAcrossMultiFillAndCancellation) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    ExchangeWorld original(std::move(initial.value()));
+    // These IDs share a receipt shard, exercising multiple updates and an insert
+    // within the same transaction as well as isolation from a cloned world.
+    for (const auto id : {79U, 96U, 99U})
+        ASSERT_TRUE(original.submit(2, id, basalt::Side::Sell, 10, 1));
+    ExchangeWorld branch(original);
+    auto trade = branch.submit(1, 103, basalt::Side::Buy, 10, 2);
+    ASSERT_TRUE(trade);
+    EXPECT_EQ(trade.value().filled_quantity, 2U);
+    EXPECT_EQ(branch.receipt(79)->current_status, basalt::OrderStatus::Filled);
+    EXPECT_EQ(branch.receipt(96)->current_status, basalt::OrderStatus::Filled);
+    EXPECT_EQ(original.receipt(79)->current_status, basalt::OrderStatus::New);
+    EXPECT_EQ(original.receipt(96)->current_status, basalt::OrderStatus::New);
+    EXPECT_EQ(original.receipt(103), nullptr);
+    ASSERT_TRUE(branch.cancel(2, 99));
+    EXPECT_EQ(branch.receipt(99)->current_status, basalt::OrderStatus::Cancelled);
+    EXPECT_EQ(original.receipt(99)->current_status, basalt::OrderStatus::New);
+    EXPECT_TRUE(original.verify_invariants());
+    EXPECT_TRUE(branch.verify_invariants());
+}
+
 TEST(EconomyExchange, TradesAndReservesMultipleInstrumentsIndependently) {
     auto config = valid_genesis();
     config.version = 2;
