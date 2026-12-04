@@ -147,8 +147,15 @@ common::Result<void> DurableWorld::step_impl(std::optional<std::uint64_t> expect
     if (storage_uncertain_) return common::Result<void>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     if (expected && world_->status().revision != *expected) return common::Result<void>::failure({"REVISION_MISMATCH", "World revision changed; refresh before stepping"});
     const auto validation = world_->validate_step();
-    if (!validation) return common::Result<void>::failure(validation.error());
-    auto staged = world_->clone();
+    std::unique_ptr<WorldRuntime> staged;
+    if (!validation) {
+        if (validation.error().code != "JOURNAL_FULL") return common::Result<void>::failure(validation.error());
+        // Build a new epoch in memory. Publish neither the image nor the step
+        // until their combined checkpoint replacement has succeeded.
+        auto compacted = WorldRuntime::restore_state_image(world_->capture_state_image());
+        if (!compacted) return common::Result<void>::failure(compacted.error());
+        staged = std::move(compacted.value());
+    } else staged = world_->clone();
     auto result = staged->step();
     if (!result) return result;
     auto saved = save_checkpoint(*staged, path_, checkpoint_cache_);

@@ -3385,13 +3385,25 @@ TEST(EconomyDurableWorld, FullCheckpointStillRecognizesRetriesBeforeCapacityReje
     ASSERT_FALSE(new_order); EXPECT_EQ(new_order.error().code, "JOURNAL_FULL");
     const auto protected_order = opened.value()->submit_protected(1, 1, 3, basalt::Side::Buy, 1, 1);
     ASSERT_FALSE(protected_order); EXPECT_EQ(protected_order.error().code, "JOURNAL_FULL");
-    const auto step = opened.value()->step();
-    ASSERT_FALSE(step); EXPECT_EQ(step.error().code, "JOURNAL_FULL");
-    EXPECT_EQ(opened.value()->status().revision, WorldRuntime::max_commands);
+    const auto read = [&] { std::ifstream file(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>(file), {}); };
+    const auto before = read();
+    for (const auto point : {basalt::persistence::detail::StorageFailurePoint::Write, basalt::persistence::detail::StorageFailurePoint::Rename}) {
+        basalt::persistence::detail::ScopedStorageFailure failure(point);
+        const auto rejected = opened.value()->step_if_revision(WorldRuntime::max_commands);
+        ASSERT_FALSE(rejected);
+        EXPECT_EQ(opened.value()->status().revision, WorldRuntime::max_commands);
+        EXPECT_EQ(read(), before);
+    }
+    const auto step = opened.value()->step_if_revision(WorldRuntime::max_commands);
+    ASSERT_TRUE(step);
+    EXPECT_EQ(opened.value()->status().revision, WorldRuntime::max_commands + 1);
+    EXPECT_EQ(opened.value()->status().command_capacity, 2 * WorldRuntime::max_commands);
+    EXPECT_FALSE(opened.value()->step_if_revision(WorldRuntime::max_commands));
     opened.value().reset();
     auto restored = DurableWorld::open(path, valid_genesis());
     ASSERT_TRUE(restored);
-    EXPECT_EQ(restored.value()->status().revision, WorldRuntime::max_commands);
+    EXPECT_EQ(restored.value()->status().revision, WorldRuntime::max_commands + 1);
+    EXPECT_TRUE(restored.value()->accepted_order(1, 1));
     restored.value().reset();
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));

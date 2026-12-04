@@ -348,3 +348,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - MCP step_sandbox accepts an optional observed revision and reports stale revisions distinctly while preserving its instance check, kill switch, audit and request cache. All 16 MCP tests passed; a real server/MCP integration verified a guarded step, duplicate request and stale retry without a second advance, plus recovery.
 
 - A lost or server-error step response now tells the workstation user that the outcome is unknown and refreshes without automatically retrying. Seventy-one focused frontend tests and the typechecked production build passed.
+
+- Durable steps now roll a full transition journal into a validated checkpoint image and commit the next step in one atomic replacement, allowing playback across epochs. Injected write and rename failures left both revision and checkpoint bytes unchanged; stale conditional retries and recovery preserved prior order receipts. Five targeted economy tests and isolated real-server startup/recovery passed. Manual orders and cancellations still require explicit compaction at a full journal; the separate lifetime order-history cap remains.
