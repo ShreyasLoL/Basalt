@@ -38,6 +38,12 @@ namespace {
 
 using json = nlohmann::json;
 
+const char* lifecycle_state(bool running, bool storage_uncertain, const std::string& pacing_error) noexcept {
+    if (storage_uncertain) return "RECOVERY_REQUIRED";
+    if (!pacing_error.empty()) return "PAUSED_ERROR";
+    return running ? "RUNNING" : "PAUSED";
+}
+
 // Preserve the numeric form when exact in JavaScript; larger nonnegative
 // Sandbox quantities use decimal strings to avoid rounding.
 json sandbox_exact_integer(std::uint64_t value) {
@@ -1174,7 +1180,7 @@ void HttpServer::register_routes() {
             {"accepted_order_count", status.accepted_order_count}, {"accepted_order_capacity", status.accepted_order_capacity},
             {"command_capacity", status.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", status.journal_entry_count},
             {"journal_entry_capacity", status.journal_entry_capacity}, {"durable", status.durable}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"checkpoint_export_supported", sandbox_->checkpoint_export_supported()}, {"automatic_checkpoint_rollover_supported", sandbox_->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", status.storage_uncertain},
-            {"clock_mode", status.running ? "RUNNING" : "PAUSED"}, {"speed", status.speed},
+            {"clock_mode", status.running ? "RUNNING" : "PAUSED"}, {"lifecycle_state", lifecycle_state(status.running, status.storage_uncertain, status.pacing_error)}, {"speed", status.speed},
             {"pacing_error", status.pacing_error}, {"pacing_error_message", status.pacing_error_message}, {"pacing_generation", std::to_string(status.pacing_generation)}, {"observed_speed_milli", std::move(observed_speed)}, {"controls", std::move(controls)}});
     });
     server_.Get(R"(/api/v1/sandbox/(?:worlds/([^/]+)|active))", [this](const httplib::Request& request, httplib::Response& response) {
@@ -1345,6 +1351,7 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
             {"world_id", snapshot.genesis.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
             {"virtual_time_ns", sandbox_exact_integer(static_cast<std::uint64_t>(snapshot.virtual_time_ns))}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
+            {"lifecycle_state", lifecycle_state(snapshot.running, snapshot.storage_uncertain, snapshot.pacing_error)},
             {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
             {"command_capacity", snapshot.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", snapshot.journal_entry_count},
             {"journal_entry_capacity", snapshot.journal_entry_capacity},

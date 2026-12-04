@@ -2157,11 +2157,12 @@ TEST(DurableSandboxHttp, UncertainReplacementBlocksFurtherCommandsAndReportsStat
             EXPECT_TRUE(Json::parse(status->body).at("storage_uncertain").get<bool>());
             EXPECT_EQ(Json::parse(status->body).at("revision"), 1);
             EXPECT_EQ(Json::parse(status->body).at("clock_mode"), "PAUSED");
+            EXPECT_EQ(Json::parse(status->body).at("lifecycle_state"), "RECOVERY_REQUIRED");
             EXPECT_EQ(Json::parse(status->body).at("pacing_error"), "STORAGE_COMMIT_UNCERTAIN");
         }
         const auto snapshot = cli.Get(base);
         EXPECT_TRUE(snapshot);
-        if (snapshot) EXPECT_TRUE(Json::parse(snapshot->body).at("storage_uncertain").get<bool>());
+        if (snapshot) { EXPECT_TRUE(Json::parse(snapshot->body).at("storage_uncertain").get<bool>()); EXPECT_EQ(Json::parse(snapshot->body).at("lifecycle_state"), "RECOVERY_REQUIRED"); }
         const auto receipt = cli.Get(base + "/orders/1?participant_id=2");
         EXPECT_TRUE(receipt);
         if (receipt) EXPECT_TRUE(Json::parse(receipt->body).at("storage_uncertain").get<bool>());
@@ -2282,6 +2283,7 @@ TEST(PacedSandboxHttp, PlayAndPauseControlActualWorldTime) {
     EXPECT_TRUE(running_status);
     if (running_status) {
         EXPECT_EQ(Json::parse(running_status->body).at("clock_mode"), "RUNNING");
+        EXPECT_EQ(Json::parse(running_status->body).at("lifecycle_state"), "RUNNING");
         EXPECT_EQ(Json::parse(running_status->body).at("pacing_generation"), "1");
         EXPECT_EQ(Json::parse(running_status->body).at("speed"), 100);
         EXPECT_EQ(Json::parse(running_status->body).at("controls").size(), 3U);
@@ -2296,9 +2298,38 @@ TEST(PacedSandboxHttp, PlayAndPauseControlActualWorldTime) {
     EXPECT_EQ(world.snapshot().revision, revision);
     auto paused_status = cli.Get(base + "status");
     EXPECT_TRUE(paused_status);
-    if (paused_status) { EXPECT_EQ(Json::parse(paused_status->body).at("clock_mode"), "PAUSED"); EXPECT_EQ(Json::parse(paused_status->body).at("pacing_generation"), "2"); }
+    if (paused_status) { EXPECT_EQ(Json::parse(paused_status->body).at("clock_mode"), "PAUSED"); EXPECT_EQ(Json::parse(paused_status->body).at("lifecycle_state"), "PAUSED"); EXPECT_EQ(Json::parse(paused_status->body).at("pacing_generation"), "2"); }
     auto snapshot = cli.Get("/api/v1/sandbox/worlds/paced");
     EXPECT_TRUE(snapshot); if (snapshot) { EXPECT_EQ(Json::parse(snapshot->body).at("clock_mode"), "PAUSED"); EXPECT_EQ(Json::parse(snapshot->body).at("pacing_generation"), "2"); }
+    server.stop(); worker.join();
+}
+
+TEST(PacedSandboxHttp, FailedPlaybackIsDistinctFromAnOrdinaryPause) {
+    basalt::economy::GenesisConfig genesis{1, "failed-paced", 42, 1, "BSC", 2,
+        1000, 1, "ORE", basalt::MAX_ORDER_PRICE, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    genesis.autonomous_demo = true;
+    auto initial = basalt::economy::World::create(genesis);
+    ASSERT_TRUE(initial);
+    basalt::economy::PacedWorld world(std::make_unique<basalt::economy::WorldRuntime>(std::move(initial.value())));
+    ASSERT_TRUE(world.play(100));
+    for (int i = 0; i < 200 && world.status().running; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    ASSERT_EQ(world.status().pacing_error, "PARTICIPANT_CONFIG");
+    basalt::common::AppConfig config;
+    basalt::server::HttpServer server(config, nullptr, &world);
+    ASSERT_TRUE(server.bind_to_any_port());
+    std::thread worker([&] { static_cast<void>(server.run_bound()); });
+    server.wait_until_ready();
+    httplib::Client cli("127.0.0.1", server.port());
+    for (const auto* path : {"/api/v1/sandbox/worlds/failed-paced", "/api/v1/sandbox/worlds/failed-paced/status"}) {
+        const auto response = cli.Get(path);
+        EXPECT_TRUE(response);
+        if (response) {
+            EXPECT_EQ(response->status, 200);
+            EXPECT_EQ(Json::parse(response->body).at("clock_mode"), "PAUSED");
+            EXPECT_EQ(Json::parse(response->body).at("lifecycle_state"), "PAUSED_ERROR");
+        }
+    }
     server.stop(); worker.join();
 }
 

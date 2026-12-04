@@ -1962,6 +1962,29 @@ TEST(EconomyPacing, FailedParticipantStepStopsPacing) {
     EXPECT_EQ(snapshot.revision, 0U);
 }
 
+TEST(EconomyPacing, SuccessfulManualStepClearsPriorPlaybackError) {
+    struct FailOnceRuntime final : WorldRuntime {
+        using WorldRuntime::WorldRuntime;
+        bool fail_next{true};
+        basalt::common::Result<void> step() override {
+            if (fail_next) { fail_next = false; return basalt::common::Result<void>::failure({"TEST_FAILURE", "Injected step failure"}); }
+            return WorldRuntime::step();
+        }
+    };
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    PacedWorld runtime(std::make_unique<FailOnceRuntime>(std::move(initial.value())));
+    ASSERT_TRUE(runtime.play(100));
+    for (int i = 0; i < 200 && runtime.status().running; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    ASSERT_EQ(runtime.status().pacing_error, "TEST_FAILURE");
+    EXPECT_FALSE(runtime.step_if_revision(99));
+    EXPECT_EQ(runtime.status().pacing_error, "TEST_FAILURE");
+    ASSERT_TRUE(runtime.step_if_revision(0));
+    EXPECT_TRUE(runtime.status().pacing_error.empty());
+    EXPECT_TRUE(runtime.snapshot().pacing_error_message.empty());
+}
+
 TEST(EconomyRuntime, ManualClockStepsAndExecutionUsesVirtualTime) {
     auto initial = World::create(valid_genesis());
     ASSERT_TRUE(initial);

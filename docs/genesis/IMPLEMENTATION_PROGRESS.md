@@ -388,3 +388,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Public Sandbox market observations now support 1m, 5m, 15m and 1h candles aggregated from committed one-minute history. Responses mark finalized intervals and a potentially incomplete retained-history boundary; overflow fails explicitly. Twelve focused economy/checkpoint tests and all 70 HTTP tests passed, including settlement on both sides of a five-minute boundary.
 
 - Public Sandbox market observations now expose revision-coherent best quotes, spread, visible depth quantities and lifetime committed execution totals, with exact strings and explicit overflow handling. Eight focused market/durable HTTP tests and two lifetime-total, replay and overflow tests passed.
+
+- Sandbox status and snapshots now distinguish RUNNING, PAUSED, PAUSED_ERROR and RECOVERY_REQUIRED without changing clock_mode compatibility. Successful manual steps clear prior playback errors; rejected steps preserve them. Four targeted HTTP lifecycle/storage tests, six pacing/compaction tests and real-server restart/recovery passed. Multi-world creation and deletion remain unimplemented.

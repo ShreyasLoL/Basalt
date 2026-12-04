@@ -40,12 +40,16 @@ void PacedWorld::stop_on_uncertain_storage(const common::Error& error) {
 common::Result<void> PacedWorld::step() {
     std::lock_guard lock(mutex_);
     if (running_) return common::Result<void>::failure({"WORLD_RUNNING", "Pause before manually stepping"});
-    return world_->step();
+    auto result = world_->step();
+    if (result) { error_.clear(); error_message_.clear(); }
+    return result;
 }
 common::Result<void> PacedWorld::step_if_revision(std::uint64_t expected) {
     std::lock_guard lock(mutex_);
     if (running_) return common::Result<void>::failure({"WORLD_RUNNING", "Pause before manually stepping"});
-    return world_->step_if_revision(expected);
+    auto result = world_->step_if_revision(expected);
+    if (result) { error_.clear(); error_message_.clear(); }
+    return result;
 }
 common::Result<void> PacedWorld::compact_checkpoint() {
     std::lock_guard lock(mutex_);
