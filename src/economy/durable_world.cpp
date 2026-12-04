@@ -82,15 +82,23 @@ common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::file
 common::Result<AdvancedOrderResult> DurableWorld::submit(std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity) {
     return submit_instrument(0, participant, id, side, limit, quantity);
 }
+common::Result<std::unique_ptr<WorldRuntime>> DurableWorld::stage_after_preflight(const common::Result<void>& validation) {
+    using Result = common::Result<std::unique_ptr<WorldRuntime>>;
+    if (validation) return Result::success(world_->clone());
+    if (validation.error().code != "JOURNAL_FULL") return Result::failure(validation.error());
+    // The new base remains private until the command and checkpoint both succeed.
+    return WorldRuntime::restore_state_image(world_->capture_state_image());
+}
 common::Result<AdvancedOrderResult> DurableWorld::submit_instrument(std::uint64_t instrument, std::uint64_t participant,
     OrderId id, Side side, Price limit, Quantity quantity) {
     std::lock_guard lock(mutex_);
     if (storage_uncertain_) return common::Result<AdvancedOrderResult>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     if (auto existing = world_->existing_order(instrument, participant, id, side, limit, quantity, false)) return std::move(*existing);
     const auto validation = world_->validate_new_order(instrument, participant, id, side, limit, quantity);
-    if (!validation) return common::Result<AdvancedOrderResult>::failure(validation.error());
+    auto prepared = stage_after_preflight(validation);
+    if (!prepared) return common::Result<AdvancedOrderResult>::failure(prepared.error());
     const auto committed_revision = world_->status().revision;
-    auto staged = world_->clone();
+    auto staged = std::move(prepared.value());
     auto result = staged->submit_instrument(instrument, participant, id, side, limit, quantity);
     if (!result) return result;
     // An identical order retry returns its original receipt without changing the
@@ -111,9 +119,10 @@ common::Result<AdvancedOrderResult> DurableWorld::submit_protected(std::uint64_t
     if (storage_uncertain_) return common::Result<AdvancedOrderResult>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     if (auto existing = world_->existing_order(instrument, participant, id, side, protection, quantity, true)) return std::move(*existing);
     const auto validation = world_->validate_new_order(instrument, participant, id, side, protection, quantity);
-    if (!validation) return common::Result<AdvancedOrderResult>::failure(validation.error());
+    auto prepared = stage_after_preflight(validation);
+    if (!prepared) return common::Result<AdvancedOrderResult>::failure(prepared.error());
     const auto committed_revision = world_->status().revision;
-    auto staged = world_->clone();
+    auto staged = std::move(prepared.value());
     auto result = staged->submit_protected(instrument, participant, id, side, protection, quantity);
     if (!result || staged->status().revision == committed_revision) return result;
     auto saved = save_checkpoint(*staged, path_, checkpoint_cache_);
@@ -128,8 +137,9 @@ common::Result<void> DurableWorld::cancel(std::uint64_t participant, OrderId id)
     std::lock_guard lock(mutex_);
     if (storage_uncertain_) return common::Result<void>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     const auto validation = world_->validate_cancel(participant, id);
-    if (!validation) return validation;
-    auto staged = world_->clone();
+    auto prepared = stage_after_preflight(validation);
+    if (!prepared) return common::Result<void>::failure(prepared.error());
+    auto staged = std::move(prepared.value());
     auto result = staged->cancel(participant, id);
     if (!result) return result;
     auto saved = save_checkpoint(*staged, path_, checkpoint_cache_);
@@ -147,15 +157,10 @@ common::Result<void> DurableWorld::step_impl(std::optional<std::uint64_t> expect
     if (storage_uncertain_) return common::Result<void>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
     if (expected && world_->status().revision != *expected) return common::Result<void>::failure({"REVISION_MISMATCH", "World revision changed; refresh before stepping"});
     const auto validation = world_->validate_step();
-    std::unique_ptr<WorldRuntime> staged;
-    if (!validation) {
-        if (validation.error().code != "JOURNAL_FULL") return common::Result<void>::failure(validation.error());
-        // Build a new epoch in memory. Publish neither the image nor the step
-        // until their combined checkpoint replacement has succeeded.
-        auto compacted = WorldRuntime::restore_state_image(world_->capture_state_image());
-        if (!compacted) return common::Result<void>::failure(compacted.error());
-        staged = std::move(compacted.value());
-    } else staged = world_->clone();
+    const auto preflight = validation ? common::Result<void>::success() : common::Result<void>::failure(validation.error());
+    auto prepared = stage_after_preflight(preflight);
+    if (!prepared) return common::Result<void>::failure(prepared.error());
+    auto staged = std::move(prepared.value());
     auto result = staged->step();
     if (!result) return result;
     auto saved = save_checkpoint(*staged, path_, checkpoint_cache_);

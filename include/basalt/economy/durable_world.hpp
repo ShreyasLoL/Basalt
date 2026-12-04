@@ -29,6 +29,7 @@ public:
     [[nodiscard]] bool conditional_step_supported() const noexcept override { return true; }
     [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override { return true; }
 private:
+    [[nodiscard]] common::Result<std::unique_ptr<WorldRuntime>> stage_after_preflight(const common::Result<void>& validation);
     [[nodiscard]] common::Result<void> step_impl(std::optional<std::uint64_t> expected);
     struct PathLock;
     DurableWorld(std::filesystem::path path, std::unique_ptr<WorldRuntime> world, std::unique_ptr<PathLock> lock);

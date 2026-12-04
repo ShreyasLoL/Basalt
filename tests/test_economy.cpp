@@ -3381,10 +3381,6 @@ TEST(EconomyDurableWorld, FullCheckpointStillRecognizesRetriesBeforeCapacityReje
     ASSERT_TRUE(opened.value()->submit(1, 1, basalt::Side::Buy, 1, 1));
     const auto conflicting = opened.value()->submit(1, 1, basalt::Side::Buy, 2, 1);
     ASSERT_FALSE(conflicting); EXPECT_EQ(conflicting.error().code, "ORDER_REJECTED");
-    const auto new_order = opened.value()->submit(1, 2, basalt::Side::Buy, 1, 1);
-    ASSERT_FALSE(new_order); EXPECT_EQ(new_order.error().code, "JOURNAL_FULL");
-    const auto protected_order = opened.value()->submit_protected(1, 1, 3, basalt::Side::Buy, 1, 1);
-    ASSERT_FALSE(protected_order); EXPECT_EQ(protected_order.error().code, "JOURNAL_FULL");
     const auto read = [&] { std::ifstream file(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>(file), {}); };
     const auto before = read();
     for (const auto point : {basalt::persistence::detail::StorageFailurePoint::Write, basalt::persistence::detail::StorageFailurePoint::Rename}) {
@@ -3408,6 +3404,89 @@ TEST(EconomyDurableWorld, FullCheckpointStillRecognizesRetriesBeforeCapacityReje
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
     EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(EconomyDurableWorld, UncertainRolloverBlocksCommandsUntilRecovery) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-uncertain-rollover-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto initial = World::create(valid_genesis()); ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    for (std::size_t i = 0; i < WorldRuntime::max_commands; ++i) ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(save_checkpoint(runtime, path));
+    auto opened = DurableWorld::open(path, valid_genesis()); ASSERT_TRUE(opened);
+    {
+        basalt::persistence::detail::ScopedStorageFailure failure(basalt::persistence::detail::StorageFailurePoint::DirectorySync);
+        const auto result = opened.value()->submit(1, 1, basalt::Side::Buy, 50, 1);
+        ASSERT_FALSE(result); EXPECT_EQ(result.error().code, "STORAGE_COMMIT_UNCERTAIN");
+    }
+    EXPECT_TRUE(opened.value()->status().storage_uncertain);
+    EXPECT_EQ(opened.value()->status().revision, WorldRuntime::max_commands + 1);
+    EXPECT_EQ(opened.value()->snapshot().accounts.at(1).reserved_cash, 50);
+    EXPECT_FALSE(opened.value()->step());
+    opened.value().reset();
+    auto restored = DurableWorld::open(path, valid_genesis()); ASSERT_TRUE(restored);
+    EXPECT_FALSE(restored.value()->status().storage_uncertain);
+    EXPECT_EQ(restored.value()->status().revision, WorldRuntime::max_commands + 1);
+    EXPECT_EQ(restored.value()->snapshot().accounts.at(1).reserved_cash, 50);
+    ASSERT_TRUE(restored.value()->cancel(1, 1));
+    EXPECT_TRUE(restored.value()->integrity().ledger_ok);
+    restored.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST(EconomyDurableWorld, FullJournalRollsOverAtomicallyForOrderCommands) {
+    auto initial = World::create(valid_genesis()); ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 2));
+    for (std::size_t i = 1; i < WorldRuntime::max_commands; ++i) ASSERT_TRUE(runtime.step());
+    for (int operation = 0; operation < 3; ++operation) {
+        const auto dir = std::filesystem::temp_directory_path() /
+            ("basalt-order-rollover-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ASSERT_TRUE(std::filesystem::create_directory(dir));
+        const auto path = dir / "world.bcp";
+        ASSERT_TRUE(save_checkpoint(runtime, path));
+        auto opened = DurableWorld::open(path, valid_genesis()); ASSERT_TRUE(opened);
+        const auto read = [&] { std::ifstream file(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>(file), {}); };
+        const auto before = read();
+        EXPECT_FALSE(opened.value()->cancel(1, 1));
+        EXPECT_EQ(read(), before);
+        const auto perform = [&]() -> bool {
+            if (operation == 0) return static_cast<bool>(opened.value()->submit(1, 2, basalt::Side::Buy, 50, 1));
+            if (operation == 1) return static_cast<bool>(opened.value()->submit_protected(1, 1, 2, basalt::Side::Buy, 50, 1));
+            return static_cast<bool>(opened.value()->cancel(2, 1));
+        };
+        {
+            basalt::persistence::detail::ScopedStorageFailure failure(basalt::persistence::detail::StorageFailurePoint::Rename);
+            EXPECT_FALSE(perform());
+        }
+        EXPECT_EQ(opened.value()->status().revision, WorldRuntime::max_commands);
+        EXPECT_EQ(read(), before);
+        ASSERT_TRUE(perform());
+        const auto committed = opened.value()->snapshot();
+        EXPECT_EQ(committed.revision, WorldRuntime::max_commands + 1);
+        EXPECT_EQ(committed.accounts.at(2).reserved_assets, operation == 2 ? 0U : 1U);
+        EXPECT_EQ(committed.accounts.at(1).asset_quantity, operation == 2 ? 0U : 1U);
+        opened.value().reset();
+        auto restored = DurableWorld::open(path, valid_genesis()); ASSERT_TRUE(restored);
+        const auto recovered = restored.value()->snapshot();
+        for (const auto& [id, account] : committed.accounts) {
+            EXPECT_EQ(recovered.accounts.at(id).cash, account.cash);
+            EXPECT_EQ(recovered.accounts.at(id).asset_quantity, account.asset_quantity);
+            EXPECT_EQ(recovered.accounts.at(id).reserved_cash, account.reserved_cash);
+            EXPECT_EQ(recovered.accounts.at(id).reserved_assets, account.reserved_assets);
+        }
+        EXPECT_EQ(restored.value()->status().revision, committed.revision);
+        EXPECT_TRUE(restored.value()->integrity().ledger_ok);
+        EXPECT_TRUE(restored.value()->integrity().exchange_ok);
+        restored.value().reset();
+        EXPECT_TRUE(std::filesystem::remove(path));
+        EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+        EXPECT_TRUE(std::filesystem::remove(dir));
+    }
 }
 
 TEST(EconomyDurableWorld, RejectsLinkedCheckpointLockWithoutChangingItsTarget) {
