@@ -370,3 +370,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Unreadable successful responses and timeouts now report order or step outcomes as unknown, and step acknowledgments are checked before confirmation. Seventy-nine focused frontend tests and the production build passed; no automatic mutation retry was added.
 
 - The workstation now verifies order acknowledgments match the submitted or cancelled order ID and validates the returned status before claiming success. Mismatched or invalid acknowledgments direct users to reconciliation; 81 focused frontend tests and the production build passed.
+
+- Sandbox order acknowledgments now validate filled and remaining quantities against the submitted quantity and returned status before confirming a result. Inconsistent or missing quantities trigger reconciliation; all 141 frontend tests and the typechecked production build passed.

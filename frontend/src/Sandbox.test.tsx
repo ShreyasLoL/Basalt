@@ -117,6 +117,23 @@ it("does not confirm a response for another order", async () => {
   expect(screen.queryByText(/Order 43 · NEW/)).not.toBeInTheDocument();
 });
 
+it.each([
+  { status: "NEW", filled_quantity: 1, remaining_quantity: 1 },
+  { status: "PARTIALLY_FILLED", filled_quantity: 1, remaining_quantity: 2 },
+  { status: "FILLED", filled_quantity: 1, remaining_quantity: 0 },
+  { status: "CANCELLED", filled_quantity: 2, remaining_quantity: 0 },
+  { status: "NEW", filled_quantity: 0, remaining_quantity: -1 },
+])("does not confirm inconsistent $status order quantities", async response => {
+  vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST"
+    ? { order_id: 42, ...response } : snapshot)));
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  expect(await screen.findByText(/Order response could not be verified/)).toBeInTheDocument();
+});
+
 it("does not confirm cancellation from a non-cancelled response", async () => {
   const state = { ...snapshot, working_orders: [{ order_id: 17, participant_id: 1, side: "BUY", price: 50, remaining_quantity: 1 }] };
   vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST"

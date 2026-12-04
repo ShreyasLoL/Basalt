@@ -141,7 +141,7 @@ export function Sandbox() {
     const interval = window.setInterval(() => void refresh(), 1000);
     return () => window.clearInterval(interval);
   }, [world?.clock_mode, refresh]);
-  async function command(url: string, body: object, kind: "submit" | "cancel", expectedId: SandboxAmount) {
+  async function command(url: string, body: object, kind: "submit" | "cancel", expectedId: SandboxAmount, expectedQuantity?: number) {
     if (world?.storage_uncertain) return;
     const worldId = activeWorld.current, sequence = ++commandSequence.current;
     setBusy(true); setMessage("");
@@ -149,8 +149,15 @@ export function Sandbox() {
       const result = await fetchSandbox<{ order_id?: SandboxAmount; status?: string; filled_quantity?: number; remaining_quantity?: number; cancellation_reason?: string | null }>(url, world?.instance_id, { method: "POST", body: JSON.stringify(body) });
       if (sequence !== commandSequence.current || worldId !== activeWorld.current) return;
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
+      const filled = result?.filled_quantity, remaining = result?.remaining_quantity;
+      const quantitiesValid = kind === "cancel" || (expectedQuantity !== undefined && Number.isSafeInteger(filled) && Number.isSafeInteger(remaining) &&
+        filled! >= 0 && remaining! >= 0 && filled! <= expectedQuantity && remaining! <= expectedQuantity &&
+        (result?.status === "NEW" ? filled === 0 && remaining === expectedQuantity :
+         result?.status === "PARTIALLY_FILLED" ? filled! > 0 && remaining! > 0 && filled! + remaining! === expectedQuantity :
+         result?.status === "FILLED" ? filled === expectedQuantity && remaining === 0 :
+         result?.status === "CANCELLED" ? filled! < expectedQuantity && remaining === 0 : false));
       if (result && validSandboxOrderId(result.order_id) && String(result.order_id) === String(expectedId) &&
-          typeof result.status === "string" && (kind === "cancel" ? result.status === "CANCELLED" : ["NEW", "PARTIALLY_FILLED", "FILLED", "CANCELLED"].includes(result.status))) {
+          typeof result.status === "string" && quantitiesValid && (kind === "cancel" ? result.status === "CANCELLED" : ["NEW", "PARTIALLY_FILLED", "FILLED", "CANCELLED"].includes(result.status))) {
         const quantities = kind === "submit" && Number.isSafeInteger(result.filled_quantity) && result.filled_quantity! >= 0 && Number.isSafeInteger(result.remaining_quantity) && result.remaining_quantity! >= 0
           ? ` · Filled ${numberFormat.format(result.filled_quantity!)} · Remaining ${numberFormat.format(result.remaining_quantity!)}` : "";
         const reason = result.cancellation_reason === "SELF_TRADE_PREVENTION" ? " · Remaining quantity cancelled by self-trade prevention" : result.cancellation_reason === "UNFILLED_IMMEDIATE" ? " · Unfilled quantity cancelled immediately" : "";
@@ -198,7 +205,7 @@ export function Sandbox() {
     const tick = selected ? selected.tick_size : world?.tick_size;
     if (tick !== undefined && values[0] % tick !== 0) { setMessage(`Price must be a multiple of ${numberFormat.format(tick)} minor units.`); return; }
     if ((world?.max_order_price !== undefined && values[0] > world.max_order_price) || (world?.max_order_quantity !== undefined && values[1] > world.max_order_quantity)) { setMessage("Price or quantity exceeds the exchange limit."); return; }
-    void command(path + "/orders", { participant_id: sandboxWireId(participant), id: sandboxWireId(id), side, type: orderType, price: values[0], quantity: values[1], ...(selected ? { instrument_id: selected.instrument_id } : {}) }, "submit", id);
+    void command(path + "/orders", { participant_id: sandboxWireId(participant), id: sandboxWireId(id), side, type: orderType, price: values[0], quantity: values[1], ...(selected ? { instrument_id: selected.instrument_id } : {}) }, "submit", id, values[1]);
   }
   const selectedMarket = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
   const market = selectedMarket ?? world;
