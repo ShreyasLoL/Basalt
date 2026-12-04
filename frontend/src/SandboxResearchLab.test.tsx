@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SandboxResearchLab } from "./SandboxResearchLab";
+import { SandboxResearch } from "./SandboxResearch";
 import { createHash, webcrypto } from "node:crypto";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -24,6 +25,20 @@ it("displays a research result for a full-width instrument ID", async () => {
   render(<SandboxResearchLab />);
   fireEvent.click(await screen.findByRole("button", { name: "Run Sandbox baseline" }));
   expect(await screen.findByText(new RegExp(`Instrument ${instrument} · world revision`))).toBeInTheDocument();
+});
+it("labels a normalized legacy saved-run view", async () => {
+  const instrument = "18446744073709551615", id = "e".repeat(64);
+  const result = { environment: "SANDBOX", world_id: "sandbox-default", instrument_id: instrument, archive_view_normalized: true, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 10, test_bar_count: 2, empty_intervals_between_bars: 0, equity_curve: [], fills: [], metrics: [], signals: [], execution_count: 0, valid: true, invalid_reason: "", history_truncated: false, manifest_json: "{}", manifest_sha256: "manifest", dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "dataset", output_sha256: "output", total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10000000", warnings: [] };
+  const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).endsWith("/research/runs")
+    ? Response.json({ world_id: "sandbox-default", runs: [{ id, instrument_id: instrument, world_revision: 31 }] })
+    : Response.json(result));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxResearch worldId="sandbox-default" instrumentId={instrument} symbol="ORE" currency="BSC" />);
+  fireEvent.click(screen.getByText("Saved research runs"));
+  fireEvent.click(screen.getByRole("button", { name: "Refresh saved runs" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open run" }));
+  expect(await screen.findByText(/This view converts a legacy numeric instrument ID/)).toHaveTextContent("original, unchanged archive bytes");
+  expect(fetcher.mock.calls.some(([url]) => String(url).endsWith(`/research/runs/${id}?view=exact`))).toBe(true);
 });
 it("routes research through the safe alias for a legacy world", async () => {
   const route = `w-${"c".repeat(64)}`;
@@ -133,7 +148,7 @@ it("saves a run and reopens it from the local archive", async () => {
     if (init?.method === "DELETE") return Response.json({ deleted_run_id: id });
     if (path.endsWith(`/research/runs/${id}/replay`)) return Response.json({ saved_run_id: id, world_id: "custom-world", instrument_id: 1, input_events_match: true, output_match: true, assumptions_match: true, displayed_results_match: true, manifest_match: false, valid: true, invalid_reason: "", original_output_sha256: "output" });
     if (init?.method === "POST") return Response.json({ ...result, saved_run_id: id });
-    if (path.endsWith(`/research/runs/${id}`)) return Response.json(result);
+    if (path.endsWith(`/research/runs/${id}?view=exact`)) return Response.json(result);
     if (path.endsWith("/research/runs")) return Response.json({ world_id: "custom-world", runs: [{ id, instrument_id: 1, world_revision: 31 }] });
     return Response.json({ environment: "SANDBOX", world_id: "custom-world", currency: "BSC", instrument_id: 1, asset_symbol: "ORE" });
   });
@@ -147,7 +162,7 @@ it("saves a run and reopens it from the local archive", async () => {
   fireEvent.click(screen.getByText("Saved research runs"));
   fireEvent.click(screen.getByRole("button", { name: "Refresh saved runs" }));
   fireEvent.click(await screen.findByRole("button", { name: "Open run" }));
-  await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).endsWith(`/research/runs/${id}`))).toBe(true));
+  await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).endsWith(`/research/runs/${id}?view=exact`))).toBe(true));
   expect(await screen.findByText(/Instrument 1.*world revision 31/)).toBeInTheDocument();
   expect(screen.getByText(/At import:.*displayed figures differed/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Replay saved run" }));

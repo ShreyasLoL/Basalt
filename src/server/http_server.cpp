@@ -581,10 +581,21 @@ void HttpServer::register_routes() {
         if (!matches_world(request.matches[1].str(), world_id)) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return; }
         const auto loaded = research_archive_->load(request.matches[2].str());
         if (!loaded) { send_v1_error(response, request, loaded.error().code == "RESEARCH_NOT_FOUND" ? 404 : 503, loaded.error().code, loaded.error().message); return; }
+        if (request.params.count("view") > 1 || (request.has_param("view") && request.get_param_value("view") != "exact")) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Unsupported research view"); return;
+        }
         try {
-            const auto bundle = json::parse(loaded.value());
+            auto bundle = json::parse(loaded.value());
             if (bundle.at("environment") != "SANDBOX" || bundle.at("world_id") != world_id) {
                 send_v1_error(response, request, 404, "RESEARCH_NOT_FOUND", "Research run was not found"); return;
+            }
+            std::uint64_t instrument = 0;
+            if (!sandbox_identifier_value(bundle.at("instrument_id"), instrument) || instrument == 0) throw std::runtime_error("invalid instrument");
+            if (request.has_param("view") && bundle.at("instrument_id").is_number_unsigned() && instrument > 9'007'199'254'740'991ULL) {
+                bundle["instrument_id"] = std::to_string(instrument);
+                bundle["archive_view_normalized"] = true;
+                response.set_header("Cache-Control", "no-store");
+                send_json(response, bundle); return;
             }
         } catch (const std::exception&) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_CORRUPT", "Research archive contains an invalid bundle"); return; }
         response.set_header("Cache-Control", "no-store");
@@ -697,7 +708,6 @@ void HttpServer::register_routes() {
             constexpr std::uint64_t max_safe_integer = 9'007'199'254'740'991ULL;
             std::uint64_t imported_instrument = 0;
             if (!sandbox_identifier_value(bundle.at("instrument_id"), imported_instrument) || imported_instrument == 0 ||
-                (!bundle.at("instrument_id").is_string() && imported_instrument > max_safe_integer) ||
                 !bundle.at("world_revision").is_number_unsigned() || bundle.at("world_revision").get<std::uint64_t>() > max_safe_integer ||
                 !bundle.at("valid").is_boolean() || !bundle.at("equity_curve").is_array() || !bundle.at("fills").is_array() ||
                 !bundle.at("signals").is_array() || !bundle.at("metrics").is_array() || !bundle.at("warnings").is_array())
@@ -708,6 +718,8 @@ void HttpServer::register_routes() {
                 send_v1_error(response, request, 422, replay.error().code, replay.error().message); return;
             }
             bundle.erase("saved_run_id");
+            bundle.erase("archive_view_normalized");
+            bundle["instrument_id"] = sandbox_exact_integer(imported_instrument);
             bundle["imported"] = true;
             bundle["imported_file_sha256"] = hash;
             bundle["import_check"] = {{"input_events_match", replay.value().at("input_events_match")},

@@ -8,7 +8,7 @@ type Fill = { execution_id: string; order_id: string; time_ns: string; side: "BU
 type Signal = { event_sequence: string; time_ns: string; signal_id: string; reason: string; side: "BUY" | "SELL"; quantity: string; reference_price_research_units: string; approved: boolean; risk_code: string };
 type Metric = { name: string; value: string | null; status: string; units: string; amount_research_units: string | null };
 type ImportedHistoryResult = { history_source: string; history_file_sha256: string; world_id: string; world_revision: string; instrument_id: string; currency: string; world_durable: boolean; storage_uncertain: boolean; bar_count: number; valid: boolean; invalid_reason: string; execution_count: number; final_equity_research_units: string | null; dataset_sha256: string; output_sha256: string; fast_period: number; slow_period: number; order_quantity: number; slippage_ticks: number; fee_basis_points: number; initial_cash_research_units: string; [key: string]: unknown };
-type ResearchResult = { environment: string; world_id: string; world_revision: number; world_durable?: boolean; storage_uncertain?: boolean; instrument_id: SandboxAmount; currency: string; saved_run_id?: string; imported?: boolean; imported_file_sha256?: string; import_check?: { input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean };
+type ResearchResult = { environment: string; world_id: string; world_revision: number; world_durable?: boolean; storage_uncertain?: boolean; instrument_id: SandboxAmount; currency: string; saved_run_id?: string; archive_view_normalized?: boolean; imported?: boolean; imported_file_sha256?: string; import_check?: { input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean };
   seed: string; source: string; strategy: string; fast_period: number; slow_period: number; order_quantity: number; slippage_ticks: number; fee_basis_points: number; price_scale: number; cost_model: string; execution_model: string; test_start_ns: string; test_end_ns: string; bar_count: number; test_bar_count: number; empty_intervals_between_bars: number; history_truncated: boolean;
   dataset_sha256: string; dataset_csv: string; output_sha256: string; manifest_json: string; manifest_sha256: string; valid: boolean; invalid_reason: string; execution_count: number;
   final_equity_research_units: string | null; total_fees_research_units: string; slippage_cost_research_units: string; initial_cash_research_units: string; equity_curve: EquityPoint[]; fills: Fill[]; signals: Signal[]; metrics: Metric[]; warnings: string[] };
@@ -39,6 +39,7 @@ function validateImportedHistoryResult(result: ImportedHistoryResult) {
 function validateResearchResult(result: ResearchResult, worldId: string, instrument: SandboxAmount, currency: string) {
   if ((result?.world_durable !== undefined && typeof result.world_durable !== "boolean") ||
       (result?.storage_uncertain !== undefined && typeof result.storage_uncertain !== "boolean") ||
+      (result?.archive_view_normalized !== undefined && result.archive_view_normalized !== true) ||
       (result?.storage_uncertain === true && result.world_durable === false)) throw new Error("Research result cannot be displayed safely.");
   if (!result || !safeNumbers(result) || result.environment !== "SANDBOX" || result.world_id !== worldId || !validSandboxId(result.instrument_id) || String(result.instrument_id) !== String(instrument) ||
           (result.imported !== undefined && (result.imported !== true || typeof result.imported_file_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(result.imported_file_sha256))) ||
@@ -138,7 +139,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
     if (!instrumentId) return;
     setArchiveBusy(true); setArchiveError("");
     try {
-      const result = await scopedFetch<ResearchResult>(`${archivePath}/${id}`);
+      const result = await scopedFetch<ResearchResult>(`${archivePath}/${id}?view=exact`);
       validateResearchResult(result, worldId, instrumentId, currency);
       setFast(String(result.fast_period)); setSlow(String(result.slow_period)); setOrderQuantity(String(result.order_quantity));
       setSlippage(String(result.slippage_ticks)); setFee(String(result.fee_basis_points)); setInitialCash(String(BigInt(result.initial_cash_research_units) / 10000n));
@@ -341,7 +342,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
           <p><button type="button" className="subtle-button" disabled={verifying || researchBusy} onClick={() => void verifyResult()}>{verifying ? "Verifying hashes…" : "Verify dataset and manifest hashes"}</button> Hashes check content consistency, not the source or the correctness of the results.</p>
           {integrityMessage && <p>{integrityMessage}</p>}
           {researchResult.warnings.length > 0 && <p>Warnings: {researchResult.warnings.join("; ")}</p>}
-          <p><button type="button" className="subtle-button" onClick={downloadResult}>Download research result JSON</button> The file contains the exact synthetic candle CSV, results and full manifest. {savedRunId ? `Saved run ID: ${savedRunId}` : "This run is not saved in the local archive."}</p>
+          <p><button type="button" className="subtle-button" onClick={downloadResult}>Download research result JSON</button> The file contains the exact synthetic candle CSV, results and full manifest. {savedRunId ? `Saved run ID: ${savedRunId}` : "This run is not saved in the local archive."}{researchResult.archive_view_normalized ? " This view converts a legacy numeric instrument ID to an exact string; the saved run ID refers to the original, unchanged archive bytes." : ""}</p>
           {downloadError && <p role="alert">{downloadError}</p>}
           <details><summary>Test analytics</summary><p>Metrics describe only this synthetic test split. Fractions are not percentages; undefined values include their reason. Annualized metrics are omitted because the virtual bars do not establish a real-world annualization basis.</p>
             {researchResult.metrics.length === 0 ? <p>No analytics are available.</p> : <div className="table-scroll" role="region" aria-label="Synthetic test analytics" tabIndex={0}><table><thead><tr><th>Metric</th><th>Value</th><th>Units</th><th>Status</th><th>Amount (research units)</th></tr></thead><tbody>{researchResult.metrics.map(metric => <tr key={metric.name}><td>{metric.name}</td><td>{metric.value ?? "Unavailable"}</td><td>{metric.units}</td><td>{metric.status}</td><td>{metric.amount_research_units ?? "—"}</td></tr>)}</tbody></table></div>}

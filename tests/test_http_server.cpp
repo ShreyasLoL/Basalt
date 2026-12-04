@@ -636,7 +636,21 @@ TEST_F(LargeInstrumentResearchHttpTest, PreservesExactIdentifierThroughTradingRe
     ASSERT_TRUE(replay); ASSERT_EQ(replay->status, 200) << replay->body;
     EXPECT_EQ(Json::parse(replay->body).at("instrument_id"), id);
     EXPECT_TRUE(Json::parse(replay->body).at("manifest_match").get<bool>());
-    const auto exported = result.dump();
+    auto legacy = result;
+    legacy["instrument_id"] = UINT64_MAX;
+    const auto legacy_bytes = legacy.dump();
+    auto legacy_id = archive->save(legacy_bytes); ASSERT_TRUE(legacy_id);
+    const auto raw = cli.Get(base + "/research/runs/" + legacy_id.value());
+    ASSERT_TRUE(raw); ASSERT_EQ(raw->status, 200);
+    EXPECT_EQ(raw->body, legacy_bytes);
+    EXPECT_EQ(basalt::persistence::HistoryStore::sha256(raw->body), legacy_id.value());
+    const auto exact = cli.Get(base + "/research/runs/" + legacy_id.value() + "?view=exact");
+    ASSERT_TRUE(exact); ASSERT_EQ(exact->status, 200);
+    EXPECT_EQ(Json::parse(exact->body).at("instrument_id"), id);
+    EXPECT_TRUE(Json::parse(exact->body).at("archive_view_normalized").get<bool>());
+    const auto still_raw = archive->load(legacy_id.value()); ASSERT_TRUE(still_raw);
+    EXPECT_EQ(still_raw.value(), legacy_bytes);
+    const auto exported = legacy_bytes;
     const auto hash = basalt::persistence::HistoryStore::sha256(exported);
     Json imported;
     for (std::size_t offset = 0; offset < exported.size();) {
