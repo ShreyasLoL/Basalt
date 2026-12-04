@@ -970,6 +970,21 @@ it("shows the runtime explanation when playback stops", async () => {
   expect(screen.getByText("Paused after playback error")).toBeInTheDocument();
 });
 
+it("loads execution history for the selected market", async () => {
+  const market = { instrument_id: 2, asset_symbol: "COPPER", tick_size: 1, issued_assets: 4, bids: [], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
+  const instance = "a".repeat(32);
+  const fetcher = vi.fn(async (url: RequestInfo | URL) => Response.json(String(url).includes("/executions?")
+    ? { environment: "SANDBOX", world_id: "sandbox-default", instance_id: instance, instrument_id: "2", revision: "2", virtual_time_ns: "1", storage_uncertain: false, executions: [{ trade_id: "1", price_minor: "42", quantity: "1", virtual_time_ns: "1", aggressor_side: "BUY" }], next_after: null }
+    : { ...snapshot, instance_id: instance, instrument_id: 1, additional_markets: [market] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.change(await screen.findByLabelText("Market"), { target: { value: "2" } });
+  expect(screen.getByRole("heading", { name: "Execution history · COPPER" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Load execution history" }));
+  expect(await screen.findByRole("region", { name: "Historical Sandbox executions" })).toHaveTextContent("42");
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes("/markets/2/executions?after=0&limit=50"))).toBe(true);
+});
+
 it("distinguishes recovery-required lifecycle and rejects contradictory status", async () => {
   const base = { environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: true, clock_mode: "PAUSED", speed: 1, pacing_error: "STORAGE_COMMIT_UNCERTAIN", storage_uncertain: true, controls: ["STEP", "PLAY", "PAUSE"] };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...base, lifecycle_state: "RECOVERY_REQUIRED" })));
