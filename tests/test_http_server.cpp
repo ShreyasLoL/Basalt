@@ -1845,6 +1845,7 @@ TEST(SandboxHttpEpoch, ReportsAndAdvancesRenewedTransitionWindow) {
             EXPECT_EQ(body.at("revision"), 100001);
             EXPECT_EQ(body.at("command_capacity"), 200000);
             EXPECT_EQ(body.at("command_window"), 100000);
+            EXPECT_FALSE(body.at("automatic_checkpoint_rollover_supported").get<bool>());
         } else if (response) { EXPECT_EQ(response->status, 200); }
     }
     server.stop(); worker.join();
@@ -1880,6 +1881,7 @@ TEST(SandboxHttpEpoch, DurableOrderRollsOverAndRecoversThroughHttp) {
             const auto body = Json::parse(snapshot->body);
             EXPECT_EQ(body.at("revision"), 100001);
             EXPECT_EQ(body.at("command_capacity"), 200000);
+            EXPECT_TRUE(body.at("automatic_checkpoint_rollover_supported").get<bool>());
             EXPECT_EQ(body.at("accounts").at(0).at("cash"), 950);
             EXPECT_EQ(body.at("accounts").at(1).at("reserved_assets"), 1);
         }

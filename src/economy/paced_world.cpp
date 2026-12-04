@@ -94,6 +94,7 @@ std::optional<AcceptedOrder> PacedWorld::accepted_order(std::uint64_t participan
 bool PacedWorld::durable() const noexcept { return world_->durable(); }
 bool PacedWorld::conditional_step_supported() const noexcept { return world_->conditional_step_supported(); }
 bool PacedWorld::checkpoint_compaction_supported() const noexcept { return world_->checkpoint_compaction_supported(); }
+bool PacedWorld::automatic_checkpoint_rollover_supported() const noexcept { return world_->automatic_checkpoint_rollover_supported(); }
 void PacedWorld::run() {
     std::unique_lock lock(mutex_);
     while (!stopping_) {

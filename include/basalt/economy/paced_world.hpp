@@ -38,6 +38,7 @@ public:
     [[nodiscard]] bool durable() const noexcept override;
     [[nodiscard]] bool conditional_step_supported() const noexcept override;
     [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override;
+    [[nodiscard]] bool automatic_checkpoint_rollover_supported() const noexcept override;
 private:
     void run();
     void stop_on_uncertain_storage(const common::Error& error);

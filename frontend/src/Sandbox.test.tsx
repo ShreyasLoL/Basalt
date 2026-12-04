@@ -479,6 +479,18 @@ it("warns when world history approaches capacity", async () => {
   expect(await screen.findByText(/World history is nearing its storage limit/)).toHaveTextContent(`${new Intl.NumberFormat().format(91000)} / ${new Intl.NumberFormat().format(100000)}`);
 });
 
+it("explains automatic journal rollover and the remaining order limit", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, automatic_checkpoint_rollover_supported: true, accepted_order_count: 91000, accepted_order_capacity: 100000, command_capacity: 100000 })));
+  render(<Sandbox />);
+  expect(await screen.findByText(/Journal windows roll over automatically/)).toHaveTextContent("the order history and absolute revision limits still apply");
+});
+
+it("rejects a malformed automatic rollover capability", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, automatic_checkpoint_rollover_supported: "yes" })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
+});
+
 it("reports a supply mismatch without treating missing positions as zero", async () => {
   const market = { instrument_id: 9002, asset_symbol: "SLATE", issued_assets: 10, bids: [], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, issued_cash: 801, additional_markets: [market] })));
