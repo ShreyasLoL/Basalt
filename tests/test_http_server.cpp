@@ -1850,6 +1850,53 @@ TEST(SandboxHttpEpoch, ReportsAndAdvancesRenewedTransitionWindow) {
     server.stop(); worker.join();
 }
 
+TEST(SandboxHttpEpoch, DurableOrderRollsOverAndRecoversThroughHttp) {
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("basalt-http-rollover-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(directory));
+    const auto path = directory / "world.bcp";
+    const basalt::economy::GenesisConfig genesis{1, "epoch-world", 42, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    auto initial = basalt::economy::World::create(genesis); ASSERT_TRUE(initial);
+    basalt::economy::WorldRuntime original(std::move(initial.value()));
+    ASSERT_TRUE(original.submit(2, 1, basalt::Side::Sell, 50, 2));
+    for (std::uint64_t i = 1; i < basalt::economy::WorldRuntime::max_commands; ++i) ASSERT_TRUE(original.step());
+    ASSERT_TRUE(basalt::economy::save_checkpoint(original, path));
+    {
+        auto opened = basalt::economy::DurableWorld::open(path, genesis); ASSERT_TRUE(opened);
+        basalt::common::AppConfig config;
+        basalt::server::HttpServer server(config, nullptr, opened.value().get());
+        ASSERT_TRUE(server.bind_to_any_port());
+        std::thread worker([&] { static_cast<void>(server.run_bound()); });
+        server.wait_until_ready();
+        httplib::Client cli("127.0.0.1", server.port());
+        const auto order = cli.Post("/api/v1/sandbox/worlds/epoch-world/orders",
+            R"({"participant_id":1,"id":2,"side":"BUY","type":"LIMIT","price":50,"quantity":1})", "application/json");
+        EXPECT_TRUE(order); if (order) EXPECT_EQ(order->status, 200);
+        const auto snapshot = cli.Get("/api/v1/sandbox/worlds/epoch-world");
+        EXPECT_TRUE(snapshot);
+        if (snapshot) EXPECT_EQ(snapshot->status, 200);
+        if (snapshot && snapshot->status == 200) {
+            const auto body = Json::parse(snapshot->body);
+            EXPECT_EQ(body.at("revision"), 100001);
+            EXPECT_EQ(body.at("command_capacity"), 200000);
+            EXPECT_EQ(body.at("accounts").at(0).at("cash"), 950);
+            EXPECT_EQ(body.at("accounts").at(1).at("reserved_assets"), 1);
+        }
+        server.stop(); worker.join();
+    }
+    auto recovered = basalt::economy::DurableWorld::open(path, genesis); ASSERT_TRUE(recovered);
+    EXPECT_EQ(recovered.value()->status().revision, 100001U);
+    EXPECT_EQ(recovered.value()->snapshot().accounts.at(1).asset_quantity, 1U);
+    EXPECT_TRUE(recovered.value()->accepted_order(2, 1));
+    EXPECT_TRUE(recovered.value()->accepted_order(1, 2));
+    EXPECT_TRUE(recovered.value()->integrity().ledger_ok);
+    recovered.value().reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(directory / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(directory));
+}
+
 TEST(SandboxHttpPrecision, FullWidthParticipantsTradeAndRemainIdentifiable) {
     constexpr std::uint64_t buyer = UINT64_MAX - 1, seller = UINT64_MAX;
     const basalt::economy::GenesisConfig genesis{1, "large-participants", 42, 1, "BSC", 2,
