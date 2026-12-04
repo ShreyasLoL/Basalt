@@ -492,6 +492,8 @@ protected:
             genesis.indices[0].index_id = UINT64_MAX;
             genesis.indices[0].company_ids[1] = UINT64_MAX;
             genesis.events[0].event_id = UINT64_MAX;
+            genesis.events[0].start_step = UINT64_MAX;
+            genesis.events[0].duration_steps = UINT64_MAX;
         }
         auto world = basalt::economy::World::create(std::move(genesis));
         ASSERT_TRUE(world);
@@ -1144,6 +1146,9 @@ TEST_F(LargeRegistryIdHttpTest, SnapshotPreservesCompanyIndexAndEventIdentifiers
     EXPECT_EQ(body.at("indices").at(0).at("company_ids").at(0), 1);
     EXPECT_EQ(body.at("indices").at(0).at("company_ids").at(1), id);
     EXPECT_EQ(body.at("events").at(0).at("event_id"), id);
+    EXPECT_EQ(body.at("events").at(0).at("start_step"), id);
+    EXPECT_EQ(body.at("events").at(0).at("duration_steps"), id);
+    EXPECT_EQ(body.at("events").at(0).at("status"), "SCHEDULED");
     const auto company = cli.Get("/api/v1/sandbox/worlds/test-world/companies/" + id);
     ASSERT_TRUE(company); ASSERT_EQ(company->status, 200);
     EXPECT_EQ(Json::parse(company->body).at("company_id"), id);

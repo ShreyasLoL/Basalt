@@ -399,11 +399,12 @@ it("paginates the participant table", async () => {
 
 it("displays full-width company, index and event identifiers", async () => {
   const id = "18446744073709551615";
-  const registry = { ...snapshot, companies: [{ company_id: id, name: "Copper Labs", sector: "Technology", instrument_id: 1, outstanding_shares: "10", fundamental_reference: 50, last_trade_price: null, market_cap_minor: null, market_cap_status: "NO_TRADE" }], indices: [{ index_id: id, name: "Broad", base_value: "10000", company_ids: [1, id], priced_companies: 0, value: null, status: "MISSING_PRICES" }], events: [{ event_id: id, name: "Demand shift", instrument_id: 1, start_step: 20, duration_steps: 10, reference_delta_ticks: 5, status: "SCHEDULED" }] };
+  const registry = { ...snapshot, companies: [{ company_id: id, name: "Copper Labs", sector: "Technology", instrument_id: 1, outstanding_shares: "10", fundamental_reference: 50, last_trade_price: null, market_cap_minor: null, market_cap_status: "NO_TRADE" }], indices: [{ index_id: id, name: "Broad", base_value: "10000", company_ids: [1, id], priced_companies: 0, value: null, status: "MISSING_PRICES" }], events: [{ event_id: id, name: "Demand shift", instrument_id: 1, start_step: id, duration_steps: id, reference_delta_ticks: 5, status: "SCHEDULED" }] };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(registry)));
   render(<Sandbox />);
   expect(await screen.findByText(`1, ${id}`)).toBeInTheDocument();
   expect(screen.getByText("Demand shift")).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Sandbox events" })).toHaveTextContent(`${new Intl.NumberFormat().format(BigInt(id))} steps`);
 });
 
 it("switches market data and routes the ticket to the selected instrument", async () => {

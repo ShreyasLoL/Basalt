@@ -1183,7 +1183,7 @@ void HttpServer::register_routes() {
             const char* status = step_number < event.start_step ? "SCHEDULED" :
                 (step_number - event.start_step < event.duration_steps ? "ACTIVE" : "COMPLETED");
             events.push_back({{"event_id", sandbox_exact_integer(event.event_id)}, {"name", event.name}, {"instrument_id", sandbox_exact_integer(event.instrument_id)},
-                {"start_step", event.start_step}, {"duration_steps", event.duration_steps},
+                {"start_step", sandbox_exact_integer(event.start_step)}, {"duration_steps", sandbox_exact_integer(event.duration_steps)},
                 {"reference_delta_ticks", event.reference_delta_ticks}, {"cadence_multiplier", event.cadence_multiplier},
                 {"jitter_ticks", event.jitter_ticks}, {"status", status}});
         }
