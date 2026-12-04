@@ -1524,6 +1524,9 @@ TEST(EconomyOrders, LifecycleSurvivesPartialFillCancellationAndReplay) {
     EXPECT_EQ(seller->cumulative_filled, 2U);
     EXPECT_EQ(seller->observed_revision, 2U);
     ASSERT_TRUE(runtime.cancel(2, 101));
+    ASSERT_TRUE(runtime.cancel(2, 101));
+    EXPECT_EQ(runtime.status().revision, 3U);
+    EXPECT_FALSE(runtime.cancel(1, 101));
     seller = runtime.accepted_order(2, 101);
     ASSERT_TRUE(seller);
     EXPECT_EQ(seller->current_status, basalt::OrderStatus::Cancelled);
@@ -1535,10 +1538,27 @@ TEST(EconomyOrders, LifecycleSurvivesPartialFillCancellationAndReplay) {
     EXPECT_EQ(replayed->current_status, basalt::OrderStatus::Cancelled);
     EXPECT_EQ(replayed->cumulative_filled, 2U);
     EXPECT_EQ(replayed->observed_revision, 3U);
+    ASSERT_TRUE(restored.value()->cancel(2, 101));
+    EXPECT_EQ(restored.value()->status().revision, 3U);
     const auto buyer = restored.value()->accepted_order(1, 102);
     ASSERT_TRUE(buyer);
     EXPECT_EQ(buyer->current_status, basalt::OrderStatus::Filled);
     EXPECT_EQ(buyer->cumulative_filled, 2U);
+}
+
+TEST(EconomyOrders, CancellationRetryDoesNotConfuseAutomaticCancellations) {
+    auto config = valid_genesis();
+    config.allocations[0].cash = 500; config.allocations[1].cash = 500;
+    auto initial = World::create(config); ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 1));
+    const auto prevented = runtime.submit(2, 2, basalt::Side::Buy, 50, 1);
+    ASSERT_TRUE(prevented); ASSERT_FALSE(prevented.value().stp_cancellations.empty());
+    EXPECT_FALSE(runtime.cancel(2, 2));
+    const auto immediate = runtime.submit_protected(1, 1, 3, basalt::Side::Buy, 49, 1);
+    ASSERT_TRUE(immediate); EXPECT_EQ(immediate.value().status, basalt::OrderStatus::Cancelled);
+    EXPECT_FALSE(runtime.cancel(1, 3));
+    EXPECT_EQ(runtime.status().revision, 3U);
 }
 
 TEST(EconomyOwnership, TransfersAndReservationsPreserveSupply) {
@@ -3672,7 +3692,19 @@ TEST(EconomyDurableWorld, PersistsAcceptedCommandsAndDoesNotPublishFailedWrite) 
     EXPECT_EQ(restored.value()->snapshot().accounts.at(1).cash, 850);
     ASSERT_TRUE(restored.value()->cancel(2, 1));
     EXPECT_EQ(restored.value()->snapshot().accounts.at(2).reserved_assets, 0U);
+    ASSERT_TRUE(restored.value()->compact_checkpoint());
+    auto retry_block = path; retry_block += ".tmp";
+    ASSERT_TRUE(std::filesystem::create_directory(retry_block));
+    ASSERT_TRUE(restored.value()->cancel(2, 1));
+    EXPECT_EQ(restored.value()->status().revision, 4U);
+    EXPECT_FALSE(restored.value()->cancel(1, 1));
+    ASSERT_TRUE(std::filesystem::remove(retry_block));
     restored.value().reset();
+    auto reopened = DurableWorld::open(path, valid_genesis()); ASSERT_TRUE(reopened);
+    ASSERT_TRUE(reopened.value()->cancel(2, 1));
+    EXPECT_EQ(reopened.value()->status().revision, 4U);
+    EXPECT_EQ(reopened.value()->snapshot().accounts.at(2).reserved_assets, 0U);
+    reopened.value().reset();
     EXPECT_TRUE(std::filesystem::remove(path));
     auto lock_path = path; lock_path += ".lock";
     EXPECT_TRUE(std::filesystem::remove(lock_path));

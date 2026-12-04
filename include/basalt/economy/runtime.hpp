@@ -168,6 +168,13 @@ class WorldRuntime : public SandboxRuntime {
         if (!exchange_.can_cancel(participant, id)) return common::Result<void>::failure({"ORDER_REJECTED", "Order not owned or not working"});
         return common::Result<void>::success();
     }
+    [[nodiscard]] bool cancel_already_applied_locked(std::uint64_t participant, OrderId id) const noexcept {
+        const auto* receipt = exchange_.receipt(id);
+        // Scheduler replacement only cancels autonomous orders. Protected orders
+        // and self-trade prevention can cancel at admission without a user cancel.
+        return receipt && receipt->participant == participant && !receipt->autonomous && !receipt->immediate &&
+            receipt->current_status == OrderStatus::Cancelled && receipt->result.stp_cancellations.empty();
+    }
     [[nodiscard]] std::optional<common::Result<AdvancedOrderResult>> existing_order_locked(
         std::uint64_t instrument, std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity, bool immediate) const {
         if (instrument == 0) instrument = exchange_.ownership().genesis().instrument_id;
@@ -192,6 +199,10 @@ public:
     [[nodiscard]] common::Result<void> validate_cancel(std::uint64_t participant, OrderId id) const {
         std::lock_guard lock(mutex_);
         return validate_cancel_locked(participant, id);
+    }
+    [[nodiscard]] bool cancel_already_applied(std::uint64_t participant, OrderId id) const {
+        std::lock_guard lock(mutex_);
+        return cancel_already_applied_locked(participant, id);
     }
     // Capacity-independent checks let durable callers reject invalid commands
     // before preparing a potentially large checkpoint rollover.
@@ -414,6 +425,7 @@ public:
     }
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id) override {
         std::lock_guard lock(mutex_);
+        if (cancel_already_applied_locked(participant, id)) return common::Result<void>::success();
         const auto validation = validate_cancel_locked(participant, id);
         if (!validation) return validation;
         auto result = exchange_.cancel(participant, id);

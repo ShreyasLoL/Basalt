@@ -145,6 +145,7 @@ common::Result<AdvancedOrderResult> DurableWorld::submit_protected(std::uint64_t
 common::Result<void> DurableWorld::cancel(std::uint64_t participant, OrderId id) {
     std::lock_guard lock(mutex_);
     if (storage_uncertain_) return common::Result<void>::failure({"STORAGE_COMMIT_UNCERTAIN", "Checkpoint durability is uncertain; reopen the world before further commands"});
+    if (world_->cancel_already_applied(participant, id)) return common::Result<void>::success();
     const auto validation = world_->validate_cancel(participant, id);
     if (!validation && validation.error().code == "JOURNAL_FULL") {
         const auto admissible = world_->validate_cancel_ownership(participant, id);

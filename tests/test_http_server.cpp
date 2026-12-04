@@ -1639,6 +1639,12 @@ TEST_F(HttpServerTest, SandboxOrdersSettleThroughGuardedWorldCommands) {
     auto cancel = cli.Post(path + "/13/cancel", R"({"participant_id":2})", "application/json");
     ASSERT_TRUE(cancel); EXPECT_EQ(cancel->status, 200);
     EXPECT_EQ(sandbox->snapshot().accounts.at(2).reserved_assets, 0U);
+    const auto revision = sandbox->snapshot().revision;
+    const auto cancel_retry = cli.Post(path + "/13/cancel", R"({"participant_id":2})", "application/json");
+    ASSERT_TRUE(cancel_retry); EXPECT_EQ(cancel_retry->status, 200);
+    EXPECT_EQ(sandbox->snapshot().revision, revision);
+    const auto other = cli.Post(path + "/13/cancel", R"({"participant_id":1})", "application/json");
+    ASSERT_TRUE(other); EXPECT_EQ(other->status, 400);
 }
 
 TEST_F(HttpServerTest, ProtectedMarketOrdersCancelRemainderAndExposeReceipt) {
