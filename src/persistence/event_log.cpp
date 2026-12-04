@@ -15,6 +15,21 @@ constexpr std::array<char, 4> magic{'B', 'L', 'G', '1'};
 constexpr std::uint16_t version = 1;
 constexpr std::size_t header_size = 22;
 
+constexpr auto make_crc32_table() noexcept {
+    std::array<std::uint32_t, 256> table{};
+    for (std::size_t i = 0; i < table.size(); ++i) {
+        auto crc = static_cast<std::uint32_t>(i);
+        for (int bit = 0; bit < 8; ++bit) {
+            const auto mask = static_cast<std::uint32_t>(-static_cast<std::int32_t>(crc & 1U));
+            crc = (crc >> 1U) ^ (0xedb88320U & mask);
+        }
+        table[i] = crc;
+    }
+    return table;
+}
+
+constexpr auto crc32_table = make_crc32_table();
+
 template <typename T>
 void write_le(std::string& bytes, T value) {
     using U = std::make_unsigned_t<T>;
@@ -83,11 +98,8 @@ std::uint32_t EventLog::crc32(const std::byte* data, const std::size_t size) noe
 std::uint32_t EventLog::crc32_extend(const std::uint32_t previous, const std::byte* data, const std::size_t size) noexcept {
     std::uint32_t crc = ~previous;
     for (std::size_t i = 0; i < size; ++i) {
-        crc ^= static_cast<std::uint8_t>(data[i]);
-        for (int bit = 0; bit < 8; ++bit) {
-            const auto mask = static_cast<std::uint32_t>(-static_cast<std::int32_t>(crc & 1U));
-            crc = (crc >> 1U) ^ (0xedb88320U & mask);
-        }
+        const auto index = (crc ^ static_cast<std::uint8_t>(data[i])) & 0xffU;
+        crc = (crc >> 8U) ^ crc32_table[index];
     }
     return ~crc;
 }

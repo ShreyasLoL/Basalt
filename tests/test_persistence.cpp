@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -261,6 +262,20 @@ TEST(EventLogTest, RejectsOversizedPayloadAndUsesStandardCrc32) {
         EXPECT_EQ(EventLog::crc32_extend(first, bytes + split, sample.size() - split), 0xcbf43926U);
         EXPECT_EQ(EventLog::crc32_extend(first, bytes + split, 0), first);
     }
+    std::string binary;
+    for (int repeat = 0; repeat < 257; ++repeat) {
+        for (int byte = 0; byte < 256; ++byte) binary.push_back(static_cast<char>(byte));
+    }
+    const auto* binary_bytes = reinterpret_cast<const std::byte*>(binary.data());
+    EXPECT_EQ(EventLog::crc32(binary_bytes, 256), 0x29058c73U);
+    EXPECT_EQ(EventLog::crc32(binary_bytes, binary.size()), 0x6d4d0c00U);
+    auto chunked_crc = std::uint32_t{0};
+    for (std::size_t offset = 0; offset < binary.size();) {
+        const auto length = std::min<std::size_t>(137, binary.size() - offset);
+        chunked_crc = EventLog::crc32_extend(chunked_crc, binary_bytes + offset, length);
+        offset += length;
+    }
+    EXPECT_EQ(chunked_crc, 0x6d4d0c00U);
     TemporaryDirectory directory;
     EventLog log(directory.path() / "events.blog", 4U);
     ASSERT_TRUE(log.recover());
