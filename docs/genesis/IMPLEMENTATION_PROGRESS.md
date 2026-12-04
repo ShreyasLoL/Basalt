@@ -362,3 +362,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Verified automatic rollover at the 20,000-entry journal limit with 10,000 retained cancelled-order receipts. Recovery preserves the old receipt and an identical retry does not change revision; both focused entry-limit tests passed.
 
 - Manual limit-order cancellations now safely accept an identical owner retry without another revision or checkpoint write, including after partial fills, compaction and recovery. Wrong-owner, immediate, self-trade-prevented and autonomous cancellations are not treated as retries. Five targeted economy tests, all 68 HTTP tests and real-server settlement/recovery checks passed.
+
+- Verified an owner cancellation retry through a newly started MCP process after an actual Sandbox server restart. The retry returned cancelled without changing the recovered revision or account balances.

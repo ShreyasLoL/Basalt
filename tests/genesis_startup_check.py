@@ -377,6 +377,19 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         assert after_mcp['accounts'][0]['assets'] == 2 and after_mcp['accounts'][1]['assets'] == 8
         assert sum(a['cash'] for a in after_mcp['accounts']) == after_mcp['issued_cash']
         assert sum(a['assets'] for a in after_mcp['accounts']) == after_mcp['issued_assets']
+        restart_requests = [
+            {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25'}},
+            {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'cancel_sandbox_order', 'arguments': {
+                'world_route_id': after_mcp['world_route_id'], 'instance_id': after_mcp['instance_id'], 'participant_id': 2, 'order_id': 3}}},
+        ]
+        retry = subprocess.run([str(exe), '--mcp-stdio', '--mcp-sandbox-port', str(port)],
+            input=''.join(json.dumps(item) + '\n' for item in restart_requests), text=True,
+            capture_output=True, timeout=20, env=mcp_env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        assert retry.returncode == 0, retry.stderr
+        retry_replies = [json.loads(line) for line in retry.stdout.splitlines()]
+        assert len(retry_replies) == 2 and retry_replies[1]['result']['structuredContent']['status'] == 'CANCELLED'
+        with urllib.request.urlopen(route_base + '/status', timeout=5) as response:
+            assert json.load(response)['revision'] == 6
     finally:
         proc.terminate(); proc.wait(timeout=10)
     print('PASS: legacy world recovers MCP reads, stepping, settlement and cancellation')
