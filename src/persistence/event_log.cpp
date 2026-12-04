@@ -77,7 +77,11 @@ EventLog::EventLog(std::filesystem::path path, const std::uint32_t max_payload_b
     : path_(std::move(path)), max_payload_bytes_(max_payload_bytes) {}
 
 std::uint32_t EventLog::crc32(const std::byte* data, const std::size_t size) noexcept {
-    std::uint32_t crc = 0xffffffffU;
+    return crc32_extend(0, data, size);
+}
+
+std::uint32_t EventLog::crc32_extend(const std::uint32_t previous, const std::byte* data, const std::size_t size) noexcept {
+    std::uint32_t crc = ~previous;
     for (std::size_t i = 0; i < size; ++i) {
         crc ^= static_cast<std::uint8_t>(data[i]);
         for (int bit = 0; bit < 8; ++bit) {

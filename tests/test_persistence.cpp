@@ -255,6 +255,12 @@ TEST(EventLogTest, ExternalRotationIsAppliedOnlyAfterCloseAndRecover) {
 TEST(EventLogTest, RejectsOversizedPayloadAndUsesStandardCrc32) {
     const std::string sample = "123456789";
     EXPECT_EQ(EventLog::crc32(reinterpret_cast<const std::byte*>(sample.data()), sample.size()), 0xcbf43926U);
+    for (std::size_t split = 0; split <= sample.size(); ++split) {
+        const auto* bytes = reinterpret_cast<const std::byte*>(sample.data());
+        const auto first = EventLog::crc32_extend(0, bytes, split);
+        EXPECT_EQ(EventLog::crc32_extend(first, bytes + split, sample.size() - split), 0xcbf43926U);
+        EXPECT_EQ(EventLog::crc32_extend(first, bytes + split, 0), first);
+    }
     TemporaryDirectory directory;
     EventLog log(directory.path() / "events.blog", 4U);
     ASSERT_TRUE(log.recover());
@@ -328,7 +334,11 @@ TEST(CheckpointTest, AtomicallyPersistsStateAndDetectsCorruption) {
     ASSERT_TRUE(loaded);
     EXPECT_EQ(loaded.value(), (Checkpoint{42, "state-hash", "authoritative-state"}));
     const auto encoded = store.load_encoded(); ASSERT_TRUE(encoded);
-    EXPECT_EQ(encoded.value().checkpoint, loaded.value());
+    EXPECT_EQ(encoded.value().event_sequence, loaded.value().event_sequence);
+    EXPECT_EQ(encoded.value().state_hash, loaded.value().state_hash);
+    // CRC from the original BCP1 format, computed independently over header,
+    // hash, and body; the checksum bytes themselves are excluded.
+    EXPECT_EQ(encoded.value().bytes.substr(22, 4), std::string("\x45\x15\x23\xe4", 4));
     std::ifstream source(path, std::ios::binary);
     const std::string original_bytes(std::istreambuf_iterator<char>(source), {});
     EXPECT_EQ(encoded.value().bytes, original_bytes);

@@ -206,8 +206,8 @@ common::Result<CheckpointExport> DurableWorld::export_checkpoint() const {
     auto encoded = persistence::CheckpointStore(path_).load_encoded();
     if (!encoded) return Result::failure(encoded.error());
     const auto revision = world_->status().revision;
-    if (encoded.value().checkpoint.state_hash != "basalt-world-journal-v1" ||
-        encoded.value().checkpoint.event_sequence != revision)
+    if (encoded.value().state_hash != "basalt-world-journal-v1" ||
+        encoded.value().event_sequence != revision)
         return Result::failure({"CHECKPOINT_EXPORT_MISMATCH", "Checkpoint does not match the current world revision"});
     return Result::success({std::move(encoded.value().bytes), revision, storage_uncertain_});
 }

@@ -37,13 +37,14 @@ common::Result<void> CheckpointStore::save(const Checkpoint& checkpoint) const {
         return common::Result<void>::failure({"CHECKPOINT_SIZE", "Checkpoint hash or state blob is outside the supported bounds"});
     }
     std::string bytes{"BCP1", 4};
+    bytes.reserve(26U + checkpoint.state_hash.size() + checkpoint.state_blob.size());
     write_le(bytes, checkpoint.event_sequence);
     write_le(bytes, static_cast<std::uint16_t>(checkpoint.state_hash.size()));
     write_le(bytes, static_cast<std::uint64_t>(checkpoint.state_blob.size()));
-    std::string checksum_input = bytes.substr(4);
-    checksum_input += checkpoint.state_hash;
-    checksum_input += checkpoint.state_blob;
-    write_le(bytes, EventLog::crc32(reinterpret_cast<const std::byte*>(checksum_input.data()), checksum_input.size()));
+    auto crc = EventLog::crc32(reinterpret_cast<const std::byte*>(bytes.data() + 4), bytes.size() - 4);
+    crc = EventLog::crc32_extend(crc, reinterpret_cast<const std::byte*>(checkpoint.state_hash.data()), checkpoint.state_hash.size());
+    crc = EventLog::crc32_extend(crc, reinterpret_cast<const std::byte*>(checkpoint.state_blob.data()), checkpoint.state_blob.size());
+    write_le(bytes, crc);
     bytes += checkpoint.state_hash;
     bytes += checkpoint.state_blob;
     return detail::atomic_replace(path_, bytes);
@@ -69,23 +70,20 @@ common::Result<EncodedCheckpoint> CheckpointStore::load_encoded() const {
     if (hash_size == 0 || hash_size > 256U || blob_size > 128U * 1024U * 1024U ||
         26U + static_cast<std::uint64_t>(hash_size) + blob_size != bytes.size())
         return Result::failure({"CHECKPOINT_SIZE", "Checkpoint lengths are invalid"});
-    Checkpoint checkpoint;
-    checkpoint.event_sequence = sequence;
-    checkpoint.state_hash = bytes.substr(26, hash_size);
-    checkpoint.state_blob = bytes.substr(26U + hash_size, static_cast<std::size_t>(blob_size));
-    std::string checksum_input = bytes.substr(4, 18);
-    checksum_input += checkpoint.state_hash;
-    checksum_input += checkpoint.state_blob;
-    const auto actual_crc = EventLog::crc32(reinterpret_cast<const std::byte*>(checksum_input.data()), checksum_input.size());
+    auto actual_crc = EventLog::crc32(reinterpret_cast<const std::byte*>(bytes.data() + 4), 18);
+    actual_crc = EventLog::crc32_extend(actual_crc, reinterpret_cast<const std::byte*>(bytes.data() + 26), bytes.size() - 26);
     if (actual_crc != expected_crc)
         return Result::failure({"CHECKPOINT_CRC", "Checkpoint checksum does not match"});
-    return Result::success({std::move(checkpoint), std::move(bytes)});
+    auto state_hash = bytes.substr(26, hash_size);
+    return Result::success({sequence, std::move(state_hash), std::move(bytes)});
 }
 
 common::Result<Checkpoint> CheckpointStore::load() const {
     auto encoded = load_encoded();
     if (!encoded) return common::Result<Checkpoint>::failure(encoded.error());
-    return common::Result<Checkpoint>::success(std::move(encoded.value().checkpoint));
+    auto& value = encoded.value();
+    return common::Result<Checkpoint>::success({value.event_sequence, std::move(value.state_hash),
+        value.bytes.substr(26U + read_le<std::uint16_t>(value.bytes, 12))});
 }
 
 } // namespace basalt::persistence

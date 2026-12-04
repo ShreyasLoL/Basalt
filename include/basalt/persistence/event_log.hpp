@@ -45,6 +45,8 @@ public:
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
 
     [[nodiscard]] static std::uint32_t crc32(const std::byte* data, std::size_t size) noexcept;
+    // Continue a finalized CRC-32 value; pass zero to start a new checksum.
+    [[nodiscard]] static std::uint32_t crc32_extend(std::uint32_t previous, const std::byte* data, std::size_t size) noexcept;
 
 private:
     std::filesystem::path path_;

@@ -17,7 +17,8 @@ struct Checkpoint {
 };
 
 struct EncodedCheckpoint {
-    Checkpoint checkpoint;
+    common::EventSequence event_sequence{};
+    std::string state_hash;
     std::string bytes;
 };
 
