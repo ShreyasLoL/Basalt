@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -369,6 +370,24 @@ TEST(CheckpointTest, AtomicallyPersistsStateAndDetectsCorruption) {
     }
     EXPECT_EQ(store.load().error().code, "CHECKPOINT_CRC");
     EXPECT_EQ(store.load_encoded().error().code, "CHECKPOINT_CRC");
+}
+
+TEST(CheckpointTest, FragmentedReplacementPreservesBinaryPartsAndEmptySegments) {
+    TemporaryDirectory directory;
+    const auto path = directory.path() / "fragmented";
+    const std::string binary("a\0b\xff", 4);
+    const std::array<std::string_view, 5> parts{"", "prefix", binary, "", "suffix"};
+    ASSERT_TRUE(detail::atomic_replace(path, parts));
+    std::ifstream file(path, std::ios::binary);
+    const std::string contents(std::istreambuf_iterator<char>(file), {});
+    EXPECT_EQ(contents, std::string("prefix") + binary + "suffix");
+    file.close();
+    {
+        detail::ScopedStorageFailure failure(detail::StorageFailurePoint::Write);
+        ASSERT_FALSE(detail::atomic_replace(path, parts));
+    }
+    std::ifstream after(path, std::ios::binary);
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(after), {}), contents);
 }
 
 TEST(CheckpointTest, FailedWriteAndRenameKeepPreviousCheckpointAuthoritative) {

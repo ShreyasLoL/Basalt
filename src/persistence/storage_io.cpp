@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <fstream>
 #include <limits>
@@ -44,7 +45,13 @@ common::Result<void> flush_path(const std::filesystem::path& path) {
 
 // Create a fresh staging file without following or truncating an existing path.
 // Callers still need a trusted parent directory to prevent replacement races.
-common::Result<void> write_new_staging_file(const std::filesystem::path& path, const std::string& bytes) {
+common::Result<void> write_new_staging_file(const std::filesystem::path& path, std::span<const std::string_view> parts) {
+    std::size_t total = 0;
+    for (const auto part : parts) {
+        if (part.size() > std::numeric_limits<std::size_t>::max() - total)
+            return common::Result<void>::failure({"STORAGE_WRITE", "File size exceeds supported bounds"});
+        total += part.size();
+    }
 #if defined(_WIN32)
     const auto handle = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
@@ -56,21 +63,27 @@ common::Result<void> write_new_staging_file(const std::filesystem::path& path, c
     if (handle < 0) return common::Result<void>::failure({errno == EEXIST ? "STORAGE_EXISTS" : "STORAGE_OPEN", "Could not create staging file"});
 #endif
     const bool fail_write = consume_storage_failure_for_testing(StorageFailurePoint::Write);
-    const std::size_t size = fail_write ? bytes.size() / 2U : bytes.size();
-    std::size_t offset = 0;
+    std::size_t remaining = fail_write ? total / 2U : total;
     bool write_ok = true;
-    while (offset < size) {
+    for (const auto part : parts) {
+        std::size_t offset = 0;
+        const auto size = std::min(part.size(), remaining);
+        while (offset < size) {
 #if defined(_WIN32)
-        const auto chunk = static_cast<DWORD>(std::min<std::size_t>(size - offset, std::numeric_limits<DWORD>::max()));
-        DWORD written = 0;
-        if (!WriteFile(handle, bytes.data() + offset, chunk, &written, nullptr) || written == 0) { write_ok = false; break; }
-        offset += written;
+            const auto chunk = static_cast<DWORD>(std::min<std::size_t>(size - offset, std::numeric_limits<DWORD>::max()));
+            DWORD written = 0;
+            if (!WriteFile(handle, part.data() + offset, chunk, &written, nullptr) || written == 0) { write_ok = false; break; }
+            offset += written;
 #else
-        const auto written = ::write(handle, bytes.data() + offset, size - offset);
-        if (written < 0 && errno == EINTR) continue;
-        if (written <= 0) { write_ok = false; break; }
-        offset += static_cast<std::size_t>(written);
+            const auto written = ::write(handle, part.data() + offset, size - offset);
+            if (written < 0 && errno == EINTR) continue;
+            if (written <= 0) { write_ok = false; break; }
+            offset += static_cast<std::size_t>(written);
 #endif
+        }
+        if (!write_ok) break;
+        remaining -= size;
+        if (remaining == 0) break;
     }
     const bool fail_close = consume_storage_failure_for_testing(StorageFailurePoint::Close);
     const bool fail_flush = !fail_write && write_ok && !fail_close && consume_storage_failure_for_testing(StorageFailurePoint::Flush);
@@ -166,6 +179,11 @@ common::Result<void> sync_parent_directory(const std::filesystem::path& path) {
 }
 
 common::Result<void> atomic_replace(const std::filesystem::path& path, const std::string& bytes) {
+    const std::array<std::string_view, 1> parts{bytes};
+    return atomic_replace(path, parts);
+}
+
+common::Result<void> atomic_replace(const std::filesystem::path& path, std::span<const std::string_view> parts) {
     std::error_code error;
     if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), error);
     if (error) return common::Result<void>::failure({"STORAGE_DIRECTORY", "Could not create storage directory"});
@@ -185,7 +203,7 @@ common::Result<void> atomic_replace(const std::filesystem::path& path, const std
     for (unsigned attempt = 0; attempt < 64; ++attempt) {
         temporary = path;
         temporary += ".tmp." + std::to_string(process) + "." + std::to_string(temporary_sequence.fetch_add(1, std::memory_order_relaxed));
-        const auto written = write_new_staging_file(temporary, bytes);
+        const auto written = write_new_staging_file(temporary, parts);
         if (written) { created = true; break; }
         if (written.error().code != "STORAGE_EXISTS") return written;
     }

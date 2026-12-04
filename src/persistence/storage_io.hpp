@@ -4,7 +4,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
+#include <string_view>
 
 namespace basalt::persistence::detail {
 
@@ -35,5 +37,7 @@ public:
 [[nodiscard]] common::Result<void> sync_parent_directory(const std::filesystem::path& path);
 [[nodiscard]] common::Result<void> atomic_replace(const std::filesystem::path& path,
                                                    const std::string& bytes);
+[[nodiscard]] common::Result<void> atomic_replace(const std::filesystem::path& path,
+                                                   std::span<const std::string_view> parts);
 
 } // namespace basalt::persistence::detail

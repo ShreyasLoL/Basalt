@@ -392,3 +392,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Sandbox status and snapshots now distinguish RUNNING, PAUSED, PAUSED_ERROR and RECOVERY_REQUIRED without changing clock_mode compatibility. Successful manual steps clear prior playback errors; rejected steps preserve them. Four targeted HTTP lifecycle/storage tests, six pacing/compaction tests and real-server restart/recovery passed. Multi-world creation and deletion remain unimplemented.
 
 - The workstation control bar labels playback failure and required recovery separately, rejects contradictory lifecycle status, and retains legacy-server compatibility. All 89 Sandbox component tests and the typechecked production build passed; browser rendering was not rechecked.
+
+- Checkpoint atomic replacement now writes the header, hash and state from separate buffers, avoiding a full additional encoded-checkpoint copy while preserving BCP1 and staging/flush semantics. All 22 persistence tests, 29 checkpoint/durable-world tests and real-server restart/recovery checks passed. This does not remove the lifetime receipt limit.

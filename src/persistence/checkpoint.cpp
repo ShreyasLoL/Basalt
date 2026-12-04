@@ -3,6 +3,7 @@
 
 #include "storage_io.hpp"
 
+#include <array>
 #include <fstream>
 #include <limits>
 #include <type_traits>
@@ -37,7 +38,7 @@ common::Result<void> CheckpointStore::save(const Checkpoint& checkpoint) const {
         return common::Result<void>::failure({"CHECKPOINT_SIZE", "Checkpoint hash or state blob is outside the supported bounds"});
     }
     std::string bytes{"BCP1", 4};
-    bytes.reserve(26U + checkpoint.state_hash.size() + checkpoint.state_blob.size());
+    bytes.reserve(26U);
     write_le(bytes, checkpoint.event_sequence);
     write_le(bytes, static_cast<std::uint16_t>(checkpoint.state_hash.size()));
     write_le(bytes, static_cast<std::uint64_t>(checkpoint.state_blob.size()));
@@ -45,9 +46,8 @@ common::Result<void> CheckpointStore::save(const Checkpoint& checkpoint) const {
     crc = EventLog::crc32_extend(crc, reinterpret_cast<const std::byte*>(checkpoint.state_hash.data()), checkpoint.state_hash.size());
     crc = EventLog::crc32_extend(crc, reinterpret_cast<const std::byte*>(checkpoint.state_blob.data()), checkpoint.state_blob.size());
     write_le(bytes, crc);
-    bytes += checkpoint.state_hash;
-    bytes += checkpoint.state_blob;
-    return detail::atomic_replace(path_, bytes);
+    const std::array<std::string_view, 3> parts{bytes, checkpoint.state_hash, checkpoint.state_blob};
+    return detail::atomic_replace(path_, parts);
 }
 
 common::Result<EncodedCheckpoint> CheckpointStore::load_encoded() const {
