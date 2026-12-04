@@ -6,6 +6,7 @@ import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime"
 
 type WorldStatus = { environment: string; world_id: string; world_route_id?: string; instance_id?: string; pacing_generation?: string; scenario_name: string; seed: string;
   virtual_time_ns: SandboxNanoseconds; revision: number; durable: boolean; storage_uncertain?: boolean; clock_mode: "RUNNING" | "PAUSED";
+  lifecycle_state?: "RUNNING" | "PAUSED" | "PAUSED_ERROR" | "RECOVERY_REQUIRED";
   speed: number; participant_count?: number; conditional_step_supported?: boolean; pacing_error: string; pacing_error_message?: string; observed_speed_milli?: number | null; controls: string[] };
 const activePath = "/api/v1/sandbox/active";
 
@@ -38,6 +39,10 @@ export function SandboxControlBar() {
           (next.conditional_step_supported !== undefined && typeof next.conditional_step_supported !== "boolean") ||
           (next.participant_count !== undefined && (!Number.isSafeInteger(next.participant_count) || next.participant_count < 0)) ||
           (next.observed_speed_milli != null && (!Number.isSafeInteger(next.observed_speed_milli) || next.observed_speed_milli < 0)) ||
+          typeof next.durable !== "boolean" || typeof next.pacing_error !== "string" ||
+          (next.pacing_error_message !== undefined && typeof next.pacing_error_message !== "string") ||
+          (next.lifecycle_state !== undefined && next.lifecycle_state !== (next.storage_uncertain ? "RECOVERY_REQUIRED" : next.pacing_error ? "PAUSED_ERROR" : next.clock_mode)) ||
+          (next.lifecycle_state !== undefined && next.clock_mode === "RUNNING" && (next.storage_uncertain || next.pacing_error !== "")) ||
           !Array.isArray(next.controls) || (next.clock_mode !== "RUNNING" && next.clock_mode !== "PAUSED"))
         throw new Error("Sandbox status cannot be displayed safely.");
       if (request === sequence.current) {
@@ -88,14 +93,14 @@ export function SandboxControlBar() {
   }
   return <section className="sandbox-control-bar" aria-label="Sandbox world controls">
     {!status ? <div role="status">{error || "Loading Sandbox status…"} {error && <button className="text-button" onClick={() => void refresh()}>Retry</button>}</div> : <>
-      <div className="sandbox-control-meta"><strong>{status.world_id}</strong><span>{virtualTime(status.virtual_time_ns)}</span><span>{status.clock_mode === "RUNNING" ? `Running at target ${status.speed}×` : "Paused"}</span>{status.clock_mode === "RUNNING" && status.observed_speed_milli != null && <span>Observed {(status.observed_speed_milli / 1000).toFixed(2)}× since play</span>}<span>Seed {status.seed}</span><span>Scenario {status.scenario_name}</span><span>Participants {status.participant_count === undefined ? "unavailable" : new Intl.NumberFormat().format(status.participant_count)}</span><span>{status.durable ? "Checkpoint-backed" : "Volatile"}</span></div>
+      <div className="sandbox-control-meta"><strong>{status.world_id}</strong><span>{virtualTime(status.virtual_time_ns)}</span><span>{status.storage_uncertain ? "Recovery required" : status.pacing_error ? "Paused after playback error" : status.clock_mode === "RUNNING" ? `Running at target ${status.speed}×` : "Paused"}</span>{status.clock_mode === "RUNNING" && status.observed_speed_milli != null && <span>Observed {(status.observed_speed_milli / 1000).toFixed(2)}× since play</span>}<span>Seed {status.seed}</span><span>Scenario {status.scenario_name}</span><span>Participants {status.participant_count === undefined ? "unavailable" : new Intl.NumberFormat().format(status.participant_count)}</span><span>{status.durable ? "Checkpoint-backed" : "Volatile"}</span></div>
       <div className="sandbox-control-actions">
         {status.controls.includes("PLAY") && <><label>Speed <select value={speed} onChange={event => setSpeed(event.target.value)} disabled={busy || status.storage_uncertain}><option value="1">1×</option><option value="10">10×</option><option value="100">100×</option></select></label><button className="subtle-button" disabled={busy || status.storage_uncertain} onClick={() => void command("play")}>Play</button></>}
         {status.controls.includes("PAUSE") && <button className="subtle-button" disabled={busy || status.clock_mode !== "RUNNING"} onClick={() => void command("pause")}>Pause</button>}
         {status.controls.includes("STEP") && <button className="subtle-button" disabled={busy || status.storage_uncertain || status.clock_mode === "RUNNING"} onClick={() => void command("step")}>Advance one second</button>}
       </div>
       {status.storage_uncertain && <div role="alert">Checkpoint durability could not be confirmed. Reopen the Sandbox before advancing the world or submitting orders.</div>}
-      {(commandError || status.pacing_error) && <div role="alert">{commandError || `Automatic pacing stopped: ${status.pacing_error_message || status.pacing_error}`}</div>}
+      {(commandError || (status.pacing_error && !status.storage_uncertain)) && <div role="alert">{commandError || `Automatic pacing stopped: ${status.pacing_error_message || status.pacing_error}`}</div>}
     </>}
   </section>;
 }

@@ -964,9 +964,25 @@ it("warns when encoded journal entries near capacity", async () => {
 });
 
 it("shows the runtime explanation when playback stops", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "JOURNAL_FULL", pacing_error_message: "World journal entry limit reached", controls: ["STEP", "PLAY", "PAUSE"] })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", lifecycle_state: "PAUSED_ERROR", speed: 1, pacing_error: "JOURNAL_FULL", pacing_error_message: "World journal entry limit reached", controls: ["STEP", "PLAY", "PAUSE"] })));
   render(<SandboxControlBar />);
   expect(await screen.findByRole("alert")).toHaveTextContent("World journal entry limit reached");
+  expect(screen.getByText("Paused after playback error")).toBeInTheDocument();
+});
+
+it("distinguishes recovery-required lifecycle and rejects contradictory status", async () => {
+  const base = { environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: true, clock_mode: "PAUSED", speed: 1, pacing_error: "STORAGE_COMMIT_UNCERTAIN", storage_uncertain: true, controls: ["STEP", "PLAY", "PAUSE"] };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...base, lifecycle_state: "RECOVERY_REQUIRED" })));
+  const view = render(<SandboxControlBar />);
+  expect(await screen.findByText("Recovery required")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("Reopen the Sandbox");
+  expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Advance one second" })).toBeDisabled();
+  view.unmount();
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...base, lifecycle_state: "PAUSED" })));
+  render(<SandboxControlBar />);
+  expect(await screen.findByText(/Sandbox status cannot be displayed safely/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Play" })).not.toBeInTheDocument();
 });
 
 it("offers a labeled research export only after a candle is finalized", async () => {
