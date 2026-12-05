@@ -1,6 +1,7 @@
 /build/
 /build-*/
 phase*-test-temp/
+docs/private/
 /out/
 /frontend/node_modules/
 /frontend/.npm-cache/

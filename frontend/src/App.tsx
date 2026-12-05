@@ -9,6 +9,7 @@ import { Benchmarks } from "./Benchmarks";
 import { ChartPanel } from "./ChartPanel";
 import { Sandbox } from "./Sandbox";
 import { SandboxControlBar } from "./SandboxControlBar";
+import { SandboxWorldProvider, SandboxWorldSelector, useSandboxSelection } from "./SandboxWorldSelection";
 import {
   cancelOrder,
   connectWebSocket,
@@ -961,6 +962,7 @@ const Backtesting = memo(function Backtesting({
   onInspect: (id: string) => void;
   onMessage: (message: string, error?: boolean) => void;
 }) {
+  const { target: researchWorld } = useSandboxSelection();
   const datasets = useWorkstation((state) => state.datasets);
   const datasetStatus = useWorkstation((state) => state.optionalStatus.datasets);
   const strategies = useWorkstation((state) => state.strategies);
@@ -1002,7 +1004,7 @@ const Backtesting = memo(function Backtesting({
   return (
     <>
       <PageHeader title="Backtesting" subtitle="Chronological runs enforce next-bar execution and preserve a reproducibility manifest." />
-      <SandboxResearchLab />
+      <SandboxResearchLab key={researchWorld ? `${researchWorld.instanceId}:${researchWorld.routeId}` : "default"} />
       <div className="bento">
         <section className="panel">
           <div className="section-heading"><div><div className="eyebrow">NEW RUN</div><h2>Backtest configuration</h2></div></div>
@@ -1231,6 +1233,12 @@ const Settings = memo(function Settings() {
 });
 
 export default function App() {
+  return <SandboxWorldProvider><AppContent /></SandboxWorldProvider>;
+}
+
+function AppContent() {
+  const { target: selectedSandbox } = useSandboxSelection();
+  const sandboxKey = selectedSandbox ? `${selectedSandbox.instanceId}:${selectedSandbox.routeId}` : "default";
   const mode = useWorkstation((state) => state.mode);
   const connected = useWorkstation((state) => state.connected);
   const error = useWorkstation((state) => state.error);
@@ -1324,7 +1332,7 @@ export default function App() {
   function renderWorkspace() {
     switch (workspace) {
       case "Economy Sandbox":
-        return <Sandbox />;
+        return <Sandbox key={sandboxKey} />;
       case "Overview":
         return <Overview onNavigate={setWorkspace} />;
       case "Market Watch":
@@ -1425,7 +1433,7 @@ export default function App() {
           </div>
         </header>
 
-        {environment === "Economy Sandbox" && <SandboxControlBar />}
+        {environment === "Economy Sandbox" && <><SandboxWorldSelector /><SandboxControlBar key={sandboxKey} /></>}
 
         {environment === "Economy Sandbox" && isSystemWorkspace(workspace) && <p className="environment-note">System diagnostics describe the local gateway, separate from the active Sandbox world.</p>}
         {environment === "Real Markets" && <p className="environment-note">Legacy and paper-market interfaces; external provider availability is shown in Data Sources.</p>}

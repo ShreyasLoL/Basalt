@@ -5,6 +5,7 @@ import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
 import { SandboxOrderLookup } from "./SandboxOrderLookup";
 import { SandboxExecutionHistory } from "./SandboxExecutionHistory";
+import { matchesSandboxTarget, sandboxTargetPath, useSandboxSelection } from "./SandboxWorldSelection";
 import { SandboxResearch } from "./SandboxResearch";
 import { SANDBOX_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration } from "./sandboxSignals";
 import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
@@ -54,6 +55,7 @@ function safeNumbers(value: unknown): boolean {
 }
 
 export function Sandbox() {
+  const { target } = useSandboxSelection();
   const [world, setWorld] = useState<SandboxSnapshot | null>(null);
   const path = world ? `/api/v1/sandbox/worlds/${encodeURIComponent(world.world_route_id ?? world.world_id)}` : activePath;
   const downloadScope = world?.instance_id ? `?instance_id=${encodeURIComponent(world.instance_id)}` : "";
@@ -94,7 +96,8 @@ export function Sandbox() {
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
     try {
-      const result = await fetchOptional<SandboxSnapshot>(activePath);
+      const result = target ? await fetchSandbox<SandboxSnapshot>(sandboxTargetPath(target), target.instanceId) : await fetchOptional<SandboxSnapshot>(activePath);
+      if (!matchesSandboxTarget(target, result.world_id, result.world_route_id, result.instance_id)) throw new Error("Sandbox world changed; refresh before continuing.");
       if (result.storage_uncertain !== undefined && typeof result.storage_uncertain !== "boolean") throw new Error("Sandbox data cannot be displayed safely.");
       if (result.checkpoint_compaction_supported !== undefined && typeof result.checkpoint_compaction_supported !== "boolean") throw new Error("Sandbox data cannot be displayed safely.");
       if (result.checkpoint_export_supported !== undefined && typeof result.checkpoint_export_supported !== "boolean") throw new Error("Sandbox data cannot be displayed safely.");
@@ -132,7 +135,7 @@ export function Sandbox() {
       changeWorld(scope);
       setWorld(result); setError("");
     } catch (cause) { if (sequence === requestSequence.current) { changeWorld(null); setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }
-  }, [changeWorld]);
+  }, [changeWorld, target]);
   useEffect(() => { void refresh(); return () => { ++requestSequence.current; ++commandSequence.current; ++integritySequence.current; }; }, [refresh]);
   useEffect(() => {
     const changed = () => void refresh();

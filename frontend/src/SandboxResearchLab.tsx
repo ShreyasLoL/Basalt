@@ -3,12 +3,15 @@ import { fetchOptional } from "./api";
 import { SandboxResearch } from "./SandboxResearch";
 import { SANDBOX_INSTANCE_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute } from "./sandboxSignals";
 import { validSandboxId, type SandboxAmount } from "./sandboxAmount";
+import { fetchSandbox } from "./sandboxApi";
+import { matchesSandboxTarget, sandboxTargetPath, useSandboxSelection } from "./SandboxWorldSelection";
 
 type Market = { instrument_id: SandboxAmount; asset_symbol: string };
 type World = { world_id: string; world_route_id?: string; instance_id?: string; environment: string; currency: string; instrument_id: SandboxAmount; asset_symbol: string; additional_markets?: Market[] };
 const worldPath = "/api/v1/sandbox/active";
 
 export function SandboxResearchLab() {
+  const { target } = useSandboxSelection();
   const [world, setWorld] = useState<World | null>(null);
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
@@ -19,16 +22,16 @@ export function SandboxResearchLab() {
     const request = ++sequence.current;
     setLoading(true);
     try {
-      const data = await fetchOptional<World>(worldPath);
+      const data = target ? await fetchSandbox<World>(sandboxTargetPath(target), target.instanceId) : await fetchOptional<World>(worldPath);
       const marketValid = (m: Market) => m && validSandboxId(m.instrument_id) && typeof m.asset_symbol === "string" && m.asset_symbol.length > 0;
-      if (!data || !validSandboxRoute(data.world_id, data.world_route_id) || !validSandboxInstance(data.instance_id) || data.environment !== "SANDBOX" || typeof data.currency !== "string" || !data.currency || !marketValid(data) || (data.additional_markets !== undefined && (!Array.isArray(data.additional_markets) || !data.additional_markets.every(marketValid)))) throw new Error("Sandbox market catalog cannot be displayed safely.");
+      if (!data || !matchesSandboxTarget(target, data.world_id, data.world_route_id, data.instance_id) || !validSandboxRoute(data.world_id, data.world_route_id) || !validSandboxInstance(data.instance_id) || data.environment !== "SANDBOX" || typeof data.currency !== "string" || !data.currency || !marketValid(data) || (data.additional_markets !== undefined && (!Array.isArray(data.additional_markets) || !data.additional_markets.every(marketValid)))) throw new Error("Sandbox market catalog cannot be displayed safely.");
       if (request !== sequence.current) return;
       const scope = sandboxScope(data.world_id, data.instance_id), sameWorld = lastScope.current === scope;
       lastScope.current = scope;
       setWorld(data); setSelected(previous => sameWorld && [data.instrument_id, ...(data.additional_markets ?? []).map(item => item.instrument_id)].some(id => String(id) === previous) ? previous : String(data.instrument_id)); setError("");
     } catch (cause) { if (request === sequence.current) { setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox world unavailable."); } }
     finally { if (request === sequence.current) setLoading(false); }
-  }, []);
+  }, [target]);
   useEffect(() => {
     const changed = () => void load();
     void load();

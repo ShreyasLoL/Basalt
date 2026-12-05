@@ -3,6 +3,7 @@ import { ApiError, fetchOptional } from "./api";
 import { fetchSandbox } from "./sandboxApi";
 import { SANDBOX_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration } from "./sandboxSignals";
 import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
+import { matchesSandboxTarget, sandboxTargetPath, useSandboxSelection } from "./SandboxWorldSelection";
 
 type WorldStatus = { environment: string; world_id: string; world_route_id?: string; instance_id?: string; pacing_generation?: string; scenario_name: string; seed: string;
   virtual_time_ns: SandboxNanoseconds; revision: number; durable: boolean; storage_uncertain?: boolean; clock_mode: "RUNNING" | "PAUSED";
@@ -19,6 +20,7 @@ function virtualTime(nanoseconds: SandboxNanoseconds): string {
 }
 
 export function SandboxControlBar() {
+  const { target } = useSandboxSelection();
   const [status, setStatus] = useState<WorldStatus | null>(null);
   const [speed, setSpeed] = useState("1");
   const [busy, setBusy] = useState(false);
@@ -31,7 +33,8 @@ export function SandboxControlBar() {
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     try {
-      const next = await fetchOptional<WorldStatus>(activePath + "/status");
+      const next = target ? await fetchSandbox<WorldStatus>(sandboxTargetPath(target) + "/status", target.instanceId) : await fetchOptional<WorldStatus>(activePath + "/status");
+      if (!matchesSandboxTarget(target, next.world_id, next.world_route_id, next.instance_id)) throw new Error("Sandbox world changed; refresh before continuing.");
       if (next.environment !== "SANDBOX" || !validSandboxRoute(next.world_id, next.world_route_id) || !validSandboxInstance(next.instance_id) || !validPacingGeneration(next.pacing_generation) || typeof next.seed !== "string" ||
           typeof next.scenario_name !== "string" || !Number.isSafeInteger(next.revision) || next.revision < 0 || !Number.isSafeInteger(next.speed) ||
           !validSandboxNanoseconds(next.virtual_time_ns) ||
@@ -61,7 +64,7 @@ export function SandboxControlBar() {
         setStatus(null); setError(cause instanceof Error ? cause.message : "Sandbox status unavailable.");
       }
     }
-  }, []);
+  }, [target]);
   useEffect(() => {
     const changed = () => void refresh();
     void refresh();
