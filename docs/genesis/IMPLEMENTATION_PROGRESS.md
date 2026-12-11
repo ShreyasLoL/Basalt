@@ -428,3 +428,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Added server-advertised scenario presets to world creation, exposing normal, positive sentiment, sector shock, liquidity contraction and high volatility in the workstation. Verified a real sector-shock world starts without seeded trades, steps independently, and leaves another world unchanged; 80 HTTP tests, 171 frontend tests, frontend build and real-server integration passed.
 
 - Scenario creation now accepts an explicitly selected unsigned 64-bit seed as an exact decimal string, with capability-based fallback for older servers. Verified maximum and invalid seeds, exported genesis, workstation request precision, real-server creation and 172 frontend tests; targeted HTTP tests and production build passed.
+
+- Verified same-seed high-volatility presets across independently created worlds: after five HTTP-driven steps, revisions, virtual time, accounts, books, working orders, trades and events matched exactly.

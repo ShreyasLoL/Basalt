@@ -1287,6 +1287,32 @@ TEST_F(HttpServerTest, CreatesAnIndependentScenarioWorldFromPreset) {
     ASSERT_TRUE(primary); EXPECT_EQ(Json::parse(primary->body).at("revision"), 0);
 }
 
+TEST_F(HttpServerTest, SameScenarioSeedReplaysAcrossIndependentWorlds) {
+    auto cli = client();
+    const auto listing = cli.Get("/api/v1/sandbox/worlds");
+    ASSERT_TRUE(listing);
+    const auto instance = Json::parse(listing->body).at("instance_id").get<std::string>();
+    const auto base = "/api/v1/sandbox/worlds/v-" + instance + "-";
+    for (const auto* name : {"replica1", "replica2"}) {
+        const auto body = Json{{"storage", "VOLATILE"}, {"name", name}, {"scenario", "high-volatility"}, {"seed", "9007199254740993"}}.dump();
+        const auto created = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
+        ASSERT_TRUE(created); ASSERT_EQ(created->status, 201) << created->body;
+    }
+    for (int i = 0; i < 5; ++i) {
+        for (const auto* name : {"replica1", "replica2"}) {
+            const auto step = cli.Post(base + name + "/step", "{}", "application/json");
+            ASSERT_TRUE(step); ASSERT_EQ(step->status, 200) << step->body;
+        }
+    }
+    const auto first = cli.Get(base + "replica1");
+    const auto second = cli.Get(base + "replica2");
+    ASSERT_TRUE(first); ASSERT_EQ(first->status, 200);
+    ASSERT_TRUE(second); ASSERT_EQ(second->status, 200);
+    const auto left = Json::parse(first->body), right = Json::parse(second->body);
+    for (const auto* key : {"revision", "virtual_time_ns", "accounts", "bids", "asks", "working_orders", "trades", "events"})
+        EXPECT_EQ(left.at(key), right.at(key)) << key;
+}
+
 TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-world-registry-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
