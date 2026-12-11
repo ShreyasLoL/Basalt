@@ -61,6 +61,34 @@ it("creates and selects a separately allocated volatile world", async () => {
   expect(screen.getByText("Selected: default")).toBeInTheDocument();
 });
 
+it("preserves full-width issuance in the simple economy", async () => {
+  let worlds = [defaultWorld];
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      const raw = String(init.body);
+      expect(raw).toContain('"issued_cash":9223372036854775807');
+      expect(raw).toContain('"issued_assets":18446744073709551615');
+      expect(raw).toContain('"allocations":[[1,9223372036854775807,0],[2,0,18446744073709551615]]');
+      worlds = [defaultWorld, otherWorld];
+      return Response.json({ world_id: id, world_route_id: id, instance_id: instance, durable: false, revision: 0 });
+    }
+    return Response.json(registry(worlds));
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  await screen.findByLabelText("World");
+  fireEvent.click(screen.getByText("Create a world"));
+  fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
+  fireEvent.change(screen.getByLabelText("Cash supply (minor units)"), { target: { value: "9223372036854775808" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create volatile world" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("supported ranges");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText("Cash supply (minor units)"), { target: { value: "9223372036854775807" } });
+  fireEvent.change(screen.getByLabelText("Asset supply"), { target: { value: "18446744073709551615" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create volatile world" }));
+  expect(await screen.findByText(`Selected: ${id}`)).toBeInTheDocument();
+});
+
 it("sends imported genesis integer tokens without rounding", async () => {
   const contents = '{"version":1,"world_id":"old","seed":18446744073709551615}';
   const file = new File([contents], "genesis.json", { type: "application/json" });

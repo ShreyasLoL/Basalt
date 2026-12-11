@@ -172,9 +172,10 @@ export function SandboxWorldSelector() {
   async function create(event: FormEvent) {
     event.preventDefault();
     if (!registry || creating || deleting || restoring || (storage === "DURABLE" && (!registry.durable_world_creation_supported || registry.world_registry_uncertain))) return;
-    const positive = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
+    const positive = (value: string, max: bigint) => /^[1-9]\d{0,19}$/.test(value) && BigInt(value) <= max;
+    const maxCash = 9_223_372_036_854_775_807n, maxAssets = 18_446_744_073_709_551_615n, maxTick = 9_007_199_254_740_991n;
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(suffix) || (creationMode === "SIMPLE" && (!/^[A-Za-z0-9]{1,12}$/.test(currency) || !/^[A-Za-z0-9]{1,12}$/.test(symbol) ||
-        !positive(cash) || !positive(assets) || !positive(tick)))) { setCreationError("Use a URL-safe name, short alphanumeric symbols and positive whole numbers within the safe range."); return; }
+        !positive(cash, maxCash) || !positive(assets, maxAssets) || !positive(tick, maxTick)))) { setCreationError("Use a URL-safe name, short alphanumeric symbols and positive whole numbers within the supported ranges."); return; }
     const maxGenesisBytes = registry.genesis_chunk_import_supported ? 4 * 1024 * 1024 : 60_000;
     if (creationMode === "GENESIS" && (!registry.genesis_import_supported || !genesisFile || genesisFile.size === 0 || genesisFile.size > maxGenesisBytes)) {
       setCreationError(`Select a nonempty genesis JSON file no larger than ${maxGenesisBytes.toLocaleString()} bytes.`); return;
@@ -188,13 +189,12 @@ export function SandboxWorldSelector() {
     }
     const currentInstance = registry.instance_id, request = ++creationSequence.current;
     const worldId = `${storage === "DURABLE" ? "d" : "v"}-${currentInstance}-${suffix}`;
-    const genesis = { version: 1, world_id: worldId, seed: 42, start_time_ns: 1, currency, currency_decimals: 2,
-      issued_cash: Number(cash), instrument_id: 1, asset_symbol: symbol, tick_size: Number(tick), issued_assets: Number(assets),
-      allocations: [[1, Number(cash), 0], [2, 0, Number(assets)]] };
     setCreating(true); setCreationError(""); setUploadProgress(""); uploadCancelled.current = false;
     let uploadHash = "", uploadTransfer = "", creationStarted = false, confirmed = false;
     try {
-      let body = JSON.stringify({ storage, genesis });
+      // These validated decimal tokens may exceed JavaScript's exact number range.
+      // Embed them directly so issuance and allocations arrive at the server unchanged.
+      let body = `{"storage":${JSON.stringify(storage)},"genesis":{"version":1,"world_id":${JSON.stringify(worldId)},"seed":42,"start_time_ns":1,"currency":${JSON.stringify(currency)},"currency_decimals":2,"issued_cash":${cash},"instrument_id":1,"asset_symbol":${JSON.stringify(symbol)},"tick_size":${tick},"issued_assets":${assets},"allocations":[[1,${cash},0],[2,0,${assets}]]}}`;
       if (creationMode === "SCENARIO") body = JSON.stringify({ storage, name: suffix, scenario, ...(registry.scenario_seed_supported ? { seed: scenarioSeed } : {}), ...(registry.scenario_warmup_supported ? { warmup_steps: Number(warmup) } : {}) });
       if (creationMode === "GENESIS" && genesisFile) {
         if (genesisFile.size <= 60_000) {

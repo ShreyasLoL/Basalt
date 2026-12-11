@@ -1406,6 +1406,22 @@ TEST_F(HttpServerTest, ImportsLargeGenesisInCheckedChunksWithoutRounding) {
     const auto after = cli.Post(chunk_path, after_body.dump(), "application/json"); ASSERT_TRUE(after); EXPECT_EQ(after->status, 409);
 }
 
+TEST_F(HttpServerTest, CreatesWorldWithFullWidthIssuance) {
+    auto cli = client();
+    const auto listing = cli.Get("/api/v1/sandbox/worlds"); ASSERT_TRUE(listing);
+    const auto instance = Json::parse(listing->body).at("instance_id").get<std::string>();
+    basalt::economy::GenesisConfig genesis{1, "v-" + instance + "-wide", 42, 1, "BSC", 2,
+        INT64_MAX, 1, "ORE", 1, UINT64_MAX, {{1, INT64_MAX, 0}, {2, 0, UINT64_MAX}}};
+    const auto body = Json{{"storage", "VOLATILE"}, {"genesis", Json::parse(basalt::economy::serialize_genesis_json(genesis))}}.dump();
+    const auto created = cli.Post("/api/v1/sandbox/worlds", body, "application/json"); ASSERT_TRUE(created); ASSERT_EQ(created->status, 201) << created->body;
+    const auto snapshot = cli.Get("/api/v1/sandbox/worlds/v-" + instance + "-wide"); ASSERT_TRUE(snapshot); ASSERT_EQ(snapshot->status, 200);
+    const auto state = Json::parse(snapshot->body);
+    EXPECT_EQ(state.at("issued_cash"), "9223372036854775807");
+    EXPECT_EQ(state.at("issued_assets"), "18446744073709551615");
+    EXPECT_EQ(state.at("accounts").at(0).at("cash"), "9223372036854775807");
+    EXPECT_EQ(state.at("accounts").at(1).at("assets"), "18446744073709551615");
+}
+
 TEST_F(HttpServerTest, CreatesAnIndependentScenarioWorldFromPreset) {
     auto cli = client();
     const auto listing = cli.Get("/api/v1/sandbox/worlds");
