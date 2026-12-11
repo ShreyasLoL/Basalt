@@ -51,6 +51,10 @@ struct HttpServerTestAccess {
         std::lock_guard lock(server.worlds_mutex_);
         return server.pending_world_ids_.contains(id);
     }
+    static bool exporting(HttpServer& server, const std::string& id) {
+        std::lock_guard lock(server.worlds_mutex_);
+        return server.archive_export_ids_.contains(id);
+    }
 };
 }
 
@@ -1692,6 +1696,24 @@ TEST_F(HttpServerTest, RestoreReservesCapacityWithoutBlockingOtherWorlds) {
         const auto created = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
         ASSERT_TRUE(created); ASSERT_EQ(created->status, 201);
     }
+    std::atomic_bool export_finished{false}; std::atomic_int export_status{0}; std::atomic_size_t exported_size{0};
+    std::jthread exporter([&] {
+        auto other = client();
+        const auto response = other.Get("/api/v1/sandbox/worlds/" + id + "/archive/checkpoint.bcp");
+        export_status.store(response ? response->status : -1);
+        if (response) exported_size.store(response->body.size());
+        export_finished.store(true);
+    });
+    const auto export_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!basalt::server::HttpServerTestAccess::exporting(*server, id) && !export_finished.load() && std::chrono::steady_clock::now() < export_deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    ASSERT_TRUE(basalt::server::HttpServerTestAccess::exporting(*server, id));
+    const auto blocked_restore = cli.Post("/api/v1/sandbox/worlds/" + id + "/restore", "{}", "application/json");
+    ASSERT_TRUE(blocked_restore); EXPECT_EQ(blocked_restore->status, 409);
+    const auto during_export = cli.Get("/api/v1/sandbox/active/status");
+    ASSERT_TRUE(during_export); EXPECT_EQ(during_export->status, 200);
+    EXPECT_FALSE(export_finished.load());
+    exporter.join(); EXPECT_EQ(export_status.load(), 200); EXPECT_EQ(exported_size.load(), bytes.size());
     std::atomic_bool finished{false}; std::atomic_int result_status{0};
     std::jthread restorer([&] {
         auto other = client();

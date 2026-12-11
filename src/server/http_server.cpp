@@ -938,6 +938,7 @@ void HttpServer::register_routes() {
             const auto archived = archived_worlds_.find(id);
             if (archived == archived_worlds_.end()) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Archived world was not found"); return; }
             if (pending_world_ids_.contains(id)) { send_v1_error(response, request, 409, "WORLD_BUSY", "World restoration is already in progress"); return; }
+            if (archive_export_ids_.contains(id)) { send_v1_error(response, request, 409, "WORLD_BUSY", "Archived checkpoint export is in progress"); return; }
             if (volatile_worlds_.size() + durable_worlds_.size() + pending_world_ids_.size() >= 8) { send_v1_error(response, request, 409, "WORLD_CAPACITY", "Additional world capacity is full"); return; }
             entry = archived->second;
             checkpoint = durable_world_directory_ / ("basalt-world-" + id + ".bcp");
@@ -1684,26 +1685,29 @@ void HttpServer::register_routes() {
             send_v1_error(response, request, 429, "CHECKPOINT_EXPORT_BUSY", "Another checkpoint export is in progress"); return;
         }
         const auto permit = std::shared_ptr<void>(nullptr, [busy](void*) { busy->store(false); });
-        std::shared_ptr<std::string> bytes;
-        std::uint64_t revision = 0;
-        bool checksummed = false;
-        std::string checksum;
+        const auto id = request.matches[1].str();
+        ArchivedWorld entry;
+        std::filesystem::path checkpoint;
         {
             std::lock_guard lock(worlds_mutex_);
             if (world_registry_uncertain_) { send_v1_error(response, request, 409, "WORLD_REGISTRY_UNCERTAIN", "Restart before exporting archived worlds"); return; }
-            const auto id = request.matches[1].str();
             const auto archived = archived_worlds_.find(id);
             if (archived == archived_worlds_.end()) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Archived world was not found"); return; }
             if (pending_world_ids_.contains(id)) { send_v1_error(response, request, 409, "WORLD_BUSY", "World restoration is in progress"); return; }
-            const auto checkpoint = durable_world_directory_ / ("basalt-world-" + id + ".bcp");
-            std::optional<economy::CheckpointExport> exported;
-            auto world = open_archived_checkpoint(checkpoint, id, archived->second.revision, archived->second.checkpoint_sha256, &exported);
-            if (!world) { send_v1_error(response, request, 503, "CHECKPOINT_EXPORT_FAILED", world.error().message); return; }
-            revision = exported->revision;
-            checksummed = !archived->second.checkpoint_sha256.empty();
-            checksum = archived->second.checkpoint_sha256;
-            bytes = std::make_shared<std::string>(std::move(exported->bytes));
+            entry = archived->second;
+            checkpoint = durable_world_directory_ / ("basalt-world-" + id + ".bcp");
+            archive_export_ids_.insert(id);
         }
+        const auto release_export = [this, &id](void*) { std::lock_guard lock(worlds_mutex_); archive_export_ids_.erase(id); };
+        const std::unique_ptr<void, decltype(release_export)> reservation(this, release_export);
+        static_cast<void>(reservation);
+        std::optional<economy::CheckpointExport> exported;
+        auto world = open_archived_checkpoint(checkpoint, id, entry.revision, entry.checkpoint_sha256, &exported);
+        if (!world) { send_v1_error(response, request, 503, "CHECKPOINT_EXPORT_FAILED", world.error().message); return; }
+        const auto revision = exported->revision;
+        const bool checksummed = !entry.checkpoint_sha256.empty();
+        const auto checksum = entry.checkpoint_sha256;
+        const auto bytes = std::make_shared<std::string>(std::move(exported->bytes));
         response.set_header("Cache-Control", "no-store");
         response.set_header("Content-Disposition", "attachment; filename=basalt-archived-checkpoint.bcp");
         response.set_header("X-Basalt-World-Revision", std::to_string(revision));
