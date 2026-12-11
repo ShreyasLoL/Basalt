@@ -1883,6 +1883,13 @@ TEST_F(MultiAssetSandboxHttpTest, IndexHistoryUsesFinalizedTradesAndWorldScope) 
     ASSERT_EQ(body.at("points").size(), 1U);
     EXPECT_EQ(body.at("index_id"), "1"); EXPECT_EQ(body.at("points").at(0).at("value"), "9333");
     EXPECT_EQ(body.at("points").at(0).at("start_ns"), "0"); EXPECT_FALSE(body.at("source_history_truncated").get<bool>());
+    const auto sector = cli.Get("/api/v1/sandbox/worlds/test-world/sectors/history?sector=Materials"); ASSERT_TRUE(sector); ASSERT_EQ(sector->status, 200);
+    const auto sector_body = Json::parse(sector->body);
+    EXPECT_EQ(sector_body.at("sector"), "Materials"); EXPECT_EQ(sector_body.at("currency"), "BSC");
+    ASSERT_EQ(sector_body.at("points").size(), 1U);
+    EXPECT_EQ(sector_body.at("points").at(0).at("market_cap_minor"), "600");
+    const auto absent_sector = cli.Get("/api/v1/sandbox/worlds/test-world/sectors/history?sector=Other"); ASSERT_TRUE(absent_sector); EXPECT_EQ(absent_sector->status, 404);
+    const auto duplicate_sector = cli.Get("/api/v1/sandbox/worlds/test-world/sectors/history?sector=Materials&sector=Technology"); ASSERT_TRUE(duplicate_sector); EXPECT_EQ(duplicate_sector->status, 400);
     const auto missing = cli.Get("/api/v1/sandbox/worlds/test-world/indices/99/history"); ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
 }
 

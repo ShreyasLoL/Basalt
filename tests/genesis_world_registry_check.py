@@ -115,6 +115,12 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         assert index_history["revision"] == "60" and index_history["world_id"] == scenario["world_id"]
         assert len(index_history["points"]) == 1 and index_history["points"][0]["start_ns"] == "0"
         assert index_history["points"][0]["status"] in ("AVAILABLE", "MISSING_PRICES")
+        assert scenario_state["sector_history_supported"]
+        with urllib.request.urlopen(root + scenario_base + "/sectors/history?sector=Materials", timeout=10) as response:
+            sector_history = json.load(response)
+        assert sector_history["revision"] == "60" and sector_history["world_id"] == scenario["world_id"]
+        assert sector_history["sector"] == "Materials" and sector_history["currency"] == "BSC"
+        assert len(sector_history["points"]) == 1 and sector_history["points"][0]["start_ns"] == "0"
         with urllib.request.urlopen(root + base, timeout=10) as response:
             assert json.load(response)["revision"] == 2
         imported_genesis = dict(genesis, seed=18446744073709551615)

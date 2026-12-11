@@ -1701,6 +1701,29 @@ void HttpServer::register_routes() {
             {"storage_uncertain", observed.storage_uncertain}, {"index_mode", indexed ? "PARTICIPANT" : "MARKET_SCAN"}, {"scanned", observed.page.executions.size()},
             {"next_before", observed.page.next_after ? json(std::to_string(*observed.page.next_after)) : json(nullptr)}, {"executions", std::move(executions)}});
     });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/sectors/history)", [this](const httplib::Request& request, httplib::Response& response) {
+        const auto selection = select_world(request.matches[1].str());
+        auto* sandbox_ = selection.runtime;
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (request.params.count("sector") != 1 || request.get_param_value("sector").empty()) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Exactly one sector is required"); return;
+        }
+        const auto sector = request.get_param_value("sector");
+        const auto snapshot = sandbox_->snapshot();
+        if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return; }
+        const auto count = std::count_if(snapshot.genesis.companies.begin(), snapshot.genesis.companies.end(), [&](const auto& company) { return company.sector == sector; });
+        if (!count) { send_v1_error(response, request, 404, "SECTOR_NOT_FOUND", "Sandbox sector was not found"); return; }
+        const auto history = economy::observe_sector_history(snapshot, sector);
+        json points = json::array();
+        for (const auto& point : history.points) points.push_back({{"start_ns", std::to_string(point.start_ns)},
+            {"market_cap_minor", point.value ? json(std::to_string(*point.value)) : json(nullptr)}, {"status", point.status}, {"priced_companies", point.priced_companies}});
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
+            {"world_route_id", selection.route}, {"instance_id", instance_id_}, {"sector", sector}, {"currency", snapshot.genesis.currency},
+            {"company_count", count}, {"revision", std::to_string(snapshot.revision)}, {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)},
+            {"storage_uncertain", snapshot.storage_uncertain}, {"source_history_truncated", history.source_history_truncated},
+            {"earlier_points_omitted", history.earlier_points_omitted}, {"interval_ns", "60000000000"}, {"points", std::move(points)}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/indices/([0-9]+)/history)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
@@ -2074,6 +2097,7 @@ void HttpServer::register_routes() {
             {"virtual_time_ns", sandbox_exact_integer(static_cast<std::uint64_t>(snapshot.virtual_time_ns))}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
             {"lifecycle_state", lifecycle_state(snapshot.running, snapshot.storage_uncertain, snapshot.pacing_error)}, {"reverse_execution_history_supported", sandbox_->reverse_execution_history_supported()},
             {"index_history_supported", true},
+            {"sector_history_supported", true},
             {"participant_execution_history_supported", sandbox_->reverse_execution_history_supported() || sandbox_->indexed_participant_history_supported()},
             {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
             {"command_capacity", snapshot.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", snapshot.journal_entry_count},

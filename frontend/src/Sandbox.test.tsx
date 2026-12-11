@@ -19,6 +19,17 @@ it("connects the index history control to the active world", async () => {
   expect(await screen.findByRole("region", { name: "Index history values" })).toHaveTextContent(new Intl.NumberFormat().format(10000));
   expect(fetcher.mock.calls.some(([url]) => String(url) === "/api/v1/sandbox/worlds/sandbox-default/indices/1/history")).toBe(true);
 });
+it("connects sector history to the active world", async () => {
+  const instance = "a".repeat(32);
+  const sector = { sector: "Materials", company_count: 1, priced_companies: 1, market_cap_minor: "600", market_cap_status: "AVAILABLE" };
+  const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).includes("/sectors/history?")
+    ? Response.json({ world_id: "sandbox-default", world_route_id: "sandbox-default", instance_id: instance, sector: "Materials", currency: "BSC", company_count: 1, revision: "2", virtual_time_ns: "60000000000", interval_ns: "60000000000", storage_uncertain: false, source_history_truncated: false, earlier_points_omitted: false, points: [{ start_ns: "0", market_cap_minor: "600", status: "AVAILABLE", priced_companies: 1 }] })
+    : Response.json({ ...snapshot, instance_id: instance, world_route_id: "sandbox-default", sector_history_supported: true, sectors: [sector] }));
+  vi.stubGlobal("fetch", fetcher); render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Load sector history" }));
+  expect(await screen.findByRole("region", { name: "Sector history values" })).toHaveTextContent("600");
+  expect(fetcher.mock.calls.some(([url]) => String(url) === "/api/v1/sandbox/worlds/sandbox-default/sectors/history?sector=Materials")).toBe(true);
+});
 it("shows exact large virtual times and candle intervals", async () => {
   const time = "9007200000000001";
   const candle = { start_ns: "9007140000000000", open: 50, high: 50, low: 50, close: 50, volume: 1, trade_count: 1, finalized: true };
