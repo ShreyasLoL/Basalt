@@ -26,3 +26,26 @@ it("rejects a response for another currency", async () => {
   render(view()); fireEvent.click(screen.getByRole("button", { name: "Load sector history" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("could not be verified");
 });
+
+it("compares the first and last retained sector observations without implying a daily return", async () => {
+  const points = [
+    { start_ns: "0", market_cap_minor: "1000", status: "AVAILABLE", priced_companies: 2 },
+    { start_ns: "60000000000", market_cap_minor: "877", status: "AVAILABLE", priced_companies: 2 },
+  ];
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...result, points })));
+  render(view()); fireEvent.click(screen.getByRole("button", { name: "Load sector history" }));
+  const chart = await screen.findByRole("img", { name: "Energy & Materials sector capitalization history" });
+  expect(chart.parentElement).toHaveTextContent("−123 BSC minor units (−12.30% truncated to two decimals)");
+  expect(chart.parentElement).toHaveTextContent("This is not a daily return");
+});
+
+it("does not compute a percentage from a zero baseline", async () => {
+  const points = [
+    { start_ns: "0", market_cap_minor: "0", status: "AVAILABLE", priced_companies: 2 },
+    { start_ns: "60000000000", market_cap_minor: "1", status: "AVAILABLE", priced_companies: 2 },
+  ];
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...result, points })));
+  render(view()); fireEvent.click(screen.getByRole("button", { name: "Load sector history" }));
+  const chart = await screen.findByRole("img", { name: "Energy & Materials sector capitalization history" });
+  expect(chart.parentElement).toHaveTextContent("+1 BSC minor units (percentage unavailable: zero baseline)");
+});

@@ -9,10 +9,16 @@ type History = { world_id: string; world_route_id: string; instance_id: string; 
 const format = new Intl.NumberFormat();
 
 // Scale in integer arithmetic so values and virtual times above 2^53 are not rounded.
-export function SandboxHistoryChart({ points, name }: { points: Point[]; name: string }) {
+export function SandboxHistoryChart({ points, name, unit = "index units" }: { points: Point[]; name: string; unit?: string }) {
   const available = points.filter((point): point is Point & { value: string } => point.value !== null);
   if (!available.length) return <p>No values are available to chart.</p>;
   const values = available.map(point => BigInt(point.value));
+  const from = available[0], to = available[available.length - 1];
+  const baseline = BigInt(from.value), change = BigInt(to.value) - baseline;
+  const absolute = change < 0n ? -change : change;
+  const sign = change > 0n ? "+" : change < 0n ? "−" : "";
+  const hundredths = baseline === 0n ? null : absolute * 10_000n / baseline;
+  const percent = hundredths === null ? "percentage unavailable: zero baseline" : `${sign}${format.format(hundredths / 100n)}.${String(hundredths % 100n).padStart(2, "0")}% truncated to two decimals`;
   const min = values.reduce((a, b) => a < b ? a : b), max = values.reduce((a, b) => a > b ? a : b);
   const first = BigInt(points[0].start_ns), last = BigInt(points[points.length - 1].start_ns);
   const range = max - min, span = last - first;
@@ -32,7 +38,9 @@ export function SandboxHistoryChart({ points, name }: { points: Point[]; name: s
     <path className="sandbox-index-chart-grid" d="M 20 10 H 980 M 20 80 H 980 M 20 150 H 980" />
     {paths.map((segment, i) => <path className="sandbox-index-chart-line" d={segment} key={i} />)}
     {dots.map(dot => <circle className="sandbox-index-chart-point" cx={dot.x} cy={dot.y} r="3" key={dot.key} />)}
-  </svg><figcaption>Range {format.format(min)}–{format.format(max)} · Virtual minutes {format.format(first / 60_000_000_000n)}–{format.format(last / 60_000_000_000n)}. A change is shown at the end of its observed minute.</figcaption></figure>;
+  </svg><figcaption>Range {format.format(min)}–{format.format(max)} {unit} · Virtual minutes {format.format(first / 60_000_000_000n)}–{format.format(last / 60_000_000_000n)}. A change is shown at the end of its observed minute.
+    {available.length >= 2 && <> Between the first and last available retained observations (minutes {format.format(BigInt(from.start_ns) / 60_000_000_000n)}–{format.format(BigInt(to.start_ns) / 60_000_000_000n)}): {sign}{format.format(absolute)} {unit} ({percent}). This is not a daily return.</>}
+  </figcaption></figure>;
 }
 
 export function SandboxIndexHistory({ path, worldId, routeId, instanceId, revision, indices }: { path: string; worldId: string; routeId: string; instanceId: string; revision: number; indices: Index[] }) {
