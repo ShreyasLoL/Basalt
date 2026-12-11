@@ -930,21 +930,37 @@ void HttpServer::register_routes() {
         const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxPause);
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
         const auto id = request.matches[1].str();
-        std::lock_guard lock(worlds_mutex_);
-        if (world_registry_uncertain_) { send_v1_error(response, request, 409, "WORLD_REGISTRY_UNCERTAIN", "Restart before changing durable worlds"); return; }
-        const auto archived = archived_worlds_.find(id);
-        if (archived == archived_worlds_.end()) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Archived world was not found"); return; }
-        if (volatile_worlds_.size() + durable_worlds_.size() + pending_world_ids_.size() >= 8) { send_v1_error(response, request, 409, "WORLD_CAPACITY", "Additional world capacity is full"); return; }
-        const auto checkpoint = durable_world_directory_ / ("basalt-world-" + id + ".bcp");
-        auto restored = open_archived_checkpoint(checkpoint, id, archived->second.revision, archived->second.checkpoint_sha256);
+        ArchivedWorld entry;
+        std::filesystem::path checkpoint;
+        {
+            std::lock_guard lock(worlds_mutex_);
+            if (world_registry_uncertain_) { send_v1_error(response, request, 409, "WORLD_REGISTRY_UNCERTAIN", "Restart before changing durable worlds"); return; }
+            const auto archived = archived_worlds_.find(id);
+            if (archived == archived_worlds_.end()) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Archived world was not found"); return; }
+            if (pending_world_ids_.contains(id)) { send_v1_error(response, request, 409, "WORLD_BUSY", "World restoration is already in progress"); return; }
+            if (volatile_worlds_.size() + durable_worlds_.size() + pending_world_ids_.size() >= 8) { send_v1_error(response, request, 409, "WORLD_CAPACITY", "Additional world capacity is full"); return; }
+            entry = archived->second;
+            checkpoint = durable_world_directory_ / ("basalt-world-" + id + ".bcp");
+            pending_world_ids_.insert(id);
+        }
+        const auto release_reservation = [this, &id](void*) { std::lock_guard lock(worlds_mutex_); pending_world_ids_.erase(id); };
+        const std::unique_ptr<void, decltype(release_reservation)> reservation(this, release_reservation);
+        static_cast<void>(reservation);
+        auto restored = open_archived_checkpoint(checkpoint, id, entry.revision, entry.checkpoint_sha256);
         if (!restored) { send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", restored.error().message); return; }
+        auto paced = std::make_shared<economy::PacedWorld>(std::move(restored.value()));
         auto marker = checkpoint; marker += ".archived";
         std::error_code ec;
         if (!std::filesystem::remove(marker, ec) || ec) { send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", "Archive marker could not be removed"); return; }
         const auto synced = persistence::detail::sync_parent_directory(marker);
-        archived_worlds_.erase(archived);
-        if (!synced) { world_registry_uncertain_ = true; send_v1_error(response, request, 503, "WORLD_RESTORE_UNCERTAIN", "Restore durability could not be confirmed; restart before retrying"); return; }
-        durable_worlds_.emplace(id, std::make_shared<economy::PacedWorld>(std::move(restored.value())));
+        {
+            std::lock_guard lock(worlds_mutex_);
+            archived_worlds_.erase(id);
+            if (!synced || world_registry_uncertain_) { world_registry_uncertain_ = true; send_v1_error(response, request, 503, "WORLD_RESTORE_UNCERTAIN", "Restore durability could not be confirmed; restart before retrying"); return; }
+            try { durable_worlds_.emplace(id, std::move(paced)); }
+            catch (...) { world_registry_uncertain_ = true; throw; }
+            pending_world_ids_.erase(id);
+        }
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"world_id", id}, {"world_route_id", id}, {"instance_id", instance_id_}, {"restored", true}});
     });
@@ -1678,6 +1694,7 @@ void HttpServer::register_routes() {
             const auto id = request.matches[1].str();
             const auto archived = archived_worlds_.find(id);
             if (archived == archived_worlds_.end()) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Archived world was not found"); return; }
+            if (pending_world_ids_.contains(id)) { send_v1_error(response, request, 409, "WORLD_BUSY", "World restoration is in progress"); return; }
             const auto checkpoint = durable_world_directory_ / ("basalt-world-" + id + ".bcp");
             std::optional<economy::CheckpointExport> exported;
             auto world = open_archived_checkpoint(checkpoint, id, archived->second.revision, archived->second.checkpoint_sha256, &exported);

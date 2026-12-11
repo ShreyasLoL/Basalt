@@ -1663,6 +1663,63 @@ TEST_F(HttpServerTest, LegacyArchiveMarkerRemainsRestorableAndIsIdentified) {
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST_F(HttpServerTest, RestoreReservesCapacityWithoutBlockingOtherWorlds) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-world-restore-busy-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    auto cli = client();
+    const auto listing = cli.Get("/api/v1/sandbox/worlds"); ASSERT_TRUE(listing);
+    const auto instance = Json::parse(listing->body).at("instance_id").get<std::string>();
+    const auto id = "d-" + instance + "-restoring";
+    basalt::economy::GenesisConfig genesis{1, id, 7, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    auto initial = basalt::economy::World::create(genesis); ASSERT_TRUE(initial);
+    basalt::economy::WorldRuntime source(std::move(initial.value()));
+    for (std::uint64_t i = 0; i < 5000; ++i) {
+        ASSERT_TRUE(source.submit(i % 2 == 0 ? 2 : 1, 2 * i + 1, basalt::Side::Sell, 50, 1));
+        ASSERT_TRUE(source.submit(i % 2 == 0 ? 1 : 2, 2 * i + 2, basalt::Side::Buy, 50, 1));
+    }
+    const auto path = dir / ("basalt-world-" + id + ".bcp");
+    ASSERT_TRUE(basalt::economy::save_checkpoint(source, path));
+    std::string bytes;
+    { std::ifstream input(path, std::ios::binary); bytes.assign(std::istreambuf_iterator<char>(input), {}); }
+    auto marker = path; marker += ".archived";
+    ASSERT_TRUE(basalt::persistence::CheckpointStore(marker).save({10000, "basalt-world-archive-v2", id + "\n" + basalt::persistence::HistoryStore::sha256(bytes)}));
+    ASSERT_TRUE(server->enable_durable_worlds(dir));
+    for (int i = 0; i < 7; ++i) {
+        auto fill = genesis; fill.world_id = "v-" + instance + "-restore-fill" + std::to_string(i);
+        const auto body = Json{{"storage", "VOLATILE"}, {"genesis", Json::parse(basalt::economy::serialize_genesis_json(fill))}}.dump();
+        const auto created = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
+        ASSERT_TRUE(created); ASSERT_EQ(created->status, 201);
+    }
+    std::atomic_bool finished{false}; std::atomic_int result_status{0};
+    std::jthread restorer([&] {
+        auto other = client();
+        const auto response = other.Post("/api/v1/sandbox/worlds/" + id + "/restore", "{}", "application/json");
+        result_status.store(response ? response->status : -1); finished.store(true);
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!basalt::server::HttpServerTestAccess::pending(*server, id) && !finished.load() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    ASSERT_TRUE(basalt::server::HttpServerTestAccess::pending(*server, id));
+    const auto duplicate = cli.Post("/api/v1/sandbox/worlds/" + id + "/restore", "{}", "application/json");
+    ASSERT_TRUE(duplicate); EXPECT_EQ(duplicate->status, 409);
+    const auto download = cli.Get("/api/v1/sandbox/worlds/" + id + "/archive/checkpoint.bcp");
+    ASSERT_TRUE(download); EXPECT_EQ(download->status, 409);
+    auto extra = genesis; extra.world_id = "v-" + instance + "-restore-overflow";
+    const auto extra_body = Json{{"storage", "VOLATILE"}, {"genesis", Json::parse(basalt::economy::serialize_genesis_json(extra))}}.dump();
+    const auto overflow = cli.Post("/api/v1/sandbox/worlds", extra_body, "application/json");
+    ASSERT_TRUE(overflow); EXPECT_EQ(overflow->status, 409);
+    const auto status = cli.Get("/api/v1/sandbox/active/status"); ASSERT_TRUE(status); EXPECT_EQ(status->status, 200);
+    EXPECT_FALSE(finished.load());
+    restorer.join(); EXPECT_EQ(result_status.load(), 200);
+    server->stop(); worker.join(); server.reset();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(path.string() + ".lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir / "basalt-world-registry.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 class LargeRegistryIdHttpTest : public MultiAssetSandboxHttpTest {
 protected:
     [[nodiscard]] bool scenario_event() const override { return true; }
