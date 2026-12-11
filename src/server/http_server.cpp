@@ -683,6 +683,7 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"instance_id", instance_id_},
             {"durable_world_creation_supported", durable_creation}, {"genesis_import_supported", true},
             {"scenario_presets", json::array({"normal", "positive-sentiment", "sector-shock", "liquidity-contraction", "high-volatility"})},
+            {"scenario_seed_supported", true},
             {"world_registry_uncertain", registry_uncertain}, {"worlds", std::move(entries)}, {"archived_worlds", std::move(archived)}});
     });
     server_.Post("/api/v1/sandbox/worlds", [this](const httplib::Request& request, httplib::Response& response) {
@@ -690,18 +691,30 @@ void HttpServer::register_routes() {
         const auto parsed = detail::parse_json_object(request.body);
         const bool has_genesis = parsed && parsed.body.contains("genesis");
         const bool has_scenario = parsed && parsed.body.contains("scenario");
-        if (!parsed || (parsed.body.size() != 2 && parsed.body.size() != 3) || !parsed.body.contains("storage") ||
+        const bool has_seed = parsed && parsed.body.contains("seed");
+        if (!parsed || (parsed.body.size() != 2 && parsed.body.size() != 3 && parsed.body.size() != 4) || !parsed.body.contains("storage") ||
             (parsed.body.at("storage") != "VOLATILE" && parsed.body.at("storage") != "DURABLE") || has_genesis == has_scenario ||
             (has_genesis && !parsed.body.at("genesis").is_object()) ||
             (has_scenario && (!parsed.body.at("scenario").is_string() || !parsed.body.contains("name"))) ||
-            (parsed.body.size() == 3 && !parsed.body.contains("name"))) {
+            (parsed.body.size() >= 3 && !parsed.body.contains("name")) ||
+            (has_seed && (!has_scenario || !parsed.body.at("seed").is_string())) ||
+            (parsed.body.size() == 4 && !has_seed)) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Provide storage and either a genesis object or a named scenario"); return;
         }
         const bool durable = parsed.body.at("storage") == "DURABLE";
         json genesis_body;
         if (has_scenario) {
-            const auto preset = economy::scenario_genesis(parsed.body.at("scenario").get<std::string>());
+            auto preset = economy::scenario_genesis(parsed.body.at("scenario").get<std::string>());
             if (!preset) { send_v1_error(response, request, 400, "INVALID_SCENARIO", "Unknown Sandbox scenario"); return; }
+            if (has_seed) {
+                const auto seed = parsed.body.at("seed").get<std::string>();
+                std::uint64_t value = 0;
+                const auto [end, error] = std::from_chars(seed.data(), seed.data() + seed.size(), value);
+                if (seed.empty() || seed.size() > 20 || error != std::errc{} || end != seed.data() + seed.size()) {
+                    send_v1_error(response, request, 400, "INVALID_SEED", "Scenario seed must be an unsigned 64-bit decimal integer"); return;
+                }
+                preset->seed = value;
+            }
             genesis_body = json::parse(economy::serialize_genesis_json(*preset));
         } else genesis_body = parsed.body.at("genesis");
         if (parsed.body.contains("name")) {

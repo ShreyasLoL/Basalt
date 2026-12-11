@@ -426,3 +426,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - World creation can import a versioned genesis JSON file without rounding full-width integer tokens; the server assigns an instance-scoped ID and validates all other fields. Verified exact UINT64_MAX seed export, an imported second-instrument trade, invalid names and duplicate keys, 79 HTTP tests, 170 frontend tests, frontend build and durable restart integration.
 
 - Added server-advertised scenario presets to world creation, exposing normal, positive sentiment, sector shock, liquidity contraction and high volatility in the workstation. Verified a real sector-shock world starts without seeded trades, steps independently, and leaves another world unchanged; 80 HTTP tests, 171 frontend tests, frontend build and real-server integration passed.
+
+- Scenario creation now accepts an explicitly selected unsigned 64-bit seed as an exact decimal string, with capability-based fallback for older servers. Verified maximum and invalid seeds, exported genesis, workstation request precision, real-server creation and 172 frontend tests; targeted HTTP tests and production build passed.

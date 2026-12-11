@@ -83,10 +83,12 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         assert post(base + "/restore", {}, registry["instance_id"])["restored"] is True
         with urllib.request.urlopen(root + base, timeout=10) as response:
             assert json.load(response)["revision"] == 2
-        scenario = post("/worlds", {"storage": "VOLATILE", "name": "preset", "scenario": "sector-shock"}, registry["instance_id"])
+        scenario = post("/worlds", {"storage": "VOLATILE", "name": "preset", "scenario": "sector-shock", "seed": "18446744073709551615"}, registry["instance_id"])
         scenario_base = "/worlds/" + scenario["world_id"]
         with urllib.request.urlopen(root + scenario_base, timeout=10) as response:
             assert json.load(response)["scenario_name"] == "sector-shock"
+        with urllib.request.urlopen(root + scenario_base + "/genesis.json", timeout=10) as response:
+            assert json.load(response)["seed"] == 18446744073709551615
         post(scenario_base + "/step", {}, registry["instance_id"])
         with urllib.request.urlopen(root + base, timeout=10) as response:
             assert json.load(response)["revision"] == 2

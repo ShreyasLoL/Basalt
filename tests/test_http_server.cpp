@@ -1265,13 +1265,17 @@ TEST_F(HttpServerTest, CreatesAnIndependentScenarioWorldFromPreset) {
     const auto instance = registry.at("instance_id").get<std::string>();
     const auto bad = cli.Post("/api/v1/sandbox/worlds", R"({"storage":"VOLATILE","name":"experiment","scenario":"unknown"})", "application/json");
     ASSERT_TRUE(bad); EXPECT_EQ(bad->status, 400);
-    const auto created = cli.Post("/api/v1/sandbox/worlds", R"({"storage":"VOLATILE","name":"experiment","scenario":"sector-shock"})", "application/json");
+    const auto bad_seed = cli.Post("/api/v1/sandbox/worlds", R"({"storage":"VOLATILE","name":"experiment","scenario":"sector-shock","seed":"18446744073709551616"})", "application/json");
+    ASSERT_TRUE(bad_seed); EXPECT_EQ(bad_seed->status, 400);
+    const auto created = cli.Post("/api/v1/sandbox/worlds", R"({"storage":"VOLATILE","name":"experiment","scenario":"sector-shock","seed":"18446744073709551615"})", "application/json");
     ASSERT_TRUE(created); ASSERT_EQ(created->status, 201) << created->body;
     const auto id = "v-" + instance + "-experiment";
     const auto world = cli.Get("/api/v1/sandbox/worlds/" + id);
     ASSERT_TRUE(world); ASSERT_EQ(world->status, 200);
     const auto state = Json::parse(world->body);
     EXPECT_EQ(state.at("scenario_name"), "sector-shock");
+    const auto genesis = cli.Get("/api/v1/sandbox/worlds/" + id + "/genesis.json");
+    ASSERT_TRUE(genesis); EXPECT_EQ(Json::parse(genesis->body).at("seed").get<std::uint64_t>(), UINT64_MAX);
     EXPECT_EQ(state.at("revision"), 0);
     EXPECT_TRUE(state.at("trades").empty());
     EXPECT_FALSE(state.at("events").empty());

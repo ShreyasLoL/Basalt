@@ -105,11 +105,11 @@ it("creates a world from a server-advertised scenario", async () => {
   let worlds = [defaultWorld];
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "POST") {
-      expect(JSON.parse(String(init.body))).toEqual({ storage: "VOLATILE", name: "test", scenario: "sector-shock" });
+      expect(JSON.parse(String(init.body))).toEqual({ storage: "VOLATILE", name: "test", scenario: "sector-shock", seed: "18446744073709551615" });
       worlds = [defaultWorld, otherWorld];
       return Response.json({ world_id: id, world_route_id: id, instance_id: instance, durable: false, revision: 0 });
     }
-    return Response.json({ ...registry(worlds), scenario_presets: ["normal", "sector-shock"] });
+    return Response.json({ ...registry(worlds), scenario_presets: ["normal", "sector-shock"], scenario_seed_supported: true });
   });
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
@@ -118,6 +118,28 @@ it("creates a world from a server-advertised scenario", async () => {
   fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
   fireEvent.change(screen.getByLabelText("Configuration"), { target: { value: "SCENARIO" } });
   fireEvent.change(screen.getByLabelText("Scenario"), { target: { value: "sector-shock" } });
+  fireEvent.change(screen.getByLabelText("Scenario seed"), { target: { value: "18446744073709551615" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create volatile world" }));
+  expect(await screen.findByText(`Selected: ${id}`)).toBeInTheDocument();
+});
+
+it("uses the legacy preset request when seed control is not advertised", async () => {
+  let worlds = [defaultWorld];
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      expect(JSON.parse(String(init.body))).toEqual({ storage: "VOLATILE", name: "test", scenario: "normal" });
+      worlds = [defaultWorld, otherWorld];
+      return Response.json({ world_id: id, world_route_id: id, instance_id: instance, durable: false, revision: 0 });
+    }
+    return Response.json({ ...registry(worlds), scenario_presets: ["normal"] });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  await screen.findByLabelText("World");
+  fireEvent.click(screen.getByText("Create a world"));
+  fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
+  fireEvent.change(screen.getByLabelText("Configuration"), { target: { value: "SCENARIO" } });
+  expect(screen.queryByLabelText("Scenario seed")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Create volatile world" }));
   expect(await screen.findByText(`Selected: ${id}`)).toBeInTheDocument();
 });
