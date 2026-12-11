@@ -45,6 +45,7 @@ export function SandboxWorldSelector() {
   const [warmup, setWarmup] = useState("20");
   const [genesisFile, setGenesisFile] = useState<File | null>(null);
   const [uploadProgress, setUploadProgress] = useState("");
+  const [uploading, setUploading] = useState(false);
   const [suffix, setSuffix] = useState("");
   const [cash, setCash] = useState("1000");
   const [assets, setAssets] = useState("10");
@@ -56,6 +57,8 @@ export function SandboxWorldSelector() {
   const creationSequence = useRef(0);
   const deletionSequence = useRef(0);
   const restoreSequence = useRef(0);
+  const uploadController = useRef<AbortController | null>(null);
+  const uploadCancelled = useRef(false);
   const currentTarget = useRef(target);
   currentTarget.current = target;
 
@@ -93,7 +96,10 @@ export function SandboxWorldSelector() {
             new Set(result.archived_world_metadata.map(item => item.world_id)).size !== result.archived_world_metadata.length)))
         throw new Error("Sandbox world list cannot be displayed safely.");
       if (request !== sequence.current) return;
-      if (instance.current !== null && instance.current !== result.instance_id) { ++creationSequence.current; setCreating(false); setCreationError(""); select(null); }
+      if (instance.current !== null && instance.current !== result.instance_id) {
+        ++creationSequence.current; uploadController.current?.abort(); uploadController.current = null;
+        setUploading(false); setUploadProgress(""); setCreating(false); setCreationError(""); select(null);
+      }
       instance.current = result.instance_id;
       setRegistry(result); setError("");
       if (!result.durable_world_creation_supported) setStorage("VOLATILE");
@@ -110,7 +116,7 @@ export function SandboxWorldSelector() {
     const changed = () => void refresh();
     void refresh();
     window.addEventListener(SANDBOX_INSTANCE_CHANGED, changed);
-    return () => { ++sequence.current; ++creationSequence.current; ++deletionSequence.current; ++restoreSequence.current; window.removeEventListener(SANDBOX_INSTANCE_CHANGED, changed); };
+    return () => { ++sequence.current; ++creationSequence.current; ++deletionSequence.current; ++restoreSequence.current; uploadController.current?.abort(); window.removeEventListener(SANDBOX_INSTANCE_CHANGED, changed); };
   }, []);
 
   useEffect(() => { setConfirmDelete(false); }, [target?.routeId, target?.instanceId]);
@@ -184,7 +190,7 @@ export function SandboxWorldSelector() {
     const genesis = { version: 1, world_id: worldId, seed: 42, start_time_ns: 1, currency, currency_decimals: 2,
       issued_cash: Number(cash), instrument_id: 1, asset_symbol: symbol, tick_size: Number(tick), issued_assets: Number(assets),
       allocations: [[1, Number(cash), 0], [2, 0, Number(assets)]] };
-    setCreating(true); setCreationError(""); setUploadProgress("");
+    setCreating(true); setCreationError(""); setUploadProgress(""); uploadCancelled.current = false;
     let uploadHash = "", creationStarted = false, confirmed = false;
     try {
       let body = JSON.stringify({ storage, genesis });
@@ -199,20 +205,25 @@ export function SandboxWorldSelector() {
           body = `{"storage":${JSON.stringify(storage)},"name":${JSON.stringify(suffix)},"genesis":${raw}}`;
         } else {
           if (!globalThis.crypto?.subtle) throw new Error("SHA-256 is unavailable in this browser.");
+          const controller = new AbortController();
+          uploadController.current = controller; setUploading(true);
           const bytes = new Uint8Array(await genesisFile.arrayBuffer());
           if (bytes.length !== genesisFile.size || bytes.length > maxGenesisBytes) throw new Error("The genesis file size could not be verified.");
           const digest = await crypto.subtle.digest("SHA-256", bytes);
           uploadHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
           for (let offset = 0; offset < bytes.length; offset += 16384) {
+            if (uploadCancelled.current) throw new Error("Genesis upload cancelled.");
             if (request !== creationSequence.current || instance.current !== currentInstance) return;
             const chunk = bytes.subarray(offset, Math.min(offset + 16384, bytes.length));
             const hex = Array.from(chunk, byte => byte.toString(16).padStart(2, "0")).join("");
             const progress = await fetchSandbox<{ received: number; complete: boolean }>("/api/v1/sandbox/worlds/genesis-import/chunk", currentInstance,
-              { method: "POST", body: JSON.stringify({ sha256: uploadHash, total: bytes.length, offset, hex }) });
+              { method: "POST", signal: controller.signal, body: JSON.stringify({ sha256: uploadHash, total: bytes.length, offset, hex }) });
             if (!progress || progress.received !== offset + chunk.length || progress.complete !== (progress.received === bytes.length))
               throw new Error("The server returned an invalid upload response.");
             if (request === creationSequence.current) setUploadProgress(`Uploaded ${progress.received.toLocaleString()} of ${bytes.length.toLocaleString()} bytes.`);
           }
+          if (uploadCancelled.current) throw new Error("Genesis upload cancelled.");
+          uploadController.current = null; setUploading(false);
           body = JSON.stringify({ storage, name: suffix, genesis_upload_sha256: uploadHash });
         }
       }
@@ -234,7 +245,7 @@ export function SandboxWorldSelector() {
       void refresh();
     } catch (cause) {
       if (request === creationSequence.current) {
-        setCreationError(!creationStarted ? (cause instanceof Error ? cause.message : "Genesis upload failed.") : cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408 ? cause.message :
+        setCreationError(!creationStarted ? (uploadCancelled.current ? "Genesis upload cancelled." : cause instanceof Error ? cause.message : "Genesis upload failed.") : cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408 ? cause.message :
           storage === "DURABLE" ? "World creation outcome is unknown. It may still be initializing; refresh the list and restart the server before trying again." : "World creation outcome is unknown. It may still be initializing; refresh the world list before trying again.");
         if (creationStarted) void refresh();
       }
@@ -242,7 +253,7 @@ export function SandboxWorldSelector() {
       if (uploadHash && !confirmed) {
         try { await fetchSandbox("/api/v1/sandbox/worlds/genesis-import/cancel", currentInstance, { method: "POST", body: JSON.stringify({ sha256: uploadHash }) }); } catch { /* The bounded upload expires automatically. */ }
       }
-      if (request === creationSequence.current) { setCreating(false); setUploadProgress(""); }
+      if (request === creationSequence.current) { uploadController.current = null; setUploading(false); setCreating(false); setUploadProgress(""); }
     }
   }
   return <section className="sandbox-world-selector" aria-label="Sandbox world selection">
@@ -272,7 +283,7 @@ export function SandboxWorldSelector() {
           </>}
           </>}
           <button className="subtle-button" disabled={creating || deleting || restoring || (storage === "DURABLE" && registry.world_registry_uncertain)}>{creating ? "Creating world…" : storage === "DURABLE" ? "Create checkpoint-backed world" : "Create volatile world"}</button>
-        </form>{uploadProgress && <p role="status">{uploadProgress}</p>}{creationError && <p role="alert">{creationError}</p>}
+        </form>{uploadProgress && <p role="status">{uploadProgress}</p>}{uploading && <button className="subtle-button" onClick={() => { uploadCancelled.current = true; uploadController.current?.abort(); }}>Cancel upload</button>}{creationError && <p role="alert">{creationError}</p>}
       </details>
       {!!registry.archived_worlds?.length && <details><summary>Archived worlds</summary><p>Archived checkpoints remain on disk and can be restored. {registry.legacy_archived_worlds ? "Checksums detect changes but do not authenticate a checkpoint." : "Archive checksum information is unavailable from this server."}</p>{registry.archived_worlds.map(id => {
         const metadata = registry.archived_world_metadata?.find(item => item.world_id === id);

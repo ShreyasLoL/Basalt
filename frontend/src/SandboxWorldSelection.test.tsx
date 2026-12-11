@@ -157,6 +157,33 @@ it("cancels a failed genesis upload without creating a world", async () => {
   expect(screen.getByText("Selected: default")).toBeInTheDocument();
 });
 
+it("lets the user cancel an in-flight genesis upload", async () => {
+  const bytes = new TextEncoder().encode(" ".repeat(70_001));
+  const file = new File([bytes], "large.json", { type: "application/json" });
+  Object.defineProperty(file, "arrayBuffer", { value: async () => bytes.buffer });
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/genesis-import/chunk")) return await new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    });
+    if (String(input).endsWith("/genesis-import/cancel")) return Response.json({ discarded: true });
+    if (init?.method === "POST") throw new Error("Unexpected world creation");
+    return Response.json({ ...registry(), genesis_import_supported: true, genesis_chunk_import_supported: true });
+  });
+  vi.stubGlobal("crypto", webcrypto); vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  await screen.findByLabelText("World");
+  fireEvent.click(screen.getByText("Create a world"));
+  fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
+  fireEvent.change(screen.getByLabelText("Configuration"), { target: { value: "GENESIS" } });
+  fireEvent.change(screen.getByLabelText("Genesis JSON"), { target: { files: [file] } });
+  fireEvent.submit(screen.getByLabelText("Genesis JSON").closest("form")!);
+  await waitFor(() => expect(fetcher.mock.calls.some(([input]) => String(input).endsWith("/genesis-import/chunk"))).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel upload" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Genesis upload cancelled.");
+  await waitFor(() => expect(fetcher.mock.calls.some(([input]) => String(input).endsWith("/genesis-import/cancel"))).toBe(true));
+  expect(screen.getByText("Selected: default")).toBeInTheDocument();
+});
+
 it("creates a world from a server-advertised scenario", async () => {
   let worlds = [defaultWorld];
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
