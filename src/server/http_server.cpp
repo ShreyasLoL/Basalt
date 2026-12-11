@@ -874,6 +874,10 @@ void HttpServer::register_routes() {
         }
         auto genesis = economy::parse_genesis_json(genesis_body.dump());
         if (!genesis) { send_v1_error(response, request, 400, genesis.error().code, genesis.error().message); return; }
+        if (genesis.value().tick_size > MAX_ORDER_PRICE || std::any_of(genesis.value().additional_instruments.begin(), genesis.value().additional_instruments.end(),
+            [](const auto& instrument) { return instrument.tick_size > MAX_ORDER_PRICE; })) {
+            send_v1_error(response, request, 400, "INVALID_TICK_SIZE", "A price increment cannot exceed the maximum order price"); return;
+        }
         const auto id = genesis.value().world_id;
         const auto prefix = std::string(durable ? "d-" : "v-") + instance_id_ + "-";
         if (id.size() <= prefix.size() || id.size() > 128 || !id.starts_with(prefix) ||

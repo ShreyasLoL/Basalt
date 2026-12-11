@@ -173,9 +173,10 @@ export function SandboxWorldSelector() {
     event.preventDefault();
     if (!registry || creating || deleting || restoring || (storage === "DURABLE" && (!registry.durable_world_creation_supported || registry.world_registry_uncertain))) return;
     const positive = (value: string, max: bigint) => /^[1-9]\d{0,19}$/.test(value) && BigInt(value) <= max;
-    const maxCash = 9_223_372_036_854_775_807n, maxAssets = 18_446_744_073_709_551_615n, maxTick = 9_007_199_254_740_991n;
+    const maxCash = 9_223_372_036_854_775_807n, maxAssets = 18_446_744_073_709_551_615n, maxTick = 1_000_000_000_000n;
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(suffix) || (creationMode === "SIMPLE" && (!/^[A-Za-z0-9]{1,12}$/.test(currency) || !/^[A-Za-z0-9]{1,12}$/.test(symbol) ||
-        !positive(cash, maxCash) || !positive(assets, maxAssets) || !positive(tick, maxTick)))) { setCreationError("Use a URL-safe name, short alphanumeric symbols and positive whole numbers within the supported ranges."); return; }
+        !positive(cash, maxCash) || !positive(assets, maxAssets)))) { setCreationError("Use a URL-safe name, short alphanumeric symbols and positive whole numbers within the supported ranges."); return; }
+    if (creationMode === "SIMPLE" && !positive(tick, maxTick)) { setCreationError("Price increment must be a positive whole number no greater than 1,000,000,000,000 minor units."); return; }
     const maxGenesisBytes = registry.genesis_chunk_import_supported ? 4 * 1024 * 1024 : 60_000;
     if (creationMode === "GENESIS" && (!registry.genesis_import_supported || !genesisFile || genesisFile.size === 0 || genesisFile.size > maxGenesisBytes)) {
       setCreationError(`Select a nonempty genesis JSON file no larger than ${maxGenesisBytes.toLocaleString()} bytes.`); return;

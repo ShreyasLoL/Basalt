@@ -1406,6 +1406,27 @@ TEST_F(HttpServerTest, ImportsLargeGenesisInCheckedChunksWithoutRounding) {
     const auto after = cli.Post(chunk_path, after_body.dump(), "application/json"); ASSERT_TRUE(after); EXPECT_EQ(after->status, 409);
 }
 
+TEST_F(HttpServerTest, WorldCreationRejectsUntradeableTickSizes) {
+    auto cli = client();
+    const auto listing = cli.Get("/api/v1/sandbox/worlds"); ASSERT_TRUE(listing);
+    const auto instance = Json::parse(listing->body).at("instance_id").get<std::string>();
+    basalt::economy::GenesisConfig genesis{1, "v-" + instance + "-tick", 42, 1, "BSC", 2,
+        2'000'000'000'000LL, 1, "ORE", basalt::MAX_ORDER_PRICE + 1, 1, {{1, 2'000'000'000'000LL, 0}, {2, 0, 1}}};
+    const auto create = [&] { return cli.Post("/api/v1/sandbox/worlds", Json{{"storage", "VOLATILE"}, {"genesis", Json::parse(basalt::economy::serialize_genesis_json(genesis))}}.dump(), "application/json"); };
+    auto rejected = create(); ASSERT_TRUE(rejected); EXPECT_EQ(rejected->status, 400);
+    EXPECT_EQ(Json::parse(rejected->body).at("code"), "INVALID_TICK_SIZE");
+    genesis.tick_size = basalt::MAX_ORDER_PRICE; genesis.version = 2;
+    genesis.additional_instruments = {{2, "COPPER", basalt::MAX_ORDER_PRICE + 1, 1, {{2, 1}}}};
+    rejected = create(); ASSERT_TRUE(rejected); EXPECT_EQ(rejected->status, 400);
+    genesis.additional_instruments[0].tick_size = basalt::MAX_ORDER_PRICE;
+    const auto created = create(); ASSERT_TRUE(created); ASSERT_EQ(created->status, 201) << created->body;
+    const auto base = "/api/v1/sandbox/worlds/" + genesis.world_id + "/orders";
+    const auto sell = cli.Post(base, R"({"participant_id":2,"id":1,"side":"SELL","type":"LIMIT","price":1000000000000,"quantity":1})", "application/json");
+    const auto buy = cli.Post(base, R"({"participant_id":1,"id":2,"side":"BUY","type":"LIMIT","price":1000000000000,"quantity":1})", "application/json");
+    ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200); ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200);
+    EXPECT_EQ(Json::parse(buy->body).at("filled_quantity"), 1);
+}
+
 TEST_F(HttpServerTest, CreatesWorldWithFullWidthIssuance) {
     auto cli = client();
     const auto listing = cli.Get("/api/v1/sandbox/worlds"); ASSERT_TRUE(listing);

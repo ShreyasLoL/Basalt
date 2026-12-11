@@ -85,6 +85,11 @@ it("preserves full-width issuance in the simple economy", async () => {
   expect(fetcher).toHaveBeenCalledTimes(1);
   fireEvent.change(screen.getByLabelText("Cash supply (minor units)"), { target: { value: "9223372036854775807" } });
   fireEvent.change(screen.getByLabelText("Asset supply"), { target: { value: "18446744073709551615" } });
+  fireEvent.change(screen.getByLabelText("Price increment (minor units)"), { target: { value: "1000000000001" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create volatile world" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Price increment must be");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText("Price increment (minor units)"), { target: { value: "1000000000000" } });
   fireEvent.click(screen.getByRole("button", { name: "Create volatile world" }));
   expect(await screen.findByText(`Selected: ${id}`)).toBeInTheDocument();
 });
