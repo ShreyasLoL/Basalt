@@ -2,6 +2,7 @@
 #include "basalt/economy/company_observation.hpp"
 #include "basalt/economy/bar_aggregation.hpp"
 #include "basalt/economy/history_export.hpp"
+#include "basalt/economy/index_history.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/default_genesis.hpp"
@@ -1696,6 +1697,27 @@ void HttpServer::register_routes() {
             {"storage_uncertain", observed.storage_uncertain}, {"index_mode", indexed ? "PARTICIPANT" : "MARKET_SCAN"}, {"scanned", observed.page.executions.size()},
             {"next_before", observed.page.next_after ? json(std::to_string(*observed.page.next_after)) : json(nullptr)}, {"executions", std::move(executions)}});
     });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/indices/([0-9]+)/history)", [this](const httplib::Request& request, httplib::Response& response) {
+        const auto selection = select_world(request.matches[1].str());
+        auto* sandbox_ = selection.runtime;
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        std::uint64_t id = 0;
+        if (!parse_unsigned_path(request.matches[2], id) || id == 0) { send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive index ID is required"); return; }
+        const auto snapshot = sandbox_->snapshot();
+        if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return; }
+        const auto index = std::find_if(snapshot.genesis.indices.begin(), snapshot.genesis.indices.end(), [id](const auto& item) { return item.index_id == id; });
+        if (index == snapshot.genesis.indices.end()) { send_v1_error(response, request, 404, "INDEX_NOT_FOUND", "Sandbox index was not found"); return; }
+        const auto history = economy::observe_index_history(snapshot, *index);
+        json points = json::array();
+        for (const auto& point : history.points) points.push_back({{"start_ns", std::to_string(point.start_ns)},
+            {"value", point.value ? json(std::to_string(*point.value)) : json(nullptr)}, {"status", point.status}, {"priced_companies", point.priced_companies}});
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
+            {"world_route_id", selection.route}, {"instance_id", instance_id_}, {"index_id", std::to_string(id)},
+            {"revision", std::to_string(snapshot.revision)}, {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)},
+            {"storage_uncertain", snapshot.storage_uncertain}, {"source_history_truncated", history.source_history_truncated},
+            {"earlier_points_omitted", history.earlier_points_omitted}, {"interval_ns", "60000000000"}, {"points", std::move(points)}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.(csv|json))", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
@@ -2047,6 +2069,7 @@ void HttpServer::register_routes() {
             {"world_id", snapshot.genesis.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
             {"virtual_time_ns", sandbox_exact_integer(static_cast<std::uint64_t>(snapshot.virtual_time_ns))}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
             {"lifecycle_state", lifecycle_state(snapshot.running, snapshot.storage_uncertain, snapshot.pacing_error)}, {"reverse_execution_history_supported", sandbox_->reverse_execution_history_supported()},
+            {"index_history_supported", true},
             {"participant_execution_history_supported", sandbox_->reverse_execution_history_supported() || sandbox_->indexed_participant_history_supported()},
             {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
             {"command_capacity", snapshot.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", snapshot.journal_entry_count},

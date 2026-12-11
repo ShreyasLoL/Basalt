@@ -1847,6 +1847,24 @@ TEST_F(LargeRegistryIdHttpTest, SnapshotPreservesCompanyIndexAndEventIdentifiers
     EXPECT_EQ(Json::parse(company->body).at("company_id"), id);
 }
 
+TEST_F(MultiAssetSandboxHttpTest, IndexHistoryUsesFinalizedTradesAndWorldScope) {
+    ASSERT_TRUE(sandbox->submit(2, 1, basalt::Side::Sell, 60, 1));
+    ASSERT_TRUE(sandbox->submit(1, 2, basalt::Side::Buy, 60, 1));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 2, 3, basalt::Side::Sell, 40, 1));
+    ASSERT_TRUE(sandbox->submit_instrument(2, 1, 4, basalt::Side::Buy, 40, 1));
+    auto cli = client();
+    const auto path = "/api/v1/sandbox/worlds/test-world/indices/1/history";
+    auto current = cli.Get(path); ASSERT_TRUE(current); ASSERT_EQ(current->status, 200);
+    EXPECT_TRUE(Json::parse(current->body).at("points").empty());
+    for (int i = 0; i < 60; ++i) ASSERT_TRUE(sandbox->step());
+    const auto response = cli.Get(path); ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    const auto body = Json::parse(response->body);
+    ASSERT_EQ(body.at("points").size(), 1U);
+    EXPECT_EQ(body.at("index_id"), "1"); EXPECT_EQ(body.at("points").at(0).at("value"), "9333");
+    EXPECT_EQ(body.at("points").at(0).at("start_ns"), "0"); EXPECT_FALSE(body.at("source_history_truncated").get<bool>());
+    const auto missing = cli.Get("/api/v1/sandbox/worlds/test-world/indices/99/history"); ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
+}
+
 TEST_F(MultiAssetSandboxHttpTest, CompanyInspectionUsesActualInstrumentExecutions) {
     auto cli = client();
     const auto catalog = cli.Get("/api/v1/sandbox/worlds/test-world/catalog");

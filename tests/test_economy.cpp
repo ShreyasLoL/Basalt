@@ -1,6 +1,7 @@
 #include "basalt/economy/world.hpp"
 #include "basalt/economy/default_genesis.hpp"
 #include "basalt/economy/company_observation.hpp"
+#include "basalt/economy/index_history.hpp"
 #include "basalt/economy/portfolio_observation.hpp"
 #include "basalt/economy/exchange_world.hpp"
 #include "basalt/economy/bar_aggregation.hpp"
@@ -777,6 +778,41 @@ TEST(EconomyCompanies, IndexUsesCommittedCapitalizationAndRequiresAllPrices) {
     ASSERT_TRUE(replayed);
     const auto recovered = replayed.value()->snapshot();
     EXPECT_EQ(observe_indices(recovered.genesis.indices, observe_companies(recovered))[0].value, observation.value);
+}
+
+TEST(EconomyCompanies, IndexHistoryUsesFinalizedRetainedConstituentCloses) {
+    auto config = valid_genesis(); config.version = 4;
+    config.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
+    config.companies = {{1, "Ore Works", "Materials", 1, 75}, {2, "Copper Labs", "Technology", 2, 25}};
+    config.indices = {{1, "Test", 10000, {1, 2}}};
+    auto initial = World::create(config); ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 60, 1));
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 60, 1));
+    EXPECT_TRUE(observe_index_history(runtime.snapshot(), config.indices[0]).points.empty());
+    for (int i = 0; i < 60; ++i) ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(runtime.submit_instrument(2, 2, 3, basalt::Side::Sell, 40, 1));
+    ASSERT_TRUE(runtime.submit_instrument(2, 1, 4, basalt::Side::Buy, 40, 1));
+    auto first = observe_index_history(runtime.snapshot(), config.indices[0]);
+    ASSERT_EQ(first.points.size(), 1U); EXPECT_EQ(first.points[0].status, "MISSING_PRICES");
+    for (int i = 0; i < 60; ++i) ASSERT_TRUE(runtime.step());
+    auto snapshot = runtime.snapshot();
+    auto history = observe_index_history(snapshot, config.indices[0]);
+    ASSERT_EQ(history.points.size(), 2U); ASSERT_TRUE(history.points[1].value);
+    EXPECT_EQ(*history.points[1].value, 8000U); EXPECT_EQ(history.points[1].priced_companies, 2U);
+    auto replayed = WorldRuntime::replay(runtime.journal()); ASSERT_TRUE(replayed);
+    EXPECT_EQ(observe_index_history(replayed.value()->snapshot(), config.indices[0]).points[1].value, history.points[1].value);
+    snapshot.bars.clear(); snapshot.bars_truncated = true;
+    history = observe_index_history(snapshot, config.indices[0]);
+    ASSERT_TRUE(history.source_history_truncated); ASSERT_EQ(history.points.size(), 1U);
+    EXPECT_EQ(history.points[0].status, "MISSING_PRICES");
+    constexpr basalt::TimestampNs minute = 60'000'000'000LL;
+    snapshot.bars.clear();
+    for (int i = 0; i < 110; ++i) snapshot.bars.push_back({i * minute, 60, 60, 60, 60, 1, 1});
+    snapshot.virtual_time_ns = 111 * minute;
+    history = observe_index_history(snapshot, config.indices[0]);
+    EXPECT_TRUE(history.earlier_points_omitted); ASSERT_EQ(history.points.size(), 100U);
+    EXPECT_EQ(history.points.front().start_ns, 10 * minute);
 }
 
 TEST(EconomyRuntime, ProtectedImmediateOrdersSettleAndReleaseUnfilledReservations) {

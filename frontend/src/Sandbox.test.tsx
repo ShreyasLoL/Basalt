@@ -8,6 +8,17 @@ vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, Candlestic
   createChart: () => ({ addSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() }) }));
 const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", issued_cash: 800, issued_assets: 4, durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 100, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it("connects the index history control to the active world", async () => {
+  const instance = "a".repeat(32);
+  const index = { index_id: 1, name: "Broad", base_value: "10000", company_ids: [1], priced_companies: 1, value: "10000", status: "AVAILABLE" };
+  const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).endsWith("/indices/1/history")
+    ? Response.json({ world_id: "sandbox-default", world_route_id: "sandbox-default", instance_id: instance, index_id: "1", revision: "2", virtual_time_ns: "60000000000", interval_ns: "60000000000", storage_uncertain: false, source_history_truncated: false, earlier_points_omitted: false, points: [{ start_ns: "0", value: "10000", status: "AVAILABLE", priced_companies: 1 }] })
+    : Response.json({ ...snapshot, instance_id: instance, world_route_id: "sandbox-default", index_history_supported: true, indices: [index] }));
+  vi.stubGlobal("fetch", fetcher); render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Load index history" }));
+  expect(await screen.findByRole("region", { name: "Index history values" })).toHaveTextContent(new Intl.NumberFormat().format(10000));
+  expect(fetcher.mock.calls.some(([url]) => String(url) === "/api/v1/sandbox/worlds/sandbox-default/indices/1/history")).toBe(true);
+});
 it("shows exact large virtual times and candle intervals", async () => {
   const time = "9007200000000001";
   const candle = { start_ns: "9007140000000000", open: 50, high: 50, low: 50, close: 50, volume: 1, trade_count: 1, finalized: true };
