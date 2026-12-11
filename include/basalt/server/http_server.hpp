@@ -52,6 +52,7 @@ public:
     [[nodiscard]] int port() const noexcept { return port_; }
 
 private:
+    friend struct HttpServerTestAccess;
     [[nodiscard]] static std::string make_instance_id();
     int port_;
     const std::string instance_id_{make_instance_id()};

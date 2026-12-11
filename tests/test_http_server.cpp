@@ -41,6 +41,14 @@
 #include <unistd.h>
 #endif
 
+namespace basalt::server {
+struct HttpServerTestAccess {
+    static std::shared_ptr<economy::SandboxRuntime> lease(HttpServer& server, const std::string& id) {
+        return server.select_world(id).owner;
+    }
+};
+}
+
 namespace {
 
 using basalt::server::validate_request_origin;
@@ -1168,6 +1176,14 @@ TEST_F(HttpServerTest, CreatesIsolatedVolatileWorldAndTradesWithoutChangingDefau
     ASSERT_TRUE(primary); ASSERT_EQ(primary->status, 200);
     EXPECT_EQ(Json::parse(primary->body).at("world_id"), "test-world");
     EXPECT_EQ(Json::parse(primary->body).at("revision"), 0);
+    auto lease = basalt::server::HttpServerTestAccess::lease(*server, id);
+    ASSERT_TRUE(lease);
+    const auto busy = cli.Delete(base, "{}", "application/json");
+    ASSERT_TRUE(busy); EXPECT_EQ(busy->status, 409);
+    EXPECT_EQ(Json::parse(busy->body).at("code"), "WORLD_BUSY");
+    const auto still_present = cli.Get(base);
+    ASSERT_TRUE(still_present); EXPECT_EQ(still_present->status, 200);
+    lease.reset();
     const auto removed = cli.Delete(base, "{}", "application/json");
     ASSERT_TRUE(removed); EXPECT_EQ(removed->status, 200);
     const auto absent = cli.Get(base);

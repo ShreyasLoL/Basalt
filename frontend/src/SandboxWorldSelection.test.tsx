@@ -147,3 +147,17 @@ it("reports an unknown removal outcome even if refresh finds the world gone", as
   expect(await screen.findByText("Selected: default")).toBeInTheDocument();
   expect(screen.getByRole("alert")).toHaveTextContent("outcome is unknown");
 });
+
+it("retains the selection when the server refuses removal of a busy world", async () => {
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => init?.method === "DELETE"
+    ? Response.json({ code: "WORLD_BUSY", message: "World is in use; try removal again after current requests finish" }, { status: 409 })
+    : Response.json(registry([defaultWorld, otherWorld])));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  fireEvent.change(await screen.findByLabelText("World"), { target: { value: id } });
+  fireEvent.click(screen.getByRole("button", { name: "Remove selected world" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("World is in use");
+  expect(screen.getByText(`Selected: ${id}`)).toBeInTheDocument();
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+});

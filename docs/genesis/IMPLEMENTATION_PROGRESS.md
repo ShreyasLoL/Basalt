@@ -418,3 +418,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Added --sandbox-world-directory for an explicitly trusted absolute storage directory with checkpoint or volatile default-world startup. A real-process test recovered the same durable world with a volatile default and rejected a relative directory.
 
 - Added an exclusive, link-checked OS registry lock held until all additional checkpoint-backed worlds are closed. Verified competing in-process and real server processes are rejected and recovery succeeds after shutdown.
+
+- Volatile world removal now refuses while request leases are active, preventing in-flight commands from committing after retirement. A deterministic HTTP test holds a lease across removal and confirms retry succeeds after release; frontend busy-response test passes.

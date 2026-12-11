@@ -718,6 +718,11 @@ void HttpServer::register_routes() {
             std::lock_guard lock(worlds_mutex_);
             const auto found = volatile_worlds_.find(id);
             if (found == volatile_worlds_.end()) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Volatile world was not found"); return; }
+            // Selection leases are acquired under the same mutex. Do not retire
+            // a world while a request can still commit or inspect its state.
+            if (found->second.use_count() != 1) {
+                send_v1_error(response, request, 409, "WORLD_BUSY", "World is in use; try removal again after current requests finish"); return;
+            }
             retired_world_ids_.insert(id);
             removed = std::move(found->second);
             volatile_worlds_.erase(found);
