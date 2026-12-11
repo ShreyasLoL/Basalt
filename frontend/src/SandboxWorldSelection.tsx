@@ -24,7 +24,7 @@ export const matchesSandboxTarget = (target: SandboxTarget | null, worldId: stri
   !target || (worldId === target.worldId && (routeId ?? worldId) === target.routeId && instanceId === target.instanceId);
 
 type Entry = { world_id: string; world_route_id: string; durable: boolean; default: boolean };
-type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; worlds: Entry[] };
+type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[] };
 
 export function SandboxWorldSelector() {
   const { target, select } = useSandboxSelection();
@@ -34,6 +34,8 @@ export function SandboxWorldSelector() {
   const [creationError, setCreationError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState("");
   const [deletionError, setDeletionError] = useState("");
   const [storage, setStorage] = useState<"VOLATILE" | "DURABLE">("VOLATILE");
   const [suffix, setSuffix] = useState("");
@@ -46,6 +48,7 @@ export function SandboxWorldSelector() {
   const instance = useRef<string | null>(null);
   const creationSequence = useRef(0);
   const deletionSequence = useRef(0);
+  const restoreSequence = useRef(0);
   const currentTarget = useRef(target);
   currentTarget.current = target;
 
@@ -55,11 +58,15 @@ export function SandboxWorldSelector() {
       const result = await fetchOptional<Registry>("/api/v1/sandbox/worlds");
       if (!result || result.environment !== "SANDBOX" || typeof result.instance_id !== "string" || !validSandboxInstance(result.instance_id) ||
           (result.durable_world_creation_supported !== undefined && typeof result.durable_world_creation_supported !== "boolean") ||
+          (result.world_registry_uncertain !== undefined && typeof result.world_registry_uncertain !== "boolean") ||
           !Array.isArray(result.worlds) || result.worlds.length > 9 || result.worlds.filter(item => item?.default === true).length !== 1 ||
           !result.worlds.every(item => item && typeof item.world_id === "string" && validSandboxRoute(item.world_id, item.world_route_id) &&
             typeof item.durable === "boolean" && typeof item.default === "boolean" && (item.default || (item.world_id === item.world_route_id &&
               (item.durable ? /^d-[0-9a-f]{32}-[A-Za-z0-9_-]+$/.test(item.world_id) : item.world_id.startsWith(`v-${result.instance_id}-`))))) ||
-          new Set(result.worlds.map(item => item.world_route_id)).size !== result.worlds.length)
+          new Set(result.worlds.map(item => item.world_route_id)).size !== result.worlds.length ||
+          (result.archived_worlds !== undefined && (!Array.isArray(result.archived_worlds) || result.archived_worlds.length > 1024 ||
+            !result.archived_worlds.every(id => typeof id === "string" && /^d-[0-9a-f]{32}-[A-Za-z0-9_-]+$/.test(id) && id.length <= 128 && !result.worlds.some(item => item.world_route_id === id)) ||
+            new Set(result.archived_worlds).size !== result.archived_worlds.length)))
         throw new Error("Sandbox world list cannot be displayed safely.");
       if (request !== sequence.current) return;
       if (instance.current !== null && instance.current !== result.instance_id) { ++creationSequence.current; setCreating(false); setCreationError(""); select(null); }
@@ -76,18 +83,20 @@ export function SandboxWorldSelector() {
     const changed = () => void refresh();
     void refresh();
     window.addEventListener(SANDBOX_INSTANCE_CHANGED, changed);
-    return () => { ++sequence.current; ++creationSequence.current; ++deletionSequence.current; window.removeEventListener(SANDBOX_INSTANCE_CHANGED, changed); };
+    return () => { ++sequence.current; ++creationSequence.current; ++deletionSequence.current; ++restoreSequence.current; window.removeEventListener(SANDBOX_INSTANCE_CHANGED, changed); };
   }, []);
 
   useEffect(() => { setConfirmDelete(false); }, [target?.routeId, target?.instanceId]);
 
   async function removeWorld() {
-    if (!target || deleting || creating || !registry?.worlds.some(item => item.world_route_id === target.routeId && !item.default && !item.durable)) return;
+    if (!target || deleting || creating || restoring || !registry?.worlds.some(item => item.world_route_id === target.routeId && !item.default)) return;
+    const durable = registry.worlds.some(item => item.world_route_id === target.routeId && item.durable);
+    if (durable && registry.world_registry_uncertain) { setDeletionError("Restart the server before changing durable worlds."); return; }
     const selected = target, request = ++deletionSequence.current;
     setDeleting(true); setDeletionError("");
     try {
-      const result = await fetchSandbox<{ world_id: string; deleted: boolean }>(sandboxTargetPath(selected), selected.instanceId, { method: "DELETE", body: "{}" });
-      if (!result || result.world_id !== selected.worldId || result.deleted !== true) throw new Error("Unverified deletion response");
+      const result = await fetchSandbox<{ world_id: string; deleted: boolean; archived?: boolean }>(sandboxTargetPath(selected), selected.instanceId, { method: "DELETE", body: "{}" });
+      if (!result || result.world_id !== selected.worldId || result.deleted !== true || (durable && result.archived !== true)) throw new Error("Unverified deletion response");
       if (request !== deletionSequence.current) return;
       if (currentTarget.current?.routeId === selected.routeId && currentTarget.current?.instanceId === selected.instanceId) {
         currentTarget.current = null;
@@ -105,9 +114,30 @@ export function SandboxWorldSelector() {
     } finally { if (request === deletionSequence.current) setDeleting(false); }
   }
 
+  async function restoreWorld(id: string) {
+    if (!registry?.archived_worlds?.includes(id) || registry.world_registry_uncertain || creating || deleting || restoring) return;
+    const currentInstance = registry.instance_id, request = ++restoreSequence.current;
+    setRestoring(true); setRestoreError("");
+    try {
+      const result = await fetchSandbox<{ world_id: string; world_route_id: string; instance_id: string; restored: boolean }>(
+        `/api/v1/sandbox/worlds/${encodeURIComponent(id)}/restore`, currentInstance, { method: "POST", body: "{}" });
+      if (!result || result.world_id !== id || result.world_route_id !== id || result.instance_id !== currentInstance || result.restored !== true)
+        throw new Error("Unverified restore response");
+      if (request !== restoreSequence.current || instance.current !== currentInstance) return;
+      ++sequence.current;
+      const selected = { worldId: id, routeId: id, instanceId: currentInstance };
+      currentTarget.current = selected; select(selected); void refresh();
+    } catch (cause) {
+      if (request === restoreSequence.current) {
+        setRestoreError(cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408 ? cause.message : "Restore outcome is unknown. Restart the server and review the world list before retrying.");
+        void refresh();
+      }
+    } finally { if (request === restoreSequence.current) setRestoring(false); }
+  }
+
   async function create(event: FormEvent) {
     event.preventDefault();
-    if (!registry || creating || deleting || (storage === "DURABLE" && !registry.durable_world_creation_supported)) return;
+    if (!registry || creating || deleting || restoring || (storage === "DURABLE" && (!registry.durable_world_creation_supported || registry.world_registry_uncertain))) return;
     const positive = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(suffix) || !/^[A-Za-z0-9]{1,12}$/.test(currency) || !/^[A-Za-z0-9]{1,12}$/.test(symbol) ||
         !positive(cash) || !positive(assets) || !positive(tick)) { setCreationError("Use a URL-safe name, short alphanumeric symbols and positive whole numbers within the safe range."); return; }
@@ -139,13 +169,14 @@ export function SandboxWorldSelector() {
   }
   return <section className="sandbox-world-selector" aria-label="Sandbox world selection">
     {registry ? <>
-      <label>World <select value={target?.routeId ?? ""} disabled={creating || deleting} onChange={event => {
+      {registry.world_registry_uncertain && <p role="alert">Durable world registry changes are unavailable until the server is restarted.</p>}
+      <label>World <select value={target?.routeId ?? ""} disabled={creating || deleting || restoring} onChange={event => {
         const entry = registry.worlds.find(item => item.world_route_id === event.target.value);
         setDeletionError("");
         select(!entry || entry.default ? null : { worldId: entry.world_id, routeId: entry.world_route_id, instanceId: registry.instance_id });
       }}><option value="">Default world</option>{registry.worlds.filter(item => !item.default).map(item => <option key={item.world_route_id} value={item.world_route_id}>{item.world_id} · {item.durable ? "checkpoint-backed" : "volatile"}</option>)}</select></label>{" "}
-      <button className="subtle-button" disabled={creating || deleting} onClick={() => void refresh()}>Refresh worlds</button>
-      {target && registry.worlds.some(item => item.world_route_id === target.routeId && !item.default && !item.durable) && (confirmDelete ? <span>Remove {target.worldId} and its simulated state? <button className="subtle-button" disabled={deleting} onClick={() => void removeWorld()}>{deleting ? "Removing…" : "Confirm removal"}</button>{" "}<button className="subtle-button" disabled={deleting} onClick={() => setConfirmDelete(false)}>Keep world</button></span> : <button className="subtle-button" disabled={creating || deleting} onClick={() => setConfirmDelete(true)}>Remove selected world</button>)}
+      <button className="subtle-button" disabled={creating || deleting || restoring} onClick={() => void refresh()}>Refresh worlds</button>
+      {target && registry.worlds.some(item => item.world_route_id === target.routeId && !item.default) && (confirmDelete ? <span>{registry.worlds.some(item => item.world_route_id === target.routeId && item.durable) ? `Archive ${target.worldId}? Its checkpoint remains on disk.` : `Remove ${target.worldId} and its simulated state?`} <button className="subtle-button" disabled={deleting} onClick={() => void removeWorld()}>{deleting ? "Removing…" : "Confirm removal"}</button>{" "}<button className="subtle-button" disabled={deleting} onClick={() => setConfirmDelete(false)}>Keep world</button></span> : <button className="subtle-button" disabled={creating || deleting || restoring} onClick={() => setConfirmDelete(true)}>Remove selected world</button>)}
       {deletionError && <p role="alert">{deletionError}</p>}
       <details><summary>Create a world</summary><p>Starts a separate two-participant world. Participant 1 receives the cash and participant 2 receives the asset. Volatile worlds disappear when the server stops.</p>
         <form className="ticket-form sandbox-ticket" onSubmit={event => void create(event)}>
@@ -156,9 +187,11 @@ export function SandboxWorldSelector() {
           <label>Asset symbol<input value={symbol} onChange={event => setSymbol(event.target.value)} maxLength={12} required /></label>
           <label>Asset supply<input inputMode="numeric" value={assets} onChange={event => setAssets(event.target.value)} required /></label>
           <label>Price increment (minor units)<input inputMode="numeric" value={tick} onChange={event => setTick(event.target.value)} required /></label>
-          <button className="subtle-button" disabled={creating || deleting}>{creating ? "Creating world…" : storage === "DURABLE" ? "Create checkpoint-backed world" : "Create volatile world"}</button>
+          <button className="subtle-button" disabled={creating || deleting || restoring || (storage === "DURABLE" && registry.world_registry_uncertain)}>{creating ? "Creating world…" : storage === "DURABLE" ? "Create checkpoint-backed world" : "Create volatile world"}</button>
         </form>{creationError && <p role="alert">{creationError}</p>}
       </details>
+      {!!registry.archived_worlds?.length && <details><summary>Archived worlds</summary><p>Archived checkpoints remain on disk and can be restored.</p>{registry.archived_worlds.map(id => <p key={id}>{id} <button className="subtle-button" disabled={creating || deleting || restoring || registry.world_registry_uncertain} onClick={() => void restoreWorld(id)}>{restoring ? "Restoring…" : "Restore world"}</button></p>)}{restoreError && <p role="alert">{restoreError}</p>}</details>}
+      {restoreError && !registry.archived_worlds?.length && <p role="alert">{restoreError}</p>}
     </> : <p role="status">{error || "Loading worlds…"} {error && <button className="text-button" onClick={() => void refresh()}>Retry worlds</button>}</p>}
   </section>;
 }

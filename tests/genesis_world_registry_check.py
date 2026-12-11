@@ -69,13 +69,18 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         assert state["revision"] == 2
         assert [account["cash"] for account in state["accounts"]] == [900, 100]
         assert state["accounts"][1]["reserved_assets"] == 2
+        request = urllib.request.Request(root + base, b"{}", {"Content-Type": "application/json",
+            "X-Basalt-Instance": registry["instance_id"]}, method="DELETE")
+        with urllib.request.urlopen(request, timeout=10) as response:
+            assert json.load(response)["archived"] is True
     finally:
         process.terminate()
         process.wait(timeout=10)
     process, registry = run(("--sandbox-volatile", "--sandbox-world-directory", str(pathlib.Path(directory) / "BasaltGenesis")))
     try:
         assert registry["durable_world_creation_supported"] is True
-        assert any(world["world_id"] == world_id and world["durable"] for world in registry["worlds"])
+        assert world_id in registry["archived_worlds"]
+        assert post(base + "/restore", {}, registry["instance_id"])["restored"] is True
         with urllib.request.urlopen(root + base, timeout=10) as response:
             assert json.load(response)["revision"] == 2
     finally:

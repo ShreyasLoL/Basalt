@@ -83,13 +83,42 @@ it("creates a checkpoint-backed world and offers recovered worlds from prior ins
   render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
   fireEvent.change(await screen.findByLabelText("World"), { target: { value: oldId } });
   expect(screen.getByText(`Selected: ${oldId}`)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Remove selected world" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Remove selected world" })).toBeInTheDocument();
   fireEvent.click(screen.getByText("Create a world"));
   fireEvent.change(screen.getByLabelText("Storage"), { target: { value: "DURABLE" } });
   fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
   fireEvent.click(screen.getByRole("button", { name: "Create checkpoint-backed world" }));
   expect(await screen.findByText(`Selected: ${newId}`)).toBeInTheDocument();
   await waitFor(() => expect(screen.getByLabelText("World")).toHaveValue(newId));
+});
+
+it("archives and restores a checkpoint-backed world", async () => {
+  const durableId = `d-${instance}-durable`;
+  const entry = { world_id: durableId, world_route_id: durableId, durable: true, default: false };
+  let worlds = [defaultWorld, entry], archived: string[] = [];
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "DELETE") {
+      worlds = [defaultWorld]; archived = [durableId];
+      return Response.json({ world_id: durableId, deleted: true, archived: true });
+    }
+    if (init?.method === "POST") {
+      expect(String(input)).toBe(`/api/v1/sandbox/worlds/${durableId}/restore`);
+      expect(new Headers(init.headers).get("X-Basalt-Instance")).toBe(instance);
+      worlds = [defaultWorld, entry]; archived = [];
+      return Response.json({ world_id: durableId, world_route_id: durableId, instance_id: instance, restored: true });
+    }
+    return Response.json({ ...registry(worlds), durable_world_creation_supported: true, archived_worlds: archived });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  fireEvent.change(await screen.findByLabelText("World"), { target: { value: durableId } });
+  fireEvent.click(screen.getByRole("button", { name: "Remove selected world" }));
+  expect(screen.getByText(/Its checkpoint remains on disk/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+  expect(await screen.findByText("Selected: default")).toBeInTheDocument();
+  fireEvent.click(await screen.findByText("Archived worlds"));
+  fireEvent.click(screen.getByRole("button", { name: "Restore world" }));
+  expect(await screen.findByText(`Selected: ${durableId}`)).toBeInTheDocument();
 });
 
 it("reports an unknown creation outcome and refreshes the list", async () => {

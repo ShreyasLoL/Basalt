@@ -75,7 +75,9 @@ private:
     std::unique_ptr<WorldRegistryLock> durable_world_lock_{};
     std::map<std::string, std::shared_ptr<economy::SandboxRuntime>> volatile_worlds_{};
     std::map<std::string, std::shared_ptr<economy::SandboxRuntime>> durable_worlds_{};
+    std::map<std::string, std::uint64_t> archived_worlds_{};
     std::filesystem::path durable_world_directory_{};
+    bool world_registry_uncertain_{};
     std::set<std::string> retired_world_ids_{};
     [[nodiscard]] WorldSelection select_world(const std::string& route) const;
     ResearchArchive* research_archive_{};
