@@ -98,6 +98,8 @@ public:
     [[nodiscard]] ExecutionPage execution_history(std::uint64_t instrument, TradeId after, std::size_t limit) const;
     // Descending trade IDs; an absent cursor starts at the most recent trade.
     [[nodiscard]] ExecutionPage execution_history_reverse(std::uint64_t instrument, std::optional<TradeId> before, std::size_t limit) const;
+    [[nodiscard]] ExecutionPage participant_execution_history_reverse(std::uint64_t participant, std::uint64_t instrument,
+        std::optional<TradeId> before, std::size_t limit) const;
     // Latest and previous committed trade prices, without copying retained history.
     [[nodiscard]] std::array<std::optional<Price>, 2> recent_trade_prices(std::uint64_t instrument) const noexcept;
     // All committed executions since genesis, including those outside retention.
@@ -142,7 +144,15 @@ private:
         using ExecutionChunk = std::vector<ExecutionRef>;
         static constexpr std::size_t execution_chunk_size = 256;
         std::map<std::uint64_t, std::vector<std::shared_ptr<ExecutionChunk>>> execution_index;
-        void index_execution(std::uint64_t instrument, TradeId trade, OrderId order, std::size_t offset);
+        using ParticipantExecutionMap = std::map<std::pair<std::uint64_t, std::uint64_t>, std::vector<std::shared_ptr<ExecutionChunk>>>;
+        std::array<std::shared_ptr<ParticipantExecutionMap>, receipt_shards> participant_execution_index{};
+        [[nodiscard]] static std::size_t participant_index_shard(std::uint64_t participant, std::uint64_t instrument) noexcept;
+        [[nodiscard]] ParticipantExecutionMap& writable_participant_index(std::uint64_t participant, std::uint64_t instrument);
+        static void append_execution(std::vector<std::shared_ptr<ExecutionChunk>>&, ExecutionRef);
+        void index_execution(std::uint64_t instrument, TradeId trade, OrderId order, std::size_t offset,
+            std::uint64_t buyer, std::uint64_t seller);
+        [[nodiscard]] ExecutionPage reverse_executions(const std::vector<std::shared_ptr<ExecutionChunk>>&,
+            std::optional<TradeId>, std::size_t) const;
         std::map<std::uint64_t, std::deque<InstrumentTrade>> trades;
         std::map<std::uint64_t, MarketTotals> totals;
         std::set<std::uint64_t> trades_truncated;

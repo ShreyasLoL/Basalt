@@ -440,3 +440,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Added a privileged, participant-scoped newest-first execution history for the selected market, scanning bounded receipt-backed pages and omitting counterparties. The inspector continues through empty scans and labels revision/uncertainty. Verified paging, invalid participants, attribution, UI integration, post-restart history, 83 HTTP tests, 177 frontend tests and production build.
 
 - Verified participant history beyond the snapshot retention window: after 1,001 real bilateral trades, the participant endpoint returned trade 1 from receipt-backed history even though the snapshot had truncated it.
+
+- Added sharded copy-on-write participant/instrument execution indexes derived from committed receipts and rebuilt on recovery; participant history now pages directly through matching trades, with bounded market-scan fallback for older runtimes. Verified sparse histories, chunk boundaries, clone isolation, image/restart recovery, fallback, 84 HTTP tests, 137 economy tests (one Windows hard-link skip), 178 frontend tests and production build.

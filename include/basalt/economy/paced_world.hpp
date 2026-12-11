@@ -38,12 +38,14 @@ public:
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t, OrderId) const override;
     [[nodiscard]] common::Result<RuntimeExecutionPage> execution_history(std::uint64_t, TradeId, std::size_t) const override;
     [[nodiscard]] common::Result<RuntimeExecutionPage> execution_history_reverse(std::uint64_t, std::optional<TradeId>, std::size_t) const override;
+    [[nodiscard]] common::Result<RuntimeExecutionPage> participant_execution_history_reverse(std::uint64_t, std::uint64_t, std::optional<TradeId>, std::size_t) const override;
     [[nodiscard]] bool durable() const noexcept override;
     [[nodiscard]] bool conditional_step_supported() const noexcept override;
     [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override;
     [[nodiscard]] bool automatic_checkpoint_rollover_supported() const noexcept override;
     [[nodiscard]] bool checkpoint_export_supported() const noexcept override;
     [[nodiscard]] bool reverse_execution_history_supported() const noexcept override;
+    [[nodiscard]] bool indexed_participant_history_supported() const noexcept override;
 private:
     void run();
     void stop_on_uncertain_storage(const common::Error& error);

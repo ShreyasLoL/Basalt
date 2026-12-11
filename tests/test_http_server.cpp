@@ -445,6 +445,12 @@ TEST(HttpServerQueueTest, ThreadPoolRejectsRequestsBeyondItsQueueBound) {
 // HTTP-level tests against a real loopback listener on an ephemeral port
 // ---------------------------------------------------------------------------
 
+class LegacyParticipantHistoryWorld : public basalt::economy::WorldRuntime {
+public:
+    explicit LegacyParticipantHistoryWorld(basalt::economy::World world) : WorldRuntime(std::move(world)) {}
+    [[nodiscard]] bool indexed_participant_history_supported() const noexcept override { return false; }
+};
+
 class HttpServerTest : public testing::Test {
 protected:
     std::unique_ptr<basalt::server::HttpServer> server;
@@ -459,6 +465,7 @@ protected:
     [[nodiscard]] virtual bool scenario_event() const { return false; }
     [[nodiscard]] virtual bool inventory_risk_model() const { return false; }
     [[nodiscard]] virtual bool charge_fees() const { return false; }
+    [[nodiscard]] virtual bool legacy_participant_history() const { return false; }
     [[nodiscard]] virtual bool large_registry_ids() const { return false; }
     [[nodiscard]] virtual std::uint64_t configured_primary_instrument() const { return 1; }
     [[nodiscard]] virtual std::string configured_world_id() const { return "test-world"; }
@@ -506,7 +513,8 @@ protected:
         }
         auto world = basalt::economy::World::create(std::move(genesis));
         ASSERT_TRUE(world);
-        sandbox = std::make_unique<basalt::economy::WorldRuntime>(std::move(world.value()));
+        if (legacy_participant_history()) sandbox = std::make_unique<LegacyParticipantHistoryWorld>(std::move(world.value()));
+        else sandbox = std::make_unique<basalt::economy::WorldRuntime>(std::move(world.value()));
         server = std::make_unique<basalt::server::HttpServer>(config, platform.get(), sandbox.get(), configured_archive());
         ASSERT_TRUE(server->bind_to_any_port());
         port = server->port();
@@ -565,6 +573,26 @@ protected:
     [[nodiscard]] bool charge_fees() const override { return true; }
 };
 
+class LegacyParticipantHistoryHttpTest : public FeeSandboxHttpTest {
+protected:
+    [[nodiscard]] bool legacy_participant_history() const override { return true; }
+};
+
+TEST_F(LegacyParticipantHistoryHttpTest, FallsBackToBoundedMarketScan) {
+    ASSERT_TRUE(sandbox->submit(2, 1, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(sandbox->submit(1, 2, basalt::Side::Buy, 50, 1));
+    ASSERT_TRUE(sandbox->submit(2, 3, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(sandbox->submit(1, 4, basalt::Side::Buy, 50, 1));
+    auto cli = client();
+    const auto response = cli.Get("/api/v1/sandbox/worlds/test-world/participants/3/markets/1/executions?limit=1");
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    const auto page = Json::parse(response->body);
+    EXPECT_EQ(page.at("index_mode"), "MARKET_SCAN");
+    EXPECT_EQ(page.at("scanned"), 1);
+    EXPECT_TRUE(page.at("executions").empty());
+    EXPECT_TRUE(page.at("next_before").is_string());
+}
+
 TEST_F(FeeSandboxHttpTest, ParticipantExecutionHistoryPagesBoundedScansWithoutCounterparties) {
     auto cli = client();
     const std::string base = "/api/v1/sandbox/worlds/test-world";
@@ -580,6 +608,7 @@ TEST_F(FeeSandboxHttpTest, ParticipantExecutionHistoryPagesBoundedScansWithoutCo
     const auto first = cli.Get(path); ASSERT_TRUE(first); ASSERT_EQ(first->status, 200);
     const auto page = Json::parse(first->body);
     EXPECT_EQ(page.at("access"), "PRIVILEGED_RESEARCH"); EXPECT_EQ(page.at("scanned"), 1);
+    EXPECT_EQ(page.at("index_mode"), "PARTICIPANT");
     ASSERT_EQ(page.at("executions").size(), 1U);
     EXPECT_EQ(page.at("executions").at(0).at("role"), "BUYER");
     EXPECT_EQ(page.at("executions").at(0).at("order_id"), "4");
@@ -590,7 +619,7 @@ TEST_F(FeeSandboxHttpTest, ParticipantExecutionHistoryPagesBoundedScansWithoutCo
     const auto uninvolved = cli.Get(base + "/participants/3/markets/1/executions?limit=1");
     ASSERT_TRUE(uninvolved); ASSERT_EQ(uninvolved->status, 200);
     EXPECT_TRUE(Json::parse(uninvolved->body).at("executions").empty());
-    EXPECT_TRUE(Json::parse(uninvolved->body).at("next_before").is_string());
+    EXPECT_TRUE(Json::parse(uninvolved->body).at("next_before").is_null());
     const auto missing = cli.Get(base + "/participants/9/markets/1/executions");
     ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
 }

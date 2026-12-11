@@ -1512,16 +1512,18 @@ void HttpServer::register_routes() {
             (request.has_param("limit") && (!parse_unsigned_path(request.get_param_value("limit"), limit) || limit == 0 || limit > 100))) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Valid participant, instrument, cursor and scan limit are required"); return;
         }
-        const auto snapshot = sandbox_->snapshot();
-        if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
+        const auto status = sandbox_->status();
+        if (!matches_world(request.matches[1].str(), status.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
-        if (!snapshot.accounts.contains(participant)) { send_v1_error(response, request, 404, "PARTICIPANT_NOT_FOUND", "Sandbox participant was not found"); return; }
-        const auto history = sandbox_->execution_history_reverse(instrument,
-            request.has_param("before") ? std::optional<TradeId>{before} : std::nullopt, static_cast<std::size_t>(limit));
+        const bool indexed = sandbox_->indexed_participant_history_supported();
+        if (!indexed && !sandbox_->snapshot().accounts.contains(participant)) { send_v1_error(response, request, 404, "PARTICIPANT_NOT_FOUND", "Sandbox participant was not found"); return; }
+        const auto cursor = request.has_param("before") ? std::optional<TradeId>{before} : std::nullopt;
+        const auto history = indexed ? sandbox_->participant_execution_history_reverse(participant, instrument, cursor, static_cast<std::size_t>(limit))
+                                     : sandbox_->execution_history_reverse(instrument, cursor, static_cast<std::size_t>(limit));
         if (!history) {
             const auto& error = history.error();
-            send_v1_error(response, request, error.code == "INSTRUMENT_NOT_FOUND" ? 404 : 503, error.code, error.message); return;
+            send_v1_error(response, request, error.code == "INSTRUMENT_NOT_FOUND" || error.code == "PARTICIPANT_NOT_FOUND" ? 404 : 503, error.code, error.message); return;
         }
         json executions = json::array();
         const auto participant_id = std::to_string(participant);
@@ -1538,7 +1540,7 @@ void HttpServer::register_routes() {
             {"world_id", observed.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_},
             {"participant_id", participant_id}, {"instrument_id", std::to_string(instrument)},
             {"revision", std::to_string(observed.revision)}, {"virtual_time_ns", std::to_string(observed.virtual_time_ns)},
-            {"storage_uncertain", observed.storage_uncertain}, {"scanned", observed.page.executions.size()},
+            {"storage_uncertain", observed.storage_uncertain}, {"index_mode", indexed ? "PARTICIPANT" : "MARKET_SCAN"}, {"scanned", observed.page.executions.size()},
             {"next_before", observed.page.next_after ? json(std::to_string(*observed.page.next_after)) : json(nullptr)}, {"executions", std::move(executions)}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.(csv|json))", [this](const httplib::Request& request, httplib::Response& response) {
@@ -1888,7 +1890,7 @@ void HttpServer::register_routes() {
             {"world_id", snapshot.genesis.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
             {"virtual_time_ns", sandbox_exact_integer(static_cast<std::uint64_t>(snapshot.virtual_time_ns))}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
             {"lifecycle_state", lifecycle_state(snapshot.running, snapshot.storage_uncertain, snapshot.pacing_error)}, {"reverse_execution_history_supported", sandbox_->reverse_execution_history_supported()},
-            {"participant_execution_history_supported", sandbox_->reverse_execution_history_supported()},
+            {"participant_execution_history_supported", sandbox_->reverse_execution_history_supported() || sandbox_->indexed_participant_history_supported()},
             {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
             {"command_capacity", snapshot.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", snapshot.journal_entry_count},
             {"journal_entry_capacity", snapshot.journal_entry_capacity},

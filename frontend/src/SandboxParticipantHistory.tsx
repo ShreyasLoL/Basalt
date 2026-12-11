@@ -5,7 +5,7 @@ import { validSandboxNanoseconds } from "./sandboxTime";
 
 type Execution = { trade_id: string; order_id: string; role: "BUYER" | "SELLER"; price_minor: string; quantity: string; virtual_time_ns: string };
 type Page = { environment: string; access: string; world_id: string; instance_id: string; participant_id: string; instrument_id: string;
-  revision: string; virtual_time_ns: string; storage_uncertain: boolean; scanned: number; next_before: string | null; executions: Execution[] };
+  revision: string; virtual_time_ns: string; storage_uncertain: boolean; index_mode?: "PARTICIPANT" | "MARKET_SCAN"; scanned: number; next_before: string | null; executions: Execution[] };
 
 export function SandboxParticipantHistory({ worldId, routeId, instanceId, participantId, instrumentId, symbol, currency }: {
   worldId: string; routeId?: string; instanceId?: string; participantId: string; instrumentId: SandboxAmount; symbol: string; currency: string;
@@ -27,7 +27,9 @@ export function SandboxParticipantHistory({ worldId, routeId, instanceId, partic
           (instanceId !== undefined && result.instance_id !== instanceId) || result.participant_id !== participantId ||
           result.instrument_id !== String(instrumentId) || typeof result.revision !== "string" || !validSandboxAmount(result.revision) ||
           typeof result.virtual_time_ns !== "string" || !validSandboxNanoseconds(result.virtual_time_ns) || typeof result.storage_uncertain !== "boolean" ||
-          !Number.isSafeInteger(result.scanned) || result.scanned < 0 || result.scanned > 50 || !Array.isArray(result.executions) || result.executions.length > result.scanned)
+          (result.index_mode !== undefined && result.index_mode !== "PARTICIPANT" && result.index_mode !== "MARKET_SCAN") ||
+          !Number.isSafeInteger(result.scanned) || result.scanned < 0 || result.scanned > 50 || !Array.isArray(result.executions) || result.executions.length > result.scanned ||
+          (result.index_mode === "PARTICIPANT" && result.executions.length !== result.scanned))
         throw new Error("Participant history cannot be displayed safely.");
       if (result.next_before !== null && (typeof result.next_before !== "string" || !validSandboxId(result.next_before) || result.scanned !== 50 ||
           (cursor !== "" && BigInt(result.next_before) >= BigInt(cursor)))) throw new Error("Participant history cannot be displayed safely.");
@@ -47,11 +49,11 @@ export function SandboxParticipantHistory({ worldId, routeId, instanceId, partic
   }
   return <div>
     <h3>Participant execution history · {symbol}</h3>
-    <p>Privileged research view. Each page scans up to 50 market executions, newest first, and shows only this participant's trades. Empty pages may have older matches.</p>
+    <p>Privileged research view of this participant's trades, newest first. Older servers scan market executions, so an empty page may still have older matches.</p>
     {!page && <button className="subtle-button" disabled={busy} onClick={() => void load("", 0, [""])}>{busy ? "Loading participant history…" : "Load participant history"}</button>}
     {error && <p role="alert">{error} {page && "The previous page remains visible."}</p>}
-    {page && <><p>Page {index + 1} · Scanned {page.scanned} market executions · World revision {number.format(BigInt(page.revision))}{page.storage_uncertain ? " · checkpoint durability unconfirmed" : ""}</p>
-      {page.executions.length === 0 ? <p>No participant executions in this scan.</p> : <div className="table-scroll" role="region" aria-label="Participant historical executions" tabIndex={0}><table><thead><tr><th>Trade</th><th>Order</th><th>Role</th><th>Virtual time (ns)</th><th>Price ({currency} minor units)</th><th>Quantity</th></tr></thead><tbody>{page.executions.map(item => <tr key={item.trade_id}><td>{number.format(BigInt(item.trade_id))}</td><td>{number.format(BigInt(item.order_id))}</td><td>{item.role}</td><td>{number.format(BigInt(item.virtual_time_ns))}</td><td>{number.format(BigInt(item.price_minor))}</td><td>{number.format(BigInt(item.quantity))}</td></tr>)}</tbody></table></div>}
+    {page && <><p>Page {index + 1} · {page.index_mode === "PARTICIPANT" ? `Found ${page.scanned} participant executions` : `Scanned ${page.scanned} market executions`} · World revision {number.format(BigInt(page.revision))}{page.storage_uncertain ? " · checkpoint durability unconfirmed" : ""}</p>
+      {page.executions.length === 0 ? <p>{page.index_mode === "PARTICIPANT" ? "No participant executions on this page." : "No participant executions in this scan."}</p> : <div className="table-scroll" role="region" aria-label="Participant historical executions" tabIndex={0}><table><thead><tr><th>Trade</th><th>Order</th><th>Role</th><th>Virtual time (ns)</th><th>Price ({currency} minor units)</th><th>Quantity</th></tr></thead><tbody>{page.executions.map(item => <tr key={item.trade_id}><td>{number.format(BigInt(item.trade_id))}</td><td>{number.format(BigInt(item.order_id))}</td><td>{item.role}</td><td>{number.format(BigInt(item.virtual_time_ns))}</td><td>{number.format(BigInt(item.price_minor))}</td><td>{number.format(BigInt(item.quantity))}</td></tr>)}</tbody></table></div>}
       <div className="button-row"><button className="subtle-button" disabled={busy || index === 0} onClick={() => void load(cursors[index - 1], index - 1, cursors)}>Newer participant history</button><button className="subtle-button" disabled={busy || page.next_before === null} onClick={() => { if (page.next_before !== null) void load(page.next_before, index + 1, [...cursors.slice(0, index + 1), page.next_before]); }}>Older participant history</button><button className="subtle-button" disabled={busy} onClick={() => void load("", 0, [""])}>Reload participant history</button></div>
     </>}
   </div>;

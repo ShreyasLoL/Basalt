@@ -41,8 +41,7 @@ bool ExchangeWorld::State::update_receipt(OrderId id, Quantity fill, bool cancel
     item.current_status = cancelled ? OrderStatus::Cancelled : item.cumulative_filled == item.quantity ? OrderStatus::Filled : item.cumulative_filled ? OrderStatus::PartiallyFilled : OrderStatus::New;
     return true;
 }
-void ExchangeWorld::State::index_execution(std::uint64_t instrument, TradeId trade, OrderId order, std::size_t offset) {
-    auto& chunks = execution_index[instrument];
+void ExchangeWorld::State::append_execution(std::vector<std::shared_ptr<ExecutionChunk>>& chunks, ExecutionRef ref) {
     if (chunks.empty() || chunks.back()->size() == execution_chunk_size) {
         chunks.push_back(std::make_shared<ExecutionChunk>());
         chunks.back()->reserve(execution_chunk_size);
@@ -50,7 +49,23 @@ void ExchangeWorld::State::index_execution(std::uint64_t instrument, TradeId tra
         chunks.back() = std::make_shared<ExecutionChunk>(*chunks.back());
         chunks.back()->reserve(execution_chunk_size);
     }
-    chunks.back()->push_back({trade, order, offset});
+    chunks.back()->push_back(ref);
+}
+std::size_t ExchangeWorld::State::participant_index_shard(std::uint64_t participant, std::uint64_t instrument) noexcept {
+    return receipt_shard(participant ^ (instrument * 0x9e3779b97f4a7c15ULL));
+}
+ExchangeWorld::State::ParticipantExecutionMap& ExchangeWorld::State::writable_participant_index(std::uint64_t participant, std::uint64_t instrument) {
+    auto& shard = participant_execution_index[participant_index_shard(participant, instrument)];
+    if (!shard) shard = std::make_shared<ParticipantExecutionMap>();
+    else if (shard.use_count() != 1) shard = std::make_shared<ParticipantExecutionMap>(*shard);
+    return *shard;
+}
+void ExchangeWorld::State::index_execution(std::uint64_t instrument, TradeId trade, OrderId order, std::size_t offset,
+                                           std::uint64_t buyer, std::uint64_t seller) {
+    const ExecutionRef ref{trade, order, offset};
+    append_execution(execution_index[instrument], ref);
+    append_execution(writable_participant_index(buyer, instrument)[{buyer, instrument}], ref);
+    append_execution(writable_participant_index(seller, instrument)[{seller, instrument}], ref);
 }
 ExchangeWorld::ExchangeWorld(World world) : state_(std::make_unique<State>(std::move(world))) {}
 ExchangeWorld::ExchangeWorld(const ExchangeWorld& other) : state_(std::make_unique<State>(*other.state_)) {}
@@ -85,10 +100,20 @@ ExecutionPage ExchangeWorld::execution_history(std::uint64_t instrument, TradeId
     return page;
 }
 ExecutionPage ExchangeWorld::execution_history_reverse(std::uint64_t instrument, std::optional<TradeId> before, std::size_t limit) const {
-    ExecutionPage page;
     const auto found = state_->execution_index.find(instrument);
-    if (limit == 0 || found == state_->execution_index.end() || found->second.empty()) return page;
-    const auto& chunks = found->second;
+    return found == state_->execution_index.end() ? ExecutionPage{} : state_->reverse_executions(found->second, before, limit);
+}
+ExecutionPage ExchangeWorld::participant_execution_history_reverse(std::uint64_t participant, std::uint64_t instrument,
+                                                                   std::optional<TradeId> before, std::size_t limit) const {
+    const auto& shard = state_->participant_execution_index[State::participant_index_shard(participant, instrument)];
+    if (!shard) return {};
+    const auto found = shard->find({participant, instrument});
+    return found == shard->end() ? ExecutionPage{} : state_->reverse_executions(found->second, before, limit);
+}
+ExecutionPage ExchangeWorld::State::reverse_executions(const std::vector<std::shared_ptr<ExecutionChunk>>& chunks,
+                                                       std::optional<TradeId> before, std::size_t limit) const {
+    ExecutionPage page;
+    if (limit == 0 || chunks.empty()) return page;
     auto chunk = before ? std::lower_bound(chunks.begin(), chunks.end(), *before,
         [](const auto& item, TradeId id) { return item->back().trade_id < id; }) : chunks.end();
     if (chunk == chunks.end()) --chunk;
@@ -101,8 +126,8 @@ ExecutionPage ExchangeWorld::execution_history_reverse(std::uint64_t instrument,
                 page.next_after = page.executions.back().trade.trade_id;
                 return page;
             }
-            const auto* receipt = state_->receipt(ref->order_id);
-            page.executions.push_back(receipt->result.trades[ref->offset]);
+            const auto* found_receipt = receipt(ref->order_id);
+            page.executions.push_back(found_receipt->result.trades[ref->offset]);
         }
         if (chunk == chunks.begin()) break;
         --chunk;
@@ -384,7 +409,8 @@ common::Result<void> ExchangeWorld::restore_state(const ExchangeState& image) {
         const auto item = std::lower_bound(trades.begin(), trades.end(), trade_id,
             [](const auto& trade, TradeId id) { return trade.trade.trade_id < id; });
         if (item == trades.end() || item->trade.trade_id != trade_id) return invalid();
-        state.index_execution(execution.instrument_id, trade_id, order_id, static_cast<std::size_t>(item - trades.begin()));
+        state.index_execution(execution.instrument_id, trade_id, order_id, static_cast<std::size_t>(item - trades.begin()),
+            state.receipt(execution.trade.buy_order_id)->participant, state.receipt(execution.trade.sell_order_id)->participant);
     }
     state.trades = image.trades; state.totals = image.totals; state.trades_truncated = image.trades_truncated;
     state.bars = image.bars; state.bars_truncated = image.bars_truncated;
@@ -576,8 +602,11 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
         result.remaining_quantity = 0;
     }
     staged->record_receipt(id, OrderReceipt{participant, side, limit, quantity, result, instrument, result.filled_quantity, result.stp_cancellations.empty() ? result.status : OrderStatus::Cancelled, accepted_revision, autonomous, immediate, incoming_buyer_fees});
-    for (std::size_t i = 0; i < result.trades.size(); ++i)
-        staged->index_execution(instrument, result.trades[i].trade.trade_id, id, i);
+    for (std::size_t i = 0; i < result.trades.size(); ++i) {
+        const auto& trade = result.trades[i].trade;
+        staged->index_execution(instrument, trade.trade_id, id, i,
+            staged->receipt(trade.buy_order_id)->participant, staged->receipt(trade.sell_order_id)->participant);
+    }
     if (!consistent(*staged))
         return Result::failure(error("Post-trade invariant failed"));
     state_.swap(staged);

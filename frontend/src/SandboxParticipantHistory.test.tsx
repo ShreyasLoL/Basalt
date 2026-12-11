@@ -30,3 +30,11 @@ it("rejects a page attributed to another participant", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Load participant history" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("cannot be displayed safely");
 });
+
+it("labels directly indexed participant pages", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...common, index_mode: "PARTICIPANT", scanned: 1, next_before: null,
+    executions: [{ trade_id: "1", order_id: "8", role: "BUYER", price_minor: "50", quantity: "2", virtual_time_ns: "10" }] })));
+  render(<SandboxParticipantHistory worldId="test-world" instanceId={instance} participantId="1" instrumentId={1} symbol="ORE" currency="BSC" />);
+  fireEvent.click(screen.getByRole("button", { name: "Load participant history" }));
+  expect(await screen.findByText(/Found 1 participant executions/)).toBeInTheDocument();
+});

@@ -425,6 +425,11 @@ TEST(EconomyMarketTotals, RetainsLifetimeTotalsBeyondTradeWindowAndReplays) {
     EXPECT_EQ(reverse_boundary.value().page.executions[0].trade.trade_id, 257U);
     EXPECT_EQ(reverse_boundary.value().page.executions[2].trade.trade_id, 255U);
     EXPECT_EQ(reverse_boundary.value().page.next_after, 255U);
+    auto participant_boundary = world.participant_execution_history_reverse(1, 1, 258, 3);
+    ASSERT_TRUE(participant_boundary); ASSERT_EQ(participant_boundary.value().page.executions.size(), 3U);
+    EXPECT_EQ(participant_boundary.value().page.executions[0].trade.trade_id, 257U);
+    EXPECT_EQ(participant_boundary.value().page.executions[2].trade.trade_id, 255U);
+    EXPECT_EQ(participant_boundary.value().page.next_after, 255U);
     auto no_earlier = world.execution_history_reverse(1, 1, 3);
     ASSERT_TRUE(no_earlier); EXPECT_TRUE(no_earlier.value().page.executions.empty());
     auto past_end = world.execution_history_reverse(1, std::numeric_limits<basalt::TradeId>::max(), 1);
@@ -443,6 +448,10 @@ TEST(EconomyMarketTotals, RetainsLifetimeTotalsBeyondTradeWindowAndReplays) {
     EXPECT_EQ(branch_page.value().page.executions[0].trade.trade_id, 1002U);
     auto unchanged_page = world.execution_history(1, 1001, 2);
     ASSERT_TRUE(unchanged_page); EXPECT_TRUE(unchanged_page.value().page.executions.empty());
+    auto branch_participant = branch->participant_execution_history_reverse(1, 1, std::nullopt, 1);
+    ASSERT_TRUE(branch_participant); EXPECT_EQ(branch_participant.value().page.executions[0].trade.trade_id, 1002U);
+    auto unchanged_participant = world.participant_execution_history_reverse(1, 1, std::nullopt, 1);
+    ASSERT_TRUE(unchanged_participant); EXPECT_EQ(unchanged_participant.value().page.executions[0].trade.trade_id, 1001U);
     auto recovered = WorldRuntime::replay(world.journal());
     ASSERT_TRUE(recovered);
     EXPECT_EQ(recovered.value()->snapshot().market_totals.notional_minor, 50050U);
@@ -458,7 +467,34 @@ TEST(EconomyMarketTotals, RetainsLifetimeTotalsBeyondTradeWindowAndReplays) {
     auto restored_reverse = restored.value()->execution_history_reverse(1, 258, 3);
     ASSERT_TRUE(restored_reverse); ASSERT_EQ(restored_reverse.value().page.executions.size(), 3U);
     EXPECT_EQ(restored_reverse.value().page.executions[2].trade.trade_id, 255U);
+    auto restored_participant = restored.value()->participant_execution_history_reverse(1, 1, 258, 3);
+    ASSERT_TRUE(restored_participant); ASSERT_EQ(restored_participant.value().page.executions.size(), 3U);
+    EXPECT_EQ(restored_participant.value().page.executions[2].trade.trade_id, 255U);
     EXPECT_TRUE(recovered.value()->integrity().ledger_ok);
+}
+
+TEST(EconomyMarketTotals, ParticipantExecutionIndexSkipsUnrelatedTradesAndSurvivesImageRestore) {
+    auto config = valid_genesis();
+    config.issued_cash = 1500;
+    config.allocations = {{1, 1000, 0}, {2, 0, 10}, {3, 500, 0}};
+    auto initial = World::create(config); ASSERT_TRUE(initial);
+    WorldRuntime world(std::move(initial.value()));
+    ASSERT_TRUE(world.submit(2, 1, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(world.submit(1, 2, basalt::Side::Buy, 50, 1));
+    ASSERT_TRUE(world.submit(2, 3, basalt::Side::Sell, 50, 1));
+    ASSERT_TRUE(world.submit(3, 4, basalt::Side::Buy, 50, 1));
+    const auto first = world.participant_execution_history_reverse(1, 1, std::nullopt, 1);
+    ASSERT_TRUE(first); ASSERT_EQ(first.value().page.executions.size(), 1U);
+    EXPECT_EQ(first.value().page.executions[0].trade.trade_id, 1U);
+    EXPECT_FALSE(first.value().page.next_after);
+    const auto second = world.participant_execution_history_reverse(3, 1, std::nullopt, 1);
+    ASSERT_TRUE(second); ASSERT_EQ(second.value().page.executions.size(), 1U);
+    EXPECT_EQ(second.value().page.executions[0].trade.trade_id, 2U);
+    auto restored = WorldRuntime::restore_state_image(world.capture_state_image()); ASSERT_TRUE(restored);
+    const auto restored_first = restored.value()->participant_execution_history_reverse(1, 1, std::nullopt, 1);
+    ASSERT_TRUE(restored_first); ASSERT_EQ(restored_first.value().page.executions.size(), 1U);
+    EXPECT_EQ(restored_first.value().page.executions[0].trade.trade_id, 1U);
+    EXPECT_FALSE(restored_first.value().page.next_after);
 }
 
 TEST(EconomyMarketTotals, ReportsNotionalOverflowWithoutRejectingValidTrades) {
