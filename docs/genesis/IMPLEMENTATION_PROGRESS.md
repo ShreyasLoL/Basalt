@@ -452,3 +452,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Archive restoration now reserves identity and capacity, validates outside the registry lock, and blocks conflicting restore/download operations while leaving other worlds responsive. A 5,000-trade checkpoint test verified responsiveness, conflict and capacity handling; repeated concurrency checks, archive recovery checks and all 88 HTTP tests passed.
 
 - Archived checkpoint exports now hold a per-archive lease only while validating and capturing bytes, leaving other worlds responsive. Restore is rejected during that lease; streaming uses the immutable captured buffer. Verified against a 5,000-trade checkpoint with repeated concurrent export/restore tests and real-server archive/restart.
+
+- Added bounded, SHA-256-checked chunk upload for genesis JSON up to 4 MiB, preserving exact integer tokens and retaining the old direct path for older servers. Uploads expire and can be cancelled; creation consumes a completed upload. Verified ordering, stale instance, cancellation, interrupted cleanup, real-server large import, 89 HTTP tests, 182 frontend tests and production build.

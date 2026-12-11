@@ -19,6 +19,7 @@ public:
     static constexpr std::size_t max_chunk = 16U * 1024U;
     [[nodiscard]] common::Result<ResearchImportProgress> append(std::string_view world, std::string_view hash,
         std::size_t total, std::size_t offset, std::string_view hex);
+    [[nodiscard]] common::Result<std::string> completed(std::string_view world, std::string_view hash);
     bool discard(std::string_view world, std::string_view hash);
 private:
     std::mutex mutex_;

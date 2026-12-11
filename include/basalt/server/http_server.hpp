@@ -86,6 +86,7 @@ private:
     ResearchArchive* research_archive_{};
     ResearchImportBuffer research_import_{};
     ResearchImportBuffer history_import_{};
+    ResearchImportBuffer genesis_import_{};
     bench::BenchmarkRunner benchmark_runner_{};
     mutable std::mutex simulation_rng_mutex_{};
     std::mt19937_64 simulation_rng_{42};

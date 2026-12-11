@@ -58,4 +58,11 @@ bool ResearchImportBuffer::discard(std::string_view world, std::string_view hash
     }
     return false;
 }
+common::Result<std::string> ResearchImportBuffer::completed(std::string_view world, std::string_view hash) {
+    std::lock_guard lock(mutex_);
+    if (hash_.empty() || world_ != world || hash_ != hash || bytes_.size() != total_ ||
+        std::chrono::steady_clock::now() - touched_ > std::chrono::minutes(5))
+        return common::Result<std::string>::failure({"IMPORT_NOT_READY", "Uploaded file is unavailable or incomplete"});
+    return common::Result<std::string>::success(bytes_);
+}
 }

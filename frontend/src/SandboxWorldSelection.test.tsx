@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { SandboxWorldProvider, SandboxWorldSelector, useSandboxSelection } from "./SandboxWorldSelection";
 import { fetchSandbox } from "./sandboxApi";
 import { SANDBOX_INSTANCE_CHANGED } from "./sandboxSignals";
+import { createHash, webcrypto } from "node:crypto";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const instance = "a".repeat(32);
@@ -99,6 +100,61 @@ it("rejects oversized genesis files without submitting them", async () => {
   fireEvent.submit(screen.getByLabelText("Genesis JSON").closest("form")!);
   expect(await screen.findByRole("alert")).toHaveTextContent("no larger than 60,000 bytes");
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it("uploads a large genesis in bounded checked chunks", async () => {
+  const text = " ".repeat(70_000) + '{"version":1,"seed":18446744073709551615}', bytes = new TextEncoder().encode(text);
+  const file = new File([bytes], "large.json", { type: "application/json" });
+  Object.defineProperty(file, "arrayBuffer", { value: async () => bytes.buffer });
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  let worlds = [defaultWorld], received = 0, chunks = 0;
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/genesis-import/chunk")) {
+      const body = JSON.parse(String(init?.body));
+      expect(body.sha256).toBe(hash); expect(body.offset).toBe(received); expect(body.hex.length).toBeLessThanOrEqual(32768);
+      received += body.hex.length / 2; chunks++;
+      return Response.json({ received, complete: received === bytes.length });
+    }
+    if (init?.method === "POST") {
+      expect(JSON.parse(String(init.body))).toEqual({ storage: "VOLATILE", name: "test", genesis_upload_sha256: hash });
+      worlds = [defaultWorld, otherWorld];
+      return Response.json({ world_id: id, world_route_id: id, instance_id: instance, durable: false, revision: 0 });
+    }
+    return Response.json({ ...registry(worlds), genesis_import_supported: true, genesis_chunk_import_supported: true });
+  });
+  vi.stubGlobal("crypto", webcrypto); vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  await screen.findByLabelText("World");
+  fireEvent.click(screen.getByText("Create a world"));
+  fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
+  fireEvent.change(screen.getByLabelText("Configuration"), { target: { value: "GENESIS" } });
+  fireEvent.change(screen.getByLabelText("Genesis JSON"), { target: { files: [file] } });
+  fireEvent.submit(screen.getByLabelText("Genesis JSON").closest("form")!);
+  expect(await screen.findByText(`Selected: ${id}`)).toBeInTheDocument();
+  expect(chunks).toBe(5);
+});
+
+it("cancels a failed genesis upload without creating a world", async () => {
+  const bytes = new TextEncoder().encode(" ".repeat(70_001));
+  const file = new File([bytes], "large.json", { type: "application/json" });
+  Object.defineProperty(file, "arrayBuffer", { value: async () => bytes.buffer });
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/genesis-import/chunk")) throw new Error("Upload interrupted");
+    if (String(input).endsWith("/genesis-import/cancel")) return Response.json({ discarded: true });
+    if (init?.method === "POST") throw new Error("Unexpected world creation");
+    return Response.json({ ...registry(), genesis_import_supported: true, genesis_chunk_import_supported: true });
+  });
+  vi.stubGlobal("crypto", webcrypto); vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  await screen.findByLabelText("World");
+  fireEvent.click(screen.getByText("Create a world"));
+  fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
+  fireEvent.change(screen.getByLabelText("Configuration"), { target: { value: "GENESIS" } });
+  fireEvent.change(screen.getByLabelText("Genesis JSON"), { target: { files: [file] } });
+  fireEvent.submit(screen.getByLabelText("Genesis JSON").closest("form")!);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Upload interrupted");
+  await waitFor(() => expect(fetcher.mock.calls.some(([input]) => String(input).endsWith("/genesis-import/cancel"))).toBe(true));
+  expect(screen.getByText("Selected: default")).toBeInTheDocument();
 });
 
 it("creates a world from a server-advertised scenario", async () => {

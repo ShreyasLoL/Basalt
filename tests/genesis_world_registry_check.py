@@ -108,6 +108,16 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         post(scenario_base + "/step", {}, registry["instance_id"])
         with urllib.request.urlopen(root + base, timeout=10) as response:
             assert json.load(response)["revision"] == 2
+        imported_genesis = dict(genesis, seed=18446744073709551615)
+        imported_bytes = b" " * 70000 + json.dumps(imported_genesis).encode()
+        imported_hash = hashlib.sha256(imported_bytes).hexdigest()
+        for offset in range(0, len(imported_bytes), 16384):
+            chunk = imported_bytes[offset:offset + 16384]
+            progress = post("/worlds/genesis-import/chunk", {"sha256": imported_hash, "total": len(imported_bytes), "offset": offset, "hex": chunk.hex()}, registry["instance_id"])
+            assert progress["received"] == offset + len(chunk)
+        imported = post("/worlds", {"storage": "VOLATILE", "name": "large", "genesis_upload_sha256": imported_hash}, registry["instance_id"])
+        with urllib.request.urlopen(root + "/worlds/" + imported["world_id"] + "/genesis.json", timeout=10) as response:
+            assert json.load(response)["seed"] == 18446744073709551615
     finally:
         process.terminate()
         process.wait(timeout=10)

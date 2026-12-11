@@ -70,13 +70,17 @@ TEST(ResearchImportTest, RejectsOutOfOrderAlteredAndCorruptChunks) {
     EXPECT_FALSE(upload.append("world", hash, 5, 1, "65"));
     auto first = upload.append("world", hash, 5, 0, "6865");
     ASSERT_TRUE(first); EXPECT_EQ(first.value().received, 2U); EXPECT_TRUE(first.value().completed_bytes.empty());
+    EXPECT_FALSE(upload.completed("world", hash));
     EXPECT_TRUE(upload.append("world", hash, 5, 0, "6865"));
     EXPECT_FALSE(upload.append("world", hash, 5, 0, "6866"));
     EXPECT_FALSE(upload.append("world", hash, 5, 4, "6f"));
     EXPECT_FALSE(upload.append("another", hash, 5, 0, "68"));
     auto complete = upload.append("world", hash, 5, 2, "6c6c6f");
     ASSERT_TRUE(complete); EXPECT_EQ(complete.value().completed_bytes, bytes);
+    const auto fetched = upload.completed("world", hash); ASSERT_TRUE(fetched); EXPECT_EQ(fetched.value(), bytes);
+    EXPECT_FALSE(upload.completed("another", hash));
     upload.discard("world", hash);
+    EXPECT_FALSE(upload.completed("world", hash));
     auto wrong = upload.append("world", std::string(64, '0'), 1, 0, "61");
     ASSERT_FALSE(wrong); EXPECT_EQ(wrong.error().code, "RESEARCH_IMPORT_HASH");
     EXPECT_FALSE(upload.append("world", hash, 5, 0, "GG"));
@@ -1340,6 +1344,51 @@ TEST_F(HttpServerTest, ImportsVersionedGenesisWithoutRoundingFullWidthSeed) {
     ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200);
     ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200);
     EXPECT_EQ(Json::parse(buy->body).at("filled_quantity"), 2);
+}
+
+TEST_F(HttpServerTest, ImportsLargeGenesisInCheckedChunksWithoutRounding) {
+    auto cli = client();
+    const auto listing = cli.Get("/api/v1/sandbox/worlds"); ASSERT_TRUE(listing);
+    const auto registry = Json::parse(listing->body);
+    ASSERT_TRUE(registry.at("genesis_chunk_import_supported").get<bool>());
+    const auto instance = registry.at("instance_id").get<std::string>();
+    basalt::economy::GenesisConfig genesis{1, "original", UINT64_MAX, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    const auto bytes = std::string(70000, ' ') + basalt::economy::serialize_genesis_json(genesis);
+    const auto digest = basalt::persistence::HistoryStore::sha256(bytes);
+    const auto hex = [](std::string_view data) {
+        constexpr char digits[] = "0123456789abcdef";
+        std::string result; result.reserve(data.size() * 2);
+        for (unsigned char value : data) { result.push_back(digits[value >> 4]); result.push_back(digits[value & 15]); }
+        return result;
+    };
+    const auto chunk_path = "/api/v1/sandbox/worlds/genesis-import/chunk";
+    const auto initial_chunk = Json{{"sha256", digest}, {"total", bytes.size()}, {"offset", 0}, {"hex", hex(" ")}}.dump();
+    const auto stale = cli.Post(chunk_path, httplib::Headers{{"X-Basalt-Instance", std::string(32, '0')}}, initial_chunk, "application/json");
+    ASSERT_TRUE(stale); EXPECT_EQ(stale->status, 409);
+    const auto out_of_order = Json{{"sha256", digest}, {"total", bytes.size()}, {"offset", 1}, {"hex", hex(" ")}}.dump();
+    const auto rejected = cli.Post(chunk_path, out_of_order, "application/json"); ASSERT_TRUE(rejected); EXPECT_EQ(rejected->status, 400);
+    for (std::size_t offset = 0; offset < bytes.size(); offset += 16384) {
+        const auto size = std::min<std::size_t>(16384, bytes.size() - offset);
+        const auto body = Json{{"sha256", digest}, {"total", bytes.size()}, {"offset", offset}, {"hex", hex(std::string_view(bytes).substr(offset, size))}}.dump();
+        const auto response = cli.Post(chunk_path, httplib::Headers{{"X-Basalt-Instance", instance}}, body, "application/json");
+        ASSERT_TRUE(response); ASSERT_EQ(response->status, 200) << response->body;
+        const auto progress = Json::parse(response->body);
+        EXPECT_EQ(progress.at("received"), offset + size);
+        EXPECT_EQ(progress.at("complete"), offset + size == bytes.size());
+    }
+    const auto create = Json{{"storage", "VOLATILE"}, {"name", "large-import"}, {"genesis_upload_sha256", digest}}.dump();
+    const auto created = cli.Post("/api/v1/sandbox/worlds", create, "application/json");
+    ASSERT_TRUE(created); ASSERT_EQ(created->status, 201) << created->body;
+    const auto exported = cli.Get("/api/v1/sandbox/worlds/v-" + instance + "-large-import/genesis.json");
+    ASSERT_TRUE(exported); ASSERT_EQ(exported->status, 200);
+    EXPECT_EQ(Json::parse(exported->body).at("seed").get<std::uint64_t>(), UINT64_MAX);
+    const auto consumed = cli.Post("/api/v1/sandbox/worlds", create, "application/json");
+    ASSERT_TRUE(consumed); EXPECT_EQ(consumed->status, 409);
+    const auto partial = cli.Post(chunk_path, initial_chunk, "application/json"); ASSERT_TRUE(partial); ASSERT_EQ(partial->status, 200);
+    const auto cancelled = cli.Post("/api/v1/sandbox/worlds/genesis-import/cancel", Json{{"sha256", digest}}.dump(), "application/json");
+    ASSERT_TRUE(cancelled); ASSERT_EQ(cancelled->status, 200); EXPECT_TRUE(Json::parse(cancelled->body).at("discarded").get<bool>());
+    const auto missing = cli.Post("/api/v1/sandbox/worlds", create, "application/json"); ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 409);
 }
 
 TEST_F(HttpServerTest, CreatesAnIndependentScenarioWorldFromPreset) {

@@ -25,7 +25,7 @@ export const matchesSandboxTarget = (target: SandboxTarget | null, worldId: stri
 
 type Entry = { world_id: string; world_route_id: string; durable: boolean; default: boolean };
 type ArchiveMetadata = { world_id: string; revision: string; checkpoint_sha256: string | null };
-type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; genesis_import_supported?: boolean; scenario_presets?: string[]; scenario_seed_supported?: boolean; scenario_warmup_supported?: boolean; archived_checkpoint_export_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[]; legacy_archived_worlds?: string[]; archived_world_metadata?: ArchiveMetadata[] };
+type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; genesis_import_supported?: boolean; genesis_chunk_import_supported?: boolean; scenario_presets?: string[]; scenario_seed_supported?: boolean; scenario_warmup_supported?: boolean; archived_checkpoint_export_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[]; legacy_archived_worlds?: string[]; archived_world_metadata?: ArchiveMetadata[] };
 
 export function SandboxWorldSelector() {
   const { target, select } = useSandboxSelection();
@@ -44,6 +44,7 @@ export function SandboxWorldSelector() {
   const [scenarioSeed, setScenarioSeed] = useState("42");
   const [warmup, setWarmup] = useState("20");
   const [genesisFile, setGenesisFile] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState("");
   const [suffix, setSuffix] = useState("");
   const [cash, setCash] = useState("1000");
   const [assets, setAssets] = useState("10");
@@ -65,6 +66,7 @@ export function SandboxWorldSelector() {
       if (!result || result.environment !== "SANDBOX" || typeof result.instance_id !== "string" || !validSandboxInstance(result.instance_id) ||
           (result.durable_world_creation_supported !== undefined && typeof result.durable_world_creation_supported !== "boolean") ||
           (result.genesis_import_supported !== undefined && typeof result.genesis_import_supported !== "boolean") ||
+          (result.genesis_chunk_import_supported !== undefined && typeof result.genesis_chunk_import_supported !== "boolean") ||
           (result.scenario_seed_supported !== undefined && typeof result.scenario_seed_supported !== "boolean") ||
           (result.scenario_warmup_supported !== undefined && typeof result.scenario_warmup_supported !== "boolean") ||
           (result.archived_checkpoint_export_supported !== undefined && typeof result.archived_checkpoint_export_supported !== "boolean") ||
@@ -166,8 +168,9 @@ export function SandboxWorldSelector() {
     const positive = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(suffix) || (creationMode === "SIMPLE" && (!/^[A-Za-z0-9]{1,12}$/.test(currency) || !/^[A-Za-z0-9]{1,12}$/.test(symbol) ||
         !positive(cash) || !positive(assets) || !positive(tick)))) { setCreationError("Use a URL-safe name, short alphanumeric symbols and positive whole numbers within the safe range."); return; }
-    if (creationMode === "GENESIS" && (!registry.genesis_import_supported || !genesisFile || genesisFile.size > 60_000)) {
-      setCreationError("Select a genesis JSON file no larger than 60,000 bytes."); return;
+    const maxGenesisBytes = registry.genesis_chunk_import_supported ? 4 * 1024 * 1024 : 60_000;
+    if (creationMode === "GENESIS" && (!registry.genesis_import_supported || !genesisFile || genesisFile.size === 0 || genesisFile.size > maxGenesisBytes)) {
+      setCreationError(`Select a nonempty genesis JSON file no larger than ${maxGenesisBytes.toLocaleString()} bytes.`); return;
     }
     if (creationMode === "SCENARIO" && !registry.scenario_presets?.includes(scenario)) { setCreationError("Select an available scenario."); return; }
     if (creationMode === "SCENARIO" && registry.scenario_seed_supported && (!/^(0|[1-9]\d{0,19})$/.test(scenarioSeed) || BigInt(scenarioSeed) > 18_446_744_073_709_551_615n)) {
@@ -181,20 +184,40 @@ export function SandboxWorldSelector() {
     const genesis = { version: 1, world_id: worldId, seed: 42, start_time_ns: 1, currency, currency_decimals: 2,
       issued_cash: Number(cash), instrument_id: 1, asset_symbol: symbol, tick_size: Number(tick), issued_assets: Number(assets),
       allocations: [[1, Number(cash), 0], [2, 0, Number(assets)]] };
-    setCreating(true); setCreationError("");
+    setCreating(true); setCreationError(""); setUploadProgress("");
+    let uploadHash = "", creationStarted = false, confirmed = false;
     try {
       let body = JSON.stringify({ storage, genesis });
       if (creationMode === "SCENARIO") body = JSON.stringify({ storage, name: suffix, scenario, ...(registry.scenario_seed_supported ? { seed: scenarioSeed } : {}), ...(registry.scenario_warmup_supported ? { warmup_steps: Number(warmup) } : {}) });
       if (creationMode === "GENESIS" && genesisFile) {
-        let raw: string;
-        try { raw = await genesisFile.text(); }
-        catch { if (request === creationSequence.current) setCreationError("Could not read the selected genesis file."); return; }
-        if (request !== creationSequence.current || instance.current !== currentInstance) return;
-        if (new TextEncoder().encode(raw).length > 60_000) { setCreationError("Genesis JSON exceeds 60,000 bytes."); return; }
-        // Preserve full-width integer tokens exactly; the server validates the JSON
-        // and replaces only its world_id after checking the requested name.
-        body = `{"storage":${JSON.stringify(storage)},"name":${JSON.stringify(suffix)},"genesis":${raw}}`;
+        if (genesisFile.size <= 60_000) {
+          const raw = await genesisFile.text();
+          if (request !== creationSequence.current || instance.current !== currentInstance) return;
+          if (new TextEncoder().encode(raw).length > 60_000) throw new Error("Genesis JSON exceeds 60,000 bytes after decoding.");
+          // Preserve full-width integer tokens exactly; the server validates the JSON
+          // and replaces only its world_id after checking the requested name.
+          body = `{"storage":${JSON.stringify(storage)},"name":${JSON.stringify(suffix)},"genesis":${raw}}`;
+        } else {
+          if (!globalThis.crypto?.subtle) throw new Error("SHA-256 is unavailable in this browser.");
+          const bytes = new Uint8Array(await genesisFile.arrayBuffer());
+          if (bytes.length !== genesisFile.size || bytes.length > maxGenesisBytes) throw new Error("The genesis file size could not be verified.");
+          const digest = await crypto.subtle.digest("SHA-256", bytes);
+          uploadHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+          for (let offset = 0; offset < bytes.length; offset += 16384) {
+            if (request !== creationSequence.current || instance.current !== currentInstance) return;
+            const chunk = bytes.subarray(offset, Math.min(offset + 16384, bytes.length));
+            const hex = Array.from(chunk, byte => byte.toString(16).padStart(2, "0")).join("");
+            const progress = await fetchSandbox<{ received: number; complete: boolean }>("/api/v1/sandbox/worlds/genesis-import/chunk", currentInstance,
+              { method: "POST", body: JSON.stringify({ sha256: uploadHash, total: bytes.length, offset, hex }) });
+            if (!progress || progress.received !== offset + chunk.length || progress.complete !== (progress.received === bytes.length))
+              throw new Error("The server returned an invalid upload response.");
+            if (request === creationSequence.current) setUploadProgress(`Uploaded ${progress.received.toLocaleString()} of ${bytes.length.toLocaleString()} bytes.`);
+          }
+          body = JSON.stringify({ storage, name: suffix, genesis_upload_sha256: uploadHash });
+        }
       }
+      if (request !== creationSequence.current || instance.current !== currentInstance) return;
+      creationStarted = true;
       const result = await fetchSandbox<{ world_id: string; world_route_id: string; instance_id: string; durable: boolean; revision: number; warmup_steps?: number }>(
         "/api/v1/sandbox/worlds", currentInstance, { method: "POST", body });
       const expectedWarmup = creationMode === "SCENARIO" && registry.scenario_warmup_supported ? Number(warmup) : 0;
@@ -202,6 +225,7 @@ export function SandboxWorldSelector() {
           (registry.scenario_warmup_supported && result.warmup_steps !== expectedWarmup))
         throw new Error("World creation response could not be verified. Refresh the world list before trying again.");
       if (request !== creationSequence.current || instance.current !== currentInstance) return;
+      confirmed = true;
       ++sequence.current;
       const selected = { worldId, routeId: worldId, instanceId: currentInstance };
       currentTarget.current = selected;
@@ -210,11 +234,16 @@ export function SandboxWorldSelector() {
       void refresh();
     } catch (cause) {
       if (request === creationSequence.current) {
-        setCreationError(cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408 ? cause.message :
+        setCreationError(!creationStarted ? (cause instanceof Error ? cause.message : "Genesis upload failed.") : cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408 ? cause.message :
           storage === "DURABLE" ? "World creation outcome is unknown. It may still be initializing; refresh the list and restart the server before trying again." : "World creation outcome is unknown. It may still be initializing; refresh the world list before trying again.");
-        void refresh();
+        if (creationStarted) void refresh();
       }
-    } finally { if (request === creationSequence.current) setCreating(false); }
+    } finally {
+      if (uploadHash && !confirmed) {
+        try { await fetchSandbox("/api/v1/sandbox/worlds/genesis-import/cancel", currentInstance, { method: "POST", body: JSON.stringify({ sha256: uploadHash }) }); } catch { /* The bounded upload expires automatically. */ }
+      }
+      if (request === creationSequence.current) { setCreating(false); setUploadProgress(""); }
+    }
   }
   return <section className="sandbox-world-selector" aria-label="Sandbox world selection">
     {registry ? <>
@@ -243,7 +272,7 @@ export function SandboxWorldSelector() {
           </>}
           </>}
           <button className="subtle-button" disabled={creating || deleting || restoring || (storage === "DURABLE" && registry.world_registry_uncertain)}>{creating ? "Creating world…" : storage === "DURABLE" ? "Create checkpoint-backed world" : "Create volatile world"}</button>
-        </form>{creationError && <p role="alert">{creationError}</p>}
+        </form>{uploadProgress && <p role="status">{uploadProgress}</p>}{creationError && <p role="alert">{creationError}</p>}
       </details>
       {!!registry.archived_worlds?.length && <details><summary>Archived worlds</summary><p>Archived checkpoints remain on disk and can be restored. {registry.legacy_archived_worlds ? "Checksums detect changes but do not authenticate a checkpoint." : "Archive checksum information is unavailable from this server."}</p>{registry.archived_worlds.map(id => {
         const metadata = registry.archived_world_metadata?.find(item => item.world_id === id);
