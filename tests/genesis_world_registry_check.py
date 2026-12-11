@@ -52,6 +52,9 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
                    "issued_assets": 10, "allocations": [[1, 1000, 0], [2, 0, 10]]}
         created = post("/worlds", {"storage": "DURABLE", "genesis": genesis}, instance)
         assert created["durable"] is True
+        warmed = post("/worlds", {"storage": "DURABLE", "name": "warm", "scenario": "normal", "seed": "42", "warmup_steps": 20}, instance)
+        warm_id = warmed["world_id"]
+        assert warmed["revision"] == 20 and warmed["warmup_steps"] == 20
         competitor = subprocess.run([str(exe), "--sandbox-volatile", "--sandbox-world-directory",
             str(pathlib.Path(directory) / "BasaltGenesis")], env=env, stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -65,6 +68,9 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
     process, registry = run()
     try:
         assert any(world["world_id"] == world_id and world["durable"] for world in registry["worlds"])
+        with urllib.request.urlopen(root + "/worlds/" + warm_id, timeout=10) as response:
+            warmed_state = json.load(response)
+        assert warmed_state["revision"] == 20 and warmed_state["accepted_order_count"] > 0
         with urllib.request.urlopen(root + base, timeout=10) as response:
             state = json.load(response)
         assert state["revision"] == 2

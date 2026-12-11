@@ -3850,6 +3850,20 @@ TEST(EconomyDurableWorld, ExplicitCreateAndRecoveryNeverChangeExistingCheckpoint
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyDurableWorld, FailedCreateWarmupDoesNotPublishCheckpoint) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-durable-warmup-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    auto genesis = valid_genesis();
+    genesis.start_time_ns = std::numeric_limits<std::int64_t>::max();
+    const auto result = DurableWorld::create_new(path, genesis, 1);
+    ASSERT_FALSE(result);
+    EXPECT_FALSE(std::filesystem::exists(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyDurableWorld, PersistsAcceptedCommandsAndDoesNotPublishFailedWrite) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-durable-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

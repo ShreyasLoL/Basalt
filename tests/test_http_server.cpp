@@ -1391,6 +1391,30 @@ TEST_F(HttpServerTest, SameScenarioSeedReplaysAcrossIndependentWorlds) {
         EXPECT_EQ(left.at(key), right.at(key)) << key;
 }
 
+TEST_F(HttpServerTest, ScenarioWarmupPublishesRealBoundedActivity) {
+    auto cli = client();
+    const auto listing = cli.Get("/api/v1/sandbox/worlds"); ASSERT_TRUE(listing);
+    const auto registry = Json::parse(listing->body);
+    EXPECT_TRUE(registry.at("scenario_warmup_supported").get<bool>());
+    const auto instance = registry.at("instance_id").get<std::string>();
+    for (const auto* invalid : {"-1", "201", "1.5", "\"20\""}) {
+        const auto body = std::string(R"({"storage":"VOLATILE","name":"warm","scenario":"normal","warmup_steps":)") + invalid + "}";
+        const auto response = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
+        ASSERT_TRUE(response); EXPECT_EQ(response->status, 400);
+    }
+    const auto created = cli.Post("/api/v1/sandbox/worlds", R"({"storage":"VOLATILE","name":"warm","scenario":"normal","seed":"42","warmup_steps":20})", "application/json");
+    ASSERT_TRUE(created); ASSERT_EQ(created->status, 201) << created->body;
+    EXPECT_EQ(Json::parse(created->body).at("revision"), 20);
+    EXPECT_EQ(Json::parse(created->body).at("warmup_steps"), 20);
+    const auto world = cli.Get("/api/v1/sandbox/worlds/v-" + instance + "-warm");
+    ASSERT_TRUE(world); ASSERT_EQ(world->status, 200);
+    const auto state = Json::parse(world->body);
+    EXPECT_EQ(state.at("revision"), 20);
+    EXPECT_GT(state.at("accepted_order_count").get<std::size_t>(), 0U);
+    const auto primary = cli.Get("/api/v1/sandbox/active"); ASSERT_TRUE(primary);
+    EXPECT_EQ(Json::parse(primary->body).at("revision"), 0);
+}
+
 TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-world-registry-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

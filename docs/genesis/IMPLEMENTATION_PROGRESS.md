@@ -444,3 +444,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Added sharded copy-on-write participant/instrument execution indexes derived from committed receipts and rebuilt on recovery; participant history now pages directly through matching trades, with bounded market-scan fallback for older runtimes. Verified sparse histories, chunk boundaries, clone isolation, image/restart recovery, fallback, 84 HTTP tests, 137 economy tests (one Windows hard-link skip), 178 frontend tests and production build.
 
 - Verified indexed participant history with UINT64_MAX participant and instrument identifiers through HTTP and workstation request paths; buyer/seller attribution remains exact.
+
+- Scenario world creation supports 0–200 deterministic warm-up steps, with a 20-step workstation default and compatibility fallback. Warm-up produces actual participant orders before publication; durable creation checkpoints the warmed state and rejects failed warm-up without publishing a checkpoint. Verified revision 20 and activity after real-server restart, 86 HTTP tests, 180 frontend tests, production build and focused durable failure tests.

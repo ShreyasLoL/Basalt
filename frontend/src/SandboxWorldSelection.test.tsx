@@ -105,11 +105,11 @@ it("creates a world from a server-advertised scenario", async () => {
   let worlds = [defaultWorld];
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "POST") {
-      expect(JSON.parse(String(init.body))).toEqual({ storage: "VOLATILE", name: "test", scenario: "sector-shock", seed: "18446744073709551615" });
+      expect(JSON.parse(String(init.body))).toEqual({ storage: "VOLATILE", name: "test", scenario: "sector-shock", seed: "18446744073709551615", warmup_steps: 20 });
       worlds = [defaultWorld, otherWorld];
-      return Response.json({ world_id: id, world_route_id: id, instance_id: instance, durable: false, revision: 0 });
+      return Response.json({ world_id: id, world_route_id: id, instance_id: instance, durable: false, revision: 20, warmup_steps: 20 });
     }
-    return Response.json({ ...registry(worlds), scenario_presets: ["normal", "sector-shock"], scenario_seed_supported: true });
+    return Response.json({ ...registry(worlds), scenario_presets: ["normal", "sector-shock"], scenario_seed_supported: true, scenario_warmup_supported: true });
   });
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
@@ -142,6 +142,20 @@ it("uses the legacy preset request when seed control is not advertised", async (
   expect(screen.queryByLabelText("Scenario seed")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Create volatile world" }));
   expect(await screen.findByText(`Selected: ${id}`)).toBeInTheDocument();
+});
+
+it("rejects warm-up values outside the supported range", async () => {
+  const fetcher = vi.fn(async () => Response.json({ ...registry(), scenario_presets: ["normal"], scenario_warmup_supported: true }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  await screen.findByLabelText("World");
+  fireEvent.click(screen.getByText("Create a world"));
+  fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
+  fireEvent.change(screen.getByLabelText("Configuration"), { target: { value: "SCENARIO" } });
+  fireEvent.change(screen.getByLabelText("Warm-up steps"), { target: { value: "201" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create volatile world" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("0 through 200");
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
 it("rejects unsafe registry data before offering a world", async () => {

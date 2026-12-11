@@ -28,8 +28,8 @@ DurableWorld::~DurableWorld() = default;
 common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::filesystem::path& path, GenesisConfig initial, unsigned warmup_steps, WarmupReport* report) {
     return open_impl(path, std::move(initial), warmup_steps, report, OpenMode::CreateOrOpen);
 }
-common::Result<std::unique_ptr<DurableWorld>> DurableWorld::create_new(const std::filesystem::path& path, GenesisConfig initial) {
-    return open_impl(path, std::move(initial), 0, nullptr, OpenMode::CreateNew);
+common::Result<std::unique_ptr<DurableWorld>> DurableWorld::create_new(const std::filesystem::path& path, GenesisConfig initial, unsigned warmup_steps, WarmupReport* report) {
+    return open_impl(path, std::move(initial), warmup_steps, report, OpenMode::CreateNew);
 }
 common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open_existing(const std::filesystem::path& path, const std::string& expected_world_id) {
     GenesisConfig expected{};

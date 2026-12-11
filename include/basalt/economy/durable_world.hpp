@@ -14,7 +14,7 @@ public:
         const std::filesystem::path& path, GenesisConfig initial, unsigned warmup_steps = 0, WarmupReport* report = nullptr);
     // Create and recover are distinct operations: neither may silently do the other.
     [[nodiscard]] static common::Result<std::unique_ptr<DurableWorld>> create_new(
-        const std::filesystem::path& path, GenesisConfig initial);
+        const std::filesystem::path& path, GenesisConfig initial, unsigned warmup_steps = 0, WarmupReport* report = nullptr);
     [[nodiscard]] static common::Result<std::unique_ptr<DurableWorld>> open_existing(
         const std::filesystem::path& path, const std::string& expected_world_id);
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,

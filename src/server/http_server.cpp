@@ -729,6 +729,7 @@ void HttpServer::register_routes() {
             {"durable_world_creation_supported", durable_creation}, {"genesis_import_supported", true},
             {"scenario_presets", json::array({"normal", "positive-sentiment", "sector-shock", "liquidity-contraction", "high-volatility"})},
             {"scenario_seed_supported", true},
+            {"scenario_warmup_supported", true},
             {"archived_checkpoint_export_supported", true},
             {"world_registry_uncertain", registry_uncertain}, {"worlds", std::move(entries)}, {"archived_worlds", std::move(archived)},
             {"legacy_archived_worlds", std::move(legacy_archived)}, {"archived_world_metadata", std::move(archive_metadata)}});
@@ -739,14 +740,26 @@ void HttpServer::register_routes() {
         const bool has_genesis = parsed && parsed.body.contains("genesis");
         const bool has_scenario = parsed && parsed.body.contains("scenario");
         const bool has_seed = parsed && parsed.body.contains("seed");
-        if (!parsed || (parsed.body.size() != 2 && parsed.body.size() != 3 && parsed.body.size() != 4) || !parsed.body.contains("storage") ||
+        const bool has_warmup = parsed && parsed.body.contains("warmup_steps");
+        if (!parsed || parsed.body.size() < 2 || parsed.body.size() > 5 || !parsed.body.contains("storage") ||
             (parsed.body.at("storage") != "VOLATILE" && parsed.body.at("storage") != "DURABLE") || has_genesis == has_scenario ||
             (has_genesis && !parsed.body.at("genesis").is_object()) ||
             (has_scenario && (!parsed.body.at("scenario").is_string() || !parsed.body.contains("name"))) ||
             (parsed.body.size() >= 3 && !parsed.body.contains("name")) ||
             (has_seed && (!has_scenario || !parsed.body.at("seed").is_string())) ||
-            (parsed.body.size() == 4 && !has_seed)) {
+            (has_warmup && !has_scenario) ||
+            parsed.body.size() != 1U + static_cast<std::size_t>(has_genesis) + static_cast<std::size_t>(has_scenario) +
+                static_cast<std::size_t>(parsed.body.contains("name")) + static_cast<std::size_t>(has_seed) + static_cast<std::size_t>(has_warmup)) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Provide storage and either a genesis object or a named scenario"); return;
+        }
+        unsigned warmup_steps = 0;
+        if (has_warmup) {
+            const auto& value = parsed.body.at("warmup_steps");
+            if (!value.is_number_integer() || (value.is_number_unsigned() ? value.get<std::uint64_t>() > 200 :
+                value.get<std::int64_t>() < 0 || value.get<std::int64_t>() > 200)) {
+                send_v1_error(response, request, 400, "INVALID_WARMUP", "Warm-up steps must be a whole number from 0 through 200"); return;
+            }
+            warmup_steps = value.get<unsigned>();
         }
         const bool durable = parsed.body.at("storage") == "DURABLE";
         json genesis_body;
@@ -784,6 +797,7 @@ void HttpServer::register_routes() {
         }
         auto created = economy::World::create(std::move(genesis.value()));
         if (!created) { send_v1_error(response, request, 400, created.error().code, created.error().message); return; }
+        economy::WarmupReport warmup_report;
         {
             std::lock_guard lock(worlds_mutex_);
             if (volatile_worlds_.contains(id) || durable_worlds_.contains(id) || archived_worlds_.contains(id) || retired_world_ids_.contains(id) || id == world_route_id_ ||
@@ -805,7 +819,7 @@ void HttpServer::register_routes() {
                 if ((ec && ec != std::errc::no_such_file_or_directory) || std::filesystem::exists(marker_status)) {
                     send_v1_error(response, request, 409, "WORLD_EXISTS", "World archive marker already exists or cannot be inspected"); return;
                 }
-                auto opened = economy::DurableWorld::create_new(checkpoint, created.value().genesis());
+                auto opened = economy::DurableWorld::create_new(checkpoint, created.value().genesis(), warmup_steps, &warmup_report);
                 if (!opened) {
                     if (opened.error().code == "STORAGE_COMMIT_UNCERTAIN") world_registry_uncertain_ = true;
                     send_v1_error(response, request, opened.error().code == "WORLD_EXISTS" ? 409 : 503, opened.error().code, opened.error().message); return;
@@ -813,12 +827,16 @@ void HttpServer::register_routes() {
                 durable_worlds_.emplace(id, std::make_shared<economy::PacedWorld>(std::move(opened.value())));
             } else {
                 auto runtime = std::make_unique<economy::WorldRuntime>(std::move(created.value()));
+                const auto warmed = economy::warm_up(*runtime, warmup_steps);
+                if (!warmed) { send_v1_error(response, request, 422, warmed.error().code, warmed.error().message); return; }
+                warmup_report = warmed.value();
                 volatile_worlds_.emplace(id, std::make_shared<economy::PacedWorld>(std::move(runtime)));
             }
         }
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", id},
-            {"world_route_id", id}, {"instance_id", instance_id_}, {"durable", durable}, {"revision", 0}}, 201);
+            {"world_route_id", id}, {"instance_id", instance_id_}, {"durable", durable}, {"revision", warmup_steps},
+            {"warmup_steps", warmup_report.steps}, {"warmup_elapsed_ms", warmup_report.elapsed_ms}}, 201);
     });
     server_.Delete(R"(/api/v1/sandbox/worlds/([^/]+))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;

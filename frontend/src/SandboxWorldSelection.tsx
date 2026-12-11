@@ -25,7 +25,7 @@ export const matchesSandboxTarget = (target: SandboxTarget | null, worldId: stri
 
 type Entry = { world_id: string; world_route_id: string; durable: boolean; default: boolean };
 type ArchiveMetadata = { world_id: string; revision: string; checkpoint_sha256: string | null };
-type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; genesis_import_supported?: boolean; scenario_presets?: string[]; scenario_seed_supported?: boolean; archived_checkpoint_export_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[]; legacy_archived_worlds?: string[]; archived_world_metadata?: ArchiveMetadata[] };
+type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; genesis_import_supported?: boolean; scenario_presets?: string[]; scenario_seed_supported?: boolean; scenario_warmup_supported?: boolean; archived_checkpoint_export_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[]; legacy_archived_worlds?: string[]; archived_world_metadata?: ArchiveMetadata[] };
 
 export function SandboxWorldSelector() {
   const { target, select } = useSandboxSelection();
@@ -42,6 +42,7 @@ export function SandboxWorldSelector() {
   const [creationMode, setCreationMode] = useState<"SIMPLE" | "GENESIS" | "SCENARIO">("SIMPLE");
   const [scenario, setScenario] = useState("normal");
   const [scenarioSeed, setScenarioSeed] = useState("42");
+  const [warmup, setWarmup] = useState("20");
   const [genesisFile, setGenesisFile] = useState<File | null>(null);
   const [suffix, setSuffix] = useState("");
   const [cash, setCash] = useState("1000");
@@ -65,6 +66,7 @@ export function SandboxWorldSelector() {
           (result.durable_world_creation_supported !== undefined && typeof result.durable_world_creation_supported !== "boolean") ||
           (result.genesis_import_supported !== undefined && typeof result.genesis_import_supported !== "boolean") ||
           (result.scenario_seed_supported !== undefined && typeof result.scenario_seed_supported !== "boolean") ||
+          (result.scenario_warmup_supported !== undefined && typeof result.scenario_warmup_supported !== "boolean") ||
           (result.archived_checkpoint_export_supported !== undefined && typeof result.archived_checkpoint_export_supported !== "boolean") ||
           (result.scenario_presets !== undefined && (!Array.isArray(result.scenario_presets) || result.scenario_presets.length > 20 ||
             !result.scenario_presets.every(name => typeof name === "string" && /^[a-z0-9-]{1,32}$/.test(name)) || new Set(result.scenario_presets).size !== result.scenario_presets.length)) ||
@@ -171,6 +173,9 @@ export function SandboxWorldSelector() {
     if (creationMode === "SCENARIO" && registry.scenario_seed_supported && (!/^(0|[1-9]\d{0,19})$/.test(scenarioSeed) || BigInt(scenarioSeed) > 18_446_744_073_709_551_615n)) {
       setCreationError("Scenario seed must be an unsigned 64-bit whole number."); return;
     }
+    if (creationMode === "SCENARIO" && registry.scenario_warmup_supported && (!/^(0|[1-9]\d{0,2})$/.test(warmup) || Number(warmup) > 200)) {
+      setCreationError("Warm-up steps must be a whole number from 0 through 200."); return;
+    }
     const currentInstance = registry.instance_id, request = ++creationSequence.current;
     const worldId = `${storage === "DURABLE" ? "d" : "v"}-${currentInstance}-${suffix}`;
     const genesis = { version: 1, world_id: worldId, seed: 42, start_time_ns: 1, currency, currency_decimals: 2,
@@ -179,7 +184,7 @@ export function SandboxWorldSelector() {
     setCreating(true); setCreationError("");
     try {
       let body = JSON.stringify({ storage, genesis });
-      if (creationMode === "SCENARIO") body = JSON.stringify({ storage, name: suffix, scenario, ...(registry.scenario_seed_supported ? { seed: scenarioSeed } : {}) });
+      if (creationMode === "SCENARIO") body = JSON.stringify({ storage, name: suffix, scenario, ...(registry.scenario_seed_supported ? { seed: scenarioSeed } : {}), ...(registry.scenario_warmup_supported ? { warmup_steps: Number(warmup) } : {}) });
       if (creationMode === "GENESIS" && genesisFile) {
         let raw: string;
         try { raw = await genesisFile.text(); }
@@ -190,9 +195,11 @@ export function SandboxWorldSelector() {
         // and replaces only its world_id after checking the requested name.
         body = `{"storage":${JSON.stringify(storage)},"name":${JSON.stringify(suffix)},"genesis":${raw}}`;
       }
-      const result = await fetchSandbox<{ world_id: string; world_route_id: string; instance_id: string; durable: boolean; revision: number }>(
+      const result = await fetchSandbox<{ world_id: string; world_route_id: string; instance_id: string; durable: boolean; revision: number; warmup_steps?: number }>(
         "/api/v1/sandbox/worlds", currentInstance, { method: "POST", body });
-      if (!result || result.world_id !== worldId || result.world_route_id !== worldId || result.instance_id !== currentInstance || result.durable !== (storage === "DURABLE") || result.revision !== 0)
+      const expectedWarmup = creationMode === "SCENARIO" && registry.scenario_warmup_supported ? Number(warmup) : 0;
+      if (!result || result.world_id !== worldId || result.world_route_id !== worldId || result.instance_id !== currentInstance || result.durable !== (storage === "DURABLE") || result.revision !== expectedWarmup ||
+          (registry.scenario_warmup_supported && result.warmup_steps !== expectedWarmup))
         throw new Error("World creation response could not be verified. Refresh the world list before trying again.");
       if (request !== creationSequence.current || instance.current !== currentInstance) return;
       ++sequence.current;
@@ -226,7 +233,7 @@ export function SandboxWorldSelector() {
           <label>World name<input disabled={creating || deleting || restoring} value={suffix} onChange={event => setSuffix(event.target.value)} maxLength={32} required /></label>
           {(registry.genesis_import_supported || !!registry.scenario_presets?.length) && <label>Configuration<select disabled={creating || deleting || restoring} value={creationMode} onChange={event => setCreationMode(event.target.value === "GENESIS" ? "GENESIS" : event.target.value === "SCENARIO" ? "SCENARIO" : "SIMPLE")}><option value="SIMPLE">Two-participant economy</option>{registry.genesis_import_supported && <option value="GENESIS">Genesis JSON file</option>}{!!registry.scenario_presets?.length && <option value="SCENARIO">Scenario preset</option>}</select></label>}
           {creationMode === "GENESIS" ? <><label>Genesis JSON<input disabled={creating || deleting || restoring} type="file" accept="application/json,.json" onChange={event => setGenesisFile(event.target.files?.[0] ?? null)} required /></label><p>The selected name becomes the new world ID. All other configuration comes from the file.</p></> : <>
-          {creationMode === "SCENARIO" ? <><label>Scenario<select disabled={creating || deleting || restoring} value={scenario} onChange={event => setScenario(event.target.value)}>{registry.scenario_presets?.map(name => <option key={name} value={name}>{name.replaceAll("-", " ")}</option>)}</select></label>{registry.scenario_seed_supported && <label>Scenario seed<input disabled={creating || deleting || restoring} inputMode="numeric" value={scenarioSeed} onChange={event => setScenarioSeed(event.target.value)} maxLength={20} required /></label>}<p>Starts the preset economy without preloaded trades. Scenario events evolve with virtual time.</p></> : <>
+          {creationMode === "SCENARIO" ? <><label>Scenario<select disabled={creating || deleting || restoring} value={scenario} onChange={event => setScenario(event.target.value)}>{registry.scenario_presets?.map(name => <option key={name} value={name}>{name.replaceAll("-", " ")}</option>)}</select></label>{registry.scenario_seed_supported && <label>Scenario seed<input disabled={creating || deleting || restoring} inputMode="numeric" value={scenarioSeed} onChange={event => setScenarioSeed(event.target.value)} maxLength={20} required /></label>}{registry.scenario_warmup_supported && <label>Warm-up steps<input disabled={creating || deleting || restoring} inputMode="numeric" value={warmup} onChange={event => setWarmup(event.target.value)} maxLength={3} required /></label>}<p>Each warm-up step advances one virtual second using participant orders. Choose 0 to start before any activity.</p></> : <>
           <p>Participant 1 receives the cash and participant 2 receives the asset.</p>
           <label>Currency symbol<input value={currency} onChange={event => setCurrency(event.target.value)} maxLength={12} required /></label>
           <label>Cash supply (minor units)<input inputMode="numeric" value={cash} onChange={event => setCash(event.target.value)} required /></label>
