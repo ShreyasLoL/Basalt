@@ -3784,6 +3784,36 @@ TEST(EconomyDurableWorld, SecondaryInstrumentTradesSurviveRestart) {
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
+TEST(EconomyDurableWorld, ExplicitCreateAndRecoveryNeverChangeExistingCheckpoint) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-durable-mode-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "world.bcp";
+    const auto missing = DurableWorld::open_existing(path, valid_genesis().world_id);
+    ASSERT_FALSE(missing); EXPECT_EQ(missing.error().code, "WORLD_NOT_FOUND");
+    EXPECT_FALSE(std::filesystem::exists(path));
+    {
+        auto created = DurableWorld::create_new(path, valid_genesis());
+        ASSERT_TRUE(created);
+        ASSERT_TRUE(created.value()->submit(2, 1, basalt::Side::Sell, 50, 3));
+        ASSERT_TRUE(created.value()->submit(1, 2, basalt::Side::Buy, 50, 2));
+    }
+    const auto duplicate = DurableWorld::create_new(path, valid_genesis());
+    ASSERT_FALSE(duplicate); EXPECT_EQ(duplicate.error().code, "WORLD_EXISTS");
+    const auto wrong = DurableWorld::open_existing(path, "another-world");
+    ASSERT_FALSE(wrong); EXPECT_EQ(wrong.error().code, "WORLD_MISMATCH");
+    {
+        auto recovered = DurableWorld::open_existing(path, valid_genesis().world_id);
+        ASSERT_TRUE(recovered);
+        EXPECT_EQ(recovered.value()->snapshot().revision, 2U);
+        EXPECT_EQ(recovered.value()->snapshot().accounts.at(1).cash, 900);
+        EXPECT_TRUE(recovered.value()->integrity().ledger_ok);
+    }
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(dir / "world.bcp.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST(EconomyDurableWorld, PersistsAcceptedCommandsAndDoesNotPublishFailedWrite) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-durable-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

@@ -26,6 +26,17 @@ DurableWorld::DurableWorld(std::filesystem::path path, std::unique_ptr<WorldRunt
 DurableWorld::~DurableWorld() = default;
 
 common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::filesystem::path& path, GenesisConfig initial, unsigned warmup_steps, WarmupReport* report) {
+    return open_impl(path, std::move(initial), warmup_steps, report, OpenMode::CreateOrOpen);
+}
+common::Result<std::unique_ptr<DurableWorld>> DurableWorld::create_new(const std::filesystem::path& path, GenesisConfig initial) {
+    return open_impl(path, std::move(initial), 0, nullptr, OpenMode::CreateNew);
+}
+common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open_existing(const std::filesystem::path& path, const std::string& expected_world_id) {
+    GenesisConfig expected{};
+    expected.world_id = expected_world_id;
+    return open_impl(path, std::move(expected), 0, nullptr, OpenMode::Existing);
+}
+common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open_impl(const std::filesystem::path& path, GenesisConfig initial, unsigned warmup_steps, WarmupReport* report, OpenMode mode) {
     using Result = common::Result<std::unique_ptr<DurableWorld>>;
     if (report) *report = {};
     if (warmup_steps > 200) return Result::failure({"WARMUP_LIMIT", "Warm-up exceeds 200 steps"});
@@ -59,6 +70,10 @@ common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open(const std::file
     const bool exists = std::filesystem::exists(status);
     if (std::filesystem::is_symlink(status) || (exists && !std::filesystem::is_regular_file(status)))
         return Result::failure({"STORAGE_PATH", "Checkpoint must be a regular file, not a link or directory"});
+    if (exists && mode == OpenMode::CreateNew)
+        return Result::failure({"WORLD_EXISTS", "Checkpoint already exists"});
+    if (!exists && mode == OpenMode::Existing)
+        return Result::failure({"WORLD_NOT_FOUND", "Checkpoint does not exist"});
     std::unique_ptr<WorldRuntime> runtime;
     if (exists) {
         auto loaded = load_checkpoint(path);
