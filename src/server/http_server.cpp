@@ -798,13 +798,14 @@ void HttpServer::register_routes() {
         auto created = economy::World::create(std::move(genesis.value()));
         if (!created) { send_v1_error(response, request, 400, created.error().code, created.error().message); return; }
         economy::WarmupReport warmup_report;
+        std::filesystem::path checkpoint;
         {
             std::lock_guard lock(worlds_mutex_);
-            if (volatile_worlds_.contains(id) || durable_worlds_.contains(id) || archived_worlds_.contains(id) || retired_world_ids_.contains(id) || id == world_route_id_ ||
+            if (volatile_worlds_.contains(id) || durable_worlds_.contains(id) || archived_worlds_.contains(id) || pending_world_ids_.contains(id) || retired_world_ids_.contains(id) || id == world_route_id_ ||
                 (sandbox_ && id == sandbox_->status().world_id)) {
                 send_v1_error(response, request, 409, "WORLD_EXISTS", "World ID is already in use or retired"); return;
             }
-            if (volatile_worlds_.size() + durable_worlds_.size() >= 8 || retired_world_ids_.size() + volatile_worlds_.size() >= 1024) {
+            if (volatile_worlds_.size() + durable_worlds_.size() + pending_world_ids_.size() >= 8 || retired_world_ids_.size() + volatile_worlds_.size() + pending_world_ids_.size() >= 1024) {
                 send_v1_error(response, request, 409, "WORLD_CAPACITY", "Additional world capacity is full"); return;
             }
             if (durable) {
@@ -812,26 +813,56 @@ void HttpServer::register_routes() {
                 if (durable_world_directory_.empty()) {
                     send_v1_error(response, request, 409, "DURABLE_WORLDS_UNAVAILABLE", "Durable world storage is not configured"); return;
                 }
-                const auto checkpoint = durable_world_directory_ / ("basalt-world-" + id + ".bcp");
+                checkpoint = durable_world_directory_ / ("basalt-world-" + id + ".bcp");
                 auto marker = checkpoint; marker += ".archived";
                 std::error_code ec;
                 const auto marker_status = std::filesystem::symlink_status(marker, ec);
                 if ((ec && ec != std::errc::no_such_file_or_directory) || std::filesystem::exists(marker_status)) {
                     send_v1_error(response, request, 409, "WORLD_EXISTS", "World archive marker already exists or cannot be inspected"); return;
                 }
+            }
+            pending_world_ids_.insert(id);
+        }
+        // Reserve identity and capacity under the registry lock, then run the
+        // bounded initialization without blocking reads or commands in other worlds.
+        const auto release_reservation = [this, &id](void*) {
+            std::lock_guard lock(worlds_mutex_); pending_world_ids_.erase(id);
+        };
+        const std::unique_ptr<void, decltype(release_reservation)> reservation(this, release_reservation);
+        static_cast<void>(reservation);
+        std::unique_ptr<economy::SandboxRuntime> initialized;
+        if (durable) {
+            try {
                 auto opened = economy::DurableWorld::create_new(checkpoint, created.value().genesis(), warmup_steps, &warmup_report);
                 if (!opened) {
-                    if (opened.error().code == "STORAGE_COMMIT_UNCERTAIN") world_registry_uncertain_ = true;
+                    if (opened.error().code == "STORAGE_COMMIT_UNCERTAIN") { std::lock_guard lock(worlds_mutex_); world_registry_uncertain_ = true; }
                     send_v1_error(response, request, opened.error().code == "WORLD_EXISTS" ? 409 : 503, opened.error().code, opened.error().message); return;
                 }
-                durable_worlds_.emplace(id, std::make_shared<economy::PacedWorld>(std::move(opened.value())));
-            } else {
-                auto runtime = std::make_unique<economy::WorldRuntime>(std::move(created.value()));
-                const auto warmed = economy::warm_up(*runtime, warmup_steps);
-                if (!warmed) { send_v1_error(response, request, 422, warmed.error().code, warmed.error().message); return; }
-                warmup_report = warmed.value();
-                volatile_worlds_.emplace(id, std::make_shared<economy::PacedWorld>(std::move(runtime)));
+                initialized = std::move(opened.value());
+            } catch (...) { std::lock_guard lock(worlds_mutex_); world_registry_uncertain_ = true; throw; }
+        } else {
+            auto runtime = std::make_unique<economy::WorldRuntime>(std::move(created.value()));
+            const auto warmed = economy::warm_up(*runtime, warmup_steps);
+            if (!warmed) { send_v1_error(response, request, 422, warmed.error().code, warmed.error().message); return; }
+            warmup_report = warmed.value();
+            initialized = std::move(runtime);
+        }
+        std::shared_ptr<economy::SandboxRuntime> paced;
+        try { paced = std::make_shared<economy::PacedWorld>(std::move(initialized)); }
+        catch (...) {
+            if (durable) { std::lock_guard lock(worlds_mutex_); world_registry_uncertain_ = true; }
+            throw;
+        }
+        {
+            std::lock_guard lock(worlds_mutex_);
+            if (durable && world_registry_uncertain_) {
+                send_v1_error(response, request, 503, "WORLD_REGISTRY_UNCERTAIN", "World creation completed but registry recovery is required; restart before retrying"); return;
             }
+            try {
+                if (durable) durable_worlds_.emplace(id, std::move(paced));
+                else volatile_worlds_.emplace(id, std::move(paced));
+            } catch (...) { if (durable) world_registry_uncertain_ = true; throw; }
+            pending_world_ids_.erase(id);
         }
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", id},
@@ -903,7 +934,7 @@ void HttpServer::register_routes() {
         if (world_registry_uncertain_) { send_v1_error(response, request, 409, "WORLD_REGISTRY_UNCERTAIN", "Restart before changing durable worlds"); return; }
         const auto archived = archived_worlds_.find(id);
         if (archived == archived_worlds_.end()) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Archived world was not found"); return; }
-        if (volatile_worlds_.size() + durable_worlds_.size() >= 8) { send_v1_error(response, request, 409, "WORLD_CAPACITY", "Additional world capacity is full"); return; }
+        if (volatile_worlds_.size() + durable_worlds_.size() + pending_world_ids_.size() >= 8) { send_v1_error(response, request, 409, "WORLD_CAPACITY", "Additional world capacity is full"); return; }
         const auto checkpoint = durable_world_directory_ / ("basalt-world-" + id + ".bcp");
         auto restored = open_archived_checkpoint(checkpoint, id, archived->second.revision, archived->second.checkpoint_sha256);
         if (!restored) { send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", restored.error().message); return; }

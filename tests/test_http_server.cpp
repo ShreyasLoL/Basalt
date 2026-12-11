@@ -47,6 +47,10 @@ struct HttpServerTestAccess {
     static std::shared_ptr<economy::SandboxRuntime> lease(HttpServer& server, const std::string& id) {
         return server.select_world(id).owner;
     }
+    static bool pending(HttpServer& server, const std::string& id) {
+        std::lock_guard lock(server.worlds_mutex_);
+        return server.pending_world_ids_.contains(id);
+    }
 };
 }
 
@@ -1415,6 +1419,45 @@ TEST_F(HttpServerTest, ScenarioWarmupPublishesRealBoundedActivity) {
     EXPECT_EQ(Json::parse(primary->body).at("revision"), 0);
 }
 
+TEST_F(HttpServerTest, WarmupReservesCapacityWithoutBlockingOtherWorlds) {
+    auto cli = client();
+    const auto listing = cli.Get("/api/v1/sandbox/worlds"); ASSERT_TRUE(listing);
+    const auto instance = Json::parse(listing->body).at("instance_id").get<std::string>();
+    basalt::economy::GenesisConfig genesis{1, "unused", 7, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    for (int i = 0; i < 7; ++i) {
+        genesis.world_id = "v-" + instance + "-fill" + std::to_string(i);
+        const auto body = Json{{"storage", "VOLATILE"}, {"genesis", Json::parse(basalt::economy::serialize_genesis_json(genesis))}}.dump();
+        const auto created = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
+        ASSERT_TRUE(created); ASSERT_EQ(created->status, 201);
+    }
+    const auto warming_id = "v-" + instance + "-warming";
+    const auto body = std::string(R"({"storage":"VOLATILE","name":"warming","scenario":"normal","warmup_steps":200})");
+    std::atomic_bool finished{false};
+    std::atomic_int result_status{0};
+    std::jthread creator([&] {
+        auto other = client();
+        const auto result = other.Post("/api/v1/sandbox/worlds", body, "application/json");
+        result_status.store(result ? result->status : -1);
+        finished.store(true);
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!basalt::server::HttpServerTestAccess::pending(*server, warming_id) && !finished.load() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    ASSERT_TRUE(basalt::server::HttpServerTestAccess::pending(*server, warming_id));
+    const auto duplicate = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
+    ASSERT_TRUE(duplicate); EXPECT_EQ(duplicate->status, 409);
+    genesis.world_id = "v-" + instance + "-overflow";
+    const auto overflow_body = Json{{"storage", "VOLATILE"}, {"genesis", Json::parse(basalt::economy::serialize_genesis_json(genesis))}}.dump();
+    const auto overflow = cli.Post("/api/v1/sandbox/worlds", overflow_body, "application/json");
+    ASSERT_TRUE(overflow); EXPECT_EQ(overflow->status, 409);
+    const auto status = cli.Get("/api/v1/sandbox/active/status");
+    ASSERT_TRUE(status); EXPECT_EQ(status->status, 200);
+    EXPECT_FALSE(finished.load());
+    creator.join();
+    EXPECT_EQ(result_status.load(), 201);
+}
+
 TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-world-registry-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -1440,6 +1483,12 @@ TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations
     ASSERT_TRUE(orphan_conflict); EXPECT_EQ(orphan_conflict->status, 409);
     { std::ifstream input(orphan_marker, std::ios::binary); std::string preserved((std::istreambuf_iterator<char>(input)), {}); EXPECT_EQ(preserved, "preserve orphan marker"); }
     ASSERT_TRUE(std::filesystem::remove(orphan_marker));
+    {
+        basalt::persistence::detail::ScopedStorageFailure failure(basalt::persistence::detail::StorageFailurePoint::Rename);
+        const auto failed = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
+        ASSERT_TRUE(failed); EXPECT_EQ(failed->status, 503);
+    }
+    EXPECT_FALSE(basalt::server::HttpServerTestAccess::pending(*server, id));
     const auto created = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
     ASSERT_TRUE(created); ASSERT_EQ(created->status, 201) << created->body;
     EXPECT_TRUE(Json::parse(created->body).at("durable").get<bool>());

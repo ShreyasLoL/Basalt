@@ -211,7 +211,7 @@ export function SandboxWorldSelector() {
     } catch (cause) {
       if (request === creationSequence.current) {
         setCreationError(cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408 ? cause.message :
-          storage === "DURABLE" ? "World creation outcome is unknown. Refresh the list and restart the server before trying again." : "World creation outcome is unknown. Refresh the world list before trying again.");
+          storage === "DURABLE" ? "World creation outcome is unknown. It may still be initializing; refresh the list and restart the server before trying again." : "World creation outcome is unknown. It may still be initializing; refresh the world list before trying again.");
         void refresh();
       }
     } finally { if (request === creationSequence.current) setCreating(false); }

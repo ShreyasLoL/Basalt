@@ -79,6 +79,7 @@ private:
     std::map<std::string, ArchivedWorld> archived_worlds_{};
     std::filesystem::path durable_world_directory_{};
     bool world_registry_uncertain_{};
+    std::set<std::string> pending_world_ids_{};
     std::set<std::string> retired_world_ids_{};
     [[nodiscard]] WorldSelection select_world(const std::string& route) const;
     ResearchArchive* research_archive_{};
