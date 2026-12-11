@@ -32,6 +32,9 @@ export function SandboxWorldSelector() {
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [creationError, setCreationError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deletionError, setDeletionError] = useState("");
   const [suffix, setSuffix] = useState("");
   const [cash, setCash] = useState("1000");
   const [assets, setAssets] = useState("10");
@@ -41,6 +44,7 @@ export function SandboxWorldSelector() {
   const sequence = useRef(0);
   const instance = useRef<string | null>(null);
   const creationSequence = useRef(0);
+  const deletionSequence = useRef(0);
   const currentTarget = useRef(target);
   currentTarget.current = target;
 
@@ -68,8 +72,34 @@ export function SandboxWorldSelector() {
     const changed = () => void refresh();
     void refresh();
     window.addEventListener(SANDBOX_INSTANCE_CHANGED, changed);
-    return () => { ++sequence.current; ++creationSequence.current; window.removeEventListener(SANDBOX_INSTANCE_CHANGED, changed); };
+    return () => { ++sequence.current; ++creationSequence.current; ++deletionSequence.current; window.removeEventListener(SANDBOX_INSTANCE_CHANGED, changed); };
   }, []);
+
+  useEffect(() => { setConfirmDelete(false); }, [target?.routeId, target?.instanceId]);
+
+  async function removeWorld() {
+    if (!target || deleting || creating) return;
+    const selected = target, request = ++deletionSequence.current;
+    setDeleting(true); setDeletionError("");
+    try {
+      const result = await fetchSandbox<{ world_id: string; deleted: boolean }>(sandboxTargetPath(selected), selected.instanceId, { method: "DELETE", body: "{}" });
+      if (!result || result.world_id !== selected.worldId || result.deleted !== true) throw new Error("Unverified deletion response");
+      if (request !== deletionSequence.current) return;
+      if (currentTarget.current?.routeId === selected.routeId && currentTarget.current?.instanceId === selected.instanceId) {
+        currentTarget.current = null;
+        select(null);
+      }
+      setConfirmDelete(false);
+      void refresh();
+    } catch (cause) {
+      if (request === deletionSequence.current) {
+        setDeletionError(cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408
+          ? cause.message : "World removal outcome is unknown. Refresh the world list before trying again.");
+        setConfirmDelete(false);
+        void refresh();
+      }
+    } finally { if (request === deletionSequence.current) setDeleting(false); }
+  }
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -104,11 +134,14 @@ export function SandboxWorldSelector() {
   }
   return <section className="sandbox-world-selector" aria-label="Sandbox world selection">
     {registry ? <>
-      <label>World <select value={target?.routeId ?? ""} disabled={creating} onChange={event => {
+      <label>World <select value={target?.routeId ?? ""} disabled={creating || deleting} onChange={event => {
         const entry = registry.worlds.find(item => item.world_route_id === event.target.value);
+        setDeletionError("");
         select(!entry || entry.default ? null : { worldId: entry.world_id, routeId: entry.world_route_id, instanceId: registry.instance_id });
       }}><option value="">Default world</option>{registry.worlds.filter(item => !item.default).map(item => <option key={item.world_route_id} value={item.world_route_id}>{item.world_id} · volatile</option>)}</select></label>{" "}
-      <button className="subtle-button" disabled={creating} onClick={() => void refresh()}>Refresh worlds</button>
+      <button className="subtle-button" disabled={creating || deleting} onClick={() => void refresh()}>Refresh worlds</button>
+      {target && (confirmDelete ? <span>Remove {target.worldId} and its simulated state? <button className="subtle-button" disabled={deleting} onClick={() => void removeWorld()}>{deleting ? "Removing…" : "Confirm removal"}</button>{" "}<button className="subtle-button" disabled={deleting} onClick={() => setConfirmDelete(false)}>Keep world</button></span> : <button className="subtle-button" disabled={creating || deleting} onClick={() => setConfirmDelete(true)}>Remove selected world</button>)}
+      {deletionError && <p role="alert">{deletionError}</p>}
       <details><summary>Create a volatile world</summary><p>Starts a separate two-participant world. It disappears when the server stops; participant 1 receives the cash and participant 2 receives the asset.</p>
         <form className="ticket-form sandbox-ticket" onSubmit={event => void create(event)}>
           <label>World name<input value={suffix} onChange={event => setSuffix(event.target.value)} maxLength={32} required /></label>
@@ -117,7 +150,7 @@ export function SandboxWorldSelector() {
           <label>Asset symbol<input value={symbol} onChange={event => setSymbol(event.target.value)} maxLength={12} required /></label>
           <label>Asset supply<input inputMode="numeric" value={assets} onChange={event => setAssets(event.target.value)} required /></label>
           <label>Price increment (minor units)<input inputMode="numeric" value={tick} onChange={event => setTick(event.target.value)} required /></label>
-          <button className="subtle-button" disabled={creating}>{creating ? "Creating world…" : "Create volatile world"}</button>
+          <button className="subtle-button" disabled={creating || deleting}>{creating ? "Creating world…" : "Create volatile world"}</button>
         </form>{creationError && <p role="alert">{creationError}</p>}
       </details>
     </> : <p role="status">{error || "Loading worlds…"} {error && <button className="text-button" onClick={() => void refresh()}>Retry worlds</button>}</p>}

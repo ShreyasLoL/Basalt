@@ -82,3 +82,43 @@ it("reports an unknown creation outcome and refreshes the list", async () => {
   await waitFor(() => expect(fetcher.mock.calls.filter(([, init]) => !init?.method).length).toBeGreaterThan(1));
   expect(screen.getByText("Selected: default")).toBeInTheDocument();
 });
+
+it("requires confirmation before removing a selected volatile world", async () => {
+  let worlds = [defaultWorld, otherWorld];
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "DELETE") {
+      expect(String(input)).toBe(`/api/v1/sandbox/worlds/${id}`);
+      expect(new Headers(init.headers).get("X-Basalt-Instance")).toBe(instance);
+      expect(init.body).toBe("{}");
+      worlds = [defaultWorld];
+      return Response.json({ world_id: id, deleted: true });
+    }
+    return Response.json(registry(worlds));
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  fireEvent.change(await screen.findByLabelText("World"), { target: { value: id } });
+  fireEvent.click(screen.getByRole("button", { name: "Remove selected world" }));
+  fireEvent.click(screen.getByRole("button", { name: "Keep world" }));
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Remove selected world" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+  expect(await screen.findByText("Selected: default")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("option", { name: /test · volatile/ })).not.toBeInTheDocument());
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+});
+
+it("reports an unknown removal outcome even if refresh finds the world gone", async () => {
+  let worlds = [defaultWorld, otherWorld];
+  vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "DELETE") { worlds = [defaultWorld]; throw new Error("connection lost"); }
+    return Response.json(registry(worlds));
+  }));
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  fireEvent.change(await screen.findByLabelText("World"), { target: { value: id } });
+  fireEvent.click(screen.getByRole("button", { name: "Remove selected world" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("outcome is unknown");
+  expect(await screen.findByText("Selected: default")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("outcome is unknown");
+});
