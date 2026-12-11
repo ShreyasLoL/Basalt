@@ -18,8 +18,8 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         port = probe.getsockname()[1]
     root = f"http://127.0.0.1:{port}/api/v1/sandbox"
 
-    def run():
-        process = subprocess.Popen([str(exe), "--port", str(port), "--sandbox-warmup", "0"],
+    def run(extra=()):
+        process = subprocess.Popen([str(exe), "--port", str(port), "--sandbox-warmup", "0", *extra],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         for _ in range(100):
@@ -68,4 +68,17 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
     finally:
         process.terminate()
         process.wait(timeout=10)
+    process, registry = run(("--sandbox-volatile", "--sandbox-world-directory", str(pathlib.Path(directory) / "BasaltGenesis")))
+    try:
+        assert registry["durable_world_creation_supported"] is True
+        assert any(world["world_id"] == world_id and world["durable"] for world in registry["worlds"])
+        with urllib.request.urlopen(root + base, timeout=10) as response:
+            assert json.load(response)["revision"] == 2
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+    invalid = subprocess.run([str(exe), "--sandbox-volatile", "--sandbox-world-directory", "relative-path"],
+        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    assert invalid.returncode == 2 and b"existing absolute private directory" in invalid.stderr
 print("Additional durable world survived a server restart and retained settlement and reservations.")

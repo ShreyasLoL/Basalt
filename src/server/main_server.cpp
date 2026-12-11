@@ -74,6 +74,7 @@ int main(int argc, char** argv) {
     int port = static_cast<int>(config.port);
     std::optional<std::filesystem::path> sandbox_checkpoint;
     std::optional<std::filesystem::path> sandbox_genesis;
+    std::optional<std::filesystem::path> additional_world_directory;
     bool sandbox_volatile = false;
     std::optional<std::string> scenario;
     std::optional<std::uint64_t> sandbox_seed;
@@ -81,10 +82,10 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--help" || argument == "-h") {
-            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] [--sandbox-scenario NAME | --sandbox-genesis PATH] [--sandbox-seed UINT64] [--sandbox-warmup 0-200] | basalt_server --mcp-stdio [--mcp-sandbox-port PORT]\n"
+            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] [--sandbox-world-directory PATH] [--sandbox-scenario NAME | --sandbox-genesis PATH] [--sandbox-seed UINT64] [--sandbox-warmup 0-200] | basalt_server --mcp-stdio [--mcp-sandbox-port PORT]\n"
                          "Use --print-sandbox-genesis to write the default configuration to stdout.\n"
                          "Explicit genesis cannot be combined with scenario or seed overrides.\n"
-                         "By default Sandbox uses a verified private directory. An explicit checkpoint requires a trusted private directory.\n";
+                         "By default Sandbox uses a verified private directory. Explicit checkpoint and world directory paths require trusted private directories.\n";
             return 0;
         }
         if (argument == "--port" && i + 1 < argc) {
@@ -114,6 +115,14 @@ int main(int argc, char** argv) {
             sandbox_genesis = std::filesystem::path(argv[++i]);
         } else if (argument == "--sandbox-scenario" && i + 1 < argc && !scenario) {
             scenario = argv[++i];
+        } else if (argument == "--sandbox-world-directory" && i + 1 < argc && !additional_world_directory) {
+            additional_world_directory = std::filesystem::path(argv[++i]);
+            std::error_code ec;
+            if (additional_world_directory->empty() || !additional_world_directory->is_absolute() ||
+                !std::filesystem::is_directory(*additional_world_directory, ec) || ec) {
+                std::cerr << "Sandbox world directory requires an existing absolute private directory\n";
+                return 2;
+            }
         } else if (argument == "--sandbox-volatile" && !sandbox_volatile && !sandbox_checkpoint) {
             sandbox_volatile = true;
         } else if (argument == "--sandbox-checkpoint" && i + 1 < argc && !sandbox_checkpoint && !sandbox_volatile) {
@@ -163,13 +172,12 @@ int main(int argc, char** argv) {
         explicit_genesis = basalt::economy::serialize_genesis_json(genesis);
     }
     std::unique_ptr<basalt::economy::SandboxRuntime> sandbox;
-    std::optional<std::filesystem::path> additional_world_directory;
     basalt::economy::WarmupReport warmup_report;
     if (!sandbox_checkpoint && !sandbox_volatile) {
         const auto directory = basalt::economy::default_world_directory();
         if (!directory) { std::cerr << "Sandbox private storage could not be verified; refusing to start\n"; return 1; }
         sandbox_checkpoint = directory.value() / "sandbox-default.bcp";
-        additional_world_directory = directory.value();
+        if (!additional_world_directory) additional_world_directory = directory.value();
     }
     if (sandbox_checkpoint) {
         auto opened = basalt::economy::DurableWorld::open(*sandbox_checkpoint, std::move(genesis), warmup.value_or(20), &warmup_report);
