@@ -1381,6 +1381,15 @@ TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations
     ASSERT_EQ(Json::parse(list->body).at("worlds").size(), 1U);
     ASSERT_EQ(Json::parse(list->body).at("archived_worlds").size(), 1U);
     EXPECT_EQ(Json::parse(list->body).at("archived_worlds").at(0), id);
+    const auto archive_instance = Json::parse(list->body).at("instance_id").get<std::string>();
+    const auto download_path = base + "/archive/checkpoint.bcp?instance_id=" + archive_instance;
+    const auto downloaded = reopened.Get(download_path);
+    ASSERT_TRUE(downloaded); ASSERT_EQ(downloaded->status, 200);
+    EXPECT_EQ(downloaded->get_header_value("X-Basalt-Archive-Checksum"), "verified");
+    EXPECT_EQ(downloaded->get_header_value("X-Basalt-World-Revision"), "2");
+    { std::ifstream input(dir / ("basalt-world-" + id + ".bcp"), std::ios::binary); std::string bytes((std::istreambuf_iterator<char>(input)), {}); EXPECT_EQ(downloaded->body, bytes); }
+    const auto stale_download = reopened.Get(base + "/archive/checkpoint.bcp?instance_id=" + std::string(32, '0'));
+    ASSERT_TRUE(stale_download); EXPECT_EQ(stale_download->status, 409);
     const auto marker = dir / ("basalt-world-" + id + ".bcp.archived");
     std::string marker_bytes;
     { std::ifstream input(marker, std::ios::binary); marker_bytes.assign(std::istreambuf_iterator<char>(input), {}); }
@@ -1400,6 +1409,8 @@ TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations
         ASSERT_TRUE(other.value()->submit(1, 2, basalt::Side::Buy, 50, 2));
     }
     ASSERT_TRUE(std::filesystem::copy_file(alternate, checkpoint, std::filesystem::copy_options::overwrite_existing));
+    const auto substituted_download = reopened.Get(download_path);
+    ASSERT_TRUE(substituted_download); EXPECT_EQ(substituted_download->status, 503);
     const auto substituted = reopened.Post(base + "/restore", "{}", "application/json");
     ASSERT_TRUE(substituted); EXPECT_EQ(substituted->status, 503);
     EXPECT_NE(substituted->body.find("differs from the saved archive checksum"), std::string::npos);
@@ -1485,6 +1496,9 @@ TEST_F(HttpServerTest, LegacyArchiveMarkerRemainsRestorableAndIsIdentified) {
     const auto list = cli.Get("/api/v1/sandbox/worlds");
     ASSERT_TRUE(list); ASSERT_EQ(list->status, 200);
     EXPECT_EQ(Json::parse(list->body).at("legacy_archived_worlds").at(0), id);
+    const auto download = cli.Get("/api/v1/sandbox/worlds/" + id + "/archive/checkpoint.bcp");
+    ASSERT_TRUE(download); ASSERT_EQ(download->status, 200);
+    EXPECT_EQ(download->get_header_value("X-Basalt-Archive-Checksum"), "legacy-unavailable");
     const auto restored = cli.Post("/api/v1/sandbox/worlds/" + id + "/restore", "{}", "application/json");
     ASSERT_TRUE(restored); ASSERT_EQ(restored->status, 200);
     server->stop(); worker.join(); server.reset();

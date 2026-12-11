@@ -63,6 +63,32 @@ bool valid_archive_marker(const persistence::Checkpoint& record, const std::stri
     });
 }
 
+common::Result<std::unique_ptr<economy::DurableWorld>> open_archived_checkpoint(
+    const std::filesystem::path& checkpoint, const std::string& id, std::uint64_t revision, const std::string& digest,
+    std::optional<economy::CheckpointExport>* verified_export = nullptr) {
+    using Result = common::Result<std::unique_ptr<economy::DurableWorld>>;
+    auto restored = economy::DurableWorld::open_existing(checkpoint, id);
+    if (!restored || restored.value()->status().revision != revision)
+        return Result::failure({"WORLD_ARCHIVE_INVALID", "Archived checkpoint could not be validated"});
+    auto marker = checkpoint; marker += ".archived";
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(marker, ec);
+    if (ec || !std::filesystem::is_regular_file(status) || std::filesystem::file_size(marker, ec) > 512 || ec)
+        return Result::failure({"WORLD_ARCHIVE_INVALID", "Archive marker could not be validated"});
+    const auto record = persistence::CheckpointStore(marker).load();
+    std::string marker_digest;
+    if (!record || !valid_archive_marker(record.value(), id, marker_digest) || record.value().event_sequence != revision || marker_digest != digest)
+        return Result::failure({"WORLD_ARCHIVE_INVALID", "Archive marker could not be validated"});
+    if (!digest.empty() || verified_export) {
+        auto exported = restored.value()->export_checkpoint();
+        if (!exported) return Result::failure({"WORLD_ARCHIVE_INVALID", "Archived checkpoint could not be read"});
+        if (!digest.empty() && persistence::HistoryStore::sha256(exported.value().bytes) != digest)
+            return Result::failure({"WORLD_ARCHIVE_INVALID", "Archived checkpoint differs from the saved archive checksum"});
+        if (verified_export) *verified_export = std::move(exported.value());
+    }
+    return restored;
+}
+
 bool valid_durable_world_id(const std::string& id) {
     if (id.size() < 36 || id.size() > 128 || !id.starts_with("d-") || id[34] != '-') return false;
     if (!std::all_of(id.begin() + 2, id.begin() + 34, [](unsigned char ch) {
@@ -700,6 +726,7 @@ void HttpServer::register_routes() {
             {"durable_world_creation_supported", durable_creation}, {"genesis_import_supported", true},
             {"scenario_presets", json::array({"normal", "positive-sentiment", "sector-shock", "liquidity-contraction", "high-volatility"})},
             {"scenario_seed_supported", true},
+            {"archived_checkpoint_export_supported", true},
             {"world_registry_uncertain", registry_uncertain}, {"worlds", std::move(entries)}, {"archived_worlds", std::move(archived)}, {"legacy_archived_worlds", std::move(legacy_archived)}});
     });
     server_.Post("/api/v1/sandbox/worlds", [this](const httplib::Request& request, httplib::Response& response) {
@@ -856,27 +883,10 @@ void HttpServer::register_routes() {
         if (archived == archived_worlds_.end()) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Archived world was not found"); return; }
         if (volatile_worlds_.size() + durable_worlds_.size() >= 8) { send_v1_error(response, request, 409, "WORLD_CAPACITY", "Additional world capacity is full"); return; }
         const auto checkpoint = durable_world_directory_ / ("basalt-world-" + id + ".bcp");
-        auto restored = economy::DurableWorld::open_existing(checkpoint, id);
-        if (!restored || restored.value()->status().revision != archived->second.revision) {
-            send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", "Archived checkpoint could not be validated"); return;
-        }
+        auto restored = open_archived_checkpoint(checkpoint, id, archived->second.revision, archived->second.checkpoint_sha256);
+        if (!restored) { send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", restored.error().message); return; }
         auto marker = checkpoint; marker += ".archived";
         std::error_code ec;
-        const auto marker_status = std::filesystem::symlink_status(marker, ec);
-        if (ec || !std::filesystem::is_regular_file(marker_status) || std::filesystem::file_size(marker, ec) > 512 || ec) {
-            send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", "Archive marker could not be validated"); return;
-        }
-        const auto record = persistence::CheckpointStore(marker).load();
-        std::string marker_digest;
-        if (!record || !valid_archive_marker(record.value(), id, marker_digest) || record.value().event_sequence != archived->second.revision || marker_digest != archived->second.checkpoint_sha256) {
-            send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", "Archive marker could not be validated"); return;
-        }
-        if (!marker_digest.empty()) {
-            const auto exported = restored.value()->export_checkpoint();
-            if (!exported || persistence::HistoryStore::sha256(exported.value().bytes) != marker_digest) {
-                send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", "Archived checkpoint differs from the saved archive checksum"); return;
-            }
-        }
         if (!std::filesystem::remove(marker, ec) || ec) { send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", "Archive marker could not be removed"); return; }
         const auto synced = persistence::detail::sync_parent_directory(marker);
         archived_worlds_.erase(archived);
@@ -1553,6 +1563,39 @@ void HttpServer::register_routes() {
         response.set_header("Content-Disposition", "attachment; filename=basalt-sandbox-genesis.json");
         response.set_header("X-Basalt-Genesis-SHA256", persistence::HistoryStore::sha256(genesis_json));
         response.set_content(genesis_json, "application/json; charset=utf-8");
+    });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/archive/checkpoint\.bcp)", [this](const httplib::Request& request, httplib::Response& response) {
+        bool expected = false;
+        const auto busy = checkpoint_export_busy_;
+        if (!busy->compare_exchange_strong(expected, true)) {
+            send_v1_error(response, request, 429, "CHECKPOINT_EXPORT_BUSY", "Another checkpoint export is in progress"); return;
+        }
+        const auto permit = std::shared_ptr<void>(nullptr, [busy](void*) { busy->store(false); });
+        std::shared_ptr<std::string> bytes;
+        std::uint64_t revision = 0;
+        bool checksummed = false;
+        {
+            std::lock_guard lock(worlds_mutex_);
+            if (world_registry_uncertain_) { send_v1_error(response, request, 409, "WORLD_REGISTRY_UNCERTAIN", "Restart before exporting archived worlds"); return; }
+            const auto id = request.matches[1].str();
+            const auto archived = archived_worlds_.find(id);
+            if (archived == archived_worlds_.end()) { send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Archived world was not found"); return; }
+            const auto checkpoint = durable_world_directory_ / ("basalt-world-" + id + ".bcp");
+            std::optional<economy::CheckpointExport> exported;
+            auto world = open_archived_checkpoint(checkpoint, id, archived->second.revision, archived->second.checkpoint_sha256, &exported);
+            if (!world) { send_v1_error(response, request, 503, "CHECKPOINT_EXPORT_FAILED", world.error().message); return; }
+            revision = exported->revision;
+            checksummed = !archived->second.checkpoint_sha256.empty();
+            bytes = std::make_shared<std::string>(std::move(exported->bytes));
+        }
+        response.set_header("Cache-Control", "no-store");
+        response.set_header("Content-Disposition", "attachment; filename=basalt-archived-checkpoint.bcp");
+        response.set_header("X-Basalt-World-Revision", std::to_string(revision));
+        response.set_header("X-Basalt-Archive-Checksum", checksummed ? "verified" : "legacy-unavailable");
+        response.set_content_provider(bytes->size(), "application/octet-stream", [bytes, permit](std::size_t offset, std::size_t length, httplib::DataSink& sink) {
+            static_cast<void>(permit);
+            return sink.write(bytes->data() + offset, length);
+        });
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/checkpoint\.bcp)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());

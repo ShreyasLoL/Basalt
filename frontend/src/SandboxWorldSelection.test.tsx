@@ -207,11 +207,12 @@ it("archives and restores a checkpoint-backed world", async () => {
 
 it("identifies legacy archives without a checkpoint checksum", async () => {
   const archived = `d-${instance}-old`;
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...registry(), archived_worlds: [archived], legacy_archived_worlds: [archived] })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...registry(), archived_worlds: [archived], legacy_archived_worlds: [archived], archived_checkpoint_export_supported: true })));
   render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
   fireEvent.click(await screen.findByText("Archived worlds"));
   expect(screen.getByText("· Legacy archive without a checkpoint checksum")).toBeInTheDocument();
   expect(screen.getByText(/do not authenticate a checkpoint/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Download archived checkpoint" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/${archived}/archive/checkpoint.bcp?instance_id=${instance}`);
 });
 
 it("reports an unknown creation outcome and refreshes the list", async () => {

@@ -24,7 +24,7 @@ export const matchesSandboxTarget = (target: SandboxTarget | null, worldId: stri
   !target || (worldId === target.worldId && (routeId ?? worldId) === target.routeId && instanceId === target.instanceId);
 
 type Entry = { world_id: string; world_route_id: string; durable: boolean; default: boolean };
-type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; genesis_import_supported?: boolean; scenario_presets?: string[]; scenario_seed_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[]; legacy_archived_worlds?: string[] };
+type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; genesis_import_supported?: boolean; scenario_presets?: string[]; scenario_seed_supported?: boolean; archived_checkpoint_export_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[]; legacy_archived_worlds?: string[] };
 
 export function SandboxWorldSelector() {
   const { target, select } = useSandboxSelection();
@@ -64,6 +64,7 @@ export function SandboxWorldSelector() {
           (result.durable_world_creation_supported !== undefined && typeof result.durable_world_creation_supported !== "boolean") ||
           (result.genesis_import_supported !== undefined && typeof result.genesis_import_supported !== "boolean") ||
           (result.scenario_seed_supported !== undefined && typeof result.scenario_seed_supported !== "boolean") ||
+          (result.archived_checkpoint_export_supported !== undefined && typeof result.archived_checkpoint_export_supported !== "boolean") ||
           (result.scenario_presets !== undefined && (!Array.isArray(result.scenario_presets) || result.scenario_presets.length > 20 ||
             !result.scenario_presets.every(name => typeof name === "string" && /^[a-z0-9-]{1,32}$/.test(name)) || new Set(result.scenario_presets).size !== result.scenario_presets.length)) ||
           (result.world_registry_uncertain !== undefined && typeof result.world_registry_uncertain !== "boolean") ||
@@ -229,7 +230,7 @@ export function SandboxWorldSelector() {
           <button className="subtle-button" disabled={creating || deleting || restoring || (storage === "DURABLE" && registry.world_registry_uncertain)}>{creating ? "Creating world…" : storage === "DURABLE" ? "Create checkpoint-backed world" : "Create volatile world"}</button>
         </form>{creationError && <p role="alert">{creationError}</p>}
       </details>
-      {!!registry.archived_worlds?.length && <details><summary>Archived worlds</summary><p>Archived checkpoints remain on disk and can be restored. {registry.legacy_archived_worlds ? "Checksums detect changes but do not authenticate a checkpoint." : "Archive checksum information is unavailable from this server."}</p>{registry.archived_worlds.map(id => <p key={id}>{id} {registry.legacy_archived_worlds?.includes(id) && <span>· Legacy archive without a checkpoint checksum</span>} <button className="subtle-button" disabled={creating || deleting || restoring || registry.world_registry_uncertain} onClick={() => void restoreWorld(id)}>{restoring ? "Restoring…" : "Restore world"}</button></p>)}{restoreError && <p role="alert">{restoreError}</p>}</details>}
+      {!!registry.archived_worlds?.length && <details><summary>Archived worlds</summary><p>Archived checkpoints remain on disk and can be restored. {registry.legacy_archived_worlds ? "Checksums detect changes but do not authenticate a checkpoint." : "Archive checksum information is unavailable from this server."}</p>{registry.archived_worlds.map(id => <p key={id}>{id} {registry.legacy_archived_worlds?.includes(id) && <span>· Legacy archive without a checkpoint checksum</span>} <button className="subtle-button" disabled={creating || deleting || restoring || registry.world_registry_uncertain} onClick={() => void restoreWorld(id)}>{restoring ? "Restoring…" : "Restore world"}</button>{registry.archived_checkpoint_export_supported && !registry.world_registry_uncertain && <> · <a href={`/api/v1/sandbox/worlds/${encodeURIComponent(id)}/archive/checkpoint.bcp?instance_id=${encodeURIComponent(registry.instance_id)}`} download>Download archived checkpoint</a></>}</p>)}{restoreError && <p role="alert">{restoreError}</p>}</details>}
       {restoreError && !registry.archived_worlds?.length && <p role="alert">{restoreError}</p>}
     </> : <p role="status">{error || "Loading worlds…"} {error && <button className="text-button" onClick={() => void refresh()}>Retry worlds</button>}</p>}
   </section>;

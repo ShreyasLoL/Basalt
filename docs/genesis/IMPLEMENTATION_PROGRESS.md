@@ -432,3 +432,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Verified same-seed high-volatility presets across independently created worlds: after five HTTP-driven steps, revisions, virtual time, accounts, books, working orders, trades and events matched exactly.
 
 - New durable-world archive markers bind the exact checkpoint bytes by SHA-256 and restoration rejects a valid same-ID, same-revision substituted checkpoint. Legacy markers remain restorable and are identified in the workstation. Four targeted HTTP tests, 173 frontend tests, production build and real-process archive/restart/restore passed; checksums are not authentication.
+
+- Added archived checkpoint download without reactivation, with instance-scoped links, bounded streaming, shared restore validation and explicit checksum status. Verified exact on-disk bytes, stale-instance rejection, substituted checkpoint rejection, legacy labeling, four targeted HTTP tests, 173 frontend tests, production build and real-server download/restart.
