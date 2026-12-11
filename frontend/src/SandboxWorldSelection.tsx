@@ -24,7 +24,7 @@ export const matchesSandboxTarget = (target: SandboxTarget | null, worldId: stri
   !target || (worldId === target.worldId && (routeId ?? worldId) === target.routeId && instanceId === target.instanceId);
 
 type Entry = { world_id: string; world_route_id: string; durable: boolean; default: boolean };
-type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[] };
+type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; genesis_import_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[] };
 
 export function SandboxWorldSelector() {
   const { target, select } = useSandboxSelection();
@@ -38,6 +38,8 @@ export function SandboxWorldSelector() {
   const [restoreError, setRestoreError] = useState("");
   const [deletionError, setDeletionError] = useState("");
   const [storage, setStorage] = useState<"VOLATILE" | "DURABLE">("VOLATILE");
+  const [creationMode, setCreationMode] = useState<"SIMPLE" | "GENESIS">("SIMPLE");
+  const [genesisFile, setGenesisFile] = useState<File | null>(null);
   const [suffix, setSuffix] = useState("");
   const [cash, setCash] = useState("1000");
   const [assets, setAssets] = useState("10");
@@ -58,6 +60,7 @@ export function SandboxWorldSelector() {
       const result = await fetchOptional<Registry>("/api/v1/sandbox/worlds");
       if (!result || result.environment !== "SANDBOX" || typeof result.instance_id !== "string" || !validSandboxInstance(result.instance_id) ||
           (result.durable_world_creation_supported !== undefined && typeof result.durable_world_creation_supported !== "boolean") ||
+          (result.genesis_import_supported !== undefined && typeof result.genesis_import_supported !== "boolean") ||
           (result.world_registry_uncertain !== undefined && typeof result.world_registry_uncertain !== "boolean") ||
           !Array.isArray(result.worlds) || result.worlds.length > 9 || result.worlds.filter(item => item?.default === true).length !== 1 ||
           !result.worlds.every(item => item && typeof item.world_id === "string" && validSandboxRoute(item.world_id, item.world_route_id) &&
@@ -73,6 +76,7 @@ export function SandboxWorldSelector() {
       instance.current = result.instance_id;
       setRegistry(result); setError("");
       if (!result.durable_world_creation_supported) setStorage("VOLATILE");
+      if (!result.genesis_import_supported) setCreationMode("SIMPLE");
       const selected = currentTarget.current;
       if (selected && (selected.instanceId !== result.instance_id || !result.worlds.some(item => item.world_id === selected.worldId && item.world_route_id === selected.routeId))) select(null);
     } catch (cause) {
@@ -139,8 +143,11 @@ export function SandboxWorldSelector() {
     event.preventDefault();
     if (!registry || creating || deleting || restoring || (storage === "DURABLE" && (!registry.durable_world_creation_supported || registry.world_registry_uncertain))) return;
     const positive = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
-    if (!/^[A-Za-z0-9_-]{1,32}$/.test(suffix) || !/^[A-Za-z0-9]{1,12}$/.test(currency) || !/^[A-Za-z0-9]{1,12}$/.test(symbol) ||
-        !positive(cash) || !positive(assets) || !positive(tick)) { setCreationError("Use a URL-safe name, short alphanumeric symbols and positive whole numbers within the safe range."); return; }
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(suffix) || (creationMode === "SIMPLE" && (!/^[A-Za-z0-9]{1,12}$/.test(currency) || !/^[A-Za-z0-9]{1,12}$/.test(symbol) ||
+        !positive(cash) || !positive(assets) || !positive(tick)))) { setCreationError("Use a URL-safe name, short alphanumeric symbols and positive whole numbers within the safe range."); return; }
+    if (creationMode === "GENESIS" && (!registry.genesis_import_supported || !genesisFile || genesisFile.size > 60_000)) {
+      setCreationError("Select a genesis JSON file no larger than 60,000 bytes."); return;
+    }
     const currentInstance = registry.instance_id, request = ++creationSequence.current;
     const worldId = `${storage === "DURABLE" ? "d" : "v"}-${currentInstance}-${suffix}`;
     const genesis = { version: 1, world_id: worldId, seed: 42, start_time_ns: 1, currency, currency_decimals: 2,
@@ -148,8 +155,19 @@ export function SandboxWorldSelector() {
       allocations: [[1, Number(cash), 0], [2, 0, Number(assets)]] };
     setCreating(true); setCreationError("");
     try {
+      let body = JSON.stringify({ storage, genesis });
+      if (creationMode === "GENESIS" && genesisFile) {
+        let raw: string;
+        try { raw = await genesisFile.text(); }
+        catch { if (request === creationSequence.current) setCreationError("Could not read the selected genesis file."); return; }
+        if (request !== creationSequence.current || instance.current !== currentInstance) return;
+        if (new TextEncoder().encode(raw).length > 60_000) { setCreationError("Genesis JSON exceeds 60,000 bytes."); return; }
+        // Preserve full-width integer tokens exactly; the server validates the JSON
+        // and replaces only its world_id after checking the requested name.
+        body = `{"storage":${JSON.stringify(storage)},"name":${JSON.stringify(suffix)},"genesis":${raw}}`;
+      }
       const result = await fetchSandbox<{ world_id: string; world_route_id: string; instance_id: string; durable: boolean; revision: number }>(
-        "/api/v1/sandbox/worlds", currentInstance, { method: "POST", body: JSON.stringify({ storage, genesis }) });
+        "/api/v1/sandbox/worlds", currentInstance, { method: "POST", body });
       if (!result || result.world_id !== worldId || result.world_route_id !== worldId || result.instance_id !== currentInstance || result.durable !== (storage === "DURABLE") || result.revision !== 0)
         throw new Error("World creation response could not be verified. Refresh the world list before trying again.");
       if (request !== creationSequence.current || instance.current !== currentInstance) return;
@@ -178,15 +196,19 @@ export function SandboxWorldSelector() {
       <button className="subtle-button" disabled={creating || deleting || restoring} onClick={() => void refresh()}>Refresh worlds</button>
       {target && registry.worlds.some(item => item.world_route_id === target.routeId && !item.default) && (confirmDelete ? <span>{registry.worlds.some(item => item.world_route_id === target.routeId && item.durable) ? `Archive ${target.worldId}? Its checkpoint remains on disk.` : `Remove ${target.worldId} and its simulated state?`} <button className="subtle-button" disabled={deleting} onClick={() => void removeWorld()}>{deleting ? "Removing…" : "Confirm removal"}</button>{" "}<button className="subtle-button" disabled={deleting} onClick={() => setConfirmDelete(false)}>Keep world</button></span> : <button className="subtle-button" disabled={creating || deleting || restoring} onClick={() => setConfirmDelete(true)}>Remove selected world</button>)}
       {deletionError && <p role="alert">{deletionError}</p>}
-      <details><summary>Create a world</summary><p>Starts a separate two-participant world. Participant 1 receives the cash and participant 2 receives the asset. Volatile worlds disappear when the server stops.</p>
+      <details><summary>Create a world</summary><p>Volatile worlds disappear when the server stops.</p>
         <form className="ticket-form sandbox-ticket" onSubmit={event => void create(event)}>
-          {registry.durable_world_creation_supported && <label>Storage<select value={storage} onChange={event => setStorage(event.target.value === "DURABLE" ? "DURABLE" : "VOLATILE")}><option value="VOLATILE">Volatile</option><option value="DURABLE">Checkpoint-backed</option></select></label>}
-          <label>World name<input value={suffix} onChange={event => setSuffix(event.target.value)} maxLength={32} required /></label>
+          {registry.durable_world_creation_supported && <label>Storage<select disabled={creating || deleting || restoring} value={storage} onChange={event => setStorage(event.target.value === "DURABLE" ? "DURABLE" : "VOLATILE")}><option value="VOLATILE">Volatile</option><option value="DURABLE">Checkpoint-backed</option></select></label>}
+          <label>World name<input disabled={creating || deleting || restoring} value={suffix} onChange={event => setSuffix(event.target.value)} maxLength={32} required /></label>
+          {registry.genesis_import_supported && <label>Configuration<select disabled={creating || deleting || restoring} value={creationMode} onChange={event => setCreationMode(event.target.value === "GENESIS" ? "GENESIS" : "SIMPLE")}><option value="SIMPLE">Two-participant economy</option><option value="GENESIS">Genesis JSON file</option></select></label>}
+          {creationMode === "GENESIS" ? <><label>Genesis JSON<input disabled={creating || deleting || restoring} type="file" accept="application/json,.json" onChange={event => setGenesisFile(event.target.files?.[0] ?? null)} required /></label><p>The selected name becomes the new world ID. All other configuration comes from the file.</p></> : <>
+          <p>Participant 1 receives the cash and participant 2 receives the asset.</p>
           <label>Currency symbol<input value={currency} onChange={event => setCurrency(event.target.value)} maxLength={12} required /></label>
           <label>Cash supply (minor units)<input inputMode="numeric" value={cash} onChange={event => setCash(event.target.value)} required /></label>
           <label>Asset symbol<input value={symbol} onChange={event => setSymbol(event.target.value)} maxLength={12} required /></label>
           <label>Asset supply<input inputMode="numeric" value={assets} onChange={event => setAssets(event.target.value)} required /></label>
           <label>Price increment (minor units)<input inputMode="numeric" value={tick} onChange={event => setTick(event.target.value)} required /></label>
+          </>}
           <button className="subtle-button" disabled={creating || deleting || restoring || (storage === "DURABLE" && registry.world_registry_uncertain)}>{creating ? "Creating world…" : storage === "DURABLE" ? "Create checkpoint-backed world" : "Create volatile world"}</button>
         </form>{creationError && <p role="alert">{creationError}</p>}
       </details>

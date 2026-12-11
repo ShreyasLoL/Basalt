@@ -1222,6 +1222,40 @@ TEST_F(HttpServerTest, VolatileWorldCreationValidatesIdentityGenesisAndCapacity)
     ASSERT_TRUE(listing); EXPECT_EQ(Json::parse(listing->body).at("worlds").size(), 9U);
 }
 
+TEST_F(HttpServerTest, ImportsVersionedGenesisWithoutRoundingFullWidthSeed) {
+    auto cli = client();
+    const auto listing = cli.Get("/api/v1/sandbox/worlds");
+    ASSERT_TRUE(listing); ASSERT_EQ(listing->status, 200);
+    const auto registry = Json::parse(listing->body);
+    ASSERT_TRUE(registry.at("genesis_import_supported").get<bool>());
+    const auto instance = registry.at("instance_id").get<std::string>();
+    basalt::economy::GenesisConfig genesis{1, "original-world", UINT64_MAX, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    genesis.version = 4;
+    genesis.additional_instruments = {{2, "COPPER", 2, 20, {{1, 5}, {2, 15}}}};
+    const auto original = Json::parse(basalt::economy::serialize_genesis_json(genesis));
+    const auto body = Json{{"storage", "VOLATILE"}, {"name", "imported"}, {"genesis", original}}.dump();
+    const auto invalid = cli.Post("/api/v1/sandbox/worlds", Json{{"storage", "VOLATILE"}, {"name", "../unsafe"}, {"genesis", original}}.dump(), "application/json");
+    ASSERT_TRUE(invalid); EXPECT_EQ(invalid->status, 400);
+    const auto duplicate = cli.Post("/api/v1/sandbox/worlds", R"({"storage":"VOLATILE","name":"one","name":"two","genesis":{}})", "application/json");
+    ASSERT_TRUE(duplicate); EXPECT_EQ(duplicate->status, 400);
+    const auto created = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
+    ASSERT_TRUE(created); ASSERT_EQ(created->status, 201) << created->body;
+    const auto id = "v-" + instance + "-imported";
+    EXPECT_EQ(Json::parse(created->body).at("world_id"), id);
+    const auto exported = cli.Get("/api/v1/sandbox/worlds/" + id + "/genesis.json");
+    ASSERT_TRUE(exported); ASSERT_EQ(exported->status, 200);
+    auto expected = original; expected["world_id"] = id;
+    EXPECT_EQ(Json::parse(exported->body), expected);
+    EXPECT_EQ(Json::parse(exported->body).at("seed").get<std::uint64_t>(), UINT64_MAX);
+    const auto base = "/api/v1/sandbox/worlds/" + id;
+    const auto sell = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"instrument_id":2,"side":"SELL","type":"LIMIT","price":40,"quantity":2})", "application/json");
+    const auto buy = cli.Post(base + "/orders", R"({"participant_id":1,"id":2,"instrument_id":2,"side":"BUY","type":"LIMIT","price":40,"quantity":2})", "application/json");
+    ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200);
+    ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200);
+    EXPECT_EQ(Json::parse(buy->body).at("filled_quantity"), 2);
+}
+
 TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-world-registry-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

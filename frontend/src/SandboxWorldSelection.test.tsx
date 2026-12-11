@@ -60,6 +60,47 @@ it("creates and selects a separately allocated volatile world", async () => {
   expect(screen.getByText("Selected: default")).toBeInTheDocument();
 });
 
+it("sends imported genesis integer tokens without rounding", async () => {
+  const contents = '{"version":1,"world_id":"old","seed":18446744073709551615}';
+  const file = new File([contents], "genesis.json", { type: "application/json" });
+  Object.defineProperty(file, "text", { value: async () => contents });
+  let worlds = [defaultWorld];
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      expect(String(init.body)).toContain('"seed":18446744073709551615');
+      expect(String(init.body)).toContain('"name":"test"');
+      expect(new Headers(init.headers).get("X-Basalt-Instance")).toBe(instance);
+      worlds = [defaultWorld, otherWorld];
+      return Response.json({ world_id: id, world_route_id: id, instance_id: instance, durable: false, revision: 0 });
+    }
+    return Response.json({ ...registry(worlds), genesis_import_supported: true });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  await screen.findByLabelText("World");
+  fireEvent.click(screen.getByText("Create a world"));
+  fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
+  fireEvent.change(screen.getByLabelText("Configuration"), { target: { value: "GENESIS" } });
+  fireEvent.change(screen.getByLabelText("Genesis JSON"), { target: { files: [file] } });
+  fireEvent.submit(screen.getByLabelText("Genesis JSON").closest("form")!);
+  expect(await screen.findByText(`Selected: ${id}`)).toBeInTheDocument();
+});
+
+it("rejects oversized genesis files without submitting them", async () => {
+  const file = new File(["x".repeat(60_001)], "large.json", { type: "application/json" });
+  const fetcher = vi.fn(async () => Response.json({ ...registry(), genesis_import_supported: true }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  await screen.findByLabelText("World");
+  fireEvent.click(screen.getByText("Create a world"));
+  fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
+  fireEvent.change(screen.getByLabelText("Configuration"), { target: { value: "GENESIS" } });
+  fireEvent.change(screen.getByLabelText("Genesis JSON"), { target: { files: [file] } });
+  fireEvent.submit(screen.getByLabelText("Genesis JSON").closest("form")!);
+  expect(await screen.findByRole("alert")).toHaveTextContent("no larger than 60,000 bytes");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 it("rejects unsafe registry data before offering a world", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(registry([defaultWorld, { ...otherWorld, world_route_id: "../foreign" }]))));
   render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);

@@ -422,3 +422,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Volatile world removal now refuses while request leases are active, preventing in-flight commands from committing after retirement. A deterministic HTTP test holds a lease across removal and confirms retry succeeds after release; frontend busy-response test passes.
 
 - Added reversible archival and restoration for additional durable worlds: checkpoints are retained, validated markers survive restarts, active leases block removal, and uncertain registry commits require restart. Verified rename/sync failure, marker corruption, orphan marker preservation, real-process archive/restart/restore, 78 HTTP tests, 168 frontend tests and production build.
+
+- World creation can import a versioned genesis JSON file without rounding full-width integer tokens; the server assigns an instance-scoped ID and validates all other fields. Verified exact UINT64_MAX seed export, an imported second-instrument trade, invalid names and duplicate keys, 79 HTTP tests, 170 frontend tests, frontend build and durable restart integration.

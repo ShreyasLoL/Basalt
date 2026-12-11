@@ -680,18 +680,28 @@ void HttpServer::register_routes() {
         }
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"instance_id", instance_id_},
-            {"durable_world_creation_supported", durable_creation}, {"world_registry_uncertain", registry_uncertain}, {"worlds", std::move(entries)}, {"archived_worlds", std::move(archived)}});
+            {"durable_world_creation_supported", durable_creation}, {"genesis_import_supported", true}, {"world_registry_uncertain", registry_uncertain}, {"worlds", std::move(entries)}, {"archived_worlds", std::move(archived)}});
     });
     server_.Post("/api/v1/sandbox/worlds", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         const auto parsed = detail::parse_json_object(request.body);
-        if (!parsed || parsed.body.size() != 2 || !parsed.body.contains("storage") ||
+        if (!parsed || (parsed.body.size() != 2 && parsed.body.size() != 3) || !parsed.body.contains("storage") ||
             (parsed.body.at("storage") != "VOLATILE" && parsed.body.at("storage") != "DURABLE") ||
-            !parsed.body.contains("genesis") || !parsed.body.at("genesis").is_object()) {
+            !parsed.body.contains("genesis") || !parsed.body.at("genesis").is_object() ||
+            (parsed.body.size() == 3 && !parsed.body.contains("name"))) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Provide VOLATILE or DURABLE storage and a genesis object"); return;
         }
         const bool durable = parsed.body.at("storage") == "DURABLE";
-        auto genesis = economy::parse_genesis_json(parsed.body.at("genesis").dump());
+        auto genesis_body = parsed.body.at("genesis");
+        if (parsed.body.contains("name")) {
+            if (!parsed.body.at("name").is_string()) { send_v1_error(response, request, 400, "INVALID_WORLD_ID", "World name must be URL-safe"); return; }
+            const auto name = parsed.body.at("name").get<std::string>();
+            if (name.empty() || name.size() > 32 || !std::all_of(name.begin(), name.end(), [](unsigned char ch) {
+                return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_';
+            })) { send_v1_error(response, request, 400, "INVALID_WORLD_ID", "World name must be URL-safe and at most 32 characters"); return; }
+            genesis_body["world_id"] = std::string(durable ? "d-" : "v-") + instance_id_ + "-" + name;
+        }
+        auto genesis = economy::parse_genesis_json(genesis_body.dump());
         if (!genesis) { send_v1_error(response, request, 400, genesis.error().code, genesis.error().message); return; }
         const auto id = genesis.value().world_id;
         const auto prefix = std::string(durable ? "d-" : "v-") + instance_id_ + "-";
