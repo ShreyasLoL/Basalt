@@ -8,6 +8,7 @@
 #include "basalt/economy/paced_world.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/persistence/history.hpp"
+#include "basalt/persistence/checkpoint.hpp"
 #include "../src/persistence/storage_io.hpp"
 
 #include <gtest/gtest.h>
@@ -1388,6 +1389,21 @@ TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations
     ASSERT_TRUE(invalid_restore); EXPECT_EQ(invalid_restore->status, 503);
     { std::ifstream input(marker, std::ios::binary); std::string preserved((std::istreambuf_iterator<char>(input)), {}); EXPECT_EQ(preserved, "corrupt marker"); }
     { std::ofstream output(marker, std::ios::binary | std::ios::trunc); output << marker_bytes; }
+    const auto checkpoint = dir / ("basalt-world-" + id + ".bcp");
+    const auto backup = dir / "original.bcp", alternate = dir / "alternate.bcp";
+    ASSERT_TRUE(std::filesystem::copy_file(checkpoint, backup));
+    auto other_genesis = genesis; other_genesis.seed = 8;
+    {
+        auto other = basalt::economy::DurableWorld::create_new(alternate, other_genesis);
+        ASSERT_TRUE(other);
+        ASSERT_TRUE(other.value()->submit(2, 1, basalt::Side::Sell, 50, 4));
+        ASSERT_TRUE(other.value()->submit(1, 2, basalt::Side::Buy, 50, 2));
+    }
+    ASSERT_TRUE(std::filesystem::copy_file(alternate, checkpoint, std::filesystem::copy_options::overwrite_existing));
+    const auto substituted = reopened.Post(base + "/restore", "{}", "application/json");
+    ASSERT_TRUE(substituted); EXPECT_EQ(substituted->status, 503);
+    EXPECT_NE(substituted->body.find("differs from the saved archive checksum"), std::string::npos);
+    ASSERT_TRUE(std::filesystem::copy_file(backup, checkpoint, std::filesystem::copy_options::overwrite_existing));
     const auto restore = reopened.Post(base + "/restore", "{}", "application/json");
     ASSERT_TRUE(restore); ASSERT_EQ(restore->status, 200) << restore->body;
     EXPECT_TRUE(Json::parse(restore->body).at("restored").get<bool>());
@@ -1405,6 +1421,9 @@ TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations
     server->stop(); worker.join(); server.reset();
     EXPECT_TRUE(std::filesystem::remove(dir / ("basalt-world-" + id + ".bcp")));
     EXPECT_TRUE(std::filesystem::remove(dir / ("basalt-world-" + id + ".bcp.lock")));
+    EXPECT_TRUE(std::filesystem::remove(backup));
+    EXPECT_TRUE(std::filesystem::remove(alternate));
+    EXPECT_TRUE(std::filesystem::remove(dir / "alternate.bcp.lock"));
     EXPECT_TRUE(std::filesystem::remove(dir / "basalt-world-registry.lock"));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
@@ -1444,6 +1463,31 @@ TEST_F(HttpServerTest, DurableWorldDiscoveryRejectsCorruptArchiveMarker) {
     std::string contents((std::istreambuf_iterator<char>(input)), {});
     EXPECT_EQ(contents, "corrupt marker"); input.close();
     EXPECT_TRUE(std::filesystem::remove(marker));
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(path.string() + ".lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir / "basalt-world-registry.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST_F(HttpServerTest, LegacyArchiveMarkerRemainsRestorableAndIsIdentified) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-world-legacy-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto id = "d-" + std::string(32, 'b') + "-legacy";
+    const auto path = dir / ("basalt-world-" + id + ".bcp");
+    basalt::economy::GenesisConfig genesis{1, id, 7, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    { auto world = basalt::economy::DurableWorld::create_new(path, genesis); ASSERT_TRUE(world); }
+    auto marker = path; marker += ".archived";
+    ASSERT_TRUE(basalt::persistence::CheckpointStore(marker).save({0, "basalt-world-archive-v1", id}));
+    ASSERT_TRUE(server->enable_durable_worlds(dir));
+    auto cli = client();
+    const auto list = cli.Get("/api/v1/sandbox/worlds");
+    ASSERT_TRUE(list); ASSERT_EQ(list->status, 200);
+    EXPECT_EQ(Json::parse(list->body).at("legacy_archived_worlds").at(0), id);
+    const auto restored = cli.Post("/api/v1/sandbox/worlds/" + id + "/restore", "{}", "application/json");
+    ASSERT_TRUE(restored); ASSERT_EQ(restored->status, 200);
+    server->stop(); worker.join(); server.reset();
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(path.string() + ".lock"));
     EXPECT_TRUE(std::filesystem::remove(dir / "basalt-world-registry.lock"));

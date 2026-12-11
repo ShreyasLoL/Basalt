@@ -205,6 +205,15 @@ it("archives and restores a checkpoint-backed world", async () => {
   expect(await screen.findByText(`Selected: ${durableId}`)).toBeInTheDocument();
 });
 
+it("identifies legacy archives without a checkpoint checksum", async () => {
+  const archived = `d-${instance}-old`;
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...registry(), archived_worlds: [archived], legacy_archived_worlds: [archived] })));
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  fireEvent.click(await screen.findByText("Archived worlds"));
+  expect(screen.getByText("· Legacy archive without a checkpoint checksum")).toBeInTheDocument();
+  expect(screen.getByText(/do not authenticate a checkpoint/)).toBeInTheDocument();
+});
+
 it("reports an unknown creation outcome and refreshes the list", async () => {
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "POST") throw new Error("connection lost");

@@ -430,3 +430,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Scenario creation now accepts an explicitly selected unsigned 64-bit seed as an exact decimal string, with capability-based fallback for older servers. Verified maximum and invalid seeds, exported genesis, workstation request precision, real-server creation and 172 frontend tests; targeted HTTP tests and production build passed.
 
 - Verified same-seed high-volatility presets across independently created worlds: after five HTTP-driven steps, revisions, virtual time, accounts, books, working orders, trades and events matched exactly.
+
+- New durable-world archive markers bind the exact checkpoint bytes by SHA-256 and restoration rejects a valid same-ID, same-revision substituted checkpoint. Legacy markers remain restorable and are identified in the workstation. Four targeted HTTP tests, 173 frontend tests, production build and real-process archive/restart/restore passed; checksums are not authentication.

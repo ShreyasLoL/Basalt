@@ -52,6 +52,17 @@ namespace {
 
 using json = nlohmann::json;
 
+bool valid_archive_marker(const persistence::Checkpoint& record, const std::string& id, std::string& digest) {
+    digest.clear();
+    if (record.state_hash == "basalt-world-archive-v1") return record.state_blob == id;
+    if (record.state_hash != "basalt-world-archive-v2" || record.state_blob.size() != id.size() + 65 ||
+        !record.state_blob.starts_with(id + "\n")) return false;
+    digest = record.state_blob.substr(id.size() + 1);
+    return std::all_of(digest.begin(), digest.end(), [](unsigned char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+    });
+}
+
 bool valid_durable_world_id(const std::string& id) {
     if (id.size() < 36 || id.size() > 128 || !id.starts_with("d-") || id[34] != '-') return false;
     if (!std::all_of(id.begin() + 2, id.begin() + 34, [](unsigned char ch) {
@@ -509,7 +520,7 @@ common::Result<void> HttpServer::enable_durable_worlds(const std::filesystem::pa
     std::filesystem::directory_iterator it(directory, ec), end;
     if (ec) return Result::failure({"WORLD_DIRECTORY", "Could not read durable world directory"});
     std::map<std::string, std::shared_ptr<economy::SandboxRuntime>> recovered;
-    std::map<std::string, std::uint64_t> archived;
+    std::map<std::string, ArchivedWorld> archived;
     constexpr std::string_view prefix = "basalt-world-", suffix = ".bcp";
     for (; it != end; it.increment(ec)) {
         if (ec) return Result::failure({"WORLD_DIRECTORY", "Could not enumerate durable worlds"});
@@ -527,9 +538,10 @@ common::Result<void> HttpServer::enable_durable_worlds(const std::filesystem::pa
             if (!std::filesystem::is_regular_file(marker_status) || archived.size() >= 1024 || std::filesystem::file_size(marker, ec) > 512 || ec)
                 return Result::failure({"WORLD_ARCHIVE_INVALID", "Invalid world archive marker"});
             auto record = persistence::CheckpointStore(marker).load();
-            if (!record || record.value().state_hash != "basalt-world-archive-v1" || record.value().state_blob != id)
+            std::string digest;
+            if (!record || !valid_archive_marker(record.value(), id, digest))
                 return Result::failure({"WORLD_ARCHIVE_INVALID", "Invalid world archive marker"});
-            archived.emplace(id, record.value().event_sequence);
+            archived.emplace(id, ArchivedWorld{record.value().event_sequence, std::move(digest)});
             continue;
         }
         if (recovered.size() >= 8) return Result::failure({"WORLD_DIRECTORY", "Invalid or excessive durable world checkpoints"});
@@ -659,13 +671,17 @@ void HttpServer::register_routes() {
     server_.Get("/api/v1/sandbox/worlds", [this](const httplib::Request&, httplib::Response& response) {
         std::vector<std::pair<std::string, std::shared_ptr<economy::SandboxRuntime>>> worlds;
         std::vector<std::string> archived;
+        std::vector<std::string> legacy_archived;
         bool durable_creation = false;
         bool registry_uncertain = false;
         {
             std::lock_guard lock(worlds_mutex_);
             for (const auto& item : volatile_worlds_) worlds.push_back(item);
             for (const auto& item : durable_worlds_) worlds.push_back(item);
-            for (const auto& item : archived_worlds_) archived.push_back(item.first);
+            for (const auto& item : archived_worlds_) {
+                archived.push_back(item.first);
+                if (item.second.checkpoint_sha256.empty()) legacy_archived.push_back(item.first);
+            }
             durable_creation = !durable_world_directory_.empty();
             registry_uncertain = world_registry_uncertain_;
         }
@@ -684,7 +700,7 @@ void HttpServer::register_routes() {
             {"durable_world_creation_supported", durable_creation}, {"genesis_import_supported", true},
             {"scenario_presets", json::array({"normal", "positive-sentiment", "sector-shock", "liquidity-contraction", "high-volatility"})},
             {"scenario_seed_supported", true},
-            {"world_registry_uncertain", registry_uncertain}, {"worlds", std::move(entries)}, {"archived_worlds", std::move(archived)}});
+            {"world_registry_uncertain", registry_uncertain}, {"worlds", std::move(entries)}, {"archived_worlds", std::move(archived)}, {"legacy_archived_worlds", std::move(legacy_archived)}});
     });
     server_.Post("/api/v1/sandbox/worlds", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
@@ -802,19 +818,24 @@ void HttpServer::register_routes() {
                 if (!paused) { send_v1_error(response, request, 503, "WORLD_ARCHIVE_FAILED", "World could not be paused for archiving"); return; }
                 const auto status = durable->second->status();
                 if (status.storage_uncertain) { send_v1_error(response, request, 409, "SANDBOX_STORAGE_UNCERTAIN", "Reopen the world before archiving"); return; }
+                const auto checkpoint = durable->second->export_checkpoint();
+                if (!checkpoint || checkpoint.value().revision != status.revision) {
+                    send_v1_error(response, request, 503, "WORLD_ARCHIVE_FAILED", "Checkpoint could not be verified for archiving"); return;
+                }
+                const auto digest = persistence::HistoryStore::sha256(checkpoint.value().bytes);
                 auto marker = durable_world_directory_ / ("basalt-world-" + id + ".bcp.archived");
                 std::error_code ec;
                 const auto marker_status = std::filesystem::symlink_status(marker, ec);
                 if ((ec && ec != std::errc::no_such_file_or_directory) || std::filesystem::exists(marker_status)) {
                     send_v1_error(response, request, 409, "WORLD_ARCHIVE_EXISTS", "World archive marker already exists or cannot be inspected"); return;
                 }
-                const auto written = persistence::CheckpointStore(marker).save({status.revision, "basalt-world-archive-v1", id});
+                const auto written = persistence::CheckpointStore(marker).save({status.revision, "basalt-world-archive-v2", id + "\n" + digest});
                 if (!written && written.error().code != "STORAGE_COMMIT_UNCERTAIN") {
                     send_v1_error(response, request, 503, "WORLD_ARCHIVE_FAILED", "World could not be archived"); return;
                 }
                 uncertain = !written;
                 if (uncertain) world_registry_uncertain_ = true;
-                archived_worlds_.emplace(id, status.revision);
+                archived_worlds_.emplace(id, ArchivedWorld{status.revision, digest});
                 removed = std::move(durable->second);
                 durable_worlds_.erase(durable);
                 archived = true;
@@ -836,7 +857,7 @@ void HttpServer::register_routes() {
         if (volatile_worlds_.size() + durable_worlds_.size() >= 8) { send_v1_error(response, request, 409, "WORLD_CAPACITY", "Additional world capacity is full"); return; }
         const auto checkpoint = durable_world_directory_ / ("basalt-world-" + id + ".bcp");
         auto restored = economy::DurableWorld::open_existing(checkpoint, id);
-        if (!restored || restored.value()->status().revision != archived->second) {
+        if (!restored || restored.value()->status().revision != archived->second.revision) {
             send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", "Archived checkpoint could not be validated"); return;
         }
         auto marker = checkpoint; marker += ".archived";
@@ -846,8 +867,15 @@ void HttpServer::register_routes() {
             send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", "Archive marker could not be validated"); return;
         }
         const auto record = persistence::CheckpointStore(marker).load();
-        if (!record || record.value().state_hash != "basalt-world-archive-v1" || record.value().state_blob != id || record.value().event_sequence != archived->second) {
+        std::string marker_digest;
+        if (!record || !valid_archive_marker(record.value(), id, marker_digest) || record.value().event_sequence != archived->second.revision || marker_digest != archived->second.checkpoint_sha256) {
             send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", "Archive marker could not be validated"); return;
+        }
+        if (!marker_digest.empty()) {
+            const auto exported = restored.value()->export_checkpoint();
+            if (!exported || persistence::HistoryStore::sha256(exported.value().bytes) != marker_digest) {
+                send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", "Archived checkpoint differs from the saved archive checksum"); return;
+            }
         }
         if (!std::filesystem::remove(marker, ec) || ec) { send_v1_error(response, request, 503, "WORLD_RESTORE_FAILED", "Archive marker could not be removed"); return; }
         const auto synced = persistence::detail::sync_parent_directory(marker);

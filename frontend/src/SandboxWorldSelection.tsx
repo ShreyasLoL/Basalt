@@ -24,7 +24,7 @@ export const matchesSandboxTarget = (target: SandboxTarget | null, worldId: stri
   !target || (worldId === target.worldId && (routeId ?? worldId) === target.routeId && instanceId === target.instanceId);
 
 type Entry = { world_id: string; world_route_id: string; durable: boolean; default: boolean };
-type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; genesis_import_supported?: boolean; scenario_presets?: string[]; scenario_seed_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[] };
+type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; genesis_import_supported?: boolean; scenario_presets?: string[]; scenario_seed_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[]; legacy_archived_worlds?: string[] };
 
 export function SandboxWorldSelector() {
   const { target, select } = useSandboxSelection();
@@ -74,7 +74,10 @@ export function SandboxWorldSelector() {
           new Set(result.worlds.map(item => item.world_route_id)).size !== result.worlds.length ||
           (result.archived_worlds !== undefined && (!Array.isArray(result.archived_worlds) || result.archived_worlds.length > 1024 ||
             !result.archived_worlds.every(id => typeof id === "string" && /^d-[0-9a-f]{32}-[A-Za-z0-9_-]+$/.test(id) && id.length <= 128 && !result.worlds.some(item => item.world_route_id === id)) ||
-            new Set(result.archived_worlds).size !== result.archived_worlds.length)))
+            new Set(result.archived_worlds).size !== result.archived_worlds.length)) ||
+          (result.legacy_archived_worlds !== undefined && (!Array.isArray(result.legacy_archived_worlds) ||
+            !result.legacy_archived_worlds.every(id => typeof id === "string" && result.archived_worlds?.includes(id)) ||
+            new Set(result.legacy_archived_worlds).size !== result.legacy_archived_worlds.length)))
         throw new Error("Sandbox world list cannot be displayed safely.");
       if (request !== sequence.current) return;
       if (instance.current !== null && instance.current !== result.instance_id) { ++creationSequence.current; setCreating(false); setCreationError(""); select(null); }
@@ -226,7 +229,7 @@ export function SandboxWorldSelector() {
           <button className="subtle-button" disabled={creating || deleting || restoring || (storage === "DURABLE" && registry.world_registry_uncertain)}>{creating ? "Creating world…" : storage === "DURABLE" ? "Create checkpoint-backed world" : "Create volatile world"}</button>
         </form>{creationError && <p role="alert">{creationError}</p>}
       </details>
-      {!!registry.archived_worlds?.length && <details><summary>Archived worlds</summary><p>Archived checkpoints remain on disk and can be restored.</p>{registry.archived_worlds.map(id => <p key={id}>{id} <button className="subtle-button" disabled={creating || deleting || restoring || registry.world_registry_uncertain} onClick={() => void restoreWorld(id)}>{restoring ? "Restoring…" : "Restore world"}</button></p>)}{restoreError && <p role="alert">{restoreError}</p>}</details>}
+      {!!registry.archived_worlds?.length && <details><summary>Archived worlds</summary><p>Archived checkpoints remain on disk and can be restored. {registry.legacy_archived_worlds ? "Checksums detect changes but do not authenticate a checkpoint." : "Archive checksum information is unavailable from this server."}</p>{registry.archived_worlds.map(id => <p key={id}>{id} {registry.legacy_archived_worlds?.includes(id) && <span>· Legacy archive without a checkpoint checksum</span>} <button className="subtle-button" disabled={creating || deleting || restoring || registry.world_registry_uncertain} onClick={() => void restoreWorld(id)}>{restoring ? "Restoring…" : "Restore world"}</button></p>)}{restoreError && <p role="alert">{restoreError}</p>}</details>}
       {restoreError && !registry.archived_worlds?.length && <p role="alert">{restoreError}</p>}
     </> : <p role="status">{error || "Loading worlds…"} {error && <button className="text-button" onClick={() => void refresh()}>Retry worlds</button>}</p>}
   </section>;
