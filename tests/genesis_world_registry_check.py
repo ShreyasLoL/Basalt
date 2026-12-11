@@ -105,7 +105,16 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
             assert json.load(response)["scenario_name"] == "sector-shock"
         with urllib.request.urlopen(root + scenario_base + "/genesis.json", timeout=10) as response:
             assert json.load(response)["seed"] == 18446744073709551615
-        post(scenario_base + "/step", {}, registry["instance_id"])
+        for _ in range(60):
+            post(scenario_base + "/step", {}, registry["instance_id"])
+        with urllib.request.urlopen(root + scenario_base, timeout=10) as response:
+            scenario_state = json.load(response)
+        assert scenario_state["revision"] == 60 and scenario_state["index_history_supported"]
+        with urllib.request.urlopen(root + scenario_base + "/indices/1/history", timeout=10) as response:
+            index_history = json.load(response)
+        assert index_history["revision"] == "60" and index_history["world_id"] == scenario["world_id"]
+        assert len(index_history["points"]) == 1 and index_history["points"][0]["start_ns"] == "0"
+        assert index_history["points"][0]["status"] in ("AVAILABLE", "MISSING_PRICES")
         with urllib.request.urlopen(root + base, timeout=10) as response:
             assert json.load(response)["revision"] == 2
         imported_genesis = dict(genesis, seed=18446744073709551615)
