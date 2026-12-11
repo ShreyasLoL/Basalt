@@ -87,6 +87,8 @@ private:
     ResearchImportBuffer research_import_{};
     ResearchImportBuffer history_import_{};
     ResearchImportBuffer genesis_import_{};
+    std::mutex genesis_import_mutex_{};
+    std::map<std::string, std::chrono::steady_clock::time_point> revoked_genesis_transfers_{};
     bench::BenchmarkRunner benchmark_runner_{};
     mutable std::mutex simulation_rng_mutex_{};
     std::mt19937_64 simulation_rng_{42};

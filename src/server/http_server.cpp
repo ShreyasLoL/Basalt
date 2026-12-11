@@ -52,6 +52,21 @@ namespace {
 
 using json = nlohmann::json;
 
+bool valid_genesis_transfer_id(const json& value) {
+    if (!value.is_string()) return false;
+    const auto& id = value.get_ref<const std::string&>();
+    return id.size() == 32 && std::all_of(id.begin(), id.end(), [](unsigned char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+    });
+}
+
+void prune_genesis_transfers(std::map<std::string, std::chrono::steady_clock::time_point>& transfers) {
+    const auto cutoff = std::chrono::steady_clock::now() - std::chrono::minutes(5);
+    for (auto it = transfers.begin(); it != transfers.end();) {
+        if (it->second < cutoff) it = transfers.erase(it); else ++it;
+    }
+}
+
 bool valid_archive_marker(const persistence::Checkpoint& record, const std::string& id, std::string& digest) {
     digest.clear();
     if (record.state_hash == "basalt-world-archive-v1") return record.state_blob == id;
@@ -728,6 +743,7 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"instance_id", instance_id_},
             {"durable_world_creation_supported", durable_creation}, {"genesis_import_supported", true},
             {"genesis_chunk_import_supported", true},
+            {"genesis_transfer_id_supported", true},
             {"scenario_presets", json::array({"normal", "positive-sentiment", "sector-shock", "liquidity-contraction", "high-volatility"})},
             {"scenario_seed_supported", true},
             {"scenario_warmup_supported", true},
@@ -737,10 +753,21 @@ void HttpServer::register_routes() {
     });
     server_.Post("/api/v1/sandbox/worlds/genesis-import/chunk", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
-        const auto parsed = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxImportChunk);
+        auto raw = detail::parse_json_object(request.body);
+        if (!raw) { send_v1_error(response, request, 400, raw.code, raw.message); return; }
+        std::string transfer = instance_id_;
+        const bool identified = raw.body.contains("transfer_id");
+        if (identified) {
+            if (!valid_genesis_transfer_id(raw.body.at("transfer_id"))) { send_v1_error(response, request, 400, "INVALID_TRANSFER_ID", "Invalid genesis transfer ID"); return; }
+            transfer = raw.body.at("transfer_id").get<std::string>(); raw.body.erase("transfer_id");
+        }
+        const auto parsed = detail::validate_mutation_body(raw.body.dump(), detail::MutationBodySchema::SandboxImportChunk);
         if (!parsed) { send_v1_error(response, request, 400, parsed.code, parsed.message); return; }
         const auto& body = parsed.body;
-        auto progress = genesis_import_.append(instance_id_, body.at("sha256").get<std::string>(), body.at("total").get<std::size_t>(),
+        std::lock_guard lock(genesis_import_mutex_);
+        prune_genesis_transfers(revoked_genesis_transfers_);
+        if (identified && revoked_genesis_transfers_.contains(transfer)) { send_v1_error(response, request, 409, "GENESIS_TRANSFER_CLOSED", "Genesis transfer is closed"); return; }
+        auto progress = genesis_import_.append(transfer, body.at("sha256").get<std::string>(), body.at("total").get<std::size_t>(),
             body.at("offset").get<std::size_t>(), body.at("hex").get<std::string>());
         if (!progress) { send_v1_error(response, request, progress.error().code == "RESEARCH_IMPORT_BUSY" ? 409 : 400, progress.error().code, progress.error().message); return; }
         response.set_header("Cache-Control", "no-store");
@@ -748,9 +775,23 @@ void HttpServer::register_routes() {
     });
     server_.Post("/api/v1/sandbox/worlds/genesis-import/cancel", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
-        const auto parsed = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxImportCancel);
+        auto raw = detail::parse_json_object(request.body);
+        if (!raw) { send_v1_error(response, request, 400, raw.code, raw.message); return; }
+        std::string transfer = instance_id_;
+        const bool identified = raw.body.contains("transfer_id");
+        if (identified) {
+            if (!valid_genesis_transfer_id(raw.body.at("transfer_id"))) { send_v1_error(response, request, 400, "INVALID_TRANSFER_ID", "Invalid genesis transfer ID"); return; }
+            transfer = raw.body.at("transfer_id").get<std::string>(); raw.body.erase("transfer_id");
+        }
+        const auto parsed = detail::validate_mutation_body(raw.body.dump(), detail::MutationBodySchema::SandboxImportCancel);
         if (!parsed) { send_v1_error(response, request, 400, parsed.code, parsed.message); return; }
-        const auto discarded = genesis_import_.discard(instance_id_, parsed.body.at("sha256").get<std::string>());
+        std::lock_guard lock(genesis_import_mutex_);
+        prune_genesis_transfers(revoked_genesis_transfers_);
+        if (identified) {
+            if (!revoked_genesis_transfers_.contains(transfer) && revoked_genesis_transfers_.size() >= 1024) { send_v1_error(response, request, 503, "GENESIS_TRANSFER_CAPACITY", "Genesis transfer cancellation capacity is full"); return; }
+            revoked_genesis_transfers_[transfer] = std::chrono::steady_clock::now();
+        }
+        const auto discarded = genesis_import_.discard(transfer, parsed.body.at("sha256").get<std::string>());
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"discarded", discarded}});
     });
@@ -759,20 +800,22 @@ void HttpServer::register_routes() {
         const auto parsed = detail::parse_json_object(request.body);
         const bool has_genesis = parsed && parsed.body.contains("genesis");
         const bool has_upload = parsed && parsed.body.contains("genesis_upload_sha256");
+        const bool has_transfer = parsed && parsed.body.contains("genesis_transfer_id");
         const bool has_scenario = parsed && parsed.body.contains("scenario");
         const bool has_seed = parsed && parsed.body.contains("seed");
         const bool has_warmup = parsed && parsed.body.contains("warmup_steps");
-        if (!parsed || parsed.body.size() < 2 || parsed.body.size() > 5 || !parsed.body.contains("storage") ||
+        if (!parsed || parsed.body.size() < 2 || parsed.body.size() > 6 || !parsed.body.contains("storage") ||
             (parsed.body.at("storage") != "VOLATILE" && parsed.body.at("storage") != "DURABLE") ||
             static_cast<unsigned>(has_genesis) + static_cast<unsigned>(has_scenario) + static_cast<unsigned>(has_upload) != 1 ||
             (has_genesis && !parsed.body.at("genesis").is_object()) ||
             (has_upload && (!parsed.body.at("genesis_upload_sha256").is_string() || !parsed.body.contains("name"))) ||
+            (has_transfer && (!has_upload || !valid_genesis_transfer_id(parsed.body.at("genesis_transfer_id")))) ||
             (has_scenario && (!parsed.body.at("scenario").is_string() || !parsed.body.contains("name"))) ||
             (parsed.body.size() >= 3 && !parsed.body.contains("name")) ||
             (has_seed && (!has_scenario || !parsed.body.at("seed").is_string())) ||
             (has_warmup && !has_scenario) ||
             parsed.body.size() != 1U + static_cast<std::size_t>(has_genesis) + static_cast<std::size_t>(has_scenario) + static_cast<std::size_t>(has_upload) +
-                static_cast<std::size_t>(parsed.body.contains("name")) + static_cast<std::size_t>(has_seed) + static_cast<std::size_t>(has_warmup)) {
+                static_cast<std::size_t>(parsed.body.contains("name")) + static_cast<std::size_t>(has_seed) + static_cast<std::size_t>(has_warmup) + static_cast<std::size_t>(has_transfer)) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Provide storage and either a genesis object or a named scenario"); return;
         }
         unsigned warmup_steps = 0;
@@ -801,9 +844,22 @@ void HttpServer::register_routes() {
             genesis_body = json::parse(economy::serialize_genesis_json(*preset));
         } else if (has_upload) {
             const auto hash = parsed.body.at("genesis_upload_sha256").get<std::string>();
-            auto upload = genesis_import_.completed(instance_id_, hash);
-            if (!upload) { send_v1_error(response, request, 409, upload.error().code, upload.error().message); return; }
-            auto uploaded_json = detail::parse_json_object(upload.value());
+            std::string upload_bytes;
+            {
+                std::lock_guard lock(genesis_import_mutex_);
+                prune_genesis_transfers(revoked_genesis_transfers_);
+                const auto transfer = has_transfer ? parsed.body.at("genesis_transfer_id").get<std::string>() : instance_id_;
+                if (has_transfer && revoked_genesis_transfers_.contains(transfer)) { send_v1_error(response, request, 409, "GENESIS_TRANSFER_CLOSED", "Genesis transfer is closed"); return; }
+                if (has_transfer && revoked_genesis_transfers_.size() >= 1024) { send_v1_error(response, request, 503, "GENESIS_TRANSFER_CAPACITY", "Genesis transfer capacity is full"); return; }
+                auto upload = genesis_import_.completed(transfer, hash);
+                if (!upload) { send_v1_error(response, request, 409, upload.error().code, upload.error().message); return; }
+                upload_bytes = std::move(upload.value());
+                if (has_transfer) {
+                    revoked_genesis_transfers_[transfer] = std::chrono::steady_clock::now();
+                    genesis_import_.discard(transfer, hash);
+                }
+            }
+            auto uploaded_json = detail::parse_json_object(upload_bytes);
             if (!uploaded_json) { send_v1_error(response, request, 400, uploaded_json.code, uploaded_json.message); return; }
             genesis_body = std::move(uploaded_json.body);
         } else genesis_body = parsed.body.at("genesis");
@@ -895,7 +951,7 @@ void HttpServer::register_routes() {
             pending_world_ids_.erase(id);
         }
         response.set_header("Cache-Control", "no-store");
-        if (has_upload) genesis_import_.discard(instance_id_, parsed.body.at("genesis_upload_sha256").get<std::string>());
+        if (has_upload && !has_transfer) { std::lock_guard lock(genesis_import_mutex_); genesis_import_.discard(instance_id_, parsed.body.at("genesis_upload_sha256").get<std::string>()); }
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", id},
             {"world_route_id", id}, {"instance_id", instance_id_}, {"durable", durable}, {"revision", warmup_steps},
             {"warmup_steps", warmup_report.steps}, {"warmup_elapsed_ms", warmup_report.elapsed_ms}}, 201);

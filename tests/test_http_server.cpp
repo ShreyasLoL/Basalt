@@ -1351,6 +1351,7 @@ TEST_F(HttpServerTest, ImportsLargeGenesisInCheckedChunksWithoutRounding) {
     const auto listing = cli.Get("/api/v1/sandbox/worlds"); ASSERT_TRUE(listing);
     const auto registry = Json::parse(listing->body);
     ASSERT_TRUE(registry.at("genesis_chunk_import_supported").get<bool>());
+    ASSERT_TRUE(registry.at("genesis_transfer_id_supported").get<bool>());
     const auto instance = registry.at("instance_id").get<std::string>();
     basalt::economy::GenesisConfig genesis{1, "original", UINT64_MAX, 1, "BSC", 2,
         1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
@@ -1389,6 +1390,20 @@ TEST_F(HttpServerTest, ImportsLargeGenesisInCheckedChunksWithoutRounding) {
     const auto cancelled = cli.Post("/api/v1/sandbox/worlds/genesis-import/cancel", Json{{"sha256", digest}}.dump(), "application/json");
     ASSERT_TRUE(cancelled); ASSERT_EQ(cancelled->status, 200); EXPECT_TRUE(Json::parse(cancelled->body).at("discarded").get<bool>());
     const auto missing = cli.Post("/api/v1/sandbox/worlds", create, "application/json"); ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 409);
+    const std::string closed_id(32, 'a'), active_id(32, 'b');
+    const auto cancel_first = cli.Post("/api/v1/sandbox/worlds/genesis-import/cancel", Json{{"sha256", digest}, {"transfer_id", closed_id}}.dump(), "application/json");
+    ASSERT_TRUE(cancel_first); ASSERT_EQ(cancel_first->status, 200);
+    const auto late_body = Json{{"sha256", digest}, {"total", bytes.size()}, {"offset", 0}, {"hex", hex(" ")}, {"transfer_id", closed_id}}.dump();
+    const auto late = cli.Post(chunk_path, late_body, "application/json"); ASSERT_TRUE(late); EXPECT_EQ(late->status, 409);
+    for (std::size_t offset = 0; offset < bytes.size(); offset += 16384) {
+        const auto size = std::min<std::size_t>(16384, bytes.size() - offset);
+        const auto body = Json{{"sha256", digest}, {"total", bytes.size()}, {"offset", offset}, {"hex", hex(std::string_view(bytes).substr(offset, size))}, {"transfer_id", active_id}}.dump();
+        const auto response = cli.Post(chunk_path, body, "application/json"); ASSERT_TRUE(response); ASSERT_EQ(response->status, 200) << response->body;
+    }
+    const auto identified_create = Json{{"storage", "VOLATILE"}, {"name", "identified-import"}, {"genesis_upload_sha256", digest}, {"genesis_transfer_id", active_id}}.dump();
+    const auto identified = cli.Post("/api/v1/sandbox/worlds", identified_create, "application/json"); ASSERT_TRUE(identified); ASSERT_EQ(identified->status, 201) << identified->body;
+    auto after_body = Json::parse(late_body); after_body["transfer_id"] = active_id;
+    const auto after = cli.Post(chunk_path, after_body.dump(), "application/json"); ASSERT_TRUE(after); EXPECT_EQ(after->status, 409);
 }
 
 TEST_F(HttpServerTest, CreatesAnIndependentScenarioWorldFromPreset) {

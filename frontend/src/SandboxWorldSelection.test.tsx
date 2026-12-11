@@ -107,20 +107,22 @@ it("uploads a large genesis in bounded checked chunks", async () => {
   const file = new File([bytes], "large.json", { type: "application/json" });
   Object.defineProperty(file, "arrayBuffer", { value: async () => bytes.buffer });
   const hash = createHash("sha256").update(bytes).digest("hex");
-  let worlds = [defaultWorld], received = 0, chunks = 0;
+  let worlds = [defaultWorld], received = 0, chunks = 0, transfer = "";
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (String(input).endsWith("/genesis-import/chunk")) {
       const body = JSON.parse(String(init?.body));
+      if (!transfer) transfer = body.transfer_id;
+      expect(transfer).toMatch(/^[0-9a-f]{32}$/); expect(body.transfer_id).toBe(transfer);
       expect(body.sha256).toBe(hash); expect(body.offset).toBe(received); expect(body.hex.length).toBeLessThanOrEqual(32768);
       received += body.hex.length / 2; chunks++;
       return Response.json({ received, complete: received === bytes.length });
     }
     if (init?.method === "POST") {
-      expect(JSON.parse(String(init.body))).toEqual({ storage: "VOLATILE", name: "test", genesis_upload_sha256: hash });
+      expect(JSON.parse(String(init.body))).toEqual({ storage: "VOLATILE", name: "test", genesis_upload_sha256: hash, genesis_transfer_id: transfer });
       worlds = [defaultWorld, otherWorld];
       return Response.json({ world_id: id, world_route_id: id, instance_id: instance, durable: false, revision: 0 });
     }
-    return Response.json({ ...registry(worlds), genesis_import_supported: true, genesis_chunk_import_supported: true });
+    return Response.json({ ...registry(worlds), genesis_import_supported: true, genesis_chunk_import_supported: true, genesis_transfer_id_supported: true });
   });
   vi.stubGlobal("crypto", webcrypto); vi.stubGlobal("fetch", fetcher);
   render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
@@ -161,13 +163,14 @@ it("lets the user cancel an in-flight genesis upload", async () => {
   const bytes = new TextEncoder().encode(" ".repeat(70_001));
   const file = new File([bytes], "large.json", { type: "application/json" });
   Object.defineProperty(file, "arrayBuffer", { value: async () => bytes.buffer });
+  let transfer = "";
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).endsWith("/genesis-import/chunk")) return await new Promise<Response>((_resolve, reject) => {
+    if (String(input).endsWith("/genesis-import/chunk")) { transfer = JSON.parse(String(init?.body)).transfer_id; return await new Promise<Response>((_resolve, reject) => {
       init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
-    });
-    if (String(input).endsWith("/genesis-import/cancel")) return Response.json({ discarded: true });
+    }); }
+    if (String(input).endsWith("/genesis-import/cancel")) { expect(transfer).toMatch(/^[0-9a-f]{32}$/); expect(JSON.parse(String(init?.body)).transfer_id).toBe(transfer); return Response.json({ discarded: true }); }
     if (init?.method === "POST") throw new Error("Unexpected world creation");
-    return Response.json({ ...registry(), genesis_import_supported: true, genesis_chunk_import_supported: true });
+    return Response.json({ ...registry(), genesis_import_supported: true, genesis_chunk_import_supported: true, genesis_transfer_id_supported: true });
   });
   vi.stubGlobal("crypto", webcrypto); vi.stubGlobal("fetch", fetcher);
   render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);

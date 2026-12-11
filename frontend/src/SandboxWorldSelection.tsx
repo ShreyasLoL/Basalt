@@ -25,7 +25,7 @@ export const matchesSandboxTarget = (target: SandboxTarget | null, worldId: stri
 
 type Entry = { world_id: string; world_route_id: string; durable: boolean; default: boolean };
 type ArchiveMetadata = { world_id: string; revision: string; checkpoint_sha256: string | null };
-type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; genesis_import_supported?: boolean; genesis_chunk_import_supported?: boolean; scenario_presets?: string[]; scenario_seed_supported?: boolean; scenario_warmup_supported?: boolean; archived_checkpoint_export_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[]; legacy_archived_worlds?: string[]; archived_world_metadata?: ArchiveMetadata[] };
+type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; genesis_import_supported?: boolean; genesis_chunk_import_supported?: boolean; genesis_transfer_id_supported?: boolean; scenario_presets?: string[]; scenario_seed_supported?: boolean; scenario_warmup_supported?: boolean; archived_checkpoint_export_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[]; legacy_archived_worlds?: string[]; archived_world_metadata?: ArchiveMetadata[] };
 
 export function SandboxWorldSelector() {
   const { target, select } = useSandboxSelection();
@@ -70,6 +70,7 @@ export function SandboxWorldSelector() {
           (result.durable_world_creation_supported !== undefined && typeof result.durable_world_creation_supported !== "boolean") ||
           (result.genesis_import_supported !== undefined && typeof result.genesis_import_supported !== "boolean") ||
           (result.genesis_chunk_import_supported !== undefined && typeof result.genesis_chunk_import_supported !== "boolean") ||
+          (result.genesis_transfer_id_supported !== undefined && typeof result.genesis_transfer_id_supported !== "boolean") ||
           (result.scenario_seed_supported !== undefined && typeof result.scenario_seed_supported !== "boolean") ||
           (result.scenario_warmup_supported !== undefined && typeof result.scenario_warmup_supported !== "boolean") ||
           (result.archived_checkpoint_export_supported !== undefined && typeof result.archived_checkpoint_export_supported !== "boolean") ||
@@ -191,7 +192,7 @@ export function SandboxWorldSelector() {
       issued_cash: Number(cash), instrument_id: 1, asset_symbol: symbol, tick_size: Number(tick), issued_assets: Number(assets),
       allocations: [[1, Number(cash), 0], [2, 0, Number(assets)]] };
     setCreating(true); setCreationError(""); setUploadProgress(""); uploadCancelled.current = false;
-    let uploadHash = "", creationStarted = false, confirmed = false;
+    let uploadHash = "", uploadTransfer = "", creationStarted = false, confirmed = false;
     try {
       let body = JSON.stringify({ storage, genesis });
       if (creationMode === "SCENARIO") body = JSON.stringify({ storage, name: suffix, scenario, ...(registry.scenario_seed_supported ? { seed: scenarioSeed } : {}), ...(registry.scenario_warmup_supported ? { warmup_steps: Number(warmup) } : {}) });
@@ -211,20 +212,21 @@ export function SandboxWorldSelector() {
           if (bytes.length !== genesisFile.size || bytes.length > maxGenesisBytes) throw new Error("The genesis file size could not be verified.");
           const digest = await crypto.subtle.digest("SHA-256", bytes);
           uploadHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+          if (registry.genesis_transfer_id_supported) uploadTransfer = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
           for (let offset = 0; offset < bytes.length; offset += 16384) {
             if (uploadCancelled.current) throw new Error("Genesis upload cancelled.");
             if (request !== creationSequence.current || instance.current !== currentInstance) return;
             const chunk = bytes.subarray(offset, Math.min(offset + 16384, bytes.length));
             const hex = Array.from(chunk, byte => byte.toString(16).padStart(2, "0")).join("");
             const progress = await fetchSandbox<{ received: number; complete: boolean }>("/api/v1/sandbox/worlds/genesis-import/chunk", currentInstance,
-              { method: "POST", signal: controller.signal, body: JSON.stringify({ sha256: uploadHash, total: bytes.length, offset, hex }) });
+              { method: "POST", signal: controller.signal, body: JSON.stringify({ sha256: uploadHash, total: bytes.length, offset, hex, ...(uploadTransfer ? { transfer_id: uploadTransfer } : {}) }) });
             if (!progress || progress.received !== offset + chunk.length || progress.complete !== (progress.received === bytes.length))
               throw new Error("The server returned an invalid upload response.");
             if (request === creationSequence.current) setUploadProgress(`Uploaded ${progress.received.toLocaleString()} of ${bytes.length.toLocaleString()} bytes.`);
           }
           if (uploadCancelled.current) throw new Error("Genesis upload cancelled.");
           uploadController.current = null; setUploading(false);
-          body = JSON.stringify({ storage, name: suffix, genesis_upload_sha256: uploadHash });
+          body = JSON.stringify({ storage, name: suffix, genesis_upload_sha256: uploadHash, ...(uploadTransfer ? { genesis_transfer_id: uploadTransfer } : {}) });
         }
       }
       if (request !== creationSequence.current || instance.current !== currentInstance) return;
@@ -251,7 +253,7 @@ export function SandboxWorldSelector() {
       }
     } finally {
       if (uploadHash && !confirmed) {
-        try { await fetchSandbox("/api/v1/sandbox/worlds/genesis-import/cancel", currentInstance, { method: "POST", body: JSON.stringify({ sha256: uploadHash }) }); } catch { /* The bounded upload expires automatically. */ }
+        try { await fetchSandbox("/api/v1/sandbox/worlds/genesis-import/cancel", currentInstance, { method: "POST", body: JSON.stringify({ sha256: uploadHash, ...(uploadTransfer ? { transfer_id: uploadTransfer } : {}) }) }); } catch { /* The bounded upload expires automatically. */ }
       }
       if (request === creationSequence.current) { uploadController.current = null; setUploading(false); setCreating(false); setUploadProgress(""); }
     }
