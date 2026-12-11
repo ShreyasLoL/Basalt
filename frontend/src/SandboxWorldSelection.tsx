@@ -9,6 +9,14 @@ const Context = createContext<Selection>({ target: null, select: () => {} });
 export const useSandboxSelection = () => useContext(Context);
 export function SandboxWorldProvider({ children }: { children: ReactNode }) {
   const [target, select] = useState<SandboxTarget | null>(null);
+  useEffect(() => {
+    const invalidate = (event: Event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== "string") return;
+      select(current => current?.instanceId === event.detail ? null : current);
+    };
+    window.addEventListener(SANDBOX_INSTANCE_CHANGED, invalidate);
+    return () => window.removeEventListener(SANDBOX_INSTANCE_CHANGED, invalidate);
+  }, []);
   return <Context.Provider value={{ target, select }}>{children}</Context.Provider>;
 }
 export const sandboxTargetPath = (target: SandboxTarget | null) => target ? `/api/v1/sandbox/worlds/${encodeURIComponent(target.routeId)}` : "/api/v1/sandbox/active";
@@ -94,7 +102,7 @@ export function SandboxWorldSelector() {
       }
     } finally { if (request === creationSequence.current) setCreating(false); }
   }
-  return <section className="sandbox-control-bar" aria-label="Sandbox world selection">
+  return <section className="sandbox-world-selector" aria-label="Sandbox world selection">
     {registry ? <>
       <label>World <select value={target?.routeId ?? ""} disabled={creating} onChange={event => {
         const entry = registry.worlds.find(item => item.world_route_id === event.target.value);
@@ -102,7 +110,7 @@ export function SandboxWorldSelector() {
       }}><option value="">Default world</option>{registry.worlds.filter(item => !item.default).map(item => <option key={item.world_route_id} value={item.world_route_id}>{item.world_id} · volatile</option>)}</select></label>{" "}
       <button className="subtle-button" disabled={creating} onClick={() => void refresh()}>Refresh worlds</button>
       <details><summary>Create a volatile world</summary><p>Starts a separate two-participant world. It disappears when the server stops; participant 1 receives the cash and participant 2 receives the asset.</p>
-        <form className="ticket-form" onSubmit={event => void create(event)}>
+        <form className="ticket-form sandbox-ticket" onSubmit={event => void create(event)}>
           <label>World name<input value={suffix} onChange={event => setSuffix(event.target.value)} maxLength={32} required /></label>
           <label>Currency symbol<input value={currency} onChange={event => setCurrency(event.target.value)} maxLength={12} required /></label>
           <label>Cash supply (minor units)<input inputMode="numeric" value={cash} onChange={event => setCash(event.target.value)} required /></label>

@@ -66,7 +66,10 @@ export function SandboxControlBar() {
     }
   }, [target]);
   useEffect(() => {
-    const changed = () => void refresh();
+    const changed = (event?: Event) => {
+      if (target && event instanceof CustomEvent && event.detail?.instanceMismatch) return;
+      void refresh();
+    };
     void refresh();
     const timer = window.setInterval(changed, 1000);
     window.addEventListener(SANDBOX_CHANGED, changed);

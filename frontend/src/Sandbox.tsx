@@ -138,7 +138,10 @@ export function Sandbox() {
   }, [changeWorld, target]);
   useEffect(() => { void refresh(); return () => { ++requestSequence.current; ++commandSequence.current; ++integritySequence.current; }; }, [refresh]);
   useEffect(() => {
-    const changed = () => void refresh();
+    const changed = (event: Event) => {
+      if (target && event instanceof CustomEvent && event.detail?.instanceMismatch) return;
+      void refresh();
+    };
     window.addEventListener(SANDBOX_CHANGED, changed);
     return () => window.removeEventListener(SANDBOX_CHANGED, changed);
   }, [refresh]);

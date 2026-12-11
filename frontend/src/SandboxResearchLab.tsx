@@ -33,7 +33,9 @@ export function SandboxResearchLab() {
     finally { if (request === sequence.current) setLoading(false); }
   }, [target]);
   useEffect(() => {
-    const changed = () => void load();
+    // A scoped mismatch invalidates the selection in the provider. Retrying the
+    // stale target here would generate another mismatch before React can reset it.
+    const changed = () => { if (!target) void load(); };
     void load();
     window.addEventListener(SANDBOX_INSTANCE_CHANGED, changed);
     return () => { ++sequence.current; window.removeEventListener(SANDBOX_INSTANCE_CHANGED, changed); };

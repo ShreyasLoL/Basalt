@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SandboxWorldProvider, SandboxWorldSelector, useSandboxSelection } from "./SandboxWorldSelection";
+import { fetchSandbox } from "./sandboxApi";
+import { SANDBOX_INSTANCE_CHANGED } from "./sandboxSignals";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const instance = "a".repeat(32);
@@ -9,6 +11,28 @@ const defaultWorld = { world_id: "default", world_route_id: "default", durable: 
 const otherWorld = { world_id: id, world_route_id: id, durable: false, default: false };
 const registry = (worlds = [defaultWorld]) => ({ environment: "SANDBOX", instance_id: instance, worlds });
 function Current() { const { target } = useSandboxSelection(); return <p>Selected: {target?.worldId ?? "default"}</p>; }
+
+function SelectionControls() {
+  const { select } = useSandboxSelection();
+  return <><Current /><button onClick={() => select({ worldId: id, routeId: id, instanceId: instance })}>Select test world</button>
+    <button onClick={() => void fetchSandbox("/test", instance).catch(() => {})}>Request stale world</button></>;
+}
+
+it("invalidates a selected world on an instance mismatch even when the selector is unmounted", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ code: "SANDBOX_INSTANCE_CHANGED", message: "Restarted" }, { status: 409 })));
+  render(<SandboxWorldProvider><SelectionControls /></SandboxWorldProvider>);
+  fireEvent.click(screen.getByText("Select test world"));
+  expect(screen.getByText(`Selected: ${id}`)).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Request stale world"));
+  expect(await screen.findByText("Selected: default")).toBeInTheDocument();
+});
+
+it("does not invalidate a current selection for an older instance's delayed response", () => {
+  render(<SandboxWorldProvider><SelectionControls /></SandboxWorldProvider>);
+  fireEvent.click(screen.getByText("Select test world"));
+  fireEvent(window, new CustomEvent(SANDBOX_INSTANCE_CHANGED, { detail: "b".repeat(32) }));
+  expect(screen.getByText(`Selected: ${id}`)).toBeInTheDocument();
+});
 
 it("creates and selects a separately allocated volatile world", async () => {
   let worlds = [defaultWorld];

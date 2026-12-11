@@ -9,8 +9,8 @@ export async function fetchSandbox<T>(path: string, instanceId: string | undefin
     return await fetchOptional<T>(path, { ...init, headers });
   } catch (error) {
     if (error instanceof ApiError && error.code === "SANDBOX_INSTANCE_CHANGED") {
-      window.dispatchEvent(new Event(SANDBOX_INSTANCE_CHANGED));
-      window.dispatchEvent(new Event(SANDBOX_CHANGED));
+      window.dispatchEvent(new CustomEvent(SANDBOX_INSTANCE_CHANGED, { detail: instanceId }));
+      window.dispatchEvent(new CustomEvent(SANDBOX_CHANGED, { detail: { instanceMismatch: instanceId } }));
     } else if (error instanceof ApiError && error.code === "SANDBOX_STORAGE_UNCERTAIN") {
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
     }
