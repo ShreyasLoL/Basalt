@@ -34,6 +34,7 @@ public:
                         platform::PlatformRunner* platform_runner = nullptr,
                         economy::SandboxRuntime* sandbox = nullptr,
                         ResearchArchive* research_archive = nullptr);
+    ~HttpServer();
     HttpServer(const HttpServer&) = delete;
     HttpServer& operator=(const HttpServer&) = delete;
 
@@ -68,6 +69,9 @@ private:
         std::string route;
     };
     mutable std::mutex worlds_mutex_{};
+    struct WorldRegistryLock;
+    // Declared before world owners so it is released after their checkpoint locks.
+    std::unique_ptr<WorldRegistryLock> durable_world_lock_{};
     std::map<std::string, std::shared_ptr<economy::SandboxRuntime>> volatile_worlds_{};
     std::map<std::string, std::shared_ptr<economy::SandboxRuntime>> durable_worlds_{};
     std::filesystem::path durable_world_directory_{};

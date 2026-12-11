@@ -1211,6 +1211,12 @@ TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations
         ("basalt-world-registry-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     ASSERT_TRUE(std::filesystem::create_directory(dir));
     ASSERT_TRUE(server->enable_durable_worlds(dir));
+    {
+        basalt::common::AppConfig competing_config;
+        basalt::server::HttpServer competing(competing_config, platform.get(), sandbox.get());
+        const auto blocked = competing.enable_durable_worlds(dir);
+        ASSERT_FALSE(blocked); EXPECT_EQ(blocked.error().code, "WORLD_REGISTRY_LOCKED");
+    }
     auto cli = client();
     const auto initial = cli.Get("/api/v1/sandbox/active/status");
     ASSERT_TRUE(initial); ASSERT_EQ(initial->status, 200);
@@ -1249,6 +1255,7 @@ TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations
     server->stop(); worker.join(); server.reset();
     EXPECT_TRUE(std::filesystem::remove(dir / ("basalt-world-" + id + ".bcp")));
     EXPECT_TRUE(std::filesystem::remove(dir / ("basalt-world-" + id + ".bcp.lock")));
+    EXPECT_TRUE(std::filesystem::remove(dir / "basalt-world-registry.lock"));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
@@ -1266,6 +1273,7 @@ TEST_F(HttpServerTest, DurableWorldDiscoveryFailsClosedOnCorruptCheckpoint) {
     input.close();
     EXPECT_TRUE(std::filesystem::remove(path));
     EXPECT_TRUE(std::filesystem::remove(path.string() + ".lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir / "basalt-world-registry.lock"));
     EXPECT_TRUE(std::filesystem::remove(dir));
 }
 

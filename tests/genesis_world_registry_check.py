@@ -51,6 +51,10 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
                    "issued_assets": 10, "allocations": [[1, 1000, 0], [2, 0, 10]]}
         created = post("/worlds", {"storage": "DURABLE", "genesis": genesis}, instance)
         assert created["durable"] is True
+        competitor = subprocess.run([str(exe), "--sandbox-volatile", "--sandbox-world-directory",
+            str(pathlib.Path(directory) / "BasaltGenesis")], env=env, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        assert competitor.returncode != 0 and b"WORLD_REGISTRY_LOCKED" in competitor.stderr
         base = "/worlds/" + world_id
         post(base + "/orders", {"participant_id": 2, "id": 1, "side": "SELL", "type": "LIMIT", "price": 50, "quantity": 4}, instance)
         post(base + "/orders", {"participant_id": 1, "id": 2, "side": "BUY", "type": "LIMIT", "price": 50, "quantity": 2}, instance)

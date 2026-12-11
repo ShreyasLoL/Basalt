@@ -416,3 +416,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Additional checkpoint-backed worlds are created and discovered from the verified default private storage directory, with fail-closed recovery, independent paced runtimes, instance-guarded APIs and workstation creation/selection. Real-process restart retained bilateral settlement and an open reservation. HTTP: 77 tests passed; frontend: 166 tests and production build passed. Durable-world deletion and support for explicit checkpoint/volatile startup modes remain future work.
 
 - Added --sandbox-world-directory for an explicitly trusted absolute storage directory with checkpoint or volatile default-world startup. A real-process test recovered the same durable world with a volatile default and rejected a relative directory.
+
+- Added an exclusive, link-checked OS registry lock held until all additional checkpoint-backed worlds are closed. Verified competing in-process and real server processes are rejected and recovery succeeds after shutdown.
