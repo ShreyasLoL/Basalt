@@ -1,4 +1,5 @@
 """Exercise additional checkpoint-backed worlds through real server restarts."""
+import hashlib
 import json
 import os
 import pathlib
@@ -82,7 +83,9 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         assert world_id in registry["archived_worlds"]
         with urllib.request.urlopen(root + base + "/archive/checkpoint.bcp?instance_id=" + registry["instance_id"], timeout=10) as response:
             assert response.headers["X-Basalt-Archive-Checksum"] == "verified"
-            assert response.read() == (pathlib.Path(directory) / "BasaltGenesis" / ("basalt-world-" + world_id + ".bcp")).read_bytes()
+            exported = response.read()
+            assert exported == (pathlib.Path(directory) / "BasaltGenesis" / ("basalt-world-" + world_id + ".bcp")).read_bytes()
+            assert response.headers["X-Basalt-Archive-SHA256"] == hashlib.sha256(exported).hexdigest()
         assert post(base + "/restore", {}, registry["instance_id"])["restored"] is True
         with urllib.request.urlopen(root + base, timeout=10) as response:
             assert json.load(response)["revision"] == 2

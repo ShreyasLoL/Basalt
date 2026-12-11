@@ -207,12 +207,22 @@ it("archives and restores a checkpoint-backed world", async () => {
 
 it("identifies legacy archives without a checkpoint checksum", async () => {
   const archived = `d-${instance}-old`;
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...registry(), archived_worlds: [archived], legacy_archived_worlds: [archived], archived_checkpoint_export_supported: true })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...registry(), archived_worlds: [archived], legacy_archived_worlds: [archived], archived_checkpoint_export_supported: true, archived_world_metadata: [{ world_id: archived, revision: "9007199254740993", checkpoint_sha256: null }] })));
   render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
   fireEvent.click(await screen.findByText("Archived worlds"));
   expect(screen.getByText("· Legacy archive without a checkpoint checksum")).toBeInTheDocument();
   expect(screen.getByText(/do not authenticate a checkpoint/)).toBeInTheDocument();
+  expect(screen.getByText("Revision 9007199254740993")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Download archived checkpoint" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/${archived}/archive/checkpoint.bcp?instance_id=${instance}`);
+});
+
+it("displays a checksum for a verified archived checkpoint", async () => {
+  const archived = `d-${instance}-signed`, hash = "b".repeat(64);
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...registry(), archived_worlds: [archived], legacy_archived_worlds: [], archived_world_metadata: [{ world_id: archived, revision: "42", checkpoint_sha256: hash }] })));
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  fireEvent.click(await screen.findByText("Archived worlds"));
+  expect(screen.getByText(hash)).toBeInTheDocument();
+  expect(screen.getByText(/Revision 42/)).toBeInTheDocument();
 });
 
 it("reports an unknown creation outcome and refreshes the list", async () => {

@@ -698,6 +698,7 @@ void HttpServer::register_routes() {
         std::vector<std::pair<std::string, std::shared_ptr<economy::SandboxRuntime>>> worlds;
         std::vector<std::string> archived;
         std::vector<std::string> legacy_archived;
+        json archive_metadata = json::array();
         bool durable_creation = false;
         bool registry_uncertain = false;
         {
@@ -707,6 +708,8 @@ void HttpServer::register_routes() {
             for (const auto& item : archived_worlds_) {
                 archived.push_back(item.first);
                 if (item.second.checkpoint_sha256.empty()) legacy_archived.push_back(item.first);
+                archive_metadata.push_back({{"world_id", item.first}, {"revision", std::to_string(item.second.revision)},
+                    {"checkpoint_sha256", item.second.checkpoint_sha256.empty() ? json(nullptr) : json(item.second.checkpoint_sha256)}});
             }
             durable_creation = !durable_world_directory_.empty();
             registry_uncertain = world_registry_uncertain_;
@@ -727,7 +730,8 @@ void HttpServer::register_routes() {
             {"scenario_presets", json::array({"normal", "positive-sentiment", "sector-shock", "liquidity-contraction", "high-volatility"})},
             {"scenario_seed_supported", true},
             {"archived_checkpoint_export_supported", true},
-            {"world_registry_uncertain", registry_uncertain}, {"worlds", std::move(entries)}, {"archived_worlds", std::move(archived)}, {"legacy_archived_worlds", std::move(legacy_archived)}});
+            {"world_registry_uncertain", registry_uncertain}, {"worlds", std::move(entries)}, {"archived_worlds", std::move(archived)},
+            {"legacy_archived_worlds", std::move(legacy_archived)}, {"archived_world_metadata", std::move(archive_metadata)}});
     });
     server_.Post("/api/v1/sandbox/worlds", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
@@ -1574,6 +1578,7 @@ void HttpServer::register_routes() {
         std::shared_ptr<std::string> bytes;
         std::uint64_t revision = 0;
         bool checksummed = false;
+        std::string checksum;
         {
             std::lock_guard lock(worlds_mutex_);
             if (world_registry_uncertain_) { send_v1_error(response, request, 409, "WORLD_REGISTRY_UNCERTAIN", "Restart before exporting archived worlds"); return; }
@@ -1586,12 +1591,14 @@ void HttpServer::register_routes() {
             if (!world) { send_v1_error(response, request, 503, "CHECKPOINT_EXPORT_FAILED", world.error().message); return; }
             revision = exported->revision;
             checksummed = !archived->second.checkpoint_sha256.empty();
+            checksum = archived->second.checkpoint_sha256;
             bytes = std::make_shared<std::string>(std::move(exported->bytes));
         }
         response.set_header("Cache-Control", "no-store");
         response.set_header("Content-Disposition", "attachment; filename=basalt-archived-checkpoint.bcp");
         response.set_header("X-Basalt-World-Revision", std::to_string(revision));
         response.set_header("X-Basalt-Archive-Checksum", checksummed ? "verified" : "legacy-unavailable");
+        if (checksummed) response.set_header("X-Basalt-Archive-SHA256", checksum);
         response.set_content_provider(bytes->size(), "application/octet-stream", [bytes, permit](std::size_t offset, std::size_t length, httplib::DataSink& sink) {
             static_cast<void>(permit);
             return sink.write(bytes->data() + offset, length);

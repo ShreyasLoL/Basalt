@@ -499,6 +499,7 @@ td small { font-size: 10px; }
 .sandbox-world-selector { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 28px; background: var(--panel-raised); border-bottom: 1px solid var(--line); }
 .sandbox-world-selector details { flex-basis: 100%; }
 .sandbox-world-selector [role="alert"] { color: var(--red); }
+.sandbox-archive-entry { overflow-wrap: anywhere; }
 .sandbox-control-bar { position: sticky; top: 56px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 28px; background: var(--panel-raised); border-bottom: 1px solid var(--line); }
 .sandbox-control-meta, .sandbox-control-actions { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
 .sandbox-control-meta { color: var(--muted); font-variant-numeric: tabular-nums; }

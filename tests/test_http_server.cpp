@@ -1381,12 +1381,16 @@ TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations
     ASSERT_EQ(Json::parse(list->body).at("worlds").size(), 1U);
     ASSERT_EQ(Json::parse(list->body).at("archived_worlds").size(), 1U);
     EXPECT_EQ(Json::parse(list->body).at("archived_worlds").at(0), id);
+    const auto metadata = Json::parse(list->body).at("archived_world_metadata").at(0);
+    EXPECT_EQ(metadata.at("world_id"), id); EXPECT_EQ(metadata.at("revision"), "2");
     const auto archive_instance = Json::parse(list->body).at("instance_id").get<std::string>();
     const auto download_path = base + "/archive/checkpoint.bcp?instance_id=" + archive_instance;
     const auto downloaded = reopened.Get(download_path);
     ASSERT_TRUE(downloaded); ASSERT_EQ(downloaded->status, 200);
     EXPECT_EQ(downloaded->get_header_value("X-Basalt-Archive-Checksum"), "verified");
     EXPECT_EQ(downloaded->get_header_value("X-Basalt-World-Revision"), "2");
+    EXPECT_EQ(downloaded->get_header_value("X-Basalt-Archive-SHA256"), metadata.at("checkpoint_sha256").get<std::string>());
+    EXPECT_EQ(downloaded->get_header_value("X-Basalt-Archive-SHA256"), basalt::persistence::HistoryStore::sha256(downloaded->body));
     { std::ifstream input(dir / ("basalt-world-" + id + ".bcp"), std::ios::binary); std::string bytes((std::istreambuf_iterator<char>(input)), {}); EXPECT_EQ(downloaded->body, bytes); }
     const auto stale_download = reopened.Get(base + "/archive/checkpoint.bcp?instance_id=" + std::string(32, '0'));
     ASSERT_TRUE(stale_download); EXPECT_EQ(stale_download->status, 409);
@@ -1496,6 +1500,7 @@ TEST_F(HttpServerTest, LegacyArchiveMarkerRemainsRestorableAndIsIdentified) {
     const auto list = cli.Get("/api/v1/sandbox/worlds");
     ASSERT_TRUE(list); ASSERT_EQ(list->status, 200);
     EXPECT_EQ(Json::parse(list->body).at("legacy_archived_worlds").at(0), id);
+    EXPECT_TRUE(Json::parse(list->body).at("archived_world_metadata").at(0).at("checkpoint_sha256").is_null());
     const auto download = cli.Get("/api/v1/sandbox/worlds/" + id + "/archive/checkpoint.bcp");
     ASSERT_TRUE(download); ASSERT_EQ(download->status, 200);
     EXPECT_EQ(download->get_header_value("X-Basalt-Archive-Checksum"), "legacy-unavailable");
