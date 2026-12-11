@@ -101,6 +101,27 @@ it("rejects oversized genesis files without submitting them", async () => {
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+it("creates a world from a server-advertised scenario", async () => {
+  let worlds = [defaultWorld];
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      expect(JSON.parse(String(init.body))).toEqual({ storage: "VOLATILE", name: "test", scenario: "sector-shock" });
+      worlds = [defaultWorld, otherWorld];
+      return Response.json({ world_id: id, world_route_id: id, instance_id: instance, durable: false, revision: 0 });
+    }
+    return Response.json({ ...registry(worlds), scenario_presets: ["normal", "sector-shock"] });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  await screen.findByLabelText("World");
+  fireEvent.click(screen.getByText("Create a world"));
+  fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
+  fireEvent.change(screen.getByLabelText("Configuration"), { target: { value: "SCENARIO" } });
+  fireEvent.change(screen.getByLabelText("Scenario"), { target: { value: "sector-shock" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create volatile world" }));
+  expect(await screen.findByText(`Selected: ${id}`)).toBeInTheDocument();
+});
+
 it("rejects unsafe registry data before offering a world", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(registry([defaultWorld, { ...otherWorld, world_route_id: "../foreign" }]))));
   render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);

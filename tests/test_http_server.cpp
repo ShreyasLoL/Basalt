@@ -1256,6 +1256,33 @@ TEST_F(HttpServerTest, ImportsVersionedGenesisWithoutRoundingFullWidthSeed) {
     EXPECT_EQ(Json::parse(buy->body).at("filled_quantity"), 2);
 }
 
+TEST_F(HttpServerTest, CreatesAnIndependentScenarioWorldFromPreset) {
+    auto cli = client();
+    const auto listing = cli.Get("/api/v1/sandbox/worlds");
+    ASSERT_TRUE(listing); ASSERT_EQ(listing->status, 200);
+    const auto registry = Json::parse(listing->body);
+    ASSERT_EQ(registry.at("scenario_presets").size(), 5U);
+    const auto instance = registry.at("instance_id").get<std::string>();
+    const auto bad = cli.Post("/api/v1/sandbox/worlds", R"({"storage":"VOLATILE","name":"experiment","scenario":"unknown"})", "application/json");
+    ASSERT_TRUE(bad); EXPECT_EQ(bad->status, 400);
+    const auto created = cli.Post("/api/v1/sandbox/worlds", R"({"storage":"VOLATILE","name":"experiment","scenario":"sector-shock"})", "application/json");
+    ASSERT_TRUE(created); ASSERT_EQ(created->status, 201) << created->body;
+    const auto id = "v-" + instance + "-experiment";
+    const auto world = cli.Get("/api/v1/sandbox/worlds/" + id);
+    ASSERT_TRUE(world); ASSERT_EQ(world->status, 200);
+    const auto state = Json::parse(world->body);
+    EXPECT_EQ(state.at("scenario_name"), "sector-shock");
+    EXPECT_EQ(state.at("revision"), 0);
+    EXPECT_TRUE(state.at("trades").empty());
+    EXPECT_FALSE(state.at("events").empty());
+    const auto step = cli.Post("/api/v1/sandbox/worlds/" + id + "/step", "{}", "application/json");
+    ASSERT_TRUE(step); ASSERT_EQ(step->status, 200);
+    const auto advanced = cli.Get("/api/v1/sandbox/worlds/" + id);
+    ASSERT_TRUE(advanced); EXPECT_EQ(Json::parse(advanced->body).at("revision"), 1);
+    const auto primary = cli.Get("/api/v1/sandbox/active");
+    ASSERT_TRUE(primary); EXPECT_EQ(Json::parse(primary->body).at("revision"), 0);
+}
+
 TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-world-registry-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

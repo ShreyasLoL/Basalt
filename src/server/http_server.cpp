@@ -4,6 +4,7 @@
 #include "basalt/economy/history_export.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/economy/durable_world.hpp"
+#include "basalt/economy/default_genesis.hpp"
 #include "basalt/persistence/history.hpp"
 #include "basalt/persistence/checkpoint.hpp"
 #include "../persistence/storage_io.hpp"
@@ -680,19 +681,29 @@ void HttpServer::register_routes() {
         }
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"instance_id", instance_id_},
-            {"durable_world_creation_supported", durable_creation}, {"genesis_import_supported", true}, {"world_registry_uncertain", registry_uncertain}, {"worlds", std::move(entries)}, {"archived_worlds", std::move(archived)}});
+            {"durable_world_creation_supported", durable_creation}, {"genesis_import_supported", true},
+            {"scenario_presets", json::array({"normal", "positive-sentiment", "sector-shock", "liquidity-contraction", "high-volatility"})},
+            {"world_registry_uncertain", registry_uncertain}, {"worlds", std::move(entries)}, {"archived_worlds", std::move(archived)}});
     });
     server_.Post("/api/v1/sandbox/worlds", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         const auto parsed = detail::parse_json_object(request.body);
+        const bool has_genesis = parsed && parsed.body.contains("genesis");
+        const bool has_scenario = parsed && parsed.body.contains("scenario");
         if (!parsed || (parsed.body.size() != 2 && parsed.body.size() != 3) || !parsed.body.contains("storage") ||
-            (parsed.body.at("storage") != "VOLATILE" && parsed.body.at("storage") != "DURABLE") ||
-            !parsed.body.contains("genesis") || !parsed.body.at("genesis").is_object() ||
+            (parsed.body.at("storage") != "VOLATILE" && parsed.body.at("storage") != "DURABLE") || has_genesis == has_scenario ||
+            (has_genesis && !parsed.body.at("genesis").is_object()) ||
+            (has_scenario && (!parsed.body.at("scenario").is_string() || !parsed.body.contains("name"))) ||
             (parsed.body.size() == 3 && !parsed.body.contains("name"))) {
-            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Provide VOLATILE or DURABLE storage and a genesis object"); return;
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Provide storage and either a genesis object or a named scenario"); return;
         }
         const bool durable = parsed.body.at("storage") == "DURABLE";
-        auto genesis_body = parsed.body.at("genesis");
+        json genesis_body;
+        if (has_scenario) {
+            const auto preset = economy::scenario_genesis(parsed.body.at("scenario").get<std::string>());
+            if (!preset) { send_v1_error(response, request, 400, "INVALID_SCENARIO", "Unknown Sandbox scenario"); return; }
+            genesis_body = json::parse(economy::serialize_genesis_json(*preset));
+        } else genesis_body = parsed.body.at("genesis");
         if (parsed.body.contains("name")) {
             if (!parsed.body.at("name").is_string()) { send_v1_error(response, request, 400, "INVALID_WORLD_ID", "World name must be URL-safe"); return; }
             const auto name = parsed.body.at("name").get<std::string>();
