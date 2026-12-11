@@ -412,3 +412,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Added confirmed removal of selected volatile worlds in the workstation, with instance guards and explicit handling of uncertain deletion outcomes. Frontend: 165 tests and production build passed.
 
 - DurableWorld now supports lock-protected create-only and recover-only operations for additional world lifecycle; verified trade recovery, duplicate refusal, missing checkpoint refusal and world identity checks. DurableWorld suite: 19 passed, 1 hard-link test skipped due to Windows permissions.
+
+- Additional checkpoint-backed worlds are created and discovered from the verified default private storage directory, with fail-closed recovery, independent paced runtimes, instance-guarded APIs and workstation creation/selection. Real-process restart retained bilateral settlement and an open reservation. HTTP: 77 tests passed; frontend: 166 tests and production build passed. Durable-world deletion and support for explicit checkpoint/volatile startup modes remain future work.

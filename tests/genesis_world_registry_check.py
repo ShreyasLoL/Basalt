@@ -1,0 +1,71 @@
+"""Exercise additional checkpoint-backed worlds through real server restarts."""
+import json
+import os
+import pathlib
+import socket
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+exe = pathlib.Path("build-genesis/basalt_server.exe" if os.name == "nt" else "build-genesis/basalt_server").resolve()
+with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
+    env = os.environ.copy()
+    env["LOCALAPPDATA" if os.name == "nt" else "HOME"] = directory
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    root = f"http://127.0.0.1:{port}/api/v1/sandbox"
+
+    def run():
+        process = subprocess.Popen([str(exe), "--port", str(port), "--sandbox-warmup", "0"],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        for _ in range(100):
+            if process.poll() is not None:
+                raise RuntimeError(process.stderr.read().decode())
+            try:
+                with urllib.request.urlopen(root + "/worlds", timeout=1) as response:
+                    return process, json.load(response)
+            except (OSError, urllib.error.URLError):
+                time.sleep(.05)
+        process.terminate()
+        process.wait(timeout=10)
+        raise RuntimeError("startup timeout")
+
+    def post(path, body, instance):
+        request = urllib.request.Request(root + path, json.dumps(body).encode(),
+            {"Content-Type": "application/json", "X-Basalt-Instance": instance}, method="POST")
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    process, registry = run()
+    try:
+        assert registry["durable_world_creation_supported"] is True
+        instance = registry["instance_id"]
+        world_id = f"d-{instance}-restart"
+        genesis = {"version": 1, "world_id": world_id, "seed": 7, "start_time_ns": 1,
+                   "currency": "BSC", "currency_decimals": 2, "issued_cash": 1000,
+                   "instrument_id": 1, "asset_symbol": "ORE", "tick_size": 1,
+                   "issued_assets": 10, "allocations": [[1, 1000, 0], [2, 0, 10]]}
+        created = post("/worlds", {"storage": "DURABLE", "genesis": genesis}, instance)
+        assert created["durable"] is True
+        base = "/worlds/" + world_id
+        post(base + "/orders", {"participant_id": 2, "id": 1, "side": "SELL", "type": "LIMIT", "price": 50, "quantity": 4}, instance)
+        post(base + "/orders", {"participant_id": 1, "id": 2, "side": "BUY", "type": "LIMIT", "price": 50, "quantity": 2}, instance)
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+    process, registry = run()
+    try:
+        assert any(world["world_id"] == world_id and world["durable"] for world in registry["worlds"])
+        with urllib.request.urlopen(root + base, timeout=10) as response:
+            state = json.load(response)
+        assert state["revision"] == 2
+        assert [account["cash"] for account in state["accounts"]] == [900, 100]
+        assert state["accounts"][1]["reserved_assets"] == 2
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+print("Additional durable world survived a server restart and retained settlement and reservations.")

@@ -506,7 +506,7 @@ protected:
     }
 
     void TearDown() override {
-        server->stop();
+        if (server) server->stop();
         if (worker.joinable()) worker.join();
     }
 
@@ -1204,6 +1204,69 @@ TEST_F(HttpServerTest, VolatileWorldCreationValidatesIdentityGenesisAndCapacity)
     EXPECT_EQ(Json::parse(full->body).at("code"), "WORLD_CAPACITY");
     const auto listing = cli.Get("/api/v1/sandbox/worlds");
     ASSERT_TRUE(listing); EXPECT_EQ(Json::parse(listing->body).at("worlds").size(), 9U);
+}
+
+TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-world-registry-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    ASSERT_TRUE(server->enable_durable_worlds(dir));
+    auto cli = client();
+    const auto initial = cli.Get("/api/v1/sandbox/active/status");
+    ASSERT_TRUE(initial); ASSERT_EQ(initial->status, 200);
+    const auto instance = Json::parse(initial->body).at("instance_id").get<std::string>();
+    const auto id = "d-" + instance + "-experiment";
+    basalt::economy::GenesisConfig genesis{1, id, 7, 1, "BSC", 2,
+        1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
+    const auto body = Json{{"storage", "DURABLE"}, {"genesis", Json::parse(basalt::economy::serialize_genesis_json(genesis))}}.dump();
+    const auto created = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
+    ASSERT_TRUE(created); ASSERT_EQ(created->status, 201) << created->body;
+    EXPECT_TRUE(Json::parse(created->body).at("durable").get<bool>());
+    const auto base = "/api/v1/sandbox/worlds/" + id;
+    const auto sell = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"side":"SELL","type":"LIMIT","price":50,"quantity":4})", "application/json");
+    const auto buy = cli.Post(base + "/orders", R"({"participant_id":1,"id":2,"side":"BUY","type":"LIMIT","price":50,"quantity":2})", "application/json");
+    ASSERT_TRUE(sell); ASSERT_EQ(sell->status, 200); ASSERT_TRUE(buy); ASSERT_EQ(buy->status, 200);
+    const auto cannot_delete = cli.Delete(base, "{}", "application/json");
+    ASSERT_TRUE(cannot_delete); EXPECT_EQ(cannot_delete->status, 404);
+    server->stop(); worker.join(); server.reset();
+    basalt::common::AppConfig config;
+    server = std::make_unique<basalt::server::HttpServer>(config, platform.get(), sandbox.get());
+    ASSERT_TRUE(server->enable_durable_worlds(dir));
+    ASSERT_TRUE(server->bind_to_any_port()); port = server->port();
+    worker = std::thread([this] { static_cast<void>(server->run_bound()); });
+    server->wait_until_ready();
+    auto reopened = client();
+    const auto list = reopened.Get("/api/v1/sandbox/worlds");
+    ASSERT_TRUE(list); ASSERT_EQ(list->status, 200);
+    ASSERT_EQ(Json::parse(list->body).at("worlds").size(), 2U);
+    EXPECT_TRUE(Json::parse(list->body).at("worlds").at(1).at("durable").get<bool>());
+    const auto snapshot = reopened.Get(base);
+    ASSERT_TRUE(snapshot); ASSERT_EQ(snapshot->status, 200) << snapshot->body;
+    const auto state = Json::parse(snapshot->body);
+    EXPECT_EQ(state.at("revision"), 2); EXPECT_EQ(state.at("accounts").at(0).at("cash"), 900);
+    EXPECT_EQ(state.at("accounts").at(1).at("cash"), 100);
+    EXPECT_EQ(state.at("accounts").at(1).at("reserved_assets"), 2);
+    server->stop(); worker.join(); server.reset();
+    EXPECT_TRUE(std::filesystem::remove(dir / ("basalt-world-" + id + ".bcp")));
+    EXPECT_TRUE(std::filesystem::remove(dir / ("basalt-world-" + id + ".bcp.lock")));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
+TEST_F(HttpServerTest, DurableWorldDiscoveryFailsClosedOnCorruptCheckpoint) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-world-corrupt-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / ("basalt-world-d-" + std::string(32, 'a') + "-test.bcp");
+    { std::ofstream output(path, std::ios::binary); output << "preserve corrupt bytes"; }
+    const auto result = server->enable_durable_worlds(dir);
+    ASSERT_FALSE(result);
+    std::ifstream input(path, std::ios::binary);
+    std::string contents((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(contents, "preserve corrupt bytes");
+    input.close();
+    EXPECT_TRUE(std::filesystem::remove(path));
+    EXPECT_TRUE(std::filesystem::remove(path.string() + ".lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
 }
 
 class LargeRegistryIdHttpTest : public MultiAssetSandboxHttpTest {

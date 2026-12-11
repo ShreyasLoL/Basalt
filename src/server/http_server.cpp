@@ -3,6 +3,7 @@
 #include "basalt/economy/bar_aggregation.hpp"
 #include "basalt/economy/history_export.hpp"
 #include "basalt/economy/checkpoint.hpp"
+#include "basalt/economy/durable_world.hpp"
 #include "basalt/persistence/history.hpp"
 #include "basalt/backtest/sandbox_history.hpp"
 #include "basalt/economy/portfolio_observation.hpp"
@@ -38,6 +39,16 @@ namespace basalt::server {
 namespace {
 
 using json = nlohmann::json;
+
+bool valid_durable_world_id(const std::string& id) {
+    if (id.size() < 36 || id.size() > 128 || !id.starts_with("d-") || id[34] != '-') return false;
+    if (!std::all_of(id.begin() + 2, id.begin() + 34, [](unsigned char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+    })) return false;
+    return std::all_of(id.begin() + 35, id.end(), [](unsigned char ch) {
+        return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_';
+    });
+}
 
 const char* lifecycle_state(bool running, bool storage_uncertain, const std::string& pacing_error) noexcept {
     if (storage_uncertain) return "RECOVERY_REQUIRED";
@@ -439,7 +450,37 @@ HttpServer::WorldSelection HttpServer::select_world(const std::string& route) co
     std::lock_guard lock(worlds_mutex_);
     const auto found = volatile_worlds_.find(route);
     if (found != volatile_worlds_.end()) return {found->second.get(), found->second, found->first};
+    const auto durable = durable_worlds_.find(route);
+    if (durable != durable_worlds_.end()) return {durable->second.get(), durable->second, durable->first};
     return {sandbox_, {}, world_route_id_};
+}
+
+common::Result<void> HttpServer::enable_durable_worlds(const std::filesystem::path& directory) {
+    using Result = common::Result<void>;
+    std::lock_guard lock(worlds_mutex_);
+    if (directory.empty() || !durable_world_directory_.empty())
+        return Result::failure({"WORLD_DIRECTORY", "Durable world directory is invalid or already configured"});
+    std::error_code ec;
+    std::filesystem::directory_iterator it(directory, ec), end;
+    if (ec) return Result::failure({"WORLD_DIRECTORY", "Could not read durable world directory"});
+    std::map<std::string, std::shared_ptr<economy::SandboxRuntime>> recovered;
+    constexpr std::string_view prefix = "basalt-world-", suffix = ".bcp";
+    for (; it != end; it.increment(ec)) {
+        if (ec) return Result::failure({"WORLD_DIRECTORY", "Could not enumerate durable worlds"});
+        const auto encoded_name = it->path().filename().u8string();
+        const std::string name(encoded_name.begin(), encoded_name.end());
+        if (!name.starts_with(prefix) || !name.ends_with(suffix)) continue;
+        const auto id = name.substr(prefix.size(), name.size() - prefix.size() - suffix.size());
+        if (!valid_durable_world_id(id) || id == world_route_id_ || (sandbox_ && id == sandbox_->status().world_id) || recovered.size() >= 8)
+            return Result::failure({"WORLD_DIRECTORY", "Invalid or excessive durable world checkpoints"});
+        auto opened = economy::DurableWorld::open_existing(it->path(), id);
+        if (!opened) return Result::failure(opened.error());
+        recovered.emplace(id, std::make_shared<economy::PacedWorld>(std::move(opened.value())));
+    }
+    if (ec) return Result::failure({"WORLD_DIRECTORY", "Could not enumerate durable worlds"});
+    durable_worlds_ = std::move(recovered);
+    durable_world_directory_ = directory;
+    return Result::success();
 }
 
 HttpServer::HttpServer(const int port) : port_(port) {
@@ -555,9 +596,12 @@ void HttpServer::register_routes() {
     server_.set_keep_alive_max_count(5);
     server_.Get("/api/v1/sandbox/worlds", [this](const httplib::Request&, httplib::Response& response) {
         std::vector<std::pair<std::string, std::shared_ptr<economy::SandboxRuntime>>> worlds;
+        bool durable_creation = false;
         {
             std::lock_guard lock(worlds_mutex_);
             for (const auto& item : volatile_worlds_) worlds.push_back(item);
+            for (const auto& item : durable_worlds_) worlds.push_back(item);
+            durable_creation = !durable_world_directory_.empty();
         }
         json entries = json::array();
         if (sandbox_) {
@@ -567,45 +611,59 @@ void HttpServer::register_routes() {
         }
         for (const auto& [route, world] : worlds) {
             const auto status = world->status();
-            entries.push_back({{"world_id", status.world_id}, {"world_route_id", route}, {"durable", false}, {"default", false}});
+            entries.push_back({{"world_id", status.world_id}, {"world_route_id", route}, {"durable", status.durable}, {"default", false}});
         }
         response.set_header("Cache-Control", "no-store");
-        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"instance_id", instance_id_}, {"worlds", std::move(entries)}});
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"instance_id", instance_id_},
+            {"durable_world_creation_supported", durable_creation}, {"worlds", std::move(entries)}});
     });
     server_.Post("/api/v1/sandbox/worlds", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         const auto parsed = detail::parse_json_object(request.body);
-        if (!parsed || parsed.body.size() != 2 || !parsed.body.contains("storage") || parsed.body.at("storage") != "VOLATILE" ||
+        if (!parsed || parsed.body.size() != 2 || !parsed.body.contains("storage") ||
+            (parsed.body.at("storage") != "VOLATILE" && parsed.body.at("storage") != "DURABLE") ||
             !parsed.body.contains("genesis") || !parsed.body.at("genesis").is_object()) {
-            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Provide VOLATILE storage and a genesis object"); return;
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Provide VOLATILE or DURABLE storage and a genesis object"); return;
         }
+        const bool durable = parsed.body.at("storage") == "DURABLE";
         auto genesis = economy::parse_genesis_json(parsed.body.at("genesis").dump());
         if (!genesis) { send_v1_error(response, request, 400, genesis.error().code, genesis.error().message); return; }
         const auto id = genesis.value().world_id;
-        const auto prefix = "v-" + instance_id_ + "-";
+        const auto prefix = std::string(durable ? "d-" : "v-") + instance_id_ + "-";
         if (id.size() <= prefix.size() || id.size() > 128 || !id.starts_with(prefix) ||
             !std::all_of(id.begin() + static_cast<std::ptrdiff_t>(prefix.size()), id.end(), [](unsigned char ch) {
                 return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_';
             })) {
-            send_v1_error(response, request, 400, "INVALID_WORLD_ID", "Volatile world IDs must use the current instance prefix and a URL-safe suffix"); return;
+            send_v1_error(response, request, 400, "INVALID_WORLD_ID", "World IDs must use the current instance prefix and a URL-safe suffix"); return;
         }
         auto created = economy::World::create(std::move(genesis.value()));
         if (!created) { send_v1_error(response, request, 400, created.error().code, created.error().message); return; }
         {
             std::lock_guard lock(worlds_mutex_);
-            if (volatile_worlds_.contains(id) || retired_world_ids_.contains(id) || id == world_route_id_ ||
+            if (volatile_worlds_.contains(id) || durable_worlds_.contains(id) || retired_world_ids_.contains(id) || id == world_route_id_ ||
                 (sandbox_ && id == sandbox_->status().world_id)) {
                 send_v1_error(response, request, 409, "WORLD_EXISTS", "World ID is already in use or retired"); return;
             }
-            if (volatile_worlds_.size() >= 8 || retired_world_ids_.size() + volatile_worlds_.size() >= 1024) {
-                send_v1_error(response, request, 409, "WORLD_CAPACITY", "Volatile world capacity is full"); return;
+            if (volatile_worlds_.size() + durable_worlds_.size() >= 8 || retired_world_ids_.size() + volatile_worlds_.size() >= 1024) {
+                send_v1_error(response, request, 409, "WORLD_CAPACITY", "Additional world capacity is full"); return;
             }
-            auto runtime = std::make_unique<economy::WorldRuntime>(std::move(created.value()));
-            volatile_worlds_.emplace(id, std::make_shared<economy::PacedWorld>(std::move(runtime)));
+            if (durable) {
+                if (durable_world_directory_.empty()) {
+                    send_v1_error(response, request, 409, "DURABLE_WORLDS_UNAVAILABLE", "Durable world storage is not configured"); return;
+                }
+                auto opened = economy::DurableWorld::create_new(durable_world_directory_ / ("basalt-world-" + id + ".bcp"), created.value().genesis());
+                if (!opened) {
+                    send_v1_error(response, request, opened.error().code == "WORLD_EXISTS" ? 409 : 503, opened.error().code, opened.error().message); return;
+                }
+                durable_worlds_.emplace(id, std::make_shared<economy::PacedWorld>(std::move(opened.value())));
+            } else {
+                auto runtime = std::make_unique<economy::WorldRuntime>(std::move(created.value()));
+                volatile_worlds_.emplace(id, std::make_shared<economy::PacedWorld>(std::move(runtime)));
+            }
         }
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", id},
-            {"world_route_id", id}, {"instance_id", instance_id_}, {"durable", false}, {"revision", 0}}, 201);
+            {"world_route_id", id}, {"instance_id", instance_id_}, {"durable", durable}, {"revision", 0}}, 201);
     });
     server_.Delete(R"(/api/v1/sandbox/worlds/([^/]+))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;

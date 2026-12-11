@@ -15,6 +15,7 @@
 #include <map>
 #include <chrono>
 #include <deque>
+#include <filesystem>
 #include <mutex>
 #include <random>
 #include <set>
@@ -37,6 +38,9 @@ public:
     HttpServer& operator=(const HttpServer&) = delete;
 
     [[nodiscard]] bool run();
+    // Call before serving, with a trusted private directory. Refuses to start
+    // discovery if any managed checkpoint cannot be recovered.
+    [[nodiscard]] common::Result<void> enable_durable_worlds(const std::filesystem::path& directory);
     // Test/embedding support: bind the configured address to an OS-assigned free
     // port (updating port() and the Host/Origin allowlist), then serve it with
     // run_bound(). Must be called before run_bound() starts on another thread.
@@ -65,6 +69,8 @@ private:
     };
     mutable std::mutex worlds_mutex_{};
     std::map<std::string, std::shared_ptr<economy::SandboxRuntime>> volatile_worlds_{};
+    std::map<std::string, std::shared_ptr<economy::SandboxRuntime>> durable_worlds_{};
+    std::filesystem::path durable_world_directory_{};
     std::set<std::string> retired_world_ids_{};
     [[nodiscard]] WorldSelection select_world(const std::string& route) const;
     ResearchArchive* research_archive_{};

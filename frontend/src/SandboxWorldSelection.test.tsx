@@ -51,7 +51,7 @@ it("creates and selects a separately allocated volatile world", async () => {
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
   expect(await screen.findByLabelText("World")).toBeInTheDocument();
-  fireEvent.click(screen.getByText("Create a volatile world"));
+  fireEvent.click(screen.getByText("Create a world"));
   fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
   fireEvent.click(screen.getByRole("button", { name: "Create volatile world" }));
   expect(await screen.findByText(`Selected: ${id}`)).toBeInTheDocument();
@@ -67,6 +67,31 @@ it("rejects unsafe registry data before offering a world", async () => {
   expect(screen.queryByLabelText("World")).not.toBeInTheDocument();
 });
 
+it("creates a checkpoint-backed world and offers recovered worlds from prior instances", async () => {
+  const oldId = `d-${"b".repeat(32)}-previous`, newId = `d-${instance}-test`;
+  let worlds = [defaultWorld, { world_id: oldId, world_route_id: oldId, durable: true, default: false }];
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      const body = JSON.parse(String(init.body));
+      expect(body.storage).toBe("DURABLE"); expect(body.genesis.world_id).toBe(newId);
+      worlds = [...worlds, { world_id: newId, world_route_id: newId, durable: true, default: false }];
+      return Response.json({ world_id: newId, world_route_id: newId, instance_id: instance, durable: true, revision: 0 });
+    }
+    return Response.json({ ...registry(worlds), durable_world_creation_supported: true });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  fireEvent.change(await screen.findByLabelText("World"), { target: { value: oldId } });
+  expect(screen.getByText(`Selected: ${oldId}`)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Remove selected world" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("Create a world"));
+  fireEvent.change(screen.getByLabelText("Storage"), { target: { value: "DURABLE" } });
+  fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create checkpoint-backed world" }));
+  expect(await screen.findByText(`Selected: ${newId}`)).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText("World")).toHaveValue(newId));
+});
+
 it("reports an unknown creation outcome and refreshes the list", async () => {
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "POST") throw new Error("connection lost");
@@ -75,7 +100,7 @@ it("reports an unknown creation outcome and refreshes the list", async () => {
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
   await screen.findByLabelText("World");
-  fireEvent.click(screen.getByText("Create a volatile world"));
+  fireEvent.click(screen.getByText("Create a world"));
   fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
   fireEvent.click(screen.getByRole("button", { name: "Create volatile world" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("outcome is unknown");

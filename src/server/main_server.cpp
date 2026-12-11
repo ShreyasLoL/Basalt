@@ -163,11 +163,13 @@ int main(int argc, char** argv) {
         explicit_genesis = basalt::economy::serialize_genesis_json(genesis);
     }
     std::unique_ptr<basalt::economy::SandboxRuntime> sandbox;
+    std::optional<std::filesystem::path> additional_world_directory;
     basalt::economy::WarmupReport warmup_report;
     if (!sandbox_checkpoint && !sandbox_volatile) {
         const auto directory = basalt::economy::default_world_directory();
         if (!directory) { std::cerr << "Sandbox private storage could not be verified; refusing to start\n"; return 1; }
         sandbox_checkpoint = directory.value() / "sandbox-default.bcp";
+        additional_world_directory = directory.value();
     }
     if (sandbox_checkpoint) {
         auto opened = basalt::economy::DurableWorld::open(*sandbox_checkpoint, std::move(genesis), warmup.value_or(20), &warmup_report);
@@ -200,6 +202,10 @@ int main(int argc, char** argv) {
     basalt::economy::PacedWorld paced(std::move(sandbox));
     basalt::server::ResearchArchive research_archive({});
     basalt::server::HttpServer server(config, &platform, &paced, &research_archive);
+    if (additional_world_directory) {
+        const auto recovered = server.enable_durable_worlds(*additional_world_directory);
+        if (!recovered) { std::cerr << "Additional Sandbox worlds could not be recovered: " << recovered.error().code << '\n'; return 1; }
+    }
     std::cout << "Sandbox warm-up: " << warmup_report.steps << " steps in " << warmup_report.elapsed_ms << " ms\n";
     std::cout << "Sandbox storage: " << (paced.durable() ? "checkpoint" : "volatile") << '\n';
     std::cout << "BASALT serving http://" << config.bind_address << ':' << port << "\n";
