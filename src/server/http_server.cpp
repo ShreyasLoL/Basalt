@@ -1499,6 +1499,48 @@ void HttpServer::register_routes() {
         result[order == "desc" ? "next_before" : "next_after"] = observed.page.next_after ? json(std::to_string(*observed.page.next_after)) : json(nullptr);
         send_json(response, result);
     });
+    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/participants/([0-9]+)/markets/([0-9]+)/executions)", [this](const httplib::Request& request, httplib::Response& response) {
+        const auto selection = select_world(request.matches[1].str());
+        auto* sandbox_ = selection.runtime;
+        [[maybe_unused]] const auto& world_route_id_ = selection.route;
+        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        std::uint64_t participant = 0, instrument = 0, before = 0, limit = 100;
+        if (!parse_unsigned_path(request.matches[2], participant) || participant == 0 ||
+            !parse_unsigned_path(request.matches[3], instrument) || instrument == 0 ||
+            request.params.count("before") > 1 || request.params.count("limit") > 1 ||
+            (request.has_param("before") && !parse_unsigned_path(request.get_param_value("before"), before)) ||
+            (request.has_param("limit") && (!parse_unsigned_path(request.get_param_value("limit"), limit) || limit == 0 || limit > 100))) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Valid participant, instrument, cursor and scan limit are required"); return;
+        }
+        const auto snapshot = sandbox_->snapshot();
+        if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
+            send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
+        }
+        if (!snapshot.accounts.contains(participant)) { send_v1_error(response, request, 404, "PARTICIPANT_NOT_FOUND", "Sandbox participant was not found"); return; }
+        const auto history = sandbox_->execution_history_reverse(instrument,
+            request.has_param("before") ? std::optional<TradeId>{before} : std::nullopt, static_cast<std::size_t>(limit));
+        if (!history) {
+            const auto& error = history.error();
+            send_v1_error(response, request, error.code == "INSTRUMENT_NOT_FOUND" ? 404 : 503, error.code, error.message); return;
+        }
+        json executions = json::array();
+        const auto participant_id = std::to_string(participant);
+        for (const auto& item : history.value().page.executions) {
+            const bool buyer = item.buyer_account_id == participant_id;
+            if (!buyer && item.seller_account_id != participant_id) continue;
+            executions.push_back({{"trade_id", std::to_string(item.trade.trade_id)}, {"order_id", std::to_string(buyer ? item.trade.buy_order_id : item.trade.sell_order_id)},
+                {"role", buyer ? "BUYER" : "SELLER"}, {"price_minor", std::to_string(item.trade.price)},
+                {"quantity", std::to_string(item.trade.quantity)}, {"virtual_time_ns", std::to_string(item.trade.timestamp_ns)}});
+        }
+        const auto& observed = history.value();
+        response.set_header("Cache-Control", "no-store");
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"access", "PRIVILEGED_RESEARCH"},
+            {"world_id", observed.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_},
+            {"participant_id", participant_id}, {"instrument_id", std::to_string(instrument)},
+            {"revision", std::to_string(observed.revision)}, {"virtual_time_ns", std::to_string(observed.virtual_time_ns)},
+            {"storage_uncertain", observed.storage_uncertain}, {"scanned", observed.page.executions.size()},
+            {"next_before", observed.page.next_after ? json(std::to_string(*observed.page.next_after)) : json(nullptr)}, {"executions", std::move(executions)}});
+    });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/history\.(csv|json))", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
@@ -1846,6 +1888,7 @@ void HttpServer::register_routes() {
             {"world_id", snapshot.genesis.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
             {"virtual_time_ns", sandbox_exact_integer(static_cast<std::uint64_t>(snapshot.virtual_time_ns))}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
             {"lifecycle_state", lifecycle_state(snapshot.running, snapshot.storage_uncertain, snapshot.pacing_error)}, {"reverse_execution_history_supported", sandbox_->reverse_execution_history_supported()},
+            {"participant_execution_history_supported", sandbox_->reverse_execution_history_supported()},
             {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
             {"command_capacity", snapshot.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", snapshot.journal_entry_count},
             {"journal_entry_capacity", snapshot.journal_entry_capacity},

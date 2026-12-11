@@ -645,6 +645,21 @@ it("inspects one participant across markets and discloses truncated research his
   expect(screen.queryByRole("heading", { name: "Participant 1 · researcher inspection" })).not.toBeInTheDocument();
 });
 
+it("loads participant history from the inspected world's selected market", async () => {
+  const instance = "a".repeat(32);
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).includes("/participants/1/markets/1/executions")
+    ? Response.json({ environment: "SANDBOX", access: "PRIVILEGED_RESEARCH", world_id: "sandbox-default", instance_id: instance,
+        participant_id: "1", instrument_id: "1", revision: "2", virtual_time_ns: "1", storage_uncertain: false, scanned: 1,
+        next_before: null, executions: [{ trade_id: "1", order_id: "4", role: "BUYER", price_minor: "50", quantity: "4", virtual_time_ns: "1" }] })
+    : Response.json({ ...snapshot, instance_id: instance, instrument_id: 1, participant_execution_history_supported: true }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load participant history" }));
+  expect(await screen.findByRole("region", { name: "Participant historical executions" })).toHaveTextContent("BUYER");
+  expect(fetcher.mock.calls.some(([input]) => String(input).includes("/participants/1/markets/1/executions?limit=50"))).toBe(true);
+});
+
 it("shows autonomous buy capacity using only manual same-market bids", async () => {
   const market = { instrument_id: 2, asset_symbol: "SLATE", bids: [], asks: [], working_orders: [
     { order_id: 17, participant_id: 1, side: "BUY", price: 40, remaining_quantity: 2, autonomous: false },

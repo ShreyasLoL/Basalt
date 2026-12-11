@@ -565,6 +565,36 @@ protected:
     [[nodiscard]] bool charge_fees() const override { return true; }
 };
 
+TEST_F(FeeSandboxHttpTest, ParticipantExecutionHistoryPagesBoundedScansWithoutCounterparties) {
+    auto cli = client();
+    const std::string base = "/api/v1/sandbox/worlds/test-world";
+    for (const auto* body : {
+        R"({"participant_id":2,"id":1,"side":"SELL","type":"LIMIT","price":50,"quantity":1})",
+        R"({"participant_id":1,"id":2,"side":"BUY","type":"LIMIT","price":50,"quantity":1})",
+        R"({"participant_id":2,"id":3,"side":"SELL","type":"LIMIT","price":50,"quantity":1})",
+        R"({"participant_id":1,"id":4,"side":"BUY","type":"LIMIT","price":50,"quantity":1})"}) {
+        const auto result = cli.Post(base + "/orders", body, "application/json");
+        ASSERT_TRUE(result); ASSERT_EQ(result->status, 200) << result->body;
+    }
+    const auto path = base + "/participants/1/markets/1/executions?limit=1";
+    const auto first = cli.Get(path); ASSERT_TRUE(first); ASSERT_EQ(first->status, 200);
+    const auto page = Json::parse(first->body);
+    EXPECT_EQ(page.at("access"), "PRIVILEGED_RESEARCH"); EXPECT_EQ(page.at("scanned"), 1);
+    ASSERT_EQ(page.at("executions").size(), 1U);
+    EXPECT_EQ(page.at("executions").at(0).at("role"), "BUYER");
+    EXPECT_EQ(page.at("executions").at(0).at("order_id"), "4");
+    EXPECT_FALSE(page.at("executions").at(0).contains("seller_account_id"));
+    const auto cursor = page.at("next_before").get<std::string>();
+    const auto older = cli.Get(path + "&before=" + cursor); ASSERT_TRUE(older); ASSERT_EQ(older->status, 200);
+    EXPECT_EQ(Json::parse(older->body).at("executions").at(0).at("order_id"), "2");
+    const auto uninvolved = cli.Get(base + "/participants/3/markets/1/executions?limit=1");
+    ASSERT_TRUE(uninvolved); ASSERT_EQ(uninvolved->status, 200);
+    EXPECT_TRUE(Json::parse(uninvolved->body).at("executions").empty());
+    EXPECT_TRUE(Json::parse(uninvolved->body).at("next_before").is_string());
+    const auto missing = cli.Get(base + "/participants/9/markets/1/executions");
+    ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
+}
+
 TEST_F(FeeSandboxHttpTest, ExposesFeePolicyReservationsAndTransferredExecutionFee) {
     auto cli = client();
     const std::string base = "/api/v1/sandbox/worlds/test-world";
