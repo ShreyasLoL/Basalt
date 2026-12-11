@@ -38,3 +38,15 @@ it("labels directly indexed participant pages", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Load participant history" }));
   expect(await screen.findByText(/Found 1 participant executions/)).toBeInTheDocument();
 });
+
+it("preserves full-width participant and instrument identifiers", async () => {
+  const participant = "18446744073709551615", instrument = "18446744073709551614";
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    expect(String(input)).toContain(`/participants/${participant}/markets/${instrument}/executions`);
+    return Response.json({ ...common, participant_id: participant, instrument_id: instrument, index_mode: "PARTICIPANT", scanned: 0, next_before: null, executions: [] });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxParticipantHistory worldId="test-world" instanceId={instance} participantId={participant} instrumentId={instrument} symbol="ORE" currency="BSC" />);
+  fireEvent.click(screen.getByRole("button", { name: "Load participant history" }));
+  expect(await screen.findByText("No participant executions on this page.")).toBeInTheDocument();
+});

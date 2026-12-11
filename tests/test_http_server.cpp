@@ -2521,6 +2521,21 @@ TEST(SandboxHttpPrecision, FullWidthParticipantsTradeAndRemainIdentifiable) {
     EXPECT_TRUE(receipt);
     if (receipt && receipt->status == 200) EXPECT_EQ(Json::parse(receipt->body).at("participant_id"), "18446744073709551615");
     else if (receipt) { EXPECT_EQ(receipt->status, 200); }
+    for (const auto& [participant, role, order] : std::array<std::array<const char*, 3>, 2>{{
+             {{"18446744073709551614", "BUYER", "2"}}, {{"18446744073709551615", "SELLER", "1"}}}}) {
+        const auto history = cli.Get("/api/v1/sandbox/worlds/large-participants/participants/" + std::string(participant) + "/markets/1/executions");
+        EXPECT_TRUE(history);
+        if (history && history->status == 200) {
+            const auto body = Json::parse(history->body);
+            EXPECT_EQ(body.at("index_mode"), "PARTICIPANT");
+            EXPECT_EQ(body.at("participant_id"), participant);
+            EXPECT_EQ(body.at("executions").size(), 1U);
+            if (!body.at("executions").empty()) {
+                EXPECT_EQ(body.at("executions").at(0).at("role"), role);
+                EXPECT_EQ(body.at("executions").at(0).at("order_id"), order);
+            }
+        } else if (history) EXPECT_EQ(history->status, 200);
+    }
     const auto cancelled = cli.Post(base + "/1/cancel", R"({"participant_id":"18446744073709551615"})", "application/json");
     EXPECT_TRUE(cancelled); if (cancelled) EXPECT_EQ(cancelled->status, 200);
     const auto invalid = cli.Post(base, R"({"participant_id":"018446744073709551615","id":3,"side":"BUY","type":"LIMIT","price":50,"quantity":1})", "application/json");
