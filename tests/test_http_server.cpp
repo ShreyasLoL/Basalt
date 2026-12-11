@@ -595,6 +595,24 @@ TEST_F(FeeSandboxHttpTest, ParticipantExecutionHistoryPagesBoundedScansWithoutCo
     ASSERT_TRUE(missing); EXPECT_EQ(missing->status, 404);
 }
 
+TEST_F(HttpServerTest, ParticipantHistoryReachesExecutionsOutsideSnapshotRetention) {
+    for (std::uint64_t i = 0; i < 1001; ++i) {
+        const auto seller = i % 2 == 0 ? 2U : 1U;
+        const auto buyer = i % 2 == 0 ? 1U : 2U;
+        ASSERT_TRUE(sandbox->submit(seller, 2 * i + 1, basalt::Side::Sell, 50, 1));
+        ASSERT_TRUE(sandbox->submit(buyer, 2 * i + 2, basalt::Side::Buy, 50, 1));
+    }
+    ASSERT_TRUE(sandbox->snapshot().trades_truncated);
+    auto cli = client();
+    const auto history = cli.Get("/api/v1/sandbox/worlds/test-world/participants/1/markets/1/executions?before=2&limit=50");
+    ASSERT_TRUE(history); ASSERT_EQ(history->status, 200);
+    const auto page = Json::parse(history->body);
+    ASSERT_EQ(page.at("executions").size(), 1U);
+    EXPECT_EQ(page.at("executions").at(0).at("trade_id"), "1");
+    EXPECT_EQ(page.at("executions").at(0).at("role"), "BUYER");
+    EXPECT_TRUE(page.at("next_before").is_null());
+}
+
 TEST_F(FeeSandboxHttpTest, ExposesFeePolicyReservationsAndTransferredExecutionFee) {
     auto cli = client();
     const std::string base = "/api/v1/sandbox/worlds/test-world";

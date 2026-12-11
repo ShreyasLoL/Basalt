@@ -438,3 +438,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Archive registry and workstation now expose exact revision and recorded checkpoint SHA-256, and downloads return the same digest. Legacy markers explicitly report no recorded checksum. Verified hashes against actual downloaded bytes, full-width revision display, targeted HTTP tests, 174 frontend tests, production build and real-server backup/recovery.
 
 - Added a privileged, participant-scoped newest-first execution history for the selected market, scanning bounded receipt-backed pages and omitting counterparties. The inspector continues through empty scans and labels revision/uncertainty. Verified paging, invalid participants, attribution, UI integration, post-restart history, 83 HTTP tests, 177 frontend tests and production build.
+
+- Verified participant history beyond the snapshot retention window: after 1,001 real bilateral trades, the participant endpoint returned trade 1 from receipt-backed history even though the snapshot had truncated it.
