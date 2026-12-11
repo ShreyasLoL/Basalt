@@ -12,6 +12,7 @@ const format = new Intl.NumberFormat();
 export function SandboxHistoryChart({ points, name, unit = "index units" }: { points: Point[]; name: string; unit?: string }) {
   const available = points.filter((point): point is Point & { value: string } => point.value !== null);
   if (!available.length) return <p>No values are available to chart.</p>;
+  if (available.length === 1) return <p>One observation is available; a trend needs at least two finalized observations.</p>;
   const values = available.map(point => BigInt(point.value));
   const from = available[0], to = available[available.length - 1];
   const baseline = BigInt(from.value), change = BigInt(to.value) - baseline;

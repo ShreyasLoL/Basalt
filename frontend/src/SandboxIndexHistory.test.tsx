@@ -16,7 +16,7 @@ it("loads bounded historical values and labels incomplete and older observations
   render(view()); fireEvent.click(screen.getByRole("button", { name: "Load index history" }));
   expect(await screen.findByText(new Intl.NumberFormat().format(18446744073709551615n))).toBeInTheDocument();
   expect(screen.getByText(/Constituent candle history is truncated/)).toHaveTextContent("World revision differs");
-  expect(screen.getByRole("img", { name: "Broad index history" })).toBeInTheDocument();
+  expect(screen.getByText(/One observation is available/)).toBeInTheDocument();
   expect(screen.getByText("missing prices")).toBeInTheDocument();
   expect(String(fetcher.mock.calls[0][0])).toContain("/indices/1/history");
 });
