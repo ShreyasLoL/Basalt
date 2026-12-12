@@ -1293,6 +1293,35 @@ TEST(EconomySettlement, AdditionalInstrumentUsesIndependentReservations) {
     EXPECT_TRUE(world.verify_invariants());
 }
 
+TEST(EconomyParticipants, IdleStepsPreserveManualReservationsUntilScheduledDecision) {
+    auto config = valid_genesis();
+    config.autonomous_demo = true;
+    config.participant_model_version = 5;
+    config.participants = {{1, 10, 3, 50, 10, ParticipantStrategy::MarketMaker}};
+    auto initial = World::create(config);
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 25, 1));
+    const auto before = serialize_exchange_state_json(runtime.capture_exchange_state());
+    ASSERT_TRUE(before);
+    ASSERT_TRUE(runtime.step());
+    ASSERT_TRUE(runtime.step());
+    const auto idle = serialize_exchange_state_json(runtime.capture_exchange_state());
+    ASSERT_TRUE(idle);
+    EXPECT_EQ(idle.value(), before.value());
+    EXPECT_EQ(runtime.status().revision, 3U);
+    EXPECT_EQ(runtime.status().virtual_time_ns, config.start_time_ns + 2'000'000'000LL);
+    ASSERT_TRUE(runtime.step());
+    ASSERT_EQ(runtime.snapshot().trades.size(), 1U);
+    auto replayed = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replayed);
+    const auto actual = serialize_exchange_state_json(runtime.capture_exchange_state());
+    const auto recovered = serialize_exchange_state_json(replayed.value()->capture_exchange_state());
+    ASSERT_TRUE(actual);
+    ASSERT_TRUE(recovered);
+    EXPECT_EQ(recovered.value(), actual.value());
+}
+
 TEST(EconomyParticipants, DefaultPopulationRunsTwoThousandStepsWithConservation) {
     auto initial = World::create(default_genesis());
     ASSERT_TRUE(initial);

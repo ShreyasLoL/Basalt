@@ -317,23 +317,24 @@ public:
         if (!next) return common::Result<void>::failure(next.error());
         const auto& genesis = exchange_.ownership().genesis();
         if (genesis.autonomous_demo && genesis.participant_model_version >= 3) {
-            ExchangeWorld staged(exchange_);
+            std::optional<ExchangeWorld> staged_cycle;
             const auto step_number = static_cast<std::uint64_t>((next.value() - genesis.start_time_ns) / 1'000'000'000LL);
             OrderId candidate = 9'000'000'000'000'000ULL - revision_ * 10001;
             // A cycle visits each participant once. No participant can create an
             // order on another's behalf, so group the initial working IDs once.
             // Earlier participants may fill them; recheck liveness before use.
-            std::optional<std::map<std::uint64_t, std::vector<OrderId>>> initial_orders;
+            std::map<std::uint64_t, std::vector<OrderId>> initial_orders;
             const std::vector<OrderId> empty_orders;
             for (const auto& participant : genesis.participants) {
                 if (step_number % participant.interval_steps != participant.phase) continue;
-                if (!initial_orders) {
-                    initial_orders.emplace();
-                    for (const auto& order : staged.working_orders()) (*initial_orders)[order.participant].push_back(order.id);
+                if (!staged_cycle) {
+                    staged_cycle.emplace(exchange_);
+                    for (const auto& order : staged_cycle->working_orders()) initial_orders[order.participant].push_back(order.id);
                 }
+                auto& staged = *staged_cycle;
                 // Only replace orders created by the scheduler, never manually submitted orders.
-                const auto found_orders = initial_orders->find(participant.participant_id);
-                const auto& participant_orders = found_orders == initial_orders->end() ? empty_orders : found_orders->second;
+                const auto found_orders = initial_orders.find(participant.participant_id);
+                const auto& participant_orders = found_orders == initial_orders.end() ? empty_orders : found_orders->second;
                 for (const auto id : participant_orders) {
                     const auto* existing = staged.receipt(id);
                     if (existing && existing->autonomous && staged.can_cancel(participant.participant_id, id) && !staged.cancel(participant.participant_id, id))
@@ -414,7 +415,7 @@ public:
                     if (!submitted) return common::Result<void>::failure(submitted.error());
                 }
             }
-            exchange_.swap(staged);
+            if (staged_cycle) exchange_.swap(*staged_cycle);
         } else if (genesis.autonomous_demo) {
             ExchangeWorld staged(exchange_);
             const auto tick = genesis.tick_size;
