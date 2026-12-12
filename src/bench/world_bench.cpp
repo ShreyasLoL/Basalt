@@ -1,17 +1,21 @@
 #include "basalt/economy/default_genesis.hpp"
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/runtime.hpp"
+#include "basalt/core/multi_instrument_engine.hpp"
 #include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
 namespace {
 using Clock = std::chrono::steady_clock;
+constexpr std::uint64_t warmup = 20;
 
 bool parse_count(const char* text, std::uint64_t maximum, std::uint64_t& value) {
     const std::string_view input(text);
@@ -21,6 +25,96 @@ bool parse_count(const char* text, std::uint64_t maximum, std::uint64_t& value) 
 
 std::int64_t elapsed_ns(Clock::time_point start) {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+}
+
+int benchmark_scheduler(std::uint64_t steps) {
+    using basalt::economy::World;
+    using basalt::economy::WorldRuntime;
+
+    auto genesis = basalt::economy::default_genesis();
+    genesis.issued_cash = 0;
+    genesis.issued_assets = 0;
+    for (auto& allocation : genesis.allocations) {
+        allocation.cash = 0;
+        allocation.asset_quantity = 0;
+    }
+    for (auto& instrument : genesis.additional_instruments) {
+        instrument.issued_assets = 0;
+        for (auto& allocation : instrument.allocations) allocation.quantity = 0;
+    }
+
+    auto scheduled_world = World::create(genesis);
+    genesis.autonomous_demo = false;
+    auto baseline_world = World::create(std::move(genesis));
+    if (!scheduled_world || !baseline_world) {
+        std::cerr << "Scheduler benchmark world creation failed\n";
+        return 1;
+    }
+    WorldRuntime scheduled(std::move(scheduled_world.value()));
+    WorldRuntime baseline(std::move(baseline_world.value()));
+
+    const auto measure = [steps](WorldRuntime& world) -> std::optional<std::int64_t> {
+        for (std::uint64_t i = 0; i < warmup; ++i)
+            if (!world.step()) return std::nullopt;
+        const auto start = Clock::now();
+        for (std::uint64_t i = 0; i < steps; ++i)
+            if (!world.step()) return std::nullopt;
+        const auto elapsed = elapsed_ns(start);
+        const auto status = world.status();
+        const auto integrity = world.integrity();
+        if (status.revision != warmup + steps || status.accepted_order_count != 0 ||
+            !integrity.ledger_ok || !integrity.exchange_ok) return std::nullopt;
+        return elapsed;
+    };
+    const auto scheduled_ns = measure(scheduled);
+    const auto baseline_ns = measure(baseline);
+    if (!scheduled_ns || !baseline_ns) {
+        std::cerr << "Scheduler benchmark failed to advance intact worlds without orders\n";
+        return 1;
+    }
+
+    const auto status = scheduled.status();
+    std::cout << "Sandbox scheduler benchmark (steady-clock wall time, single thread, volatile worlds)\n"
+              << "Unfunded worlds: " << status.participant_count << " participants, " << status.instrument_count
+              << " instruments; " << warmup << " unmeasured warm-up steps per world\n"
+              << "Steps per workload: " << steps << '\n'
+              << "Scheduling enabled: " << *scheduled_ns << " ns\n"
+              << "Scheduling disabled: " << *baseline_ns << " ns\n"
+              << "Both worlds advanced with zero accepted orders. Scheduling includes observation, staging and decisions.\n";
+    return 0;
+}
+
+std::optional<std::int64_t> benchmark_matching(std::uint64_t pairs) {
+    std::vector<basalt::AdvancedOrderRequest> commands;
+    commands.reserve(static_cast<std::size_t>((warmup + pairs) * 2));
+    constexpr auto limit = basalt::AdvancedOrderType::Limit;
+    for (std::uint64_t i = 0; i < warmup + pairs; ++i) {
+        const std::string seller = i % 2 == 0 ? "2" : "1";
+        const std::string buyer = i % 2 == 0 ? "1" : "2";
+        commands.push_back({i * 2 + 1, 1, basalt::Side::Sell, limit, 50, 0, 1, seller, seller});
+        commands.push_back({i * 2 + 2, 1, basalt::Side::Buy, limit, 50, 0, 1, buyer, buyer});
+    }
+
+    basalt::MultiInstrumentEngine engine;
+    const auto match = [&](std::uint64_t pair) {
+        const auto index = static_cast<std::size_t>(pair * 2);
+        const auto& sell = commands[index];
+        const auto& buy = commands[index + 1];
+        const auto resting = engine.submit_order(sell);
+        if (resting.status != basalt::OrderStatus::New || resting.remaining_quantity != 1) return false;
+        const auto filled = engine.submit_order(buy);
+        if (filled.trades.size() != 1 || filled.status != basalt::OrderStatus::Filled) return false;
+        const auto& trade = filled.trades.front().trade;
+        return trade.buy_order_id == buy.id && trade.sell_order_id == sell.id && trade.price == 50 && trade.quantity == 1;
+    };
+    for (std::uint64_t i = 0; i < warmup; ++i)
+        if (!match(i)) return std::nullopt;
+    const auto start = Clock::now();
+    for (std::uint64_t i = warmup; i < warmup + pairs; ++i)
+        if (!match(i)) return std::nullopt;
+    const auto elapsed = elapsed_ns(start);
+    if (engine.active_order_count() != 0 || !engine.verify_invariants()) return std::nullopt;
+    return elapsed;
 }
 
 struct TemporaryCheckpoint {
@@ -37,19 +131,27 @@ struct TemporaryCheckpoint {
 }
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string_view(argv[1]) == "--scheduler") {
+        std::uint64_t steps = 2000;
+        if (argc > 3 || (argc == 3 && !parse_count(argv[2], 10000, steps))) {
+            std::cerr << "Usage: basalt_world_bench --scheduler [steps:1..10000]\n";
+            return 2;
+        }
+        return benchmark_scheduler(steps);
+    }
     std::uint64_t steps = 200, pairs = 1000, snapshots = 100, durable_steps = 0, dense_orders = 0;
     if (argc > 6 || (argc > 1 && !parse_count(argv[1], 10000, steps)) ||
         (argc > 2 && !parse_count(argv[2], 20000, pairs)) ||
         (argc > 3 && !parse_count(argv[3], 10000, snapshots)) ||
         (argc > 4 && !parse_count(argv[4], 200, durable_steps)) ||
         (argc > 5 && !parse_count(argv[5], 2000, dense_orders))) {
-        std::cerr << "Usage: basalt_world_bench [steps:1..10000] [settled_pairs:1..20000] [snapshots:1..10000] [durable_steps:1..200] [dense_orders:1..2000]\n";
+        std::cerr << "Usage: basalt_world_bench [steps:1..10000] [settled_pairs:1..20000] [snapshots:1..10000] [durable_steps:1..200] [dense_orders:1..2000]\n"
+                  << "       basalt_world_bench --scheduler [steps:1..10000]\n";
         return 2;
     }
     auto population = basalt::economy::World::create(basalt::economy::default_genesis());
     if (!population) { std::cerr << "Default world creation failed\n"; return 1; }
     basalt::economy::WorldRuntime world(std::move(population.value()));
-    constexpr std::uint64_t warmup = 20;
     for (std::uint64_t i = 0; i < warmup; ++i)
         if (!world.step()) { std::cerr << "Warm-up failed\n"; return 1; }
     auto start = Clock::now();
@@ -60,6 +162,9 @@ int main(int argc, char** argv) {
     std::uint64_t snapshot_revision_sum = 0;
     for (std::uint64_t i = 0; i < snapshots; ++i) snapshot_revision_sum += world.snapshot().revision;
     const auto snapshot_ns = elapsed_ns(start);
+
+    const auto matching_ns = benchmark_matching(pairs);
+    if (!matching_ns) { std::cerr << "Matching-only workload failed\n"; return 1; }
 
     basalt::economy::GenesisConfig genesis{1, "bench", 42, 100, "BSC", 2, 1000000, 1, "ORE", 1, 1000,
         {{1, 500000, 500}, {2, 500000, 500}}};
@@ -92,9 +197,11 @@ int main(int argc, char** argv) {
     std::cout << "Sandbox local benchmark (steady-clock wall time, single thread, volatile worlds)\n"
               << "Default world: " << status.participant_count << " participants, " << status.instrument_count
               << " instruments; " << warmup << " unmeasured warm-up steps\n"
-              << "Scheduled steps: " << steps << ", elapsed ns: " << steps_ns << '\n'
+              << "Full world steps: " << steps << ", elapsed ns: " << steps_ns << '\n'
               << "After steps: " << final_snapshot.working_orders.size() << " working orders, " << retained_executions << " retained executions\n"
               << "World snapshots: " << snapshots << ", elapsed ns: " << snapshot_ns << ", revision sum: " << snapshot_revision_sum << '\n'
+              << "Advanced-engine matched pairs: " << pairs << ", elapsed ns: " << *matching_ns << '\n'
+              << "Engine-only workload excludes ownership and journals and uses " << warmup << " unmeasured warm-up pairs.\n"
               << "Settled order pairs: " << pairs << ", submissions: " << pairs * 2 << ", elapsed ns: " << settlement_ns << '\n'
               << "Settlement includes reservations, matching, bilateral settlement, invariant checks and journal updates.\n"
               << "Above measurements exclude persistence, HTTP, serialization and browser time. Results are not exchange latency claims.\n";

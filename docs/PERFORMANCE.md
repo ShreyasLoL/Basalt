@@ -8,7 +8,20 @@ For local book benchmarks, pre-generate all commands, reserve latency buffers, w
 
 ## Sandbox world benchmark
 
-Build the Release target `basalt_world_bench` and run `basalt_world_bench 200 1000 100`. Its first three bounded arguments are measured scheduler steps, bilateral settled order pairs, and snapshots. A default 100-participant, 12-instrument volatile world receives 20 unmeasured warm-up steps; scheduler timing includes participant decisions and any resulting exchange activity. Snapshot timing copies the resulting world state. A separate two-account world alternates inventory through one real settlement per pair; that timing includes both submissions, reservations, matching, settlement, invariant checks and in-memory journal updates. Both worlds' integrity is checked outside the measured intervals. These three measurements exclude persistence, serialization, network, HTTP and browser rendering; no result should be described as exchange or network latency. Use repeated runs on the target machine for comparisons.
+Build the Release target `basalt_world_bench` and run `basalt_world_bench 200 1000 100`. Its first three bounded arguments select full world steps, matched and settled order pairs, and snapshots. A default 100-participant, 12-instrument volatile world receives 20 unmeasured warm-up steps. Its timed steps include participant decisions and resulting exchange activity. Snapshot timing copies the resulting world state. The advanced engine submits prebuilt pairs after 20 unmeasured pairs and validates one execution per pair. The separate two-account settlement workload includes both submissions, reservations, matching, bilateral settlement, and in-memory journal updates. The final invariant checks run outside the measured intervals. All four timings exclude persistence, JSON serialization, HTTP and browser rendering.
+
+Run `basalt_world_bench --scheduler 2000` to measure scheduling in isolation from order admission. It uses the same participant model, schedules, 100 accounts, and twelve instrument definitions in two volatile worlds with zero issued resources. Each world receives 20 warm-up steps. Scheduling runs in the first world and is disabled in the reference world. The scheduled workload includes staging, observation, and strategy decisions. Both worlds must reach the expected revision with zero accepted orders and passing ledger and exchange checks. This configuration measures the cost of scheduled decisions when they produce no orders.
+
+On December 13, 2026, three sequential runs of each command on Windows x64 with Clang 22.1.8 Release and an Intel Core i5-12450HX returned these total wall-clock ranges. The host was unpinned.
+
+| Workload | Operations per run | Total range (ms) |
+|---|---:|---:|
+| Scheduling enabled, zero orders | 2,000 steps | 137.902–200.327 |
+| Scheduling disabled, same resources | 2,000 steps | 0.0365–0.0695 |
+| Full default-world simulation | 200 steps | 562.584–707.959 |
+| Snapshot copies | 100 snapshots | 7.047–12.923 |
+| Advanced engine only | 1,000 matched pairs | 0.328–0.720 |
+| Exchange with ledger settlement | 1,000 settled pairs | 84.299–100.773 |
 
 An optional fourth argument enables 1–200 checkpoint-backed scheduler steps in a newly created temporary directory, after the same 20-step warm-up. It measures each command through checkpoint serialization, durable file flush and replacement, then separately measures reopening and journal replay. The reopened revision and invariants are checked, and the benchmark removes only its own checkpoint files and empty directory. No user-supplied checkpoint is modified. HTTP and browser timing remain excluded.
 
