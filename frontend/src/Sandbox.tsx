@@ -36,6 +36,7 @@ type SandboxSnapshot = { world_id: string; world_route_id?: string; instance_id?
 const activePath = "/api/v1/sandbox/active";
 const numberFormat = new Intl.NumberFormat();
 const sameId = (a: SandboxAmount | undefined, b: SandboxAmount | undefined) => a !== undefined && b !== undefined && String(a) === String(b);
+const positiveInteger = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 function exposurePercent(numerator: unknown, denominator: unknown): string {
   const exact = (value: unknown) => typeof value === "string" && /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 18446744073709551615n;
   if (!exact(numerator) || !exact(denominator)) return "unavailable";
@@ -257,7 +258,17 @@ export function Sandbox() {
   const availableAssets = ticketAccount ? (selectedMarket ? (ticketHolding ? BigInt(ticketHolding.assets) - BigInt(ticketHolding.reserved_assets) : undefined) : BigInt(ticketAccount.assets) - BigInt(ticketAccount.reserved_assets)) : undefined;
   const ticketNumbers = [price, quantity].map(value => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? BigInt(value) : null);
   const feeBps = BigInt(world?.buyer_fee_bps ?? 0);
-  const orderBound = ticketNumbers[0] !== null && ticketNumbers[1] !== null ? (ticketNumbers[0] + (side === "BUY" ? (ticketNumbers[0] * feeBps + 9999n) / 10000n : 0n)) * ticketNumbers[1] : null;
+  const [unitPrice, units] = ticketNumbers;
+  const unitBound = unitPrice === null ? null : unitPrice + (side === "BUY" ? (unitPrice * feeBps + 9999n) / 10000n : 0n);
+  const orderBound = unitBound !== null && units !== null ? unitBound * units : null;
+  const resourceLimit = side === "SELL" ? availableAssets : availableCash !== undefined && unitBound !== null ? availableCash / unitBound : undefined;
+  let maximumUnits: bigint | undefined;
+  if (resourceLimit !== undefined && unitPrice !== null && positiveInteger(market?.tick_size) &&
+      unitPrice % BigInt(market.tick_size) === 0n && positiveInteger(world?.max_order_price) && unitPrice <= BigInt(world.max_order_price) &&
+      positiveInteger(world.max_order_quantity)) {
+    const exchangeLimit = BigInt(world.max_order_quantity);
+    maximumUnits = resourceLimit < exchangeLimit ? resourceLimit : exchangeLimit;
+  }
   const cashShortfall = side === "BUY" && orderBound !== null && availableCash !== undefined && orderBound > BigInt(availableCash) ? orderBound - BigInt(availableCash) : null;
   const assetShortfall = side === "SELL" && ticketNumbers[1] !== null && availableAssets !== undefined && ticketNumbers[1] > BigInt(availableAssets) ? ticketNumbers[1] - BigInt(availableAssets) : null;
   const inspectedAccount = world?.accounts.find(account => String(account.participant_id) === inspectedParticipant);
@@ -384,6 +395,8 @@ export function Sandbox() {
         <label>Order type<select value={orderType} onChange={e => setOrderType(e.target.value)}><option value="LIMIT">Limit</option><option value="MARKET">Protected market</option></select></label>
         <label>{orderType === "MARKET" ? (side === "BUY" ? "Maximum buy price" : "Minimum sell price") : "Price"} in {world.currency} minor units<input inputMode="numeric" value={price} onChange={e => setPrice(e.target.value)} required /></label>
         <label>Quantity<input inputMode="numeric" value={quantity} onChange={e => setQuantity(e.target.value)} required /></label>
+        {maximumUnits !== undefined && <button type="button" className="subtle-button" disabled={busy || world.storage_uncertain || maximumUnits === 0n}
+          onClick={() => setQuantity(String(maximumUnits))}>Use maximum quantity ({numberFormat.format(maximumUnits)})</button>}
         <button className="primary-button" disabled={busy || world.storage_uncertain}>Submit {orderType === "MARKET" ? "protected market" : "limit"} order</button>
       </form><div className="sandbox-ticket-context" aria-live="polite">
         {orderType === "MARKET" && <span>Executes immediately only at the protection price or better; any unfilled quantity is cancelled. Buy orders reserve the maximum price and applicable fees for the full quantity.</span>}

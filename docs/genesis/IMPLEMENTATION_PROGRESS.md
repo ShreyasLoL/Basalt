@@ -484,3 +484,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Laboratory market discovery now uses the selected world's catalog. Production runtimes serve catalog and genesis requests from a locked genesis/revision read without copying live balances, order books or executions. The active catalog alias returned the same payload as its scoped route. Passed 92 native HTTP and 195 frontend tests, typechecking and build.
 
 - Laboratory market selection shows registered company names grouped by sector. Instruments without a company stay selectable. Verified selection across a mixed catalog, all 13 Laboratory tests and the production build.
+
+- The order ticket can size a draft against available cash including per-unit buyer fee reserves, or available inventory, capped by the exchange quantity limit. The action requires a valid price increment and changes only the draft. Verified fee rounding, reserved units, off-tick prices, zero buying capacity and the exchange cap in 96 Sandbox tests and the production build.

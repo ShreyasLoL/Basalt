@@ -446,6 +446,30 @@ it("submits a protected market order with an explicit maximum price", async () =
   fireEvent.change(screen.getByLabelText("Side"), { target: { value: "SELL" } });
   expect(screen.getByLabelText("Minimum sell price in BSC minor units")).toBeInTheDocument();
 });
+it("sizes a draft using available balances, per-unit fees, tick size and exchange limits", async () => {
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({
+    ...snapshot, tick_size: 5, max_order_quantity: 15, max_order_price: 1000,
+    buyer_fee_bps: 100, fee_recipient_participant_id: "3",
+    accounts: [{ ...snapshot.accounts[0], reserved_assets: 1 }]
+  }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  const price = await screen.findByLabelText("Price in BSC minor units");
+  fireEvent.change(price, { target: { value: "50" } });
+  fireEvent.click(screen.getByRole("button", { name: "Use maximum quantity (13)" }));
+  expect(screen.getByLabelText("Quantity")).toHaveValue("13");
+  expect(screen.getByText("Maximum limit expenditure: 663 BSC minor units")).toBeInTheDocument();
+  fireEvent.change(price, { target: { value: "5" } });
+  expect(screen.getByRole("button", { name: "Use maximum quantity (15)" })).toBeEnabled();
+  fireEvent.change(price, { target: { value: "6" } });
+  expect(screen.queryByRole("button", { name: /Use maximum quantity/ })).toBeNull();
+  fireEvent.change(price, { target: { value: "1000" } });
+  expect(screen.getByRole("button", { name: "Use maximum quantity (0)" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Side"), { target: { value: "SELL" } });
+  fireEvent.click(screen.getByRole("button", { name: "Use maximum quantity (3)" }));
+  expect(screen.getByLabelText("Quantity")).toHaveValue("3");
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+});
 it("includes the conservative buyer fee reserve in the ticket", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, buyer_fee_bps: 100, fee_recipient_participant_id: "3", trades: [{ ...snapshot.trades[0], buyer_fee_minor: "1", fee_recipient_participant_id: "3" }] })));
   render(<Sandbox />);
