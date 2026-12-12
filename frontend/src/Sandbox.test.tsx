@@ -4,8 +4,12 @@ import { Sandbox } from "./Sandbox";
 import { SandboxControlBar } from "./SandboxControlBar";
 import { SandboxChart, aggregateBars } from "./SandboxChart";
 import { SANDBOX_CHANGED } from "./sandboxSignals";
-vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, CandlestickSeries: {},
-  createChart: () => ({ addSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() }) }));
+const chartMocks = vi.hoisted(() => {
+  const setData = vi.fn(), fitContent = vi.fn(), remove = vi.fn();
+  const createChart = vi.fn(() => ({ addSeries: () => ({ setData }), timeScale: () => ({ fitContent }), remove }));
+  return { createChart, setData, fitContent, remove };
+});
+vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, CandlestickSeries: {}, createChart: chartMocks.createChart }));
 const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", issued_cash: 800, issued_assets: 4, durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 100, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 it("connects the index history control to the active world", async () => {
@@ -548,7 +552,7 @@ it("does not show values when Sandbox is unavailable", async () => {
   expect(screen.queryByText("Participant ownership")).not.toBeInTheDocument();
 });
 it("labels virtual candle data and exposes the source values", () => {
-  render(<SandboxChart currency="BSC" truncated bars={[{ start_ns: 60_000_000_000, open: 50, high: 60, low: 40, close: 55, volume: 3, trade_count: 2, finalized: true }]} />);
+  render(<SandboxChart currency="BSC" marketScope="BASALT" truncated bars={[{ start_ns: 60_000_000_000, open: 50, high: 60, low: 40, close: 55, volume: 3, trade_count: 2, finalized: true }]} />);
   expect(screen.getByRole("img", { name: /latest close 55 BSC minor units/ })).toBeInTheDocument();
   expect(screen.getByText("Older candles are not shown.")).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Sandbox candle values", hidden: true })).toHaveTextContent("60");
@@ -1161,8 +1165,36 @@ it("aggregates execution candles without inventing empty intervals", () => {
   expect(aggregateBars([{ ...bars[0], volume: Number.MAX_SAFE_INTEGER }, bars[1]], 5)).toBeNull();
 });
 
+it("updates candles without recreating or refitting the current market chart", async () => {
+  for (const mock of Object.values(chartMocks)) mock.mockClear();
+  const first = { start_ns: 0, open: 50, high: 51, low: 49, close: 51, volume: 3 };
+  const next = { ...first, start_ns: 60_000_000_000, high: 53, close: 53 };
+  const view = render(<SandboxChart currency="BSC" marketScope="BASALT" truncated={false} bars={[first]} />);
+  await waitFor(() => expect(chartMocks.fitContent).toHaveBeenCalledTimes(1));
+
+  view.rerender(<SandboxChart currency="BSC" marketScope="BASALT" truncated={false} bars={[first, next]} />);
+  expect(chartMocks.setData).toHaveBeenLastCalledWith([
+    { time: 0, open: 50, high: 51, low: 49, close: 51 },
+    { time: 60, open: 50, high: 53, low: 49, close: 53 },
+  ]);
+  expect(chartMocks.createChart).toHaveBeenCalledTimes(1);
+  expect(chartMocks.fitContent).toHaveBeenCalledTimes(1);
+  expect(chartMocks.remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Fit history" }));
+  expect(chartMocks.fitContent).toHaveBeenCalledTimes(2);
+
+  fireEvent.change(screen.getByRole("combobox", { name: "Interval" }), { target: { value: "5" } });
+  await waitFor(() => expect(chartMocks.fitContent).toHaveBeenCalledTimes(3));
+  view.rerender(<SandboxChart currency="BSC" marketScope="SLATE" truncated={false} bars={[next]} />);
+  await waitFor(() => expect(chartMocks.fitContent).toHaveBeenCalledTimes(4));
+  expect(screen.getByRole("combobox", { name: "Interval" })).toHaveValue("5");
+  view.rerender(<SandboxChart currency="BSC" marketScope="SLATE" truncated={false} bars={[]} />);
+  expect(chartMocks.remove).toHaveBeenCalledTimes(3);
+  expect(screen.getByText("No candles yet. Executions create price history.")).toBeInTheDocument();
+});
+
 it("switches chart intervals and warns when the first aggregate may be incomplete", () => {
-  render(<SandboxChart currency="BSC" truncated virtualTimeNs={360_000_000_000} bars={[{ start_ns: 60_000_000_000, open: 50, high: 60, low: 40, close: 55, volume: 3, trade_count: 2, finalized: true }]} />);
+  render(<SandboxChart currency="BSC" marketScope="BASALT" truncated virtualTimeNs={360_000_000_000} bars={[{ start_ns: 60_000_000_000, open: 50, high: 60, low: 40, close: 55, volume: 3, trade_count: 2, finalized: true }]} />);
   fireEvent.change(screen.getByLabelText("Interval"), { target: { value: "5" } });
   expect(screen.getByText(/first aggregated interval may be incomplete/)).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Sandbox candle values", hidden: true })).toHaveTextContent("Finalized");
