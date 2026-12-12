@@ -45,10 +45,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang
       - name: Configure (Clang/GCC)
         if: matrix.compiler != 'msvc'
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DBASALT_ENABLE_PROCESS_TESTS=ON
       - name: Configure (MSVC)
         if: matrix.compiler == 'msvc'
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_ENABLE_PROCESS_TESTS=ON
       - name: Build
         run: cmake --build build --config Release --parallel
       - name: CTest

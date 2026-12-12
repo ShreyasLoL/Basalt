@@ -475,13 +475,13 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     print('PASS: MCP Sandbox orders preserve identifiers above JavaScript integer precision')
 
 
-    if os.name == 'nt':
+    def check_default_startup():
         private_parent = pathlib.Path(directory) / 'private-parent'
         private_parent.mkdir()
-        # Retain only Windows runtime paths so inherited provider keys and BASALT
-        # configuration cannot affect the default startup assertion.
-        test_env = {key: os.environ[key] for key in ('SystemRoot', 'TEMP', 'TMP') if key in os.environ}
-        test_env['LOCALAPPDATA'] = str(private_parent)
+        # Keep only runtime paths so provider credentials and BASALT overrides
+        # cannot affect the default startup assertion.
+        test_env = {key: os.environ[key] for key in ('SystemRoot', 'TMPDIR', 'TEMP', 'TMP') if key in os.environ}
+        test_env['LOCALAPPDATA' if os.name == 'nt' else 'HOME'] = str(private_parent)
         def run_default():
             process = subprocess.Popen([str(exe), '--port', str(port)], env=test_env, stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -494,6 +494,10 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         proc, initial_default = run_default()
         try:
             assert initial_default['durable'] is True and initial_default['revision'] == 20
+            private_storage = private_parent / 'BasaltGenesis'
+            assert (private_storage / 'sandbox-default.bcp').is_file()
+            if os.name != 'nt':
+                assert (private_storage.stat().st_mode & 0o7777) == 0o700
             assert initial_default['participant_model_version'] == 10
             assert len(initial_default['accounts']) == 100
             assert len(initial_default['additional_markets']) == 11
@@ -680,3 +684,4 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         print('PASS: credential-free default startup and isolation from the paper portfolio and market data')
         print('PASS: paced clock advances, pauses, steps once, and persists across restart')
 
+    check_default_startup()
