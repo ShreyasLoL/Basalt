@@ -263,9 +263,9 @@ it("does not offer compaction when the server does not advertise it", async () =
   expect(await screen.findByRole("heading", { name: /sandbox-default/ })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Compact checkpoint" })).not.toBeInTheDocument();
 });
-it("offers an instance-scoped checkpoint download only when supported and confirmed", async () => {
+it.each([true, false])("offers an instance-scoped checkpoint download (durable=%s)", async durable => {
   const instance = "a".repeat(32);
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, checkpoint_export_supported: true, instance_id: instance })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable, checkpoint_export_supported: true, instance_id: instance })));
   render(<Sandbox />);
   expect(await screen.findByRole("link", { name: "Download world checkpoint" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/sandbox-default/checkpoint.bcp?instance_id=${instance}`);
 });

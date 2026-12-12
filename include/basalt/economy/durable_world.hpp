@@ -17,6 +17,7 @@ public:
         const std::filesystem::path& path, GenesisConfig initial, unsigned warmup_steps = 0, WarmupReport* report = nullptr);
     [[nodiscard]] static common::Result<std::unique_ptr<DurableWorld>> open_existing(
         const std::filesystem::path& path, const std::string& expected_world_id);
+    [[nodiscard]] static common::Result<std::unique_ptr<DurableWorld>> restore_download(const std::filesystem::path& path);
     [[nodiscard]] common::Result<AdvancedOrderResult> submit(std::uint64_t participant,
         OrderId id, Side side, Price limit, Quantity quantity) override;
     [[nodiscard]] common::Result<AdvancedOrderResult> submit_instrument(std::uint64_t, std::uint64_t, OrderId, Side, Price, Quantity) override;
@@ -42,7 +43,7 @@ public:
     [[nodiscard]] bool reverse_execution_history_supported() const noexcept override { return true; }
     [[nodiscard]] bool indexed_participant_history_supported() const noexcept override { return true; }
 private:
-    enum class OpenMode { CreateOrOpen, CreateNew, Existing };
+    enum class OpenMode { CreateOrOpen, CreateNew, Existing, RestoreDownload };
     [[nodiscard]] static common::Result<std::unique_ptr<DurableWorld>> open_impl(
         const std::filesystem::path&, GenesisConfig, unsigned, WarmupReport*, OpenMode);
     [[nodiscard]] common::Result<std::unique_ptr<WorldRuntime>> stage_after_preflight(const common::Result<void>& validation);

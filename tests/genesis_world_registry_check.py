@@ -118,6 +118,10 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         assert compacted["journal_entry_count"] == 0
         for field in ("revision", "virtual_time_ns", "accounts", "working_orders", "trades", "accepted_order_count"):
             assert compacted[field] == scenario_state[field]
+        download = pathlib.Path(directory) / "experiment.bcp"
+        with urllib.request.urlopen(root + scenario_base + "/checkpoint.bcp?instance_id=" + registry["instance_id"], timeout=10) as response:
+            assert response.headers["X-Basalt-World-Revision"] == "60"
+            download.write_bytes(response.read())
         with urllib.request.urlopen(root + scenario_base + "/indices/1/history", timeout=10) as response:
             index_history = json.load(response)
         assert index_history["revision"] == "60" and index_history["world_id"] == scenario["world_id"]
@@ -129,6 +133,9 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         assert sector_history["revision"] == "60" and sector_history["world_id"] == scenario["world_id"]
         assert sector_history["sector"] == "Materials" and sector_history["currency"] == "BSC"
         assert len(sector_history["points"]) == 1 and sector_history["points"][0]["start_ns"] == "0"
+        post(scenario_base + "/step", {}, registry["instance_id"])
+        with urllib.request.urlopen(root + scenario_base, timeout=10) as response:
+            continued = json.load(response)
         with urllib.request.urlopen(root + base, timeout=10) as response:
             assert json.load(response)["revision"] == 2
         imported_genesis = dict(genesis, seed=18446744073709551615)
@@ -143,6 +150,26 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         imported = post("/worlds", {"storage": "VOLATILE", "name": "large", "genesis_upload_sha256": imported_hash, "genesis_transfer_id": transfer}, registry["instance_id"])
         with urllib.request.urlopen(root + "/worlds/" + imported["world_id"] + "/genesis.json", timeout=10) as response:
             assert json.load(response)["seed"] == 18446744073709551615
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+    missing = pathlib.Path(directory) / "missing.bcp"
+    for option, path, error in (("--sandbox-checkpoint", download, b"WORLD_MISMATCH"),
+                                ("--sandbox-restore", missing, b"WORLD_NOT_FOUND")):
+        rejected = subprocess.run([str(exe), option, str(path)], env=env, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        assert rejected.returncode != 0 and error in rejected.stderr
+    assert not missing.exists()
+    process, registry = run(("--sandbox-restore", str(download)))
+    try:
+        with urllib.request.urlopen(root + scenario_base, timeout=10) as response:
+            restored = json.load(response)
+        assert restored["durable"] and restored["revision"] == 60
+        post(scenario_base + "/step", {}, registry["instance_id"])
+        with urllib.request.urlopen(root + scenario_base, timeout=10) as response:
+            resumed = json.load(response)
+        for field in ("revision", "virtual_time_ns", "accounts", "working_orders", "trades", "accepted_order_count", "additional_markets"):
+            assert resumed[field] == continued[field], field
     finally:
         process.terminate()
         process.wait(timeout=10)

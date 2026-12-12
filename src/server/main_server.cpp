@@ -76,13 +76,15 @@ int main(int argc, char** argv) {
     std::optional<std::filesystem::path> sandbox_genesis;
     std::optional<std::filesystem::path> additional_world_directory;
     bool sandbox_volatile = false;
+    bool restore_download = false;
     std::optional<std::string> scenario;
     std::optional<std::uint64_t> sandbox_seed;
     std::optional<unsigned> warmup;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--help" || argument == "-h") {
-            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-volatile] [--sandbox-world-directory PATH] [--sandbox-scenario NAME | --sandbox-genesis PATH] [--sandbox-seed UINT64] [--sandbox-warmup 0-200] | basalt_server --mcp-stdio [--mcp-sandbox-port PORT]\n"
+            std::cout << "Usage: basalt_server [--port 1-65535] [--sandbox-checkpoint PATH | --sandbox-restore PATH | --sandbox-volatile] [--sandbox-world-directory PATH] [--sandbox-scenario NAME | --sandbox-genesis PATH] [--sandbox-seed UINT64] [--sandbox-warmup 0-200] | basalt_server --mcp-stdio [--mcp-sandbox-port PORT]\n"
+                         "Use --sandbox-restore to resume an existing checkpoint using its embedded world identity. Subsequent commands update that file.\n"
                          "Use --print-sandbox-genesis to write the default configuration to stdout.\n"
                          "Explicit genesis cannot be combined with scenario or seed overrides.\n"
                          "By default Sandbox uses a verified private directory. Explicit checkpoint and world directory paths require trusted private directories.\n";
@@ -125,7 +127,8 @@ int main(int argc, char** argv) {
             }
         } else if (argument == "--sandbox-volatile" && !sandbox_volatile && !sandbox_checkpoint) {
             sandbox_volatile = true;
-        } else if (argument == "--sandbox-checkpoint" && i + 1 < argc && !sandbox_checkpoint && !sandbox_volatile) {
+        } else if ((argument == "--sandbox-checkpoint" || argument == "--sandbox-restore") && i + 1 < argc && !sandbox_checkpoint && !sandbox_volatile) {
+            restore_download = argument == "--sandbox-restore";
             sandbox_checkpoint = std::filesystem::path(argv[++i]);
             std::error_code ec;
             if (sandbox_checkpoint->empty() || sandbox_checkpoint->parent_path().empty() ||
@@ -180,7 +183,8 @@ int main(int argc, char** argv) {
         if (!additional_world_directory) additional_world_directory = directory.value();
     }
     if (sandbox_checkpoint) {
-        auto opened = basalt::economy::DurableWorld::open(*sandbox_checkpoint, std::move(genesis), warmup.value_or(20), &warmup_report);
+        auto opened = restore_download ? basalt::economy::DurableWorld::restore_download(*sandbox_checkpoint)
+            : basalt::economy::DurableWorld::open(*sandbox_checkpoint, std::move(genesis), warmup.value_or(20), &warmup_report);
         if (!opened) {
             std::cerr << "Sandbox checkpoint could not be opened or recovered: " << opened.error().code << '\n';
             return 1;

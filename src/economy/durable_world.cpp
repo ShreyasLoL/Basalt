@@ -36,6 +36,9 @@ common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open_existing(const 
     expected.world_id = expected_world_id;
     return open_impl(path, std::move(expected), 0, nullptr, OpenMode::Existing);
 }
+common::Result<std::unique_ptr<DurableWorld>> DurableWorld::restore_download(const std::filesystem::path& path) {
+    return open_impl(path, {}, 0, nullptr, OpenMode::RestoreDownload);
+}
 common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open_impl(const std::filesystem::path& path, GenesisConfig initial, unsigned warmup_steps, WarmupReport* report, OpenMode mode) {
     using Result = common::Result<std::unique_ptr<DurableWorld>>;
     if (report) *report = {};
@@ -72,13 +75,13 @@ common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open_impl(const std:
         return Result::failure({"STORAGE_PATH", "Checkpoint must be a regular file, not a link or directory"});
     if (exists && mode == OpenMode::CreateNew)
         return Result::failure({"WORLD_EXISTS", "Checkpoint already exists"});
-    if (!exists && mode == OpenMode::Existing)
+    if (!exists && (mode == OpenMode::Existing || mode == OpenMode::RestoreDownload))
         return Result::failure({"WORLD_NOT_FOUND", "Checkpoint does not exist"});
     std::unique_ptr<WorldRuntime> runtime;
     if (exists) {
         auto loaded = load_checkpoint(path);
         if (!loaded) return Result::failure(loaded.error());
-        if (loaded.value()->snapshot().genesis.world_id != initial.world_id)
+        if (mode != OpenMode::RestoreDownload && loaded.value()->status().world_id != initial.world_id)
             return Result::failure({"WORLD_MISMATCH", "Checkpoint belongs to another world"});
         const auto synchronized = persistence::detail::sync_parent_directory(path);
         if (!synchronized) return Result::failure(synchronized.error());
