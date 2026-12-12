@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, fetchOptional } from "./api";
-import { fetchSandbox } from "./sandboxApi";
+import { fetchSandbox, isTransientSandboxReadError } from "./sandboxApi";
 import { useSandboxPolling } from "./useSandboxPolling";
-import { SANDBOX_CHANGED, SANDBOX_INSTANCE_CHANGED, SANDBOX_STATUS_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration, type SandboxStatusChange } from "./sandboxSignals";
+import { SANDBOX_CHANGED, SANDBOX_INSTANCE_CHANGED, SANDBOX_STATUS_CHANGED, SANDBOX_STATUS_UNAVAILABLE, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration, type SandboxStatusChange } from "./sandboxSignals";
 import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
 import { matchesSandboxTarget, sandboxTargetPath, useSandboxSelection } from "./SandboxWorldSelection";
 
@@ -76,8 +76,12 @@ export function SandboxControlBar() {
       }
     } catch (cause) {
       if (!signal?.aborted && request === sequence.current) {
+        const scope = activeWorld.current;
         activeWorld.current = null; ++commandSequence.current; setBusy(false); setCommandError("");
         setStatus(null); setError(cause instanceof Error ? cause.message : "Sandbox status unavailable.");
+        if (scope !== null && isTransientSandboxReadError(cause)) {
+          window.dispatchEvent(new CustomEvent<string>(SANDBOX_STATUS_UNAVAILABLE, { detail: scope }));
+        }
       }
     }
   }, [target]);

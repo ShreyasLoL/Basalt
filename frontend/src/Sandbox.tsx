@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, fetchOptional } from "./api";
-import { fetchSandbox } from "./sandboxApi";
+import { fetchSandbox, isTransientSandboxReadError } from "./sandboxApi";
 import { useSandboxPolling } from "./useSandboxPolling";
 import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
@@ -11,7 +11,7 @@ import { SandboxIndexHistory } from "./SandboxIndexHistory";
 import { SandboxSectorHistory } from "./SandboxSectorHistory";
 import { matchesSandboxTarget, sandboxTargetPath, useSandboxSelection } from "./SandboxWorldSelection";
 import { SandboxResearch } from "./SandboxResearch";
-import { SANDBOX_CHANGED, SANDBOX_STATUS_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration, type SandboxStatusChange } from "./sandboxSignals";
+import { SANDBOX_CHANGED, SANDBOX_STATUS_CHANGED, SANDBOX_STATUS_UNAVAILABLE, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration, type SandboxStatusChange } from "./sandboxSignals";
 import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
 import { maxSandboxCash, sandboxWireId, validSandboxAmount, validSandboxId, validSandboxOrderId, type SandboxAmount } from "./sandboxAmount";
 
@@ -61,6 +61,7 @@ function safeNumbers(value: unknown): boolean {
 }
 
 const emptyOrderDraft = { participant: "1", id: "", price: "", quantity: "", side: "BUY", orderType: "LIMIT" };
+const staleSnapshotMessage = "Sandbox connection interrupted. Showing the last confirmed snapshot while retrying.";
 
 export function Sandbox() {
   const { target } = useSandboxSelection();
@@ -160,10 +161,8 @@ export function Sandbox() {
       setWorld(result); setError("");
     } catch (cause) {
       if (signal?.aborted || sequence !== requestSequence.current) return;
-      const transient = cause instanceof TypeError ||
-        (cause instanceof ApiError && (cause.status === 408 || cause.status >= 500));
-      if (signal && transient) {
-        setError("Sandbox refresh failed. Showing the last confirmed snapshot while retrying.");
+      if (isTransientSandboxReadError(cause) && activeWorld.current !== null) {
+        setError(staleSnapshotMessage);
       } else {
         changeWorld(null);
         setWorld(null);
@@ -189,14 +188,21 @@ export function Sandbox() {
       }
       void refresh();
     };
+    const statusUnavailable = (event: Event) => {
+      if (event instanceof CustomEvent && activeWorld.current !== null && event.detail === activeWorld.current) {
+        setError(staleSnapshotMessage);
+      }
+    };
     window.addEventListener(SANDBOX_CHANGED, changed);
     window.addEventListener(SANDBOX_STATUS_CHANGED, statusChanged);
+    window.addEventListener(SANDBOX_STATUS_UNAVAILABLE, statusUnavailable);
     return () => {
       window.removeEventListener(SANDBOX_CHANGED, changed);
       window.removeEventListener(SANDBOX_STATUS_CHANGED, statusChanged);
+      window.removeEventListener(SANDBOX_STATUS_UNAVAILABLE, statusUnavailable);
     };
   }, [changeWorld, refresh, target]);
-  useSandboxPolling(refresh, world?.clock_mode === "RUNNING");
+  useSandboxPolling(refresh, world !== null && (world.clock_mode === "RUNNING" || !!error));
   async function command<T extends { participant_id: SandboxAmount }>(url: string, body: T, kind: "submit" | "cancel", expectedId: SandboxAmount, expectedQuantity?: number) {
     if (error || world?.storage_uncertain) return;
     const worldId = activeWorld.current, sequence = ++commandSequence.current;

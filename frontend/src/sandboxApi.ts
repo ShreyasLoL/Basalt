@@ -1,6 +1,10 @@
 import { ApiError, fetchOptional } from "./api";
 import { SANDBOX_CHANGED, SANDBOX_INSTANCE_CHANGED, sandboxHeaders } from "./sandboxSignals";
 
+export function isTransientSandboxReadError(error: unknown): boolean {
+  return error instanceof TypeError || (error instanceof ApiError && (error.status === 408 || error.status >= 500));
+}
+
 // A mismatch is a discovery signal, never a reason to replay a mutation.
 export async function fetchSandbox<T>(path: string, instanceId: string | undefined, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);

@@ -888,10 +888,11 @@ it("preserves the ticket draft across a temporary outage of the same world", asy
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "3" } });
   online = false;
   fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Showing the last confirmed snapshot while retrying.");
   online = true;
-  fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" }));
-  expect(await screen.findByLabelText("Order ID")).toHaveValue("42");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  expect(screen.getByLabelText("Order ID")).toHaveValue("42");
   expect(screen.getByLabelText("Quantity")).toHaveValue("3");
 });
 
@@ -1014,6 +1015,50 @@ it("keeps retrying a running world after a transient snapshot failure", async ()
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
   expect(screen.getByText(/Revision 6 · Virtual time/)).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Submit limit order" })).toBeEnabled();
+});
+
+it("retains a paused snapshot after a failed manual refresh and recovers at the same revision", async () => {
+  vi.useFakeTimers();
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json(snapshot))
+    .mockRejectedValueOnce(new TypeError("Connection lost"))
+    .mockResolvedValueOnce(Response.json(snapshot));
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => { render(<Sandbox />); });
+  fireEvent.change(screen.getByRole("textbox", { name: "Order ID" }), { target: { value: "42" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" })));
+  expect(screen.getByRole("alert")).toHaveTextContent("Showing the last confirmed snapshot while retrying.");
+  expect(screen.getByText(/Revision 2 · Virtual time/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Submit limit order" })).toBeDisabled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Order ID" })).toHaveValue("42");
+  expect(screen.getByRole("button", { name: "Submit limit order" })).toBeEnabled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
+it("disables orders when paused status polling detects a connection outage", async () => {
+  vi.useFakeTimers();
+  let online = true;
+  const status = { ...snapshot, scenario_name: "normal", seed: "42", controls: ["STEP"] };
+  const fetcher = vi.fn(async (path: string) => {
+    if (!online) throw new TypeError("Connection lost");
+    return Response.json(path.endsWith("/status") ? status : snapshot);
+  });
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => { render(<><SandboxControlBar /><Sandbox /></>); });
+  online = false;
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(screen.getByRole("alert")).toHaveTextContent("Showing the last confirmed snapshot while retrying.");
+  expect(screen.getByText(/Revision 2 · Virtual time/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Advance one second" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Submit limit order" })).toBeDisabled();
+  online = true;
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Advance one second" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Submit limit order" })).toBeEnabled();
 });
 
