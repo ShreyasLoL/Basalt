@@ -651,12 +651,13 @@ it("labels portfolio valuations with stale or unknown-age marks", async () => {
 
 it("inspects one participant across markets and discloses truncated research history", async () => {
   const market = { instrument_id: 2, asset_symbol: "SLATE", bids: [], asks: [], working_orders: [{ order_id: 17, participant_id: 1, side: "SELL", price: 40, remaining_quantity: 2 }], trades: [{ trade_id: 3, price: 40, quantity: 1, buyer_account_id: "2", seller_account_id: "1" }], trades_truncated: true, bars: [], bars_truncated: false };
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts: [{ ...snapshot.accounts[0], asset_value_minor: "520", total_value_minor: "1320", largest_position_instrument_id: 2, largest_position_value_minor: "320", unpriced_instruments: [], stale_instruments: [2], unknown_age_instruments: [], additional_assets: [{ instrument_id: 2, assets: 8, reserved_assets: 2 }] }], additional_markets: [market] })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts: [{ ...snapshot.accounts[0], sector_exposures: [{ sector: "Materials", value_minor: "520" }], asset_value_minor: "520", total_value_minor: "1320", largest_position_instrument_id: 2, largest_position_value_minor: "320", unpriced_instruments: [], stale_instruments: [2], unknown_age_instruments: [], additional_assets: [{ instrument_id: 2, assets: 8, reserved_assets: 2 }] }], additional_markets: [market] })));
   render(<Sandbox />);
   fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
   expect(screen.getByRole("heading", { name: "Participant 1 · researcher inspection" })).toBeInTheDocument();
   expect(screen.getByText(/older executions omitted/)).toBeInTheDocument();
   expect(screen.getByText(/At revision 2 · Asset value: 520/)).toHaveTextContent("Total cash plus assets: 1320 BSC minor units");
+  expect(screen.getByRole("table", { name: "Participant sector exposure" })).toHaveTextContent("Materials52039.39%");
   expect(screen.getByText(/Asset exposure:/)).toHaveTextContent("39.39% of total marked portfolio value. Largest position: SLATE · 24.24% of total");
   expect(screen.getByText(/Unpriced holdings:/)).toHaveTextContent("Unpriced holdings: None · Stale marks: SLATE · Unknown mark age: None");
   expect(screen.getByRole("region", { name: "Inspected participant holdings" })).toHaveTextContent("SLATE82640Unavailable320");

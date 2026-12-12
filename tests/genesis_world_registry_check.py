@@ -110,6 +110,25 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         with urllib.request.urlopen(root + scenario_base, timeout=10) as response:
             scenario_state = json.load(response)
         assert scenario_state["revision"] == 60 and scenario_state["index_history_supported"]
+        sectors = {str(c["instrument_id"]): c["sector"] for c in scenario_state["companies"]}
+        prices = {str(m["instrument_id"]): m["trades"][-1]["price"]
+                  for m in [scenario_state, *scenario_state["additional_markets"]] if m["trades"]}
+        priced_portfolios = 0
+        for account in scenario_state["accounts"]:
+            holdings = [(scenario_state["instrument_id"], account["assets"])]
+            holdings.extend((p["instrument_id"], p["assets"]) for p in account["additional_assets"])
+            positions = [(str(i), int(q)) for i, q in holdings if int(q)]
+            if any(i not in prices for i, q in positions):
+                assert account["sector_exposures"] is None
+                continue
+            expected = {}
+            for instrument, quantity in positions:
+                sector = sectors[instrument]
+                expected[sector] = expected.get(sector, 0) + quantity * prices[instrument]
+            assert {r["sector"]: int(r["value_minor"]) for r in account["sector_exposures"]} == expected
+            assert sum(expected.values()) + int(account["cash"]) == int(account["total_value_minor"])
+            priced_portfolios += bool(expected)
+        assert priced_portfolios > 0
         assert scenario_state["checkpoint_compaction_supported"] and not scenario_state["durable"]
         assert post(scenario_base + "/checkpoint/compact", {}, registry["instance_id"])["compacted"]
         with urllib.request.urlopen(root + scenario_base, timeout=10) as response:

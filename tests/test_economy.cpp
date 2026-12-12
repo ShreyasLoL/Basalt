@@ -1025,6 +1025,8 @@ TEST(EconomyPortfolios, MarksHoldingsAtExecutionsAndReportsMissingPrices) {
     ASSERT_TRUE(portfolios[0].largest_position_instrument_id);
     EXPECT_EQ(*portfolios[0].largest_position_instrument_id, 2U);
     EXPECT_EQ(*portfolios[0].largest_position_value, 280U);
+    EXPECT_EQ(portfolios[0].sector_values.at(""), 280U);
+    EXPECT_TRUE(portfolios[1].sector_values.empty());
     EXPECT_FALSE(portfolios[1].total_value);
     EXPECT_FALSE(portfolios[1].largest_position_value);
     ASSERT_EQ(portfolios[1].unpriced_instruments.size(), 1U);
@@ -1039,10 +1041,12 @@ TEST(EconomyPortfolios, MarksHoldingsAtExecutionsAndReportsMissingPrices) {
     auto tie = runtime.snapshot();
     tie.accounts.at(1).asset_quantity = 7;
     tie.trades.push_back(tie.additional_markets.at(2).trades.back());
+    tie.genesis.companies = {{1, "Iron", "Materials", 1, 10}, {2, "Copper", "Materials", 2, 10}};
     portfolios = observe_portfolios(tie);
     ASSERT_TRUE(portfolios[0].largest_position_instrument_id);
     EXPECT_EQ(*portfolios[0].largest_position_instrument_id, 1U);
     EXPECT_EQ(*portfolios[0].largest_position_value, 280U);
+    EXPECT_EQ(portfolios[0].sector_values.at("Materials"), 560U);
     tie.accounts.at(1).asset_quantity = 0;
     tie.accounts.at(1).additional_assets.at(2).quantity = 0;
     portfolios = observe_portfolios(tie);

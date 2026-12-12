@@ -1954,6 +1954,13 @@ void HttpServer::register_routes() {
             if (portfolio.largest_position_instrument_id) largest_instrument = sandbox_exact_integer(*portfolio.largest_position_instrument_id);
             if (portfolio.largest_position_value) largest_value = std::to_string(*portfolio.largest_position_value);
             if (portfolio.total_value) total_value = std::to_string(*portfolio.total_value);
+            json sector_values = nullptr;
+            if (portfolio.total_value) {
+                sector_values = json::array();
+                for (const auto& [sector, value] : portfolio.sector_values)
+                    sector_values.push_back({{"sector", sector.empty() ? json(nullptr) : json(sector)},
+                                             {"value_minor", std::to_string(value)}});
+            }
             json holdings = json::array();
             for (const auto& [instrument, position] : account.additional_assets)
                 holdings.push_back({{"instrument_id", sandbox_exact_integer(instrument)}, {"assets", sandbox_exact_integer(position.quantity)}, {"reserved_assets", sandbox_exact_integer(position.reserved)}});
@@ -1964,7 +1971,7 @@ void HttpServer::register_routes() {
                 {"total_value_minor", std::move(total_value)}, {"unpriced_instruments", encode_instrument_ids(portfolio.unpriced_instruments)},
                 {"largest_position_instrument_id", std::move(largest_instrument)}, {"largest_position_value_minor", std::move(largest_value)},
                 {"valuation_status", portfolio.overflow ? "OVERFLOW" : (portfolio.unpriced_instruments.empty() ? "COMPLETE" : "UNPRICED")},
-                {"valuation_basis", "LATEST_COMMITTED_EXECUTION"},
+                {"valuation_basis", "LATEST_COMMITTED_EXECUTION"}, {"sector_exposures", std::move(sector_values)},
                 {"stale_instruments", encode_instrument_ids(portfolio.stale_instruments)}, {"unknown_age_instruments", encode_instrument_ids(portfolio.unknown_age_instruments)},
                 {"price_stale_after_ns", std::to_string(economy::price_stale_after_ns)}});
         }
