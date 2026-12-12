@@ -1,4 +1,5 @@
 import argparse
+from collections import Counter
 import hashlib, json, os, pathlib, socket, subprocess, tempfile, time, urllib.request
 
 parser = argparse.ArgumentParser(description='Exercise Sandbox startup, recovery and local environment isolation.')
@@ -522,9 +523,46 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             with urllib.request.urlopen(url, timeout=5) as response: before_manual = json.load(response)
             assert before_manual['additional_markets'][0]['trades']
             assert any(p['instrument_id'] == 9002 for p in before_manual['participants'])
+            seller = next(account for account in before_manual['accounts'] if account['participant_id'] == 2)
+            position = seller['additional_assets'][0]
+            unavailable_quantity = position['assets'] - position['reserved_assets'] + 1
+            try:
+                post({'participant_id': 2, 'id': 3, 'instrument_id': 9002, 'side': 'SELL',
+                      'type': 'LIMIT', 'price': 50, 'quantity': unavailable_quantity})
+                raise AssertionError('default world accepted an order without available inventory')
+            except urllib.error.HTTPError as error:
+                assert error.code == 400 and json.load(error)['code'] == 'ORDER_REJECTED'
+            with urllib.request.urlopen(url, timeout=5) as response:
+                assert json.load(response) == before_manual
             post({'participant_id':2,'id':1,'instrument_id':9002,'side':'SELL','type':'LIMIT','price':50,'quantity':4})
             post({'participant_id':1,'id':2,'instrument_id':9002,'side':'BUY','type':'LIMIT','price':50,'quantity':4})
             with urllib.request.urlopen(url, timeout=5) as response: before_restart = json.load(response)
+            prior_trade = before_manual['additional_markets'][0]['trades'][-1]['trade_id']
+            slate_trades = before_restart['additional_markets'][0]['trades']
+            manual_trades = [trade for trade in slate_trades if trade['trade_id'] > prior_trade]
+            assert manual_trades and all(trade['buy_order_id'] == 2 or trade['sell_order_id'] == 1 for trade in manual_trades)
+            cash_change, slate_change = Counter(), Counter()
+            for trade in manual_trades:
+                buyer, seller = trade['buyer_account_id'], trade['seller_account_id']
+                quantity = trade['quantity']
+                assert buyer != seller and int(trade['buyer_fee_minor']) == 0
+                cash_change[buyer] -= trade['price'] * quantity
+                cash_change[seller] += trade['price'] * quantity
+                slate_change[buyer] += quantity
+                slate_change[seller] -= quantity
+            previous_accounts = {account['participant_id']: account for account in before_manual['accounts']}
+            for account in before_restart['accounts']:
+                participant = account['participant_id']
+                previous = previous_accounts[participant]
+                assert account['cash'] - previous['cash'] == cash_change[str(participant)], participant
+                assert account['additional_assets'][0]['assets'] - previous['additional_assets'][0]['assets'] == slate_change[str(participant)], participant
+            slate_company = next(item for item in before_restart['companies'] if item['instrument_id'] == 9002)
+            slate_price = slate_trades[-1]['price']
+            with urllib.request.urlopen(url + f"/companies/{slate_company['company_id']}", timeout=5) as response:
+                company_observation = json.load(response)
+            assert company_observation['revision'] == str(before_restart['revision'])
+            assert company_observation['last_trade_price_minor'] == str(slate_price)
+            assert int(company_observation['market_cap_minor']) == slate_price * int(company_observation['outstanding_shares'])
             with urllib.request.urlopen(platform_url + '/portfolio/1', timeout=5) as response:
                 assert json.load(response) == paper_portfolio
             with urllib.request.urlopen(platform_url + '/market/watch', timeout=5) as response:
@@ -682,6 +720,7 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             proc.terminate(); proc.wait(timeout=10)
         print('PASS: default private Sandbox survives actual server restart')
         print('PASS: credential-free default startup and isolation from the paper portfolio and market data')
+        print('PASS: default-world inventory rejection, bilateral ledger settlement, and company valuation')
         print('PASS: paced clock advances, pauses, steps once, and persists across restart')
 
     check_default_startup()
