@@ -513,3 +513,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 
 - The scheduler now groups working order IDs by owner directly. The benchmark compared direct groups with ordered IDs from full snapshots and participant scans, with integrity checks. In 100 lookup rounds, direct grouping took 6.48 ms at 500 resting orders and 10.90 ms at 2,000, versus 8.89 ms and 19.67 ms through snapshots. These timings exclude scheduler and settlement work. The usual build-genesis server filename refused replacement with lld-link permission denied, so the same compiled inputs were linked under a separate filename. The registry check accepts that path and passed restart, deterministic continuation and research isolation.
   The economy suite also passed 142 tests with one skip due to hard-link permissions.
+
+- Sandbox now presents a dedicated remaining-order count in the final ten percent of the lifetime receipt budget and an explicit full state with access to receipt lookup. Command journal notices describe rollover or compaction independently. A count above the advertised receipt capacity is rejected. All 199 frontend tests and the production build passed.

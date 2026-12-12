@@ -296,7 +296,7 @@ it("measures transition capacity relative to the current compacted window", asyn
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, revision: 1_000_000, command_capacity: 1_100_000, command_window: 100_000 })));
   render(<Sandbox />);
   expect(await screen.findByRole("heading", { name: /sandbox-default/ })).toBeInTheDocument();
-  expect(screen.queryByText(/World history is nearing its storage limit/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/The command journal is nearing its limit/)).not.toBeInTheDocument();
 });
 it("labels execution-based market breadth and incomplete observations", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, market_breadth: { method: "LAST_TWO_EXECUTIONS", rising: 2, falling: 1, unchanged: 0, unavailable: 3, stale: 1, unknown_age: 0 } })));
@@ -684,16 +684,25 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   expect(JSON.parse(String(call?.[1]?.body)).instrument_id).toBe(9002);
 });
 
-it("warns when world history approaches capacity", async () => {
+it("reports the remaining lifetime order capacity independently of the journal window", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accepted_order_count: 91000, accepted_order_capacity: 100000, command_capacity: 20000 })));
   render(<Sandbox />);
-  expect(await screen.findByText(/World history is nearing its storage limit/)).toHaveTextContent(`${new Intl.NumberFormat().format(91000)} / ${new Intl.NumberFormat().format(100000)}`);
+  expect(await screen.findByText(/Order history has room for 9,000 more orders/)).toHaveTextContent("retain accepted order receipts across journal compaction");
+  expect(screen.queryByText(/The command journal is nearing its limit/)).not.toBeInTheDocument();
 });
 
 it("explains automatic journal rollover and the remaining order limit", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, automatic_checkpoint_rollover_supported: true, accepted_order_count: 91000, accepted_order_capacity: 100000, command_capacity: 100000 })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, revision: 95000, durable: true, automatic_checkpoint_rollover_supported: true, accepted_order_count: 100000, accepted_order_capacity: 100000, command_capacity: 100000 })));
   render(<Sandbox />);
-  expect(await screen.findByText(/Journal windows roll over automatically/)).toHaveTextContent("the order history and absolute revision limits still apply");
+  expect(await screen.findByText(/Journal windows roll over automatically/)).toHaveTextContent("up to the absolute revision limit");
+  expect(screen.getByRole("alert")).toHaveTextContent("Order history is full. New orders are unavailable in this world.");
+  expect(screen.getByRole("button", { name: "Find order receipt" })).toBeEnabled();
+});
+
+it("rejects an order count above the advertised lifetime capacity", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accepted_order_count: 101, accepted_order_capacity: 100 })));
+  render(<Sandbox />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox order capacity cannot be displayed safely.");
 });
 
 it("rejects a malformed automatic rollover capability", async () => {
@@ -1066,7 +1075,7 @@ it("qualifies market-watch last prices with the reported freshness", async () =>
 it("warns when encoded journal entries near capacity", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, journal_entry_count: 18000, journal_entry_capacity: 20000, command_capacity: 100000 })));
   render(<Sandbox />);
-  expect(await screen.findByText(/World history is nearing its storage limit/)).toHaveTextContent("journal entries: 18,000 / 20,000");
+  expect(await screen.findByText(/The command journal is nearing its limit/)).toHaveTextContent("Journal entries used 18,000 / 20,000.");
 });
 
 it("shows the runtime explanation when playback stops", async () => {

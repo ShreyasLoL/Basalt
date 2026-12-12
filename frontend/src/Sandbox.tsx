@@ -115,6 +115,10 @@ export function Sandbox() {
       if (result.participant_execution_history_supported !== undefined && typeof result.participant_execution_history_supported !== "boolean") throw new Error("Sandbox data cannot be displayed safely.");
       if (result.sector_history_supported !== undefined && typeof result.sector_history_supported !== "boolean") throw new Error("Sandbox data cannot be displayed safely.");
       if (result.command_window !== undefined && (!Number.isSafeInteger(result.command_window) || result.command_window <= 0)) throw new Error("Sandbox data cannot be displayed safely.");
+      if ((result.accepted_order_capacity !== undefined && !positiveInteger(result.accepted_order_capacity)) ||
+          (result.accepted_order_count !== undefined && result.accepted_order_count !== 0 && !positiveInteger(result.accepted_order_count)) ||
+          (result.accepted_order_count !== undefined && result.accepted_order_capacity !== undefined &&
+            result.accepted_order_count > result.accepted_order_capacity)) throw new Error("Sandbox order capacity cannot be displayed safely.");
       if (!safeNumbers(result) || result.environment !== "SANDBOX" || !validSandboxRoute(result.world_id, result.world_route_id) || !validSandboxInstance(result.instance_id) || !validPacingGeneration(result.pacing_generation) || !Number.isSafeInteger(result.revision) || result.revision < 0 || (result.buyer_fee_bps !== undefined && (!Number.isSafeInteger(result.buyer_fee_bps) || result.buyer_fee_bps < 0 || result.buyer_fee_bps > 1000 || (result.buyer_fee_bps > 0 && (typeof result.fee_recipient_participant_id !== "string" || !/^[1-9]\d*$/.test(result.fee_recipient_participant_id))))) || (result.events !== undefined && !Array.isArray(result.events)) || (result.indices !== undefined && !Array.isArray(result.indices)) || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
       const validTimes = (market: { bars: SandboxBar[]; trades: Trade[] }) => market.bars.every(bar => bar && validSandboxNanoseconds(bar.start_ns)) && market.trades.every(trade => trade && (trade.virtual_time_ns === undefined || validSandboxNanoseconds(trade.virtual_time_ns)));
       if (!validSandboxNanoseconds(result.virtual_time_ns) || !validTimes(result) || !(result.additional_markets ?? []).every(validTimes)) throw new Error("Sandbox data cannot be displayed safely.");
@@ -238,6 +242,9 @@ export function Sandbox() {
     void command(path + "/orders", { participant_id: sandboxWireId(participant), id: sandboxWireId(id), side, type: orderType, price: values[0], quantity: values[1], ...(selected ? { instrument_id: selected.instrument_id } : {}) }, "submit", id, values[1]);
   }
   const selectedMarket = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
+  const orderCapacity = world?.accepted_order_capacity;
+  const remainingOrders = world?.accepted_order_count !== undefined && orderCapacity !== undefined
+    ? orderCapacity - world.accepted_order_count : undefined;
   const market = selectedMarket ?? world;
   const bestBid = market?.bids[0]?.price;
   const bestAsk = market?.asks[0]?.price;
@@ -330,9 +337,20 @@ export function Sandbox() {
         {world.storage_uncertain && <p role="alert">Checkpoint durability could not be confirmed. Reopen the Sandbox before submitting orders or advancing the world.</p>}
         {world.checkpoint_export_supported && !world.storage_uncertain && <p><a href={`${path}/checkpoint.bcp${downloadScope}`} download>Download world checkpoint</a> · Captures the committed world at download time, including orders and ownership. Store it privately. Resume a copy with <code>basalt_server --sandbox-restore PATH</code>. Further commands update that copy.</p>}
         {world.pacing_error && <p role="alert">Automatic pacing stopped: {world.pacing_error_message || world.pacing_error}</p>}
-        {((world.accepted_order_capacity && world.accepted_order_count !== undefined && world.accepted_order_count >= world.accepted_order_capacity * 0.9) ||
-          (world.command_capacity && world.command_capacity - world.revision <= (world.command_window ?? world.command_capacity) * 0.1) ||
-          (world.journal_entry_capacity && world.journal_entry_count !== undefined && world.journal_entry_count >= world.journal_entry_capacity * 0.9)) ? <p role="status">{world.automatic_checkpoint_rollover_supported ? "World capacity notice. Journal windows roll over automatically; the order history and absolute revision limits still apply." : "World history is nearing its storage limit."} Orders: {numberFormat.format(world.accepted_order_count ?? 0)} / {numberFormat.format(world.accepted_order_capacity ?? 0)}; commands: {numberFormat.format(world.revision)} / {numberFormat.format(world.command_capacity ?? 0)}; journal entries: {numberFormat.format(world.journal_entry_count ?? 0)} / {numberFormat.format(world.journal_entry_capacity ?? 0)}.</p> : null}
+        {remainingOrders !== undefined && orderCapacity !== undefined && remainingOrders <= orderCapacity / 10 &&
+          <p role={remainingOrders === 0 ? "alert" : "status"}>{remainingOrders === 0 ?
+            "Order history is full. New orders are unavailable in this world. You can still look up accepted orders." :
+            `Order history has room for ${numberFormat.format(remainingOrders)} more ${remainingOrders === 1 ? "order" : "orders"}.`}
+            {" "}Worlds retain accepted order receipts across journal compaction. Create a separate world for fresh order history.</p>}
+        {((world.command_capacity && world.command_capacity - world.revision <= (world.command_window ?? world.command_capacity) / 10) ||
+          (world.journal_entry_capacity && world.journal_entry_count !== undefined && world.journal_entry_count >= world.journal_entry_capacity * 0.9)) ?
+          <p role="status">{world.automatic_checkpoint_rollover_supported ?
+            "Journal windows roll over automatically up to the absolute revision limit." :
+            world.checkpoint_compaction_supported ? "The command journal is nearing its limit. Pause and compact the checkpoint to renew the window." :
+            "The command journal is nearing its limit."}
+            {world.command_capacity !== undefined && ` Revisions used ${numberFormat.format(world.revision)} / ${numberFormat.format(world.command_capacity)}.`}
+            {world.journal_entry_capacity !== undefined && world.journal_entry_count !== undefined &&
+              ` Journal entries used ${numberFormat.format(world.journal_entry_count)} / ${numberFormat.format(world.journal_entry_capacity)}.`}</p> : null}
         {world.checkpoint_compaction_supported && <div><p>Compacting the checkpoint clears the command journal and renews the transition window while preserving the current world. The order limit still applies. Pause the world first.{!world.durable && " This checkpoint stays in memory and expires on restart."}</p>
           <button className="subtle-button" disabled={busy || world.storage_uncertain || world.clock_mode !== "PAUSED"} onClick={() => void compactCheckpoint()}>{busy ? "Working…" : "Compact checkpoint"}</button>
           {compactMessage && <p role={compactError ? "alert" : "status"}>{compactMessage}</p>}</div>}
