@@ -1,5 +1,10 @@
+import argparse
 import hashlib, json, os, pathlib, socket, subprocess, tempfile, time, urllib.request
-exe = pathlib.Path('build-genesis/basalt_server.exe').resolve()
+
+parser = argparse.ArgumentParser(description='Exercise Sandbox startup, recovery and local environment isolation.')
+parser.add_argument('--server', type=pathlib.Path,
+    default=pathlib.Path('build-genesis/basalt_server.exe' if os.name == 'nt' else 'build-genesis/basalt_server'))
+exe = parser.parse_args().server.resolve(strict=True)
 with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     checkpoint = str(pathlib.Path(directory) / 'world.bcp')
     with socket.socket() as probe:
@@ -473,7 +478,9 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
     if os.name == 'nt':
         private_parent = pathlib.Path(directory) / 'private-parent'
         private_parent.mkdir()
-        test_env = os.environ.copy()
+        # Retain only Windows runtime paths so inherited provider keys and BASALT
+        # configuration cannot affect the default startup assertion.
+        test_env = {key: os.environ[key] for key in ('SystemRoot', 'TEMP', 'TMP') if key in os.environ}
         test_env['LOCALAPPDATA'] = str(private_parent)
         def run_default():
             process = subprocess.Popen([str(exe), '--port', str(port)], env=test_env, stdout=subprocess.DEVNULL,
@@ -499,6 +506,12 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             assert len(initial_default['participants']) == 100
             assert {p['strategy'] for p in initial_default['participants']} == {
                 'NOISE', 'VALUE', 'MARKET_MAKER', 'MOMENTUM', 'MEAN_REVERSION', 'LIQUIDITY_TAKER'}
+            platform_url = url.split('/sandbox/', 1)[0]
+            with urllib.request.urlopen(platform_url + '/market/watch', timeout=5) as response:
+                paper_markets = json.load(response)['instruments']
+            assert paper_markets and all(market['source'] in (None, 'SYNTHETIC') for market in paper_markets)
+            with urllib.request.urlopen(platform_url + '/portfolio/1', timeout=5) as response:
+                paper_portfolio = json.load(response)
             for _ in range(20):
                 request = urllib.request.Request(url + '/step', b'{}', {'Content-Type':'application/json'}, method='POST')
                 with urllib.request.urlopen(request, timeout=5) as response: assert response.status == 200
@@ -508,6 +521,10 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             post({'participant_id':2,'id':1,'instrument_id':9002,'side':'SELL','type':'LIMIT','price':50,'quantity':4})
             post({'participant_id':1,'id':2,'instrument_id':9002,'side':'BUY','type':'LIMIT','price':50,'quantity':4})
             with urllib.request.urlopen(url, timeout=5) as response: before_restart = json.load(response)
+            with urllib.request.urlopen(platform_url + '/portfolio/1', timeout=5) as response:
+                assert json.load(response) == paper_portfolio
+            with urllib.request.urlopen(platform_url + '/market/watch', timeout=5) as response:
+                assert json.load(response)['instruments'] == paper_markets
             with urllib.request.urlopen(url + '/markets/9002/executions?limit=100', timeout=5) as response:
                 before_history = json.load(response)
                 assert before_history['executions'] and before_history['revision'] == '42'
@@ -660,5 +677,6 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         finally:
             proc.terminate(); proc.wait(timeout=10)
         print('PASS: default private Sandbox survives actual server restart')
+        print('PASS: credential-free default startup and isolation from the paper portfolio and market data')
         print('PASS: paced clock advances, pauses, steps once, and persists across restart')
 

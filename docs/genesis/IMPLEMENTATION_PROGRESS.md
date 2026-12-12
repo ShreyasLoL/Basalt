@@ -515,3 +515,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
   The economy suite also passed 142 tests with one skip due to hard-link permissions.
 
 - Sandbox now presents a dedicated remaining-order count in the final ten percent of the lifetime receipt budget and an explicit full state with access to receipt lookup. Command journal notices describe rollover or compaction independently. A count above the advertised receipt capacity is rejected. All 199 frontend tests and the production build passed.
+
+- Default startup on Windows now runs in an allowlisted process environment with only OS runtime paths and an isolated LocalAppData directory. The integration test proves the market-watch feed has only synthetic or absent source data and that the paper portfolio and market-watch snapshots survive Sandbox steps and a bilateral trade unchanged. All ten startup integration checks passed using the alternate server build.
