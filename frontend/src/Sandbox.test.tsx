@@ -631,7 +631,18 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   await screen.findByText(/sandbox-default/);
   expect(screen.getByRole("region", { name: "Sandbox market watch" })).toHaveTextContent("SLATE37");
   expect(screen.getByRole("region", { name: "Sandbox market watch" })).toHaveTextContent("No trade");
+  fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "11" } });
+  fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "95" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "3" } });
   fireEvent.click(screen.getByRole("button", { name: "View SLATE market" }));
+  expect(screen.getByLabelText("Order ID")).toHaveValue("");
+  expect(screen.getByLabelText("Price in BSC minor units")).toHaveValue("");
+  expect(screen.getByLabelText("Quantity")).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Market"), { target: { value: "primary" } });
+  expect(screen.getByLabelText("Order ID")).toHaveValue("11");
+  expect(screen.getByLabelText("Price in BSC minor units")).toHaveValue("95");
+  expect(screen.getByLabelText("Quantity")).toHaveValue("3");
+  fireEvent.change(screen.getByLabelText("Market"), { target: { value: "9002" } });
   expect(screen.getByRole("button", { name: "View SLATE market" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByText(/sandbox-default.*SLATE/)).toBeInTheDocument();
   expect(screen.getByText("75")).toBeInTheDocument();

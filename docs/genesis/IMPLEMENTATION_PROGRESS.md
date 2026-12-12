@@ -488,3 +488,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - The order ticket can size a draft against available cash including per-unit buyer fee reserves, or available inventory, capped by the exchange quantity limit. The action requires a valid price increment and changes only the draft. Verified fee rounding, reserved units, off-tick prices, zero buying capacity and the exchange cap in 96 Sandbox tests and the production build.
 
 - Order drafts can take the selected instrument's displayed best ask for buys or best bid for sells, including protected orders. Empty book sides offer no quote action. Verified cross-market selection and explicit submission behaviour; all 198 frontend tests and production build passed.
+
+- Order-entry fields now belong to the selected instrument within the current world. Switching markets through Market Watch or the selector restores that instrument's own draft. A world change clears all drafts. Verified both entry points and submission of the selected order; 198 frontend tests and the production build passed.

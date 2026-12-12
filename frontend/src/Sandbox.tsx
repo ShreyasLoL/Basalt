@@ -59,6 +59,8 @@ function safeNumbers(value: unknown): boolean {
   return true;
 }
 
+const emptyOrderDraft = { participant: "1", id: "", price: "", quantity: "", side: "BUY", orderType: "LIMIT" };
+
 export function Sandbox() {
   const { target } = useSandboxSelection();
   const [world, setWorld] = useState<SandboxSnapshot | null>(null);
@@ -66,12 +68,7 @@ export function Sandbox() {
   const downloadScope = world?.instance_id ? `?instance_id=${encodeURIComponent(world.instance_id)}` : "";
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [participant, setParticipant] = useState("1");
-  const [id, setId] = useState("");
-  const [price, setPrice] = useState("");
-  const [quantity, setQuantity] = useState("");
-  const [side, setSide] = useState("BUY");
-  const [orderType, setOrderType] = useState("LIMIT");
+  const [drafts, setDrafts] = useState<Record<string, typeof emptyOrderDraft>>({});
   const [message, setMessage] = useState("");
   const [compactMessage, setCompactMessage] = useState("");
   const [compactError, setCompactError] = useState(false);
@@ -81,6 +78,12 @@ export function Sandbox() {
   const [accountPage, setAccountPage] = useState(0);
   const [inspectedParticipant, setInspectedParticipant] = useState<string | null>(null);
   const [selectedInstrument, setSelectedInstrument] = useState("primary");
+  const { participant, id, price, quantity, side, orderType } = drafts[selectedInstrument] ?? emptyOrderDraft;
+  function editDraft(field: keyof typeof emptyOrderDraft, value: string) {
+    setDrafts(previous => ({ ...previous, [selectedInstrument]: {
+      ...(previous[selectedInstrument] ?? emptyOrderDraft), [field]: value
+    } }));
+  }
   const requestSequence = useRef(0);
   const activeWorld = useRef<string | null>(null);
   const lastWorld = useRef<string | null>(null);
@@ -93,7 +96,7 @@ export function Sandbox() {
     ++commandSequence.current; ++integritySequence.current;
     setBusy(false); setMessage(""); setCompactMessage(""); setCompactError(false); setCheckingIntegrity(false); setIntegrity(null); setIntegrityError("");
     if (worldId !== null && worldId !== lastWorld.current) {
-      setParticipant("1"); setId(""); setPrice(""); setQuantity(""); setSide("BUY"); setOrderType("LIMIT");
+      setDrafts({});
       setAccountPage(0); setInspectedParticipant(null); setSelectedInstrument("primary");
       lastWorld.current = worldId;
     }
@@ -390,16 +393,16 @@ export function Sandbox() {
         <button className="subtle-button" onClick={() => setInspectedParticipant(null)}>Close participant inspection</button>
       </section>}
       <section className="panel sandbox-order-entry"><h2>Order entry</h2><form className="ticket-form sandbox-ticket" onSubmit={submit}>
-        <label>Participant ID<input inputMode="numeric" value={participant} onChange={e => setParticipant(e.target.value)} required /></label>
-        <label>Order ID<input inputMode="numeric" value={id} onChange={e => setId(e.target.value)} required /></label>
-        <label>Side<select value={side} onChange={e => setSide(e.target.value)}><option>BUY</option><option>SELL</option></select></label>
-        <label>Order type<select value={orderType} onChange={e => setOrderType(e.target.value)}><option value="LIMIT">Limit</option><option value="MARKET">Protected market</option></select></label>
-        <label>{orderType === "MARKET" ? (side === "BUY" ? "Maximum buy price" : "Minimum sell price") : "Price"} in {world.currency} minor units<input inputMode="numeric" value={price} onChange={e => setPrice(e.target.value)} required /></label>
+        <label>Participant ID<input inputMode="numeric" value={participant} onChange={e => editDraft("participant", e.target.value)} required /></label>
+        <label>Order ID<input inputMode="numeric" value={id} onChange={e => editDraft("id", e.target.value)} required /></label>
+        <label>Side<select value={side} onChange={e => editDraft("side", e.target.value)}><option>BUY</option><option>SELL</option></select></label>
+        <label>Order type<select value={orderType} onChange={e => editDraft("orderType", e.target.value)}><option value="LIMIT">Limit</option><option value="MARKET">Protected market</option></select></label>
+        <label>{orderType === "MARKET" ? (side === "BUY" ? "Maximum buy price" : "Minimum sell price") : "Price"} in {world.currency} minor units<input inputMode="numeric" value={price} onChange={e => editDraft("price", e.target.value)} required /></label>
         {positiveInteger(opposingQuote) && <button type="button" className="subtle-button" disabled={busy || world.storage_uncertain}
-          onClick={() => setPrice(String(opposingQuote))}>Use {market.asset_symbol} best {side === "BUY" ? "ask" : "bid"} ({numberFormat.format(opposingQuote)})</button>}
-        <label>Quantity<input inputMode="numeric" value={quantity} onChange={e => setQuantity(e.target.value)} required /></label>
+          onClick={() => editDraft("price", String(opposingQuote))}>Use {market.asset_symbol} best {side === "BUY" ? "ask" : "bid"} ({numberFormat.format(opposingQuote)})</button>}
+        <label>Quantity<input inputMode="numeric" value={quantity} onChange={e => editDraft("quantity", e.target.value)} required /></label>
         {maximumUnits !== undefined && <button type="button" className="subtle-button" disabled={busy || world.storage_uncertain || maximumUnits === 0n}
-          onClick={() => setQuantity(String(maximumUnits))}>Use maximum quantity ({numberFormat.format(maximumUnits)})</button>}
+          onClick={() => editDraft("quantity", String(maximumUnits))}>Use maximum quantity ({numberFormat.format(maximumUnits)})</button>}
         <button className="primary-button" disabled={busy || world.storage_uncertain}>Submit {orderType === "MARKET" ? "protected market" : "limit"} order</button>
       </form><div className="sandbox-ticket-context" aria-live="polite">
         {orderType === "MARKET" && <span>Executes immediately only at the protection price or better; any unfilled quantity is cancelled. Buy orders reserve the maximum price and applicable fees for the full quantity.</span>}
