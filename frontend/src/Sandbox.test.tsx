@@ -96,19 +96,36 @@ it("submits full-width order IDs and displays existing full-width orders", async
   expect(await screen.findByText(new RegExp(`Order ${new Intl.NumberFormat().format(BigInt(id))} · NEW`))).toBeInTheDocument();
 });
 
-it("refreshes after an unknown order outcome without retrying the order", async () => {
+it("looks up the original order after a lost response and a draft edit", async () => {
+  const orderId = "18446744073709551615";
+  const instance = "a".repeat(32);
   let reads = 0, writes = 0;
-  vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+  const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "POST") { writes++; throw new TypeError("Connection lost"); }
-    reads++; return Response.json(snapshot);
-  }));
+    if (String(url).endsWith(`/orders/${orderId}?participant_id=1`)) return Response.json({
+      world_id: snapshot.world_id, participant_id: 1, order_id: orderId, instrument_id: 1,
+      accepted_revision: 2, observed_revision: 2, side: "BUY", type: "LIMIT", price: 50, quantity: 1,
+      origin: "MANUAL", current_status: "NEW", cumulative_filled: 0, cancelled_quantity: 0,
+      cancellation_reason: null, durable: false
+    });
+    reads++; return Response.json({ ...snapshot, instance_id: instance });
+  });
+  vi.stubGlobal("fetch", fetcher);
   render(<Sandbox />);
-  fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
+  fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: orderId } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
   fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
   expect(await screen.findByText(/Order outcome is unknown/)).toHaveTextContent("use order lookup before retrying");
   await waitFor(() => expect(reads).toBeGreaterThan(1));
+  fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "77" } });
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes("?participant_id="))).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: `Check receipt for order ${orderId} · participant 1` }));
+  expect(await screen.findByText(/Lifecycle at revision 2: NEW/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Order ID")).toHaveValue("77");
+  expect(screen.getByLabelText("Receipt order ID")).toHaveValue(orderId);
+  const receiptRequest = fetcher.mock.calls.find(([url]) => String(url).endsWith(`/orders/${orderId}?participant_id=1`));
+  expect(new Headers(receiptRequest?.[1]?.headers).get("X-Basalt-Instance")).toBe(instance);
   expect(writes).toBe(1);
 });
 

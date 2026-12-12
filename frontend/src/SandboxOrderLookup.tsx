@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { fetchSandbox } from "./sandboxApi";
 import { validSandboxId, validSandboxOrderId, type SandboxAmount } from "./sandboxAmount";
 
@@ -6,15 +6,15 @@ type Receipt = { world_id: string; participant_id: SandboxAmount; order_id: Sand
 type WorkingOrder = { order_id: SandboxAmount; participant_id: SandboxAmount; remaining_quantity: number };
 type RetainedTrade = { trade_id: number; buy_order_id?: SandboxAmount; sell_order_id?: SandboxAmount; price: number; quantity: number; buyer_fee_minor?: string };
 type MarketHistory = { instrument_id?: SandboxAmount; trades: RetainedTrade[]; trades_truncated: boolean };
-export function SandboxOrderLookup({ worldId, routeId, instanceId, currency, revision, workingOrders, markets, storageUncertain }: { worldId: string; routeId?: string; instanceId?: string; currency: string; revision: number; workingOrders: WorkingOrder[]; markets: MarketHistory[]; storageUncertain?: boolean }) {
+export function SandboxOrderLookup({ uncertainOrder, worldId, routeId, instanceId, currency, revision, workingOrders, markets, storageUncertain }: { uncertainOrder?: { participant: string; order: string } | null; worldId: string; routeId?: string; instanceId?: string; currency: string; revision: number; workingOrders: WorkingOrder[]; markets: MarketHistory[]; storageUncertain?: boolean }) {
   const [participant, setParticipant] = useState("");
   const [order, setOrder] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function lookup(event: FormEvent) {
-    event.preventDefault();
+  async function lookup(participant: string, order: string) {
     if (!validSandboxId(participant) || !validSandboxOrderId(order) || busy) { setError("Enter positive IDs within the supported range."); return; }
+    setParticipant(participant); setOrder(order);
     setBusy(true); setReceipt(null); setError("");
     try {
       const result = await fetchSandbox<Receipt>(`/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/orders/${order}?participant_id=${participant}`, instanceId);
@@ -41,7 +41,9 @@ export function SandboxOrderLookup({ worldId, routeId, instanceId, currency, rev
   return <section className="panel" aria-labelledby="sandbox-order-lookup-title">
     <h2 id="sandbox-order-lookup-title">Accepted order lookup</h2>
     <p>Look up an accepted order by its participant and order IDs. This receipt records the original request and its latest committed lifecycle state.</p>
-    <form className="ticket-form" onSubmit={event => void lookup(event)}>
+    {uncertainOrder && <button type="button" className="subtle-button" disabled={busy}
+      onClick={() => void lookup(uncertainOrder.participant, uncertainOrder.order)}>Check receipt for order {uncertainOrder.order} · participant {uncertainOrder.participant}</button>}
+    <form className="ticket-form" onSubmit={event => { event.preventDefault(); void lookup(participant, order); }}>
       <label>Receipt participant ID<input inputMode="numeric" disabled={busy} value={participant} onChange={event => { setParticipant(event.target.value); setReceipt(null); setError(""); }} required /></label>
       <label>Receipt order ID<input inputMode="numeric" disabled={busy} value={order} onChange={event => { setOrder(event.target.value); setReceipt(null); setError(""); }} required /></label>
       <button className="subtle-button" disabled={busy}>{busy ? "Looking up…" : "Find order receipt"}</button>

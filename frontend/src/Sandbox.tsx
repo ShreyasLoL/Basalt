@@ -69,6 +69,7 @@ export function Sandbox() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, typeof emptyOrderDraft>>({});
+  const [uncertainOrder, setUncertainOrder] = useState<{ participant: string; order: string } | null>(null);
   const [message, setMessage] = useState("");
   const [compactMessage, setCompactMessage] = useState("");
   const [compactError, setCompactError] = useState(false);
@@ -96,7 +97,7 @@ export function Sandbox() {
     ++commandSequence.current; ++integritySequence.current;
     setBusy(false); setMessage(""); setCompactMessage(""); setCompactError(false); setCheckingIntegrity(false); setIntegrity(null); setIntegrityError("");
     if (worldId !== null && worldId !== lastWorld.current) {
-      setDrafts({});
+      setDrafts({}); setUncertainOrder(null);
       setAccountPage(0); setInspectedParticipant(null); setSelectedInstrument("primary");
       lastWorld.current = worldId;
     }
@@ -164,9 +165,10 @@ export function Sandbox() {
     const interval = window.setInterval(() => void refresh(), 1000);
     return () => window.clearInterval(interval);
   }, [world?.clock_mode, refresh]);
-  async function command(url: string, body: object, kind: "submit" | "cancel", expectedId: SandboxAmount, expectedQuantity?: number) {
+  async function command<T extends { participant_id: SandboxAmount }>(url: string, body: T, kind: "submit" | "cancel", expectedId: SandboxAmount, expectedQuantity?: number) {
     if (world?.storage_uncertain) return;
     const worldId = activeWorld.current, sequence = ++commandSequence.current;
+    const lookupTarget = { participant: String(body.participant_id), order: String(expectedId) };
     setBusy(true); setMessage("");
     try {
       const result = await fetchSandbox<{ order_id?: SandboxAmount; status?: string; filled_quantity?: number; remaining_quantity?: number; cancellation_reason?: string | null }>(url, world?.instance_id, { method: "POST", body: JSON.stringify(body) });
@@ -185,9 +187,14 @@ export function Sandbox() {
           ? ` · Filled ${numberFormat.format(result.filled_quantity!)} · Remaining ${numberFormat.format(result.remaining_quantity!)}` : "";
         const reason = result.cancellation_reason === "SELF_TRADE_PREVENTION" ? " · Remaining quantity cancelled by self-trade prevention" : result.cancellation_reason === "UNFILLED_IMMEDIATE" ? " · Unfilled quantity cancelled immediately" : "";
         setMessage(`Order ${numberFormat.format(BigInt(result.order_id))} · ${result.status.replaceAll("_", " ")}${quantities}${reason}`);
-      } else setMessage("Order response could not be verified. Inspect the refreshed world and use order lookup before retrying.");
+        setUncertainOrder(previous => previous?.participant === lookupTarget.participant && previous.order === lookupTarget.order ? null : previous);
+      } else {
+        setUncertainOrder(lookupTarget);
+        setMessage("Order response could not be verified. Inspect the refreshed world and use order lookup before retrying.");
+      }
     } catch (cause) { if (sequence === commandSequence.current && worldId === activeWorld.current) {
       if (!(cause instanceof ApiError) || cause.status < 400 || cause.status === 408 || cause.status >= 500) {
+        setUncertainOrder(lookupTarget);
         setMessage(`${kind === "submit" ? "Order" : "Cancellation"} outcome is unknown. Inspect the refreshed world and use order lookup before retrying.`);
         window.dispatchEvent(new Event(SANDBOX_CHANGED));
       } else setMessage(cause.message);
@@ -414,7 +421,7 @@ export function Sandbox() {
         {assetShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this order exceeds available {market.asset_symbol} by {numberFormat.format(assetShortfall)} {assetShortfall === 1n ? "unit" : "units"}.</span>}
         <span>Balances reflect the last snapshot; the exchange validates reservations when an order is submitted. {feeBps === 0n ? "Sandbox exchange fees are zero." : `Buyers pay ${feeBps} basis points per execution, rounded up to a minor unit, to participant ${world.fee_recipient_participant_id}. The reservation covers the rounded fee per unit.`}</span>
       </div></section>
-      <SandboxOrderLookup key={sandboxScope(world.world_id, world.instance_id)} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} currency={world.currency} revision={world.revision} storageUncertain={world.storage_uncertain} workingOrders={[...world.working_orders, ...(world.additional_markets ?? []).flatMap(item => item.working_orders)]} markets={[{ instrument_id: world.instrument_id, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])]} />
+      <SandboxOrderLookup uncertainOrder={uncertainOrder} key={sandboxScope(world.world_id, world.instance_id)} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} currency={world.currency} revision={world.revision} storageUncertain={world.storage_uncertain} workingOrders={[...world.working_orders, ...(world.additional_markets ?? []).flatMap(item => item.working_orders)]} markets={[{ instrument_id: world.instrument_id, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])]} />
       <SandboxExecutionHistory key={`${sandboxScope(world.world_id, world.instance_id)}:${selectedMarket?.instrument_id ?? world.instrument_id}:${world.reverse_execution_history_supported === true}`} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} instrumentId={selectedMarket?.instrument_id ?? world.instrument_id} symbol={market.asset_symbol} currency={world.currency} reverse={world.reverse_execution_history_supported === true} />
       <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · Retained execution volume: {retainedVolume === undefined ? "unavailable" : numberFormat.format(retainedVolume)} · Retained notional: {retainedNotional === undefined ? "unavailable" : numberFormat.format(retainedNotional)} {world.currency} minor units</p><p>Volume and notional sum the retained executions for this market{market.trades_truncated ? "; earlier executions are excluded" : ""}.</p>
         <p>Since genesis: executions {totalLabel(market.market_totals?.execution_count)} · Volume {totalLabel(market.market_totals?.volume)} · Notional {totalLabel(market.market_totals?.notional_minor)} {world.currency} minor units · Buyer fees assessed {totalLabel(market.market_totals?.buyer_fees_minor)} {world.currency} minor units. Totals include executions outside the retained history.</p>
