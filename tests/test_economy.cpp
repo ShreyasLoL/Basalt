@@ -3204,6 +3204,26 @@ TEST(EconomyRuntime, LifetimeOrderCeilingPreservesReceiptsAndAllowsCancellation)
     const auto receipt = reopened.value()->accepted_order(1, capacity);
     ASSERT_TRUE(receipt);
     EXPECT_EQ(receipt->cumulative_filled, 1U);
+
+    const auto path = std::filesystem::temp_directory_path() /
+        ("basalt-capacity-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".bcp");
+    ASSERT_TRUE(save_checkpoint(runtime, path));
+    {
+        auto durable = DurableWorld::open_existing(path, config.world_id);
+        ASSERT_TRUE(durable);
+        ASSERT_EQ(durable.value()->status().accepted_order_count, capacity);
+        const auto retry = durable.value()->submit_protected(0, 1, capacity, basalt::Side::Buy, 50, 1);
+        ASSERT_TRUE(retry);
+        ASSERT_EQ(retry.value().trades.size(), 1U);
+        EXPECT_EQ(retry.value().trades.front().trade, final_order.value().trades.front().trade);
+        EXPECT_EQ(durable.value()->status().revision, capacity + 1);
+        EXPECT_TRUE(durable.value()->integrity().ledger_ok);
+        EXPECT_TRUE(durable.value()->integrity().exchange_ok);
+    }
+    EXPECT_TRUE(std::filesystem::remove(path));
+    auto lock_path = path;
+    lock_path += ".lock";
+    EXPECT_TRUE(std::filesystem::remove(lock_path));
 }
 
 TEST(EconomyRuntime, ConsecutiveStepsUseBoundedJournalAndRetainOrderRevisions) {
