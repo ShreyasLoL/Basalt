@@ -504,3 +504,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - The startup integration check now recovers a partially filled, self-trade-cancelled receipt after restart, resubmits the original order, and checks exact agreement in revision, accounts, working orders and trades. Release native build, all 400 CTest entries and all eight startup integration scenarios passed.
 
 - Default durable startup integration now verifies automatic advancement at 10x, a stable paused virtual clock and revision, one revision-conditional step, ledger and exchange integrity, and recovery of that exact clock and revision on a fresh process.
+
+- The real-server registry integration now runs a Laboratory baseline on finalized candles from 420 autonomous Sandbox steps. The result's dataset matches the history export byte for byte and by SHA-256. Complete before and after world snapshots match. Existing restart and deterministic continuation checks also passed.
