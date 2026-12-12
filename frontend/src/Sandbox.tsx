@@ -187,7 +187,7 @@ export function Sandbox() {
     finally { if (sequence === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
   }
   async function compactCheckpoint() {
-    if (!world?.durable || !world.checkpoint_compaction_supported || world.storage_uncertain || world.clock_mode !== "PAUSED") return;
+    if (!world?.checkpoint_compaction_supported || world.storage_uncertain || world.clock_mode !== "PAUSED") return;
     const worldId = activeWorld.current, sequence = ++commandSequence.current;
     setBusy(true); setCompactMessage(""); setCompactError(false);
     try {
@@ -307,7 +307,7 @@ export function Sandbox() {
         {((world.accepted_order_capacity && world.accepted_order_count !== undefined && world.accepted_order_count >= world.accepted_order_capacity * 0.9) ||
           (world.command_capacity && world.command_capacity - world.revision <= (world.command_window ?? world.command_capacity) * 0.1) ||
           (world.journal_entry_capacity && world.journal_entry_count !== undefined && world.journal_entry_count >= world.journal_entry_capacity * 0.9)) ? <p role="status">{world.automatic_checkpoint_rollover_supported ? "World capacity notice. Journal windows roll over automatically; the order history and absolute revision limits still apply." : "World history is nearing its storage limit."} Orders: {numberFormat.format(world.accepted_order_count ?? 0)} / {numberFormat.format(world.accepted_order_capacity ?? 0)}; commands: {numberFormat.format(world.revision)} / {numberFormat.format(world.command_capacity ?? 0)}; journal entries: {numberFormat.format(world.journal_entry_count ?? 0)} / {numberFormat.format(world.journal_entry_capacity ?? 0)}.</p> : null}
-        {world.durable && world.checkpoint_compaction_supported && <div><p>Compacting the checkpoint clears the command journal and renews the transition window while preserving the current world. The order limit still applies. Pause the world first.</p>
+        {world.checkpoint_compaction_supported && <div><p>Compacting the checkpoint clears the command journal and renews the transition window while preserving the current world. The order limit still applies. Pause the world first.{!world.durable && " This checkpoint stays in memory and expires on restart."}</p>
           <button className="subtle-button" disabled={busy || world.storage_uncertain || world.clock_mode !== "PAUSED"} onClick={() => void compactCheckpoint()}>{busy ? "Working…" : "Compact checkpoint"}</button>
           {compactMessage && <p role={compactError ? "alert" : "status"}>{compactMessage}</p>}</div>}
       </section>

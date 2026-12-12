@@ -3062,6 +3062,28 @@ TEST(EconomyRuntime, JournalReplaysOwnershipBookTimeAndHistory) {
     EXPECT_FALSE(WorldRuntime::replay(journal));
 }
 
+TEST(EconomyRuntime, VolatileCompactionRenewsWindowAndReplaysSettlement) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    ASSERT_TRUE(runtime.submit(2, 1, basalt::Side::Sell, 50, 4));
+    ASSERT_TRUE(runtime.submit(1, 2, basalt::Side::Buy, 60, 2));
+    const auto before = runtime.status();
+    ASSERT_TRUE(runtime.compact_checkpoint());
+    EXPECT_EQ(runtime.status().revision, before.revision);
+    EXPECT_EQ(runtime.status().command_capacity, before.command_capacity + 2);
+    EXPECT_TRUE(runtime.journal().commands.empty());
+    ASSERT_TRUE(runtime.cancel(2, 1));
+    auto restored = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(restored);
+    auto retry = restored.value()->submit(1, 2, basalt::Side::Buy, 60, 2);
+    ASSERT_TRUE(retry);
+    EXPECT_EQ(retry.value().trades.size(), 1U);
+    EXPECT_EQ(restored.value()->status().revision, 3U);
+    EXPECT_TRUE(restored.value()->snapshot().working_orders.empty());
+    EXPECT_EQ(restored.value()->snapshot().trades.size(), 1U);
+}
+
 TEST(EconomyRuntime, OrderRetryReturnsOriginalOutcomeWithoutRepeatingTrade) {
     auto initial = World::create(valid_genesis());
     ASSERT_TRUE(initial);

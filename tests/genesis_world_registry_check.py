@@ -110,6 +110,14 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         with urllib.request.urlopen(root + scenario_base, timeout=10) as response:
             scenario_state = json.load(response)
         assert scenario_state["revision"] == 60 and scenario_state["index_history_supported"]
+        assert scenario_state["checkpoint_compaction_supported"] and not scenario_state["durable"]
+        assert post(scenario_base + "/checkpoint/compact", {}, registry["instance_id"])["compacted"]
+        with urllib.request.urlopen(root + scenario_base, timeout=10) as response:
+            compacted = json.load(response)
+        assert compacted["command_capacity"] == scenario_state["command_capacity"] + 60
+        assert compacted["journal_entry_count"] == 0
+        for field in ("revision", "virtual_time_ns", "accounts", "working_orders", "trades", "accepted_order_count"):
+            assert compacted[field] == scenario_state[field]
         with urllib.request.urlopen(root + scenario_base + "/indices/1/history", timeout=10) as response:
             index_history = json.load(response)
         assert index_history["revision"] == "60" and index_history["world_id"] == scenario["world_id"]

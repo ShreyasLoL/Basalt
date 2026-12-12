@@ -226,9 +226,9 @@ it("renders a large exact virtual clock", async () => {
   render(<SandboxControlBar />);
   expect(await screen.findByText("Day 105 06:00:00")).toBeInTheDocument();
 });
-it("compacts a paused durable world with its instance precondition", async () => {
+it.each([true, false])("compacts a paused world with its instance precondition (durable=%s)", async durable => {
   const instance = "a".repeat(32);
-  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { schema_version: 1, compacted: true } : { ...snapshot, durable: true, checkpoint_compaction_supported: true, instance_id: instance }));
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { schema_version: 1, compacted: true } : { ...snapshot, durable, checkpoint_compaction_supported: true, instance_id: instance }));
   vi.stubGlobal("fetch", fetcher);
   render(<Sandbox />);
   fireEvent.click(await screen.findByRole("button", { name: "Compact checkpoint" }));

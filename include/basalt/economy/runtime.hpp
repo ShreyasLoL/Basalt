@@ -549,6 +549,16 @@ public:
         std::lock_guard lock(mutex_);
         return {1, revision_, virtual_time_ns_, exchange_.capture_state()};
     }
+    [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override { return true; }
+    [[nodiscard]] common::Result<void> compact_checkpoint() override {
+        std::lock_guard lock(mutex_);
+        if (!journal_.empty()) {
+            base_image_ = std::make_shared<const RuntimeStateImage>(
+                RuntimeStateImage{1, revision_, virtual_time_ns_, exchange_.capture_state()});
+            journal_.clear();
+        }
+        return common::Result<void>::success();
+    }
     [[nodiscard]] WorldJournal journal() const {
         std::lock_guard lock(mutex_);
         return {exchange_.ownership().genesis(), journal_, base_image_};
