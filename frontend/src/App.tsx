@@ -1444,9 +1444,9 @@ function AppContent() {
           </div>
         </header>
 
-        {environment === "Economy Sandbox" && <><SandboxWorldSelector /><SandboxControlBar key={sandboxKey} /></>}
+        {environment === "Economy Sandbox" && <><SandboxWorldSelector /><SandboxControlBar key={sandboxKey} diagnostics={workspace === "System Monitor"} /></>}
 
-        {environment === "Economy Sandbox" && isSystemWorkspace(workspace) && <p className="environment-note">System diagnostics describe the local gateway, separate from the active Sandbox world.</p>}
+        {environment === "Economy Sandbox" && isSystemWorkspace(workspace) && <p className="environment-note">{workspace === "System Monitor" ? "Gateway telemetry below describes the local service." : "System diagnostics describe the local gateway, separate from the active Sandbox world."}</p>}
         {environment === "Real Markets" && <p className="environment-note">Legacy and paper-market interfaces; external provider availability is shown in Data Sources.</p>}
         {environment === "Research Laboratory" && <p className="environment-note">Sandbox research uses explicitly selected synthetic world data. Other research gateway capabilities may be unavailable.</p>}
 

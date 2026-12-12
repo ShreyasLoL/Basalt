@@ -9,8 +9,24 @@ import { matchesSandboxTarget, sandboxTargetPath, useSandboxSelection } from "./
 type WorldStatus = { environment: string; world_id: string; world_route_id?: string; instance_id?: string; pacing_generation?: string; scenario_name: string; seed: string;
   virtual_time_ns: SandboxNanoseconds; revision: number; durable: boolean; storage_uncertain?: boolean; clock_mode: "RUNNING" | "PAUSED";
   lifecycle_state?: "RUNNING" | "PAUSED" | "PAUSED_ERROR" | "RECOVERY_REQUIRED";
-  speed: number; participant_count?: number; conditional_step_supported?: boolean; pacing_error: string; pacing_error_message?: string; observed_speed_milli?: number | null; controls: string[] };
+  speed: number; participant_count?: number; instrument_count?: number; accepted_order_count?: number; accepted_order_capacity?: number;
+  journal_entry_count?: number; journal_entry_capacity?: number; command_capacity?: number; checkpoint_export_supported?: boolean;
+  checkpoint_compaction_supported?: boolean; automatic_checkpoint_rollover_supported?: boolean; conditional_step_supported?: boolean;
+  pacing_error: string; pacing_error_message?: string; observed_speed_milli?: number | null; controls: string[] };
 const activePath = "/api/v1/sandbox/active";
+const format = new Intl.NumberFormat();
+
+function count(value: number | undefined) {
+  return value === undefined ? "Unavailable" : format.format(value);
+}
+
+function capacity(used: number | undefined, limit: number | undefined) {
+  return used === undefined || limit === undefined ? "Unavailable" : `${format.format(used)} / ${format.format(limit)}`;
+}
+
+function capability(value: boolean | undefined) {
+  return value === undefined ? "Unavailable" : value ? "Supported" : "Unsupported";
+}
 
 function virtualTime(nanoseconds: SandboxNanoseconds): string {
   const seconds = BigInt(nanoseconds) / 1_000_000_000n;
@@ -20,7 +36,7 @@ function virtualTime(nanoseconds: SandboxNanoseconds): string {
   return `Day ${day} ${clock}`;
 }
 
-export function SandboxControlBar() {
+export function SandboxControlBar({ diagnostics = false }: { diagnostics?: boolean }) {
   const { target } = useSandboxSelection();
   const [status, setStatus] = useState<WorldStatus | null>(null);
   const [speed, setSpeed] = useState("1");
@@ -43,8 +59,12 @@ export function SandboxControlBar() {
           typeof next.scenario_name !== "string" || !Number.isSafeInteger(next.revision) || next.revision < 0 || !Number.isSafeInteger(next.speed) ||
           !validSandboxNanoseconds(next.virtual_time_ns) ||
           (next.storage_uncertain !== undefined && typeof next.storage_uncertain !== "boolean") ||
-          (next.conditional_step_supported !== undefined && typeof next.conditional_step_supported !== "boolean") ||
-          (next.participant_count !== undefined && (!Number.isSafeInteger(next.participant_count) || next.participant_count < 0)) ||
+          [next.conditional_step_supported, next.checkpoint_export_supported, next.checkpoint_compaction_supported,
+            next.automatic_checkpoint_rollover_supported].some(value => value !== undefined && typeof value !== "boolean") ||
+          [next.participant_count, next.instrument_count, next.accepted_order_count, next.accepted_order_capacity,
+            next.journal_entry_count, next.journal_entry_capacity, next.command_capacity].some(value => value !== undefined && (!Number.isSafeInteger(value) || value < 0)) ||
+          (next.accepted_order_count !== undefined && next.accepted_order_capacity !== undefined && next.accepted_order_count > next.accepted_order_capacity) ||
+          (next.journal_entry_count !== undefined && next.journal_entry_capacity !== undefined && next.journal_entry_count > next.journal_entry_capacity) ||
           (next.observed_speed_milli != null && (!Number.isSafeInteger(next.observed_speed_milli) || next.observed_speed_milli < 0)) ||
           typeof next.durable !== "boolean" || typeof next.pacing_error !== "string" ||
           (next.pacing_error_message !== undefined && typeof next.pacing_error_message !== "string") ||
@@ -117,9 +137,9 @@ export function SandboxControlBar() {
     } }
     finally { if (request === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
   }
-  return <section className="sandbox-control-bar" aria-label="Sandbox world controls">
+  return <><section className="sandbox-control-bar" aria-label="Sandbox world controls">
     {!status ? <div role="status">{error || "Loading Sandbox status…"} {error && <button className="text-button" onClick={() => void refresh()}>Retry</button>}</div> : <>
-      <div className="sandbox-control-meta"><strong>{status.world_id}</strong><span>{virtualTime(status.virtual_time_ns)}</span><span>{status.storage_uncertain ? "Recovery required" : status.pacing_error ? "Paused after playback error" : status.clock_mode === "RUNNING" ? `Running at target ${status.speed}×` : "Paused"}</span>{status.clock_mode === "RUNNING" && status.observed_speed_milli != null && <span>Observed {(status.observed_speed_milli / 1000).toFixed(2)}× since play</span>}<span>Seed {status.seed}</span><span>Scenario {status.scenario_name}</span><span>Participants {status.participant_count === undefined ? "unavailable" : new Intl.NumberFormat().format(status.participant_count)}</span><span>{status.durable ? "Checkpoint-backed" : "Volatile"}</span></div>
+      <div className="sandbox-control-meta"><strong>{status.world_id}</strong><span>{virtualTime(status.virtual_time_ns)}</span><span>{status.storage_uncertain ? "Recovery required" : status.pacing_error ? "Paused after playback error" : status.clock_mode === "RUNNING" ? `Running at target ${status.speed}×` : "Paused"}</span>{status.clock_mode === "RUNNING" && status.observed_speed_milli != null && <span>Observed {(status.observed_speed_milli / 1000).toFixed(2)}× since play</span>}<span>Seed {status.seed}</span><span>Scenario {status.scenario_name}</span><span>Participants {status.participant_count === undefined ? "unavailable" : format.format(status.participant_count)}</span><span>{status.durable ? "Checkpoint-backed" : "Volatile"}</span></div>
       <div className="sandbox-control-actions">
         {status.controls.includes("PLAY") && <><label>Speed <select value={speed} onChange={event => setSpeed(event.target.value)} disabled={busy || status.storage_uncertain}><option value="1">1×</option><option value="10">10×</option><option value="100">100×</option></select></label><button className="subtle-button" disabled={busy || status.storage_uncertain} onClick={() => void command("play")}>Play</button></>}
         {status.controls.includes("PAUSE") && <button className="subtle-button" disabled={busy || status.clock_mode !== "RUNNING"} onClick={() => void command("pause")}>Pause</button>}
@@ -128,5 +148,21 @@ export function SandboxControlBar() {
       {status.storage_uncertain && <div role="alert">Checkpoint durability could not be confirmed. Reopen the Sandbox before advancing the world or submitting orders.</div>}
       {(commandError || (status.pacing_error && !status.storage_uncertain)) && <div role="alert">{commandError || `Automatic pacing stopped: ${status.pacing_error_message || status.pacing_error}`}</div>}
     </>}
-  </section>;
+  </section>{diagnostics && <section className="panel sandbox-runtime-diagnostics" aria-labelledby="sandbox-runtime-title">
+    <h2 id="sandbox-runtime-title">Sandbox runtime</h2>
+    {!status ? <p>{error ? "World diagnostics unavailable. Retry the status read above." : "Loading world diagnostics…"}</p> : <>
+      <p>Local synthetic world · Revision {format.format(status.revision)}</p>
+      <dl className="sandbox-runtime-facts">
+        <div><dt>Instruments</dt><dd>{count(status.instrument_count)}</dd></div>
+        <div><dt>Accepted order receipts</dt><dd>{capacity(status.accepted_order_count, status.accepted_order_capacity)}</dd></div>
+        <div><dt>Journal entries</dt><dd>{capacity(status.journal_entry_count, status.journal_entry_capacity)}</dd></div>
+        <div><dt>Current journal revision ceiling</dt><dd>{count(status.command_capacity)}</dd></div>
+        <div><dt>Storage</dt><dd>{status.storage_uncertain ? "Recovery required" : status.durable ? "Checkpoint-backed" : "Volatile"}</dd></div>
+        <div><dt>Checkpoint export</dt><dd>{capability(status.checkpoint_export_supported)}</dd></div>
+        <div><dt>Manual compaction</dt><dd>{capability(status.checkpoint_compaction_supported)}</dd></div>
+        <div><dt>Automatic journal rollover</dt><dd>{capability(status.automatic_checkpoint_rollover_supported)}</dd></div>
+        <div><dt>Revision-checked stepping</dt><dd>{capability(status.conditional_step_supported)}</dd></div>
+      </dl>
+    </>}
+  </section>}</>;
 }

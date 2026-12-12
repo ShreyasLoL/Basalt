@@ -103,7 +103,7 @@ describe("BASALT workstation", () => {
         currency: "BSC", asset_symbol: "ORE", durable: false, bars_truncated: false, trades_truncated: false,
         accounts: [], bids: [], asks: [], working_orders: [], trades: [], bars: [],
       });
-      if (String(input).endsWith("/status")) return jsonResponse({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP", "PLAY", "PAUSE"] });
+      if (String(input).endsWith("/status")) return jsonResponse({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP", "PLAY", "PAUSE"], instrument_count: 12, accepted_order_count: 408, accepted_order_capacity: 100000, journal_entry_count: 20, journal_entry_capacity: 1024, automatic_checkpoint_rollover_supported: false });
       return jsonResponse({ error: "not_found" }, 404);
     }));
     render(<App />);
@@ -116,6 +116,14 @@ describe("BASALT workstation", () => {
     expect(window.location.search).toContain("environment=sandbox");
     fireEvent.popState(window);
     expect(screen.getByLabelText("Operating environment")).toHaveValue("Economy Sandbox");
+    fireEvent.click(screen.getByRole("button", { name: "System Monitor" }));
+    const runtime = screen.getByRole("region", { name: "Sandbox runtime" });
+    const format = new Intl.NumberFormat();
+    expect(runtime).toHaveTextContent("Local synthetic world · Revision 1");
+    expect(runtime).toHaveTextContent(`Accepted order receipts408 / ${format.format(100000)}`);
+    expect(runtime).toHaveTextContent(`Journal entries20 / ${format.format(1024)}`);
+    expect(runtime).toHaveTextContent("Automatic journal rolloverUnsupported");
+    expect(runtime).toHaveTextContent("Checkpoint exportUnavailable");
   });
 
   it("opens a watched market in the Sandbox Exchange and keeps its draft across workspaces", async () => {
