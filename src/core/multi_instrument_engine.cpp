@@ -457,6 +457,16 @@ common::Result<std::vector<AdvancedOrderResult>> MultiInstrumentEngine::process_
     return common::Result<std::vector<AdvancedOrderResult>>::success(std::move(results));
 }
 
+BestPrices MultiInstrumentEngine::best_prices(common::InstrumentId instrument_id) const {
+    BestPrices prices;
+    const auto book = books_.find(instrument_id);
+    if (book != books_.end()) {
+        if (!book->second.bids.empty()) prices.bid = book->second.bids.begin()->first;
+        if (!book->second.asks.empty()) prices.ask = book->second.asks.begin()->first;
+    }
+    return prices;
+}
+
 BookSnapshot MultiInstrumentEngine::get_snapshot(const common::InstrumentId instrument_id,
                                                 const std::size_t depth) const {
     BookSnapshot snapshot{};

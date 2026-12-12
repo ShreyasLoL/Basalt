@@ -47,6 +47,25 @@ TEST(MultiInstrumentEngine, CopyReindexesOrdersAndIsIndependent) {
     expect_invariants(original);
 }
 
+TEST(MultiInstrumentEngine, BestPricesTrackOnlyLiveLevelsForTheRequestedInstrument) {
+    MultiInstrumentEngine engine;
+    EXPECT_FALSE(engine.best_prices(7).bid);
+    EXPECT_FALSE(engine.best_prices(7).ask);
+    for (const auto& request : {order(1, 7, Side::Sell, AdvancedOrderType::Limit, 102, 2),
+                                order(2, 7, Side::Sell, AdvancedOrderType::Limit, 101, 1),
+                                order(3, 7, Side::Buy, AdvancedOrderType::Limit, 98, 2),
+                                order(4, 8, Side::Buy, AdvancedOrderType::Limit, 150, 2)})
+        ASSERT_EQ(engine.submit_order(request).status, OrderStatus::New);
+    EXPECT_EQ(engine.best_prices(7).ask, engine.get_snapshot(7).asks.front().price);
+    EXPECT_EQ(engine.best_prices(7).bid, engine.get_snapshot(7).bids.front().price);
+    ASSERT_EQ(engine.submit_order(order(5, 7, Side::Buy, AdvancedOrderType::Limit, 101, 1)).trades.size(), 1U);
+    EXPECT_EQ(engine.best_prices(7).ask, 102);
+    ASSERT_TRUE(engine.cancel_order(7, 3).success);
+    EXPECT_FALSE(engine.best_prices(7).bid);
+    EXPECT_EQ(engine.best_prices(8).bid, 150);
+    EXPECT_FALSE(engine.best_prices(8).ask);
+}
+
 TEST(MultiInstrumentEngine, StateRestoresPriorityCountersStopsAndEmptyBooks) {
     MultiInstrumentEngine original;
     ASSERT_EQ(original.submit_order(order(1, 7, Side::Sell, AdvancedOrderType::Limit, 100, 5, "seller-a"), 10).status, OrderStatus::New);

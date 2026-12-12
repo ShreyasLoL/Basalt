@@ -386,12 +386,11 @@ public:
                     }
                 }
                 const auto trade_prices = staged.recent_trade_prices(instrument);
-                const auto book = staged.book(instrument);
+                const auto quotes = staged.best_prices(instrument);
                 const ParticipantObservation observation{participant.participant_id, genesis.seed, step_number,
                     account.available_cash(), available_assets, total_assets, tick,
                     trade_prices[0],
-                    book.bids.empty() ? std::nullopt : std::optional<Price>{book.bids.front().price},
-                    book.asks.empty() ? std::nullopt : std::optional<Price>{book.asks.front().price},
+                    quotes.bid, quotes.ask,
                     trade_prices[1], genesis.buyer_fee_bps, pending_buys};
                 std::array<std::optional<ParticipantDecision>, 2> decisions{};
                 if (participant.strategy == ParticipantStrategy::MarketMaker)

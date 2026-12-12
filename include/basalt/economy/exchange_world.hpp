@@ -90,6 +90,7 @@ public:
     [[nodiscard]] const World& ownership() const noexcept;
     [[nodiscard]] BookSnapshot book() const;
     [[nodiscard]] BookSnapshot book(std::uint64_t instrument) const;
+    [[nodiscard]] BestPrices best_prices(std::uint64_t instrument) const;
     // Most recent committed executions, oldest first; capped at 1000.
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades() const;
     [[nodiscard]] std::vector<InstrumentTrade> recent_trades(std::uint64_t instrument) const;

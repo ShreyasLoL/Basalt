@@ -13,6 +13,11 @@
 
 namespace basalt {
 
+struct BestPrices {
+    std::optional<Price> bid;
+    std::optional<Price> ask;
+};
+
 enum class AdvancedOrderType : std::uint8_t { Limit, Market, Ioc, Fok, PostOnly, StopMarket, StopLimit };
 enum class STPPolicy : std::uint8_t { CancelNewest, CancelOldest, CancelBoth };
 
@@ -108,6 +113,7 @@ public:
     [[nodiscard]] ModifyOrderResult modify_order(const ModifyOrderRequest& request);
     [[nodiscard]] common::Result<std::vector<AdvancedOrderResult>> process_reference_trade(
         common::InstrumentId instrument_id, Price reference_price, TimestampNs timestamp_ns);
+    [[nodiscard]] BestPrices best_prices(common::InstrumentId instrument_id) const;
     [[nodiscard]] BookSnapshot get_snapshot(common::InstrumentId instrument_id,
                                             std::size_t depth = 20) const;
     [[nodiscard]] bool verify_invariants(std::string* error_out = nullptr) const;
