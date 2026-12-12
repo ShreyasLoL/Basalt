@@ -958,6 +958,28 @@ it("keeps newer clock status when an older revision arrives", async () => {
   expect(screen.queryByText(/00:00:04/)).not.toBeInTheDocument();
 });
 
+it.each([true, false])("refreshes a paused snapshot observed by the control bar (restart=%s)", async restart => {
+  vi.useFakeTimers();
+  const originalInstance = "a".repeat(32);
+  const replacementInstance = restart ? "b".repeat(32) : originalInstance;
+  const replacementRevision = restart ? 0 : 3;
+  let current = { ...snapshot, instance_id: originalInstance };
+  const fetcher = vi.fn(async (path: string) => Response.json(path.endsWith("/status")
+    ? { ...current, scenario_name: "normal", seed: "42", controls: ["STEP"] }
+    : current));
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => { render(<><SandboxControlBar /><Sandbox /></>); });
+  fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
+  current = { ...current, instance_id: replacementInstance, revision: replacementRevision };
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(screen.getByText(new RegExp(`Revision ${replacementRevision} · Virtual time`))).toBeInTheDocument();
+  expect(screen.getByLabelText("Order ID")).toHaveValue(restart ? "" : "42");
+  expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+    "/api/v1/sandbox/active/status", "/api/v1/sandbox/active",
+    "/api/v1/sandbox/active/status", "/api/v1/sandbox/active"
+  ]);
+});
+
 it("applies a slow running snapshot before polling again and stops after pause", async () => {
   vi.useFakeTimers();
   let settle!: (response: Response) => void;

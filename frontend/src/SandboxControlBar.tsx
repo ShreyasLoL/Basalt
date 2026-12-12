@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, fetchOptional } from "./api";
 import { fetchSandbox } from "./sandboxApi";
 import { useSandboxPolling } from "./useSandboxPolling";
-import { SANDBOX_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration } from "./sandboxSignals";
+import { SANDBOX_CHANGED, SANDBOX_INSTANCE_CHANGED, SANDBOX_STATUS_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration, type SandboxStatusChange } from "./sandboxSignals";
 import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
 import { matchesSandboxTarget, sandboxTargetPath, useSandboxSelection } from "./SandboxWorldSelection";
 
@@ -29,7 +29,7 @@ export function SandboxControlBar() {
   const [commandError, setCommandError] = useState("");
   const sequence = useRef(0);
   const activeWorld = useRef<string | null>(null);
-  const lastRevision = useRef<{ scope: string; revision: number; pacing?: string } | null>(null);
+  const lastRevision = useRef<(SandboxStatusChange & { instance?: string }) | null>(null);
   const commandSequence = useRef(0);
   const refresh = useCallback(async (signal?: AbortSignal) => {
     const request = ++sequence.current;
@@ -54,13 +54,25 @@ export function SandboxControlBar() {
         throw new Error("Sandbox status cannot be displayed safely.");
       if (request === sequence.current) {
         const scope = sandboxScope(next.world_id, next.instance_id);
-        if (next.instance_id && lastRevision.current?.scope === scope && (next.revision < lastRevision.current.revision || (lastRevision.current.pacing !== undefined && (next.pacing_generation === undefined || BigInt(next.pacing_generation) < BigInt(lastRevision.current.pacing))))) return;
-        lastRevision.current = { scope, revision: next.revision, pacing: next.pacing_generation ?? (lastRevision.current?.scope === scope ? lastRevision.current.pacing : undefined) };
+        const previous = lastRevision.current;
+        if (next.instance_id && previous?.scope === scope && (next.revision < previous.revision || (previous.pacing !== undefined && (next.pacing_generation === undefined || BigInt(next.pacing_generation) < BigInt(previous.pacing))))) return;
+        const observation = {
+          scope, revision: next.revision, instance: next.instance_id, clock: next.clock_mode,
+          pacing: next.pacing_generation ?? (previous?.scope === scope ? previous.pacing : undefined)
+        };
+        lastRevision.current = observation;
         if (activeWorld.current !== scope) {
           activeWorld.current = scope; ++commandSequence.current;
           setBusy(false); setCommandError(""); setSpeed(String(next.speed));
         }
         setStatus(next); setError("");
+        if (previous?.instance && next.instance_id && previous.instance !== next.instance_id)
+          window.dispatchEvent(new CustomEvent(SANDBOX_INSTANCE_CHANGED, { detail: previous.instance }));
+        if (previous && (previous.scope !== scope || (signal &&
+            (previous.clock !== observation.clock || (observation.clock === "PAUSED" &&
+              (previous.revision !== observation.revision || previous.pacing !== observation.pacing)))))) {
+          window.dispatchEvent(new CustomEvent<SandboxStatusChange>(SANDBOX_STATUS_CHANGED, { detail: observation }));
+        }
       }
     } catch (cause) {
       if (!signal?.aborted && request === sequence.current) {

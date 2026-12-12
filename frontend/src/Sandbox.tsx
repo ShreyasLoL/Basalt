@@ -11,7 +11,7 @@ import { SandboxIndexHistory } from "./SandboxIndexHistory";
 import { SandboxSectorHistory } from "./SandboxSectorHistory";
 import { matchesSandboxTarget, sandboxTargetPath, useSandboxSelection } from "./SandboxWorldSelection";
 import { SandboxResearch } from "./SandboxResearch";
-import { SANDBOX_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration } from "./sandboxSignals";
+import { SANDBOX_CHANGED, SANDBOX_STATUS_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration, type SandboxStatusChange } from "./sandboxSignals";
 import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
 import { maxSandboxCash, sandboxWireId, validSandboxAmount, validSandboxId, validSandboxOrderId, type SandboxAmount } from "./sandboxAmount";
 
@@ -89,7 +89,7 @@ export function Sandbox() {
   const requestSequence = useRef(0);
   const activeWorld = useRef<string | null>(null);
   const lastWorld = useRef<string | null>(null);
-  const lastRevision = useRef<{ scope: string; revision: number; pacing?: string } | null>(null);
+  const lastRevision = useRef<SandboxStatusChange | null>(null);
   const commandSequence = useRef(0);
   const integritySequence = useRef(0);
   const changeWorld = useCallback((worldId: string | null) => {
@@ -154,7 +154,8 @@ export function Sandbox() {
       if (sequence !== requestSequence.current) return;
       const scope = sandboxScope(result.world_id, result.instance_id);
       if (result.instance_id && lastRevision.current?.scope === scope && (result.revision < lastRevision.current.revision || (lastRevision.current.pacing !== undefined && (result.pacing_generation === undefined || BigInt(result.pacing_generation) < BigInt(lastRevision.current.pacing))))) return;
-      lastRevision.current = { scope, revision: result.revision, pacing: result.pacing_generation ?? (lastRevision.current?.scope === scope ? lastRevision.current.pacing : undefined) };
+      lastRevision.current = { scope, revision: result.revision, clock: result.clock_mode,
+        pacing: result.pacing_generation ?? (lastRevision.current?.scope === scope ? lastRevision.current.pacing : undefined) };
       changeWorld(scope);
       setWorld(result); setError("");
     } catch (cause) {
@@ -176,9 +177,25 @@ export function Sandbox() {
       if (target && event instanceof CustomEvent && event.detail?.instanceMismatch) return;
       void refresh();
     };
+    const statusChanged = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const status = event.detail as SandboxStatusChange;
+      const current = lastRevision.current;
+      if (current?.scope === status.scope && current.revision >= status.revision &&
+          current.clock === status.clock && current.pacing === status.pacing) return;
+      if (current && current.scope !== status.scope) {
+        changeWorld(null);
+        setWorld(null);
+      }
+      void refresh();
+    };
     window.addEventListener(SANDBOX_CHANGED, changed);
-    return () => window.removeEventListener(SANDBOX_CHANGED, changed);
-  }, [refresh]);
+    window.addEventListener(SANDBOX_STATUS_CHANGED, statusChanged);
+    return () => {
+      window.removeEventListener(SANDBOX_CHANGED, changed);
+      window.removeEventListener(SANDBOX_STATUS_CHANGED, statusChanged);
+    };
+  }, [changeWorld, refresh, target]);
   useSandboxPolling(refresh, world?.clock_mode === "RUNNING");
   async function command<T extends { participant_id: SandboxAmount }>(url: string, body: T, kind: "submit" | "cancel", expectedId: SandboxAmount, expectedQuantity?: number) {
     if (error || world?.storage_uncertain) return;
