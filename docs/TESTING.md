@@ -52,3 +52,14 @@ The GitHub workflow is configured to run ASan/UBSan, TSan and 30-second fuzz bud
 - `python scripts/dependency_sbom.py --check` passed, confirming all exact CMake pins and the current CycloneDX inventory.
 - The full local CTest run passed **182/182** with loopback access. The build reached the final `basalt_server.exe` link, but Windows returned permission denied when replacing the existing executable; no process was stopped. The test result is recorded separately from that incomplete final link.
 - Frontend typecheck passed, Vitest passed **16/16** across 3 files, and the Vite production build passed. A browser visual/end-to-end pass was not performed: the local preview was unreachable through the available host path, and computer UI access was out of scope for this turn.
+## Sandbox process integration
+
+Configure with `-DBASALT_ENABLE_PROCESS_TESTS=ON` to register the two Python process tests in CTest. This option requires Python 3. The tests start the `basalt_server` executable from the chosen build, bind to a temporary loopback port, and use disposable storage.
+
+```powershell
+cmake -S . -B build-verify -DBASALT_ENABLE_PROCESS_TESTS=ON
+cmake --build build-verify --config Release --parallel
+ctest --test-dir build-verify -C Release -L integration --output-on-failure
+```
+
+The startup test covers order settlement, restart, corruption rejection, checkpoint locks, and MCP isolation. On Windows it also verifies credential-free default startup and clock recovery. The registry test covers multiple worlds, checkpoint export and restore, reservation reconciliation, and a Laboratory run using actual Sandbox candles.

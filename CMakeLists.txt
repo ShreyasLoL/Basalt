@@ -33,6 +33,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(BASALT_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(BASALT_ENABLE_TSAN "Enable ThreadSanitizer on supported Clang/GCC platforms" OFF)
 option(BASALT_ENABLE_FUZZERS "Build Clang libFuzzer harnesses" OFF)
+option(BASALT_ENABLE_PROCESS_TESTS "Run Python Sandbox process integration tests through CTest" OFF)
 
 if(BASALT_ENABLE_SANITIZERS AND BASALT_ENABLE_TSAN)
     message(FATAL_ERROR "BASALT_ENABLE_SANITIZERS and BASALT_ENABLE_TSAN cannot be enabled together")
@@ -480,6 +481,20 @@ else()
     target_compile_options(basalt_server PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 basalt_enable_sanitizers(basalt_server)
+
+if(BASALT_ENABLE_PROCESS_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME GenesisProcess.StartupAndRecovery
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/genesis_startup_check.py"
+            --server "$<TARGET_FILE:basalt_server>")
+    add_test(NAME GenesisProcess.WorldRegistryAndResearch
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/genesis_world_registry_check.py"
+            --server "$<TARGET_FILE:basalt_server>")
+    set_tests_properties(GenesisProcess.StartupAndRecovery GenesisProcess.WorldRegistryAndResearch PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        LABELS "integration;sandbox"
+        TIMEOUT 180)
+endif()
 
 add_executable(basalt_demo examples/platform_demo.cpp)
 target_link_libraries(basalt_demo PRIVATE basalt_platform)
