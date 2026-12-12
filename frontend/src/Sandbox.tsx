@@ -129,7 +129,10 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
       if (!safeNumbers(result) || result.environment !== "SANDBOX" || !validSandboxRoute(result.world_id, result.world_route_id) || !validSandboxInstance(result.instance_id) || !validPacingGeneration(result.pacing_generation) || !Number.isSafeInteger(result.revision) || result.revision < 0 || (result.buyer_fee_bps !== undefined && (!Number.isSafeInteger(result.buyer_fee_bps) || result.buyer_fee_bps < 0 || result.buyer_fee_bps > 1000 || (result.buyer_fee_bps > 0 && (typeof result.fee_recipient_participant_id !== "string" || !/^[1-9]\d*$/.test(result.fee_recipient_participant_id))))) || (result.events !== undefined && !Array.isArray(result.events)) || (result.indices !== undefined && !Array.isArray(result.indices)) || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
       const validTimes = (market: { bars: SandboxBar[]; trades: Trade[] }) => market.bars.every(bar => bar && validSandboxNanoseconds(bar.start_ns)) && market.trades.every(trade => trade && (trade.virtual_time_ns === undefined || validSandboxNanoseconds(trade.virtual_time_ns)));
       if (!validSandboxNanoseconds(result.virtual_time_ns) || !validTimes(result) || !(result.additional_markets ?? []).every(validTimes)) throw new Error("Sandbox data cannot be displayed safely.");
-      if (result.sector_history_supported && !(result.sectors ?? []).every(s => s && typeof s.sector === "string" && s.sector.length > 0 && Number.isSafeInteger(s.company_count) && s.company_count > 0)) throw new Error("Sandbox data cannot be displayed safely.");
+      if (!(result.sectors ?? []).every(s => s && typeof s.sector === "string" && s.sector.length > 0 &&
+          Number.isSafeInteger(s.company_count) && s.company_count > 0 && Number.isSafeInteger(s.priced_companies) &&
+          s.priced_companies >= 0 && s.priced_companies <= s.company_count &&
+          (s.market_cap_minor == null || validSandboxAmount(s.market_cap_minor)))) throw new Error("Sandbox data cannot be displayed safely.");
       const validHolding = (holding: Pick<Holding, "assets" | "reserved_assets">) => !!holding && validSandboxAmount(holding.assets) && validSandboxAmount(holding.reserved_assets) && BigInt(holding.reserved_assets) <= BigInt(holding.assets);
       const validAccount = (account: Account) => !!account && validSandboxId(account.participant_id) && validSandboxAmount(account.cash, maxSandboxCash) && validSandboxAmount(account.reserved_cash, maxSandboxCash) &&
         BigInt(account.reserved_cash) <= BigInt(account.cash) && validHolding(account) &&
@@ -363,6 +366,8 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
   const overview = view === "overview";
   const exchange = view === "exchange";
   const ownership = view === "ownership";
+  const primaryIndex = world?.indices?.[0];
+  const breadth = world?.market_breadth && validBreadth(world.market_breadth) ? world.market_breadth : null;
   const heading = {
     overview: ["Economy Sandbox", "Observe the local economy through its exchange activity and issued supply."],
     exchange: ["Sandbox Exchange", "Inspect a market and submit simulated orders to the active world."],
@@ -379,7 +384,6 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
         {selectedSector && <p>{selectedSector.sector} sector · {selectedSector.priced_companies} of {selectedSector.company_count} companies have traded · Stale marks {selectedSector.stale_companies ?? "unavailable"} · Unknown mark ages {selectedSector.unknown_age_companies ?? "unavailable"} · Total capitalization {selectedSector.market_cap_minor === null ? (selectedSector.market_cap_status === "OVERFLOW" ? "exceeds supported range" : "unavailable until all constituents trade") : `${selectedSector.market_cap_minor} ${world.currency} minor units`}</p>}
         <p>Prices and cash use the smallest {world.currency} unit. Clock: {world.clock_mode === "RUNNING" ? `running · target ${world.speed}×` : "paused"}; each step advances one second{world.autonomous_demo ? (world.participant_model_version && world.participant_model_version >= 8 ? " and runs scheduled participants" : ` and runs participants in ${world.asset_symbol}`) : ""}.</p>
         {world.storage_uncertain && <p role="alert">Checkpoint durability could not be confirmed. Reopen the Sandbox before submitting orders or advancing the world.</p>}
-        {overview && world.checkpoint_export_supported && !world.storage_uncertain && <p><a href={`${path}/checkpoint.bcp${downloadScope}`} download>Download world checkpoint</a> · Captures the committed world at download time, including orders and ownership. Store it privately. Resume a copy with <code>basalt_server --sandbox-restore PATH</code>. Further commands update that copy.</p>}
         {world.pacing_error && <p role="alert">Automatic pacing stopped: {world.pacing_error_message || world.pacing_error}</p>}
         {remainingOrders !== undefined && orderCapacity !== undefined && remainingOrders <= orderCapacity / 10 &&
           <p role={remainingOrders === 0 ? "alert" : "status"}>{remainingOrders === 0 ?
@@ -395,9 +399,6 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
             {world.command_capacity !== undefined && ` Revisions used ${numberFormat.format(world.revision)} / ${numberFormat.format(world.command_capacity)}.`}
             {world.journal_entry_capacity !== undefined && world.journal_entry_count !== undefined &&
               ` Journal entries used ${numberFormat.format(world.journal_entry_count)} / ${numberFormat.format(world.journal_entry_capacity)}.`}</p> : null}
-        {overview && world.checkpoint_compaction_supported && <div><p>Compacting the checkpoint clears the command journal and renews the transition window while preserving the current world. The order limit still applies. Pause the world first.{!world.durable && " This checkpoint stays in memory and expires on restart."}</p>
-          <button className="subtle-button" disabled={busy || !!error || world.storage_uncertain || world.clock_mode !== "PAUSED"} onClick={() => void compactCheckpoint()}>{busy ? "Working…" : "Compact checkpoint"}</button>
-          {compactMessage && <p role={compactError ? "alert" : "status"}>{compactMessage}</p>}</div>}
       </section>
       {exchange && <>
         <div className="sandbox-exchange-layout">
@@ -440,8 +441,44 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
         <SandboxOrderLookup uncertainOrder={uncertainOrder} key={`order-receipt:${sandboxScope(world.world_id, world.instance_id)}`} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} currency={world.currency} revision={world.revision} storageUncertain={world.storage_uncertain} workingOrders={[...world.working_orders, ...(world.additional_markets ?? []).flatMap(item => item.working_orders)]} markets={[{ instrument_id: world.instrument_id, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])]} />
       </>}
       {overview && <>
-        {world.market_breadth && validBreadth(world.market_breadth) && <section className="panel sandbox-breadth"><h2>Market breadth</h2><p>Each company compares its last two committed execution prices, not a daily return. Fewer than two executions means unavailable; stale and unknown-age counts are included in the directional totals.</p><p>Rising {numberFormat.format(world.market_breadth.rising)} · Falling {numberFormat.format(world.market_breadth.falling)} · Unchanged {numberFormat.format(world.market_breadth.unchanged)} · Unavailable {numberFormat.format(world.market_breadth.unavailable)} · Stale {numberFormat.format(world.market_breadth.stale)} · Unknown age {numberFormat.format(world.market_breadth.unknown_age)}</p></section>}
+        {(primaryIndex || breadth) && <div className="sandbox-economy-pulse">
+          {primaryIndex && <section className="panel sandbox-index-lead" aria-labelledby="sandbox-primary-index">
+            <h2 id="sandbox-primary-index">{primaryIndex.name}</h2>
+            <p className="sandbox-index-level">
+              {validSandboxAmount(primaryIndex.value) ? numberFormat.format(BigInt(primaryIndex.value)) : primaryIndex.status === "OVERFLOW" ? "Overflow" : "Unavailable"}
+            </p>
+            <dl className="sandbox-index-facts">
+              <div><dt>Base level</dt><dd>{validSandboxAmount(primaryIndex.base_value) ? numberFormat.format(BigInt(primaryIndex.base_value)) : primaryIndex.base_value}</dd></div>
+              <div><dt>Constituents priced</dt><dd>{numberFormat.format(primaryIndex.priced_companies)} / {numberFormat.format(primaryIndex.company_ids.length)}</dd></div>
+              <div><dt>Stale prices</dt><dd>{primaryIndex.stale_companies ?? "Unavailable"}</dd></div>
+            </dl>
+          </section>}
+          {breadth && <section className="panel sandbox-breadth" aria-labelledby="sandbox-breadth-title">
+            <h2 id="sandbox-breadth-title">Market breadth</h2>
+            <dl className="sandbox-breadth-counts">
+              <div><dt>Rising</dt><dd>{numberFormat.format(breadth.rising)}</dd></div>
+              <div><dt>Falling</dt><dd>{numberFormat.format(breadth.falling)}</dd></div>
+              <div><dt>Unchanged</dt><dd>{numberFormat.format(breadth.unchanged)}</dd></div>
+              <div><dt>Unavailable</dt><dd>{numberFormat.format(breadth.unavailable)}</dd></div>
+            </dl>
+            <p>Each company compares its last two committed execution prices. Fewer than two executions means unavailable.</p>
+            <p>Stale prices {numberFormat.format(breadth.stale)} · Unknown age {numberFormat.format(breadth.unknown_age)}. Both appear in the directional totals.</p>
+          </section>}
+        </div>}
         {(world.indices?.length ?? 0) > 0 && <section className="panel sandbox-indices"><h2>Market indices</h2><p>Issued-share capitalization weighted against genesis fundamental references; all constituents must trade. Values are rounded down and membership is fixed.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox market indices"><table><thead><tr><th>Index</th><th>Value</th><th>Base</th><th>Priced</th><th>Stale</th><th>Unknown age</th><th>Company IDs</th></tr></thead><tbody>{world.indices?.map(index => <tr key={index.index_id}><td>{index.name}</td><td>{index.value ?? (index.status === "OVERFLOW" ? "Overflow" : index.status === "INVALID_BASE" ? "Invalid base" : "Awaiting prices")}</td><td>{index.base_value}</td><td>{index.priced_companies} / {index.company_ids.length}</td><td>{index.stale_companies ?? "—"}</td><td>{index.unknown_age_companies ?? "—"}</td><td>{index.company_ids.join(", ")}</td></tr>)}</tbody></table></div></section>}
+        {!!world.sectors?.length && <section className="panel sandbox-sector-summary" aria-labelledby="sandbox-sector-summary-title">
+          <h2 id="sandbox-sector-summary-title">Sector capitalization</h2>
+          <p>Totals use each company’s latest committed execution and issued shares.</p>
+          <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox sector capitalization">
+            <table><thead><tr><th scope="col">Sector</th><th scope="col">Capitalization ({world.currency} minor units)</th><th scope="col">Companies priced</th><th scope="col">Stale</th><th scope="col">Unknown age</th></tr></thead>
+              <tbody>{world.sectors.map(sector => <tr key={sector.sector}><th scope="row">{sector.sector}</th>
+                <td>{validSandboxAmount(sector.market_cap_minor) ? numberFormat.format(BigInt(sector.market_cap_minor)) : sector.market_cap_status === "OVERFLOW" ? "Overflow" : "Unavailable"}</td>
+                <td>{numberFormat.format(sector.priced_companies)} / {numberFormat.format(sector.company_count)}</td>
+                <td>{sector.stale_companies ?? "—"}</td><td>{sector.unknown_age_companies ?? "—"}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+        </section>}
         {world.index_history_supported === true && !!world.indices?.length && world.instance_id && <SandboxIndexHistory key={`index-history:${sandboxScope(world.world_id, world.instance_id)}`} path={path} worldId={world.world_id} routeId={world.world_route_id ?? world.world_id} instanceId={world.instance_id} revision={world.revision} indices={world.indices} />}
         {world.sector_history_supported === true && !!world.sectors?.length && world.instance_id && <SandboxSectorHistory key={`sector-history:${sandboxScope(world.world_id, world.instance_id)}`} path={path} worldId={world.world_id} routeId={world.world_route_id ?? world.world_id} instanceId={world.instance_id} revision={world.revision} currency={world.currency} sectors={world.sectors} />}
         {(world.events?.length ?? 0) > 0 && <section className="panel sandbox-events"><h2>Scheduled events</h2><p>Events adjust participant references and decision cadence; exchange executions determine prices.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox events"><table><thead><tr><th>Event</th><th>Market</th><th>Start step</th><th>Duration</th><th>Reference shift</th><th>Cadence divisor</th><th>Jitter</th><th>Status</th></tr></thead><tbody>{world.events?.map(event => <tr key={event.event_id}><td>{event.name}</td><td>{sameId(event.instrument_id, world.instrument_id) ? world.asset_symbol : world.additional_markets?.find(m => sameId(m.instrument_id, event.instrument_id))?.asset_symbol ?? String(event.instrument_id)}</td><td>{numberFormat.format(BigInt(event.start_step))}</td><td>{numberFormat.format(BigInt(event.duration_steps))} steps</td><td>{event.reference_delta_ticks > 0 ? "+" : ""}{numberFormat.format(event.reference_delta_ticks)} ticks</td><td>{event.cadence_multiplier ?? 1}</td><td>{event.jitter_ticks ?? 0} ticks</td><td>{event.status.toLowerCase()}</td></tr>)}</tbody></table></div></section>}
@@ -512,6 +549,15 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
       {exchange && (
         <SandboxResearch key={`${sandboxScope(world.world_id, world.instance_id)}:${selectedMarket?.instrument_id ?? world.instrument_id}`} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} instrumentId={selectedMarket?.instrument_id ?? world.instrument_id} symbol={market.asset_symbol} currency={world.currency} />
       )}
+      {overview && (world.checkpoint_compaction_supported || (world.checkpoint_export_supported && !world.storage_uncertain)) && <section className="panel" aria-labelledby="sandbox-storage-title">
+        <h2 id="sandbox-storage-title">World storage</h2>
+        {world.checkpoint_export_supported && !world.storage_uncertain && <p><a href={`${path}/checkpoint.bcp${downloadScope}`} download>Download world checkpoint</a> · Captures orders and ownership at download time. Store it privately. Resume a writable copy with <code>basalt_server --sandbox-restore PATH</code>.</p>}
+        {world.checkpoint_compaction_supported && <>
+          <p>Compacting renews the journal window and preserves the world. The lifetime order limit still applies. Pause the world first.{!world.durable && " This checkpoint stays in memory and expires on restart."}</p>
+          <button className="subtle-button" disabled={busy || !!error || world.storage_uncertain || world.clock_mode !== "PAUSED"} onClick={() => void compactCheckpoint()}>{busy ? "Working…" : "Compact checkpoint"}</button>
+          {compactMessage && <p role={compactError ? "alert" : "status"}>{compactMessage}</p>}
+        </>}
+      </section>}
     </div>}
   </>;
 }

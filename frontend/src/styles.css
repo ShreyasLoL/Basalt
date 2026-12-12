@@ -511,9 +511,21 @@ td small { font-size: 10px; }
 .sandbox-workstation { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .sandbox-workstation > .panel { margin: 0; min-width: 0; }
 .sandbox-view-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.sandbox-view-overview > .panel { grid-column: 1 / -1; }
+.sandbox-view-overview > .panel, .sandbox-economy-pulse { grid-column: 1 / -1; }
 .sandbox-view-overview > .sandbox-index-history:has(+ .sandbox-sector-history),
 .sandbox-view-overview > .sandbox-index-history + .sandbox-sector-history { grid-column: auto; }
+.sandbox-economy-pulse { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; }
+.sandbox-economy-pulse > .panel { min-width: 0; margin: 0; }
+.sandbox-economy-pulse > :only-child { grid-column: 1 / -1; }
+.sandbox-index-lead { background: var(--panel-raised); padding: clamp(20px, 3vw, 40px); }
+.sandbox-index-lead h2, .sandbox-breadth h2 { text-wrap: balance; }
+.sandbox-workstation .sandbox-index-lead .sandbox-index-level { color: var(--text-strong); font-family: var(--display); font-size: clamp(2rem, 5vw, 4.5rem); font-variant-numeric: tabular-nums; line-height: 1.1; overflow-wrap: anywhere; margin-block: 12px 20px; }
+.sandbox-index-facts { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 0; }
+.sandbox-breadth-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin-block: 12px; }
+.sandbox-breadth-counts > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; border-block-end: 1px solid var(--line); padding-block: 8px; }
+.sandbox-index-facts dt, .sandbox-breadth-counts dt { color: var(--muted); }
+.sandbox-index-facts dd, .sandbox-breadth-counts dd { color: var(--text-strong); font-variant-numeric: tabular-nums; margin: 0; }
+.sandbox-breadth-counts dd { font-size: 1.25rem; }
 .sandbox-index-chart { margin: 16px 0; }
 .sandbox-index-chart svg { display: block; width: 100%; height: 160px; }
 .sandbox-index-chart-grid { fill: none; stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
@@ -532,6 +544,7 @@ td small { font-size: 10px; }
 @media (max-width: 1000px) {
   .sandbox-view-overview, .sandbox-exchange-layout { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 760px) { .sandbox-economy-pulse { grid-template-columns: minmax(0, 1fr); } }
 
 .sandbox-ticket-context { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 16px; color: var(--muted); line-height: 1.5; }
 .sandbox-ticket-context span:last-child { flex-basis: 100%; }

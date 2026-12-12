@@ -309,9 +309,28 @@ it("measures transition capacity relative to the current compacted window", asyn
 it("labels execution-based market breadth and incomplete observations", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, market_breadth: { method: "LAST_TWO_EXECUTIONS", rising: 2, falling: 1, unchanged: 0, unavailable: 3, stale: 1, unknown_age: 0 } })));
   render(<Sandbox view="overview" />);
-  expect(await screen.findByRole("heading", { name: "Market breadth" })).toBeInTheDocument();
-  expect(screen.getByText(/Rising 2/)).toHaveTextContent("Falling 1 · Unchanged 0 · Unavailable 3 · Stale 1 · Unknown age 0");
-  expect(screen.getByText(/Each company compares/)).toHaveTextContent("not a daily return");
+  const breadth = await screen.findByRole("region", { name: "Market breadth" });
+  expect(breadth).toHaveTextContent(/Rising\s*2\s*Falling\s*1\s*Unchanged\s*0\s*Unavailable\s*3/);
+  expect(breadth).toHaveTextContent("Stale prices 1 · Unknown age 0");
+  expect(breadth).toHaveTextContent("last two committed execution prices");
+});
+
+it("shows the leading index and exact sector capitalization with unavailable constituents", async () => {
+  const amount = "18446744073709551615";
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot,
+    indices: [{ index_id: 1, name: "Broad index", base_value: "10000", company_ids: [1, 2], priced_companies: 2, value: amount, status: "AVAILABLE" }],
+    sectors: [
+      { sector: "Materials", company_count: 2, priced_companies: 2, stale_companies: 1, market_cap_minor: amount, market_cap_status: "AVAILABLE" },
+      { sector: "Technology", company_count: 2, priced_companies: 1, market_cap_minor: null, market_cap_status: "MISSING_PRICES" },
+      { sector: "Energy", company_count: 2, priced_companies: 2, market_cap_minor: null, market_cap_status: "OVERFLOW" },
+    ],
+  })));
+  render(<Sandbox view="overview" />);
+  const exact = new Intl.NumberFormat().format(BigInt(amount));
+  expect(await screen.findByRole("region", { name: "Broad index" })).toHaveTextContent(exact);
+  expect(screen.getByRole("row", { name: /^Materials/ })).toHaveTextContent(exact);
+  expect(screen.getByRole("row", { name: /^Technology/ })).toHaveTextContent("Unavailable1 / 2");
+  expect(screen.getByRole("row", { name: /^Energy/ })).toHaveTextContent("Overflow2 / 2");
 });
 it("shows the last execution change in market watch", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, companies: [{ name: "Ore Works", sector: "Materials", instrument_id: 1, outstanding_shares: "4", fundamental_reference: 45, last_trade_price: 50, previous_trade_price: 47, last_trade_change_minor: 3, market_cap_minor: "200", market_cap_status: "AVAILABLE", price_freshness: "FRESH" }] })));
@@ -678,7 +697,7 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   expect(screen.getByText("75 / 75 units")).toBeInTheDocument();
   expect(screen.getByText(/Slate Systems.*unavailable until first trade/)).toBeInTheDocument();
   expect(screen.getByText(/Technology sector.*unavailable until all constituents trade/)).toBeInTheDocument();
-  expect(screen.getByText("Broad")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Broad" })).toBeInTheDocument();
   expect(screen.getByText("Awaiting prices")).toBeInTheDocument();
   expect(screen.getByText("Demand shift")).toBeInTheDocument();
   expect(screen.getByText("+5 ticks")).toBeInTheDocument();
