@@ -48,6 +48,15 @@ Two December 12, 2026 runs on Windows x64 build 26300 used an Intel Core i5-1245
 | Primary market observation | 9,315 | 16.551–16.744 | 17.961–17.999 | 18.280–18.708 |
 | Full coherent snapshot | 232,484 | 22.791–23.404 | 29.195–30.656 | 31.359–31.896 |
 
+## Workstation interaction timings
+
+On December 13, 2026, the production workstation ran in the Chromium-based in-app browser on the same Windows host against a paused, checkpoint-backed Release server. The browser runner discarded two warm-up actions and timed ten consecutive actions with its wall clock. For instrument selection, it alternated BASALT and SLATE and waited for the matching instrument heading. For manual stepping, it waited for the next exact committed revision to appear in the workspace. Samples include browser automation, locator checks and their transport. The step also includes the checkpoint-backed server command and snapshot refresh. These are end-to-visible-state timings from one browser session, without a paint trace or input-to-paint measurement.
+
+| Interaction | Minimum ms | p50 ms | p95 ms |
+|---|---:|---:|---:|
+| Select instrument to its visible heading | 43 | 45 | 63 |
+| Step to the next visible committed revision | 287 | 298 | 309 |
+
 ## Twelve deterministic workloads
 
 1. Balanced buy/sell flow.
