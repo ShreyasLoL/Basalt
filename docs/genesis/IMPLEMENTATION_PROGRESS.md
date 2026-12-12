@@ -500,3 +500,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - The scheduler now creates a transactional exchange copy only on ticks with a due participant. A regression test held a manual reservation across two idle ticks, checked exact exchange images, settled on the scheduled third tick and reproduced the final exchange through journal replay. Passed 142 economy tests (one platform skip) and real-server restart and continuation.
 
 - The Sandbox order lookup offers a direct receipt check for the most recent ambiguous response. A regression test simulates a lost response and a subsequent draft edit, then verifies the original full-width order ID and server-instance precondition on the receipt read. All 198 frontend tests and the production build passed.
+
+- The startup integration check now recovers a partially filled, self-trade-cancelled receipt after restart, resubmits the original order, and checks exact agreement in revision, accounts, working orders and trades. Release native build, all 400 CTest entries and all eight startup integration scenarios passed.

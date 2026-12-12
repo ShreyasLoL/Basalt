@@ -62,15 +62,15 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         assert backup_state['accounts'][1]['cash'] == 200 and len(backup_state['trades']) == 1
     finally:
         backup_proc.terminate(); backup_proc.wait(timeout=10)
+    crossing_order = {'participant_id': 1, 'id': 5, 'side': 'BUY', 'type': 'LIMIT', 'price': 50, 'quantity': 2}
     proc, restored = run()
     try:
         assert restored['revision'] == 2 and len(restored['trades']) == 1
         assert restored['accounts'][0]['cash'] == 999800 and restored['accounts'][1]['cash'] == 200
         post({'participant_id':1,'id':3,'side':'SELL','type':'LIMIT','price':50,'quantity':1})
         post({'participant_id':2,'id':4,'side':'SELL','type':'LIMIT','price':40,'quantity':1})
-        result = post({'participant_id':1,'id':5,'side':'BUY','type':'LIMIT','price':50,'quantity':2})
-        assert result['status'] == 'CANCELLED' and result['filled_quantity'] == 1 and result['remaining_quantity'] == 0
-        assert result['cancellation_reason'] == 'SELF_TRADE_PREVENTION'
+        # Drop the successful response from the caller's perspective and recover by receipt.
+        post(crossing_order)
         with urllib.request.urlopen(url + '/orders/5?participant_id=1', timeout=5) as response:
             receipt = json.load(response)
         assert receipt['current_status'] == 'CANCELLED' and receipt['cumulative_filled'] == 1 and receipt['observed_revision'] == 5
@@ -84,6 +84,13 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         assert replayed_receipt['current_status'] == 'CANCELLED' and replayed_receipt['cumulative_filled'] == 1
         assert replayed_receipt['cancellation_reason'] == 'SELF_TRADE_PREVENTION' and replayed_receipt['cancelled_quantity'] == 1
         assert replayed_receipt['accepted_revision'] == 5 and replayed_receipt['observed_revision'] == 5
+        retry = post(crossing_order)
+        assert retry['status'] == 'CANCELLED' and retry['filled_quantity'] == 1 and retry['remaining_quantity'] == 0
+        assert retry['cancellation_reason'] == 'SELF_TRADE_PREVENTION'
+        with urllib.request.urlopen(url, timeout=5) as response:
+            after_retry = json.load(response)
+        for field in ('revision', 'accounts', 'working_orders', 'trades'):
+            assert after_retry[field] == restored_again[field], field
         assert sum(a['cash'] for a in restored_again['accounts']) == restored_again['issued_cash']
         assert sum(a['assets'] for a in restored_again['accounts']) == restored_again['issued_assets']
     finally:
