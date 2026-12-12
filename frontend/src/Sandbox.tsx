@@ -157,7 +157,18 @@ export function Sandbox() {
       lastRevision.current = { scope, revision: result.revision, pacing: result.pacing_generation ?? (lastRevision.current?.scope === scope ? lastRevision.current.pacing : undefined) };
       changeWorld(scope);
       setWorld(result); setError("");
-    } catch (cause) { if (!signal?.aborted && sequence === requestSequence.current) { changeWorld(null); setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }
+    } catch (cause) {
+      if (signal?.aborted || sequence !== requestSequence.current) return;
+      const transient = cause instanceof TypeError ||
+        (cause instanceof ApiError && (cause.status === 408 || cause.status >= 500));
+      if (signal && transient) {
+        setError("Sandbox refresh failed. Showing the last confirmed snapshot while retrying.");
+      } else {
+        changeWorld(null);
+        setWorld(null);
+        setError(cause instanceof Error ? cause.message : "Sandbox unavailable.");
+      }
+    }
   }, [changeWorld, target]);
   useEffect(() => { void refresh(); return () => { ++requestSequence.current; ++commandSequence.current; ++integritySequence.current; }; }, [refresh]);
   useEffect(() => {
@@ -170,7 +181,7 @@ export function Sandbox() {
   }, [refresh]);
   useSandboxPolling(refresh, world?.clock_mode === "RUNNING");
   async function command<T extends { participant_id: SandboxAmount }>(url: string, body: T, kind: "submit" | "cancel", expectedId: SandboxAmount, expectedQuantity?: number) {
-    if (world?.storage_uncertain) return;
+    if (error || world?.storage_uncertain) return;
     const worldId = activeWorld.current, sequence = ++commandSequence.current;
     const lookupTarget = { participant: String(body.participant_id), order: String(expectedId) };
     setBusy(true); setMessage("");
@@ -206,7 +217,7 @@ export function Sandbox() {
     finally { if (sequence === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
   }
   async function compactCheckpoint() {
-    if (!world?.checkpoint_compaction_supported || world.storage_uncertain || world.clock_mode !== "PAUSED") return;
+    if (error || !world?.checkpoint_compaction_supported || world.storage_uncertain || world.clock_mode !== "PAUSED") return;
     const worldId = activeWorld.current, sequence = ++commandSequence.current;
     setBusy(true); setCompactMessage(""); setCompactError(false);
     try {
@@ -352,7 +363,7 @@ export function Sandbox() {
             {world.journal_entry_capacity !== undefined && world.journal_entry_count !== undefined &&
               ` Journal entries used ${numberFormat.format(world.journal_entry_count)} / ${numberFormat.format(world.journal_entry_capacity)}.`}</p> : null}
         {world.checkpoint_compaction_supported && <div><p>Compacting the checkpoint clears the command journal and renews the transition window while preserving the current world. The order limit still applies. Pause the world first.{!world.durable && " This checkpoint stays in memory and expires on restart."}</p>
-          <button className="subtle-button" disabled={busy || world.storage_uncertain || world.clock_mode !== "PAUSED"} onClick={() => void compactCheckpoint()}>{busy ? "Working…" : "Compact checkpoint"}</button>
+          <button className="subtle-button" disabled={busy || !!error || world.storage_uncertain || world.clock_mode !== "PAUSED"} onClick={() => void compactCheckpoint()}>{busy ? "Working…" : "Compact checkpoint"}</button>
           {compactMessage && <p role={compactError ? "alert" : "status"}>{compactMessage}</p>}</div>}
       </section>
       <section className="panel sandbox-market-watch" aria-labelledby="sandbox-market-watch-title">
@@ -428,7 +439,7 @@ export function Sandbox() {
         <label>Quantity<input inputMode="numeric" value={quantity} onChange={e => editDraft("quantity", e.target.value)} required /></label>
         {maximumUnits !== undefined && <button type="button" className="subtle-button" disabled={busy || world.storage_uncertain || maximumUnits === 0n}
           onClick={() => editDraft("quantity", String(maximumUnits))}>Use maximum quantity ({numberFormat.format(maximumUnits)})</button>}
-        <button className="primary-button" disabled={busy || world.storage_uncertain}>Submit {orderType === "MARKET" ? "protected market" : "limit"} order</button>
+        <button className="primary-button" disabled={busy || !!error || world.storage_uncertain}>Submit {orderType === "MARKET" ? "protected market" : "limit"} order</button>
       </form><div className="sandbox-ticket-context" aria-live="polite">
         {orderType === "MARKET" && <span>Executes immediately only at the protection price or better; any unfilled quantity is cancelled. Buy orders reserve the maximum price and applicable fees for the full quantity.</span>}
         <span>Available cash: {availableCash === undefined ? "unavailable" : `${numberFormat.format(availableCash)} ${world.currency} minor units`}</span>
@@ -446,7 +457,7 @@ export function Sandbox() {
         <h3>Price levels</h3><p>Displayed-depth imbalance: {imbalance} (bid quantity minus ask quantity, divided by total displayed quantity).</p><p>Aggregated quantity at each price{world.book_depth_limit === undefined ? "; depth limit unavailable" : ` · up to ${numberFormat.format(world.book_depth_limit)} levels per side`}.</p>
         <div className="sandbox-depth"><div><h4>Bids</h4>{market.bids.length === 0 ? <p>No bids.</p> : <div className="table-scroll" role="region" aria-label="Bid depth" tabIndex={0}><table><thead><tr><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.bids.map(level => <tr key={level.price}><td>{numberFormat.format(level.price)}</td><td>{numberFormat.format(level.quantity)}</td></tr>)}</tbody></table></div>}</div>
         <div><h4>Asks</h4>{market.asks.length === 0 ? <p>No asks.</p> : <div className="table-scroll" role="region" aria-label="Ask depth" tabIndex={0}><table><thead><tr><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.asks.map(level => <tr key={level.price}><td>{numberFormat.format(level.price)}</td><td>{numberFormat.format(level.quantity)}</td></tr>)}</tbody></table></div>}</div></div>
-        <h3>Working orders</h3>{market.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{market.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy || world.storage_uncertain} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id }, "cancel", order.order_id)}>Cancel</button></td></tr>)}</tbody></table></div>}</section>
+        <h3>Working orders</h3>{market.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{market.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy || !!error || world.storage_uncertain} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id }, "cancel", order.order_id)}>Cancel</button></td></tr>)}</tbody></table></div>}</section>
       <section className="panel sandbox-executions"><h2>Committed executions</h2>{(market.trades_truncated || market.trades.length > 100) && <p>Showing the latest {Math.min(100, market.trades.length)} retained executions; older executions are not shown.</p>}{market.trades.length === 0 ? <p>No executions yet. Crossing participant orders create trades.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox executions"><table><thead><tr><th>Trade</th><th>Buyer</th><th>Seller</th><th>Price</th><th>Quantity</th><th>Buyer fee (minor units)</th><th>Fee recipient</th></tr></thead><tbody>{market.trades.slice(-100).reverse().map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.buyer_account_id}</td><td>{trade.seller_account_id}</td><td>{trade.price}</td><td>{trade.quantity}</td><td>{typeof trade.buyer_fee_minor === "string" && /^\d+$/.test(trade.buyer_fee_minor) ? numberFormat.format(BigInt(trade.buyer_fee_minor)) : "Unavailable"}</td><td>{typeof trade.fee_recipient_participant_id === "string" && /^[1-9]\d*$/.test(trade.fee_recipient_participant_id) ? trade.fee_recipient_participant_id : trade.fee_recipient_participant_id === null ? "None" : "Unavailable"}</td></tr>)}</tbody></table></div>}</section>
       <div className="sandbox-chart"><SandboxChart bars={market.bars} truncated={market.bars_truncated} currency={world.currency} virtualTimeNs={world.virtual_time_ns} />
         <div className="sandbox-export"><p>Research export contains finalized one-minute Sandbox candles with virtual timestamps shifted by 2 ns for research compatibility. Prices use 10,000 research units per {world.currency}; precision must be exact.{market.bars_truncated ? " Older candles are unavailable." : ""}</p>

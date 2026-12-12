@@ -975,6 +975,24 @@ it("applies a slow running snapshot before polling again and stops after pause",
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
+it("keeps retrying a running world after a transient snapshot failure", async () => {
+  vi.useFakeTimers();
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ ...snapshot, clock_mode: "RUNNING" }))
+    .mockRejectedValueOnce(new TypeError("Connection lost"))
+    .mockResolvedValueOnce(Response.json({ ...snapshot, revision: 6 }));
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => { render(<Sandbox />); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(screen.getByRole("alert")).toHaveTextContent("Showing the last confirmed snapshot while retrying.");
+  expect(screen.getByText(/Revision 2 · Virtual time/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Submit limit order" })).toBeDisabled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(screen.getByText(/Revision 6 · Virtual time/)).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Submit limit order" })).toBeEnabled();
+});
+
 it("releases the status polling slot after an aborted request", async () => {
   vi.useFakeTimers();
   const status = { environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42",
