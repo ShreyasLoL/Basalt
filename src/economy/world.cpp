@@ -126,12 +126,12 @@ common::Result<World> World::create(GenesisConfig config) {
     }
     if (cash != config.issued_cash || assets != config.issued_assets)
         return fail("Allocations must equal issued supply");
-    world.genesis_ = std::move(config);
+    world.genesis_ = std::make_shared<const GenesisConfig>(std::move(config));
     return common::Result<World>::success(std::move(world));
 }
 
 WorldState World::capture_state() const {
-    return {1, genesis_, accounts_, reservations_};
+    return {1, genesis(), accounts_, reservations_};
 }
 
 common::Result<World> World::restore_state(const WorldState& state) {
@@ -181,7 +181,7 @@ common::Result<void> World::transfer_assets(std::uint64_t from, std::uint64_t to
 }
 
 common::Result<void> World::transfer_assets(std::uint64_t instrument, std::uint64_t from, std::uint64_t to, std::uint64_t amount) {
-    if (instrument == genesis_.instrument_id) return transfer_assets(from, to, amount);
+    if (instrument == genesis().instrument_id) return transfer_assets(from, to, amount);
     auto source = accounts_.find(from), destination = accounts_.find(to);
     if (source == accounts_.end() || destination == accounts_.end() || from == to || amount == 0 ||
         !source->second.additional_assets.contains(instrument) || !destination->second.additional_assets.contains(instrument))
@@ -196,12 +196,12 @@ common::Result<void> World::transfer_assets(std::uint64_t instrument, std::uint6
 
 common::Result<void> World::validate_reservation(std::uint64_t id, Reservation reservation) const {
     auto account = accounts_.find(reservation.participant_id);
-    if (reservation.instrument_id == 0) reservation.instrument_id = genesis_.instrument_id;
+    if (reservation.instrument_id == 0) reservation.instrument_id = genesis().instrument_id;
     if (id == 0 || account == accounts_.end() || reservation.cash < 0 ||
         (reservation.cash == 0 && reservation.assets == 0) || reservations_.contains(id) ||
         reservation.cash > account->second.available_cash()) return invalid("Invalid reservation");
     const auto& owner = account->second;
-    const bool primary = reservation.instrument_id == genesis_.instrument_id;
+    const bool primary = reservation.instrument_id == genesis().instrument_id;
     if (!primary && !owner.additional_assets.contains(reservation.instrument_id)) return invalid("Unknown instrument");
     const auto reserved = primary ? owner.reserved_assets : owner.additional_assets.at(reservation.instrument_id).reserved;
     const auto quantity = primary ? owner.asset_quantity : owner.additional_assets.at(reservation.instrument_id).quantity;
@@ -212,9 +212,9 @@ common::Result<void> World::validate_reservation(std::uint64_t id, Reservation r
 common::Result<void> World::reserve(std::uint64_t id, Reservation reservation) {
     const auto validation = validate_reservation(id, reservation);
     if (!validation) return validation;
-    if (reservation.instrument_id == 0) reservation.instrument_id = genesis_.instrument_id;
+    if (reservation.instrument_id == 0) reservation.instrument_id = genesis().instrument_id;
     auto& owner = accounts_.at(reservation.participant_id);
-    auto& reserved = reservation.instrument_id == genesis_.instrument_id ? owner.reserved_assets : owner.additional_assets.at(reservation.instrument_id).reserved;
+    auto& reserved = reservation.instrument_id == genesis().instrument_id ? owner.reserved_assets : owner.additional_assets.at(reservation.instrument_id).reserved;
     reservations_.emplace(id, reservation);
     owner.reserved_cash += reservation.cash;
     reserved += reservation.assets;
@@ -226,7 +226,7 @@ common::Result<void> World::release(std::uint64_t id, std::int64_t cash, std::ui
     if (found == reservations_.end() || cash < 0 || (cash == 0 && assets == 0) ||
         cash > found->second.cash || assets > found->second.assets) return invalid("Invalid reservation release");
     auto& account = accounts_.at(found->second.participant_id);
-    auto& reserved = found->second.instrument_id == genesis_.instrument_id ? account.reserved_assets :
+    auto& reserved = found->second.instrument_id == genesis().instrument_id ? account.reserved_assets :
         account.additional_assets.at(found->second.instrument_id).reserved;
     account.reserved_cash -= cash; reserved -= assets;
     found->second.cash -= cash; found->second.assets -= assets;
@@ -246,7 +246,7 @@ common::Result<void> World::settle(std::uint64_t buy_id, std::uint64_t sell_id,
     if (!cost || cost.value() > buy->second.cash) return invalid("Insufficient reserved cash");
     auto& buyer = accounts_.at(buy->second.participant_id);
     auto& seller = accounts_.at(sell->second.participant_id);
-    const bool primary = buy->second.instrument_id == genesis_.instrument_id;
+    const bool primary = buy->second.instrument_id == genesis().instrument_id;
     auto& buyer_assets = primary ? buyer.asset_quantity : buyer.additional_assets.at(buy->second.instrument_id).quantity;
     auto& seller_assets = primary ? seller.asset_quantity : seller.additional_assets.at(sell->second.instrument_id).quantity;
     auto& seller_reserved = primary ? seller.reserved_assets : seller.additional_assets.at(sell->second.instrument_id).reserved;
@@ -266,8 +266,8 @@ common::Result<void> World::verify_invariants() const {
     std::map<std::uint64_t, std::uint64_t> issued_assets;
     std::map<std::uint64_t, std::int64_t> reserved_cash;
     std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t> reserved_assets;
-    issued_assets.emplace(genesis_.instrument_id, 0);
-    for (const auto& instrument : genesis_.additional_instruments) issued_assets.emplace(instrument.instrument_id, 0);
+    issued_assets.emplace(genesis().instrument_id, 0);
+    for (const auto& instrument : genesis().additional_instruments) issued_assets.emplace(instrument.instrument_id, 0);
     for (const auto& [id, reservation] : reservations_) {
         if (id == 0 || !accounts_.contains(reservation.participant_id) || !issued_assets.contains(reservation.instrument_id) ||
             reservation.cash < 0 || (reservation.cash == 0 && reservation.assets == 0)) return invalid("Invalid reservation state");
@@ -283,8 +283,8 @@ common::Result<void> World::verify_invariants() const {
         if (id != account.participant_id || account.cash < 0 || account.reserved_cash < 0 ||
             account.reserved_cash > account.cash || account.reserved_assets > account.asset_quantity ||
             account.reserved_cash != reserved_cash[id] ||
-            account.reserved_assets != reserved_assets[{id, genesis_.instrument_id}] || !sum ||
-            account.additional_assets.size() != genesis_.additional_instruments.size()) return invalid("Invalid account state");
+            account.reserved_assets != reserved_assets[{id, genesis().instrument_id}] || !sum ||
+            account.additional_assets.size() != genesis().additional_instruments.size()) return invalid("Invalid account state");
         cash = sum.value();
         auto accumulate = [&](std::uint64_t instrument, std::uint64_t quantity, std::uint64_t reserved) {
             auto total = issued_assets.find(instrument);
@@ -293,13 +293,13 @@ common::Result<void> World::verify_invariants() const {
             total->second += quantity;
             return true;
         };
-        if (!accumulate(genesis_.instrument_id, account.asset_quantity, account.reserved_assets)) return invalid("Invalid primary assets");
+        if (!accumulate(genesis().instrument_id, account.asset_quantity, account.reserved_assets)) return invalid("Invalid primary assets");
         for (const auto& [instrument, position] : account.additional_assets)
             if (!accumulate(instrument, position.quantity, position.reserved)) return invalid("Invalid additional assets");
     }
-    if (cash != genesis_.issued_cash || issued_assets.at(genesis_.instrument_id) != genesis_.issued_assets)
+    if (cash != genesis().issued_cash || issued_assets.at(genesis().instrument_id) != genesis().issued_assets)
         return invalid("Supply mismatch");
-    for (const auto& instrument : genesis_.additional_instruments)
+    for (const auto& instrument : genesis().additional_instruments)
         if (issued_assets.at(instrument.instrument_id) != instrument.issued_assets) return invalid("Additional supply mismatch");
     return common::Result<void>::success();
 }

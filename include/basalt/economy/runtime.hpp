@@ -315,10 +315,9 @@ public:
         if (expected && *expected != revision_) return common::Result<void>::failure({"REVISION_MISMATCH", "World revision changed; refresh before stepping"});
         const auto next = validate_step_locked();
         if (!next) return common::Result<void>::failure(next.error());
-        if (exchange_.ownership().genesis().autonomous_demo && exchange_.ownership().genesis().participant_model_version >= 3) {
+        const auto& genesis = exchange_.ownership().genesis();
+        if (genesis.autonomous_demo && genesis.participant_model_version >= 3) {
             ExchangeWorld staged(exchange_);
-            // Order admission replaces staged state, so retain an independent configuration copy.
-            const auto genesis = staged.ownership().genesis();
             const auto step_number = static_cast<std::uint64_t>((next.value() - genesis.start_time_ns) / 1'000'000'000LL);
             OrderId candidate = 9'000'000'000'000'000ULL - revision_ * 10001;
             // A cycle visits each participant once. No participant can create an
@@ -416,9 +415,8 @@ public:
                 }
             }
             exchange_.swap(staged);
-        } else if (exchange_.ownership().genesis().autonomous_demo) {
+        } else if (genesis.autonomous_demo) {
             ExchangeWorld staged(exchange_);
-            const auto genesis = staged.ownership().genesis();
             const auto tick = genesis.tick_size;
             const auto max_limit = common::checked_multiply(tick, genesis.participant_model_version == 1 ? 50 : 54);
             if (!max_limit || max_limit.value() > MAX_ORDER_PRICE)

@@ -65,6 +65,20 @@ static GenesisConfig valid_genesis() {
             {{1, 1000, 0}, {2, 0, 10}}};
 }
 
+TEST(EconomyWorldState, StagedOwnershipSharesGenesisAndKeepsBalancesIndependent) {
+    auto initial = World::create(valid_genesis());
+    ASSERT_TRUE(initial);
+    auto staged = initial.value();
+    EXPECT_EQ(&staged.genesis(), &initial.value().genesis());
+    ASSERT_TRUE(staged.transfer_cash(1, 2, 75));
+    EXPECT_EQ(initial.value().accounts().at(1).cash - staged.accounts().at(1).cash, 75);
+    auto image = staged.capture_state();
+    image.genesis.world_id = "independent-image";
+    EXPECT_NE(image.genesis.world_id, staged.genesis().world_id);
+    EXPECT_TRUE(initial.value().verify_invariants());
+    EXPECT_TRUE(staged.verify_invariants());
+}
+
 TEST(EconomyWorldState, RestoresReservationsAndContinuesSettlement) {
     auto initial = World::create(valid_genesis());
     ASSERT_TRUE(initial);

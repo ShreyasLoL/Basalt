@@ -3,6 +3,7 @@
 #include "basalt/common/types.hpp"
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -141,7 +142,11 @@ public:
     [[nodiscard]] WorldState capture_state() const;
     [[nodiscard]] static common::Result<World> restore_state(const WorldState& state);
     [[nodiscard]] Environment environment() const noexcept { return Environment::Sandbox; }
-    [[nodiscard]] const GenesisConfig& genesis() const noexcept { return genesis_; }
+    [[nodiscard]] const GenesisConfig& genesis() const noexcept {
+        if (genesis_) return *genesis_;
+        static const GenesisConfig empty;
+        return empty;
+    }
     [[nodiscard]] const std::map<std::uint64_t, Account>& accounts() const noexcept { return accounts_; }
     [[nodiscard]] const std::map<std::uint64_t, Reservation>& reservations() const noexcept { return reservations_; }
     [[nodiscard]] common::Result<void> transfer_cash(std::uint64_t from, std::uint64_t to, std::int64_t amount);
@@ -157,7 +162,7 @@ public:
                                               std::int64_t price, std::uint64_t quantity);
     [[nodiscard]] common::Result<void> verify_invariants() const;
 private:
-    GenesisConfig genesis_;
+    std::shared_ptr<const GenesisConfig> genesis_;
     std::map<std::uint64_t, Account> accounts_;
     std::map<std::uint64_t, Reservation> reservations_;
 };
