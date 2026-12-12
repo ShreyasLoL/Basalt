@@ -3147,6 +3147,65 @@ TEST(EconomyRuntime, OrderRetryReturnsOriginalOutcomeWithoutRepeatingTrade) {
     EXPECT_EQ(restored.value()->snapshot().revision, 2U);
 }
 
+TEST(EconomyRuntime, LifetimeOrderCeilingPreservesReceiptsAndAllowsCancellation) {
+    auto config = valid_genesis();
+    config.autonomous_demo = true;
+    config.participant_model_version = 5;
+    config.participants = {{1, 1, 0, 50, 10, ParticipantStrategy::MarketMaker}};
+    auto opening = World::create(config);
+    ASSERT_TRUE(opening);
+    WorldRuntime original(std::move(opening.value()));
+    ASSERT_TRUE(original.submit(2, 1, basalt::Side::Sell, 50, 2));
+    ASSERT_TRUE(original.submit_protected(0, 1, 2, basalt::Side::Buy, 1, 1));
+
+    constexpr auto capacity = ExchangeWorld::accepted_order_capacity;
+    auto image = original.capture_state_image();
+    const auto unmatched = image.exchange.receipts.at(2);
+    // Extend a genuine unfilled IOC receipt with the counters each equivalent
+    // command would advance. The orders leave the settled ledger and book intact.
+    for (basalt::OrderId id = 3; id < capacity; ++id) {
+        auto receipt = unmatched;
+        receipt.accepted_revision = ++image.revision;
+        receipt.result.order_id = id;
+        receipt.result.sequence = ++image.exchange.engine.next_sequence;
+        image.exchange.receipts.emplace(id, std::move(receipt));
+    }
+    auto result = WorldRuntime::restore_state_image(image);
+    ASSERT_TRUE(result);
+    auto& runtime = *result.value();
+    ASSERT_EQ(runtime.status().accepted_order_count, capacity - 1);
+    const auto final_order = runtime.submit_protected(0, 1, capacity, basalt::Side::Buy, 50, 1);
+    ASSERT_TRUE(final_order);
+    ASSERT_EQ(final_order.value().trades.size(), 1U);
+    ASSERT_TRUE(runtime.submit_protected(0, 1, 2, basalt::Side::Buy, 1, 1));
+    ASSERT_TRUE(runtime.submit_protected(0, 1, capacity, basalt::Side::Buy, 50, 1));
+    const auto rejection = runtime.submit(1, capacity + 1, basalt::Side::Buy, 1, 1);
+    ASSERT_FALSE(rejection);
+    EXPECT_EQ(rejection.error().code, "ORDER_CAPACITY");
+    const auto step = runtime.step();
+    ASSERT_FALSE(step);
+    EXPECT_EQ(step.error().code, "ORDER_CAPACITY");
+    ASSERT_EQ(runtime.status().revision, capacity);
+    ASSERT_EQ(runtime.snapshot().accounts.at(2).reserved_assets, 1U);
+    ASSERT_TRUE(runtime.cancel(2, 1));
+
+    ASSERT_TRUE(runtime.compact_checkpoint());
+    auto reopened = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(reopened);
+    const auto recovered = reopened.value()->snapshot();
+    EXPECT_EQ(recovered.revision, capacity + 1);
+    EXPECT_EQ(recovered.virtual_time_ns, config.start_time_ns);
+    EXPECT_EQ(recovered.accepted_order_count, capacity);
+    ASSERT_EQ(recovered.trades.size(), 1U);
+    EXPECT_EQ(recovered.accounts.at(1).cash, 950);
+    EXPECT_EQ(recovered.accounts.at(2).cash, 50);
+    EXPECT_EQ(recovered.accounts.at(2).reserved_assets, 0U);
+    EXPECT_TRUE(reopened.value()->integrity().exchange_ok);
+    const auto receipt = reopened.value()->accepted_order(1, capacity);
+    ASSERT_TRUE(receipt);
+    EXPECT_EQ(receipt->cumulative_filled, 1U);
+}
+
 TEST(EconomyRuntime, ConsecutiveStepsUseBoundedJournalAndRetainOrderRevisions) {
     auto initial = World::create(valid_genesis());
     ASSERT_TRUE(initial);
