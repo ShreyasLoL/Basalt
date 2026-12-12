@@ -490,3 +490,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Order drafts can take the selected instrument's displayed best ask for buys or best bid for sells, including protected orders. Empty book sides offer no quote action. Verified cross-market selection and explicit submission behaviour; all 198 frontend tests and production build passed.
 
 - Order-entry fields now belong to the selected instrument within the current world. Switching markets through Market Watch or the selector restores that instrument's own draft. A world change clears all drafts. Verified both entry points and submission of the selected order; 198 frontend tests and the production build passed.
+
+- The full-world HTTP projection groups working orders in one traversal. Verified unique order IDs, instrument placement, and exact reconciliation of all active reservations against owner balances in the 60-step scenario. All ten multi-asset HTTP tests and server restart integration passed.

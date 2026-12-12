@@ -110,6 +110,24 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         with urllib.request.urlopen(root + scenario_base, timeout=10) as response:
             scenario_state = json.load(response)
         assert scenario_state["revision"] == 60 and scenario_state["index_history_supported"]
+        reserved_cash, reserved_units, open_ids = {}, {}, set()
+        for market in [scenario_state, *scenario_state["additional_markets"]]:
+            instrument = str(market["instrument_id"])
+            for order in market["working_orders"]:
+                owner = str(order["participant_id"])
+                assert str(order["instrument_id"]) == instrument
+                assert order["order_id"] not in open_ids
+                open_ids.add(order["order_id"])
+                reserved_cash[owner] = reserved_cash.get(owner, 0) + int(order["reserved_cash"])
+                key = (owner, instrument)
+                reserved_units[key] = reserved_units.get(key, 0) + int(order["reserved_assets"])
+        assert open_ids
+        for account in scenario_state["accounts"]:
+            owner = str(account["participant_id"])
+            assert reserved_cash.get(owner, 0) == int(account["reserved_cash"])
+            assert reserved_units.get((owner, str(scenario_state["instrument_id"])), 0) == int(account["reserved_assets"])
+            for position in account["additional_assets"]:
+                assert reserved_units.get((owner, str(position["instrument_id"])), 0) == int(position["reserved_assets"])
         sectors = {str(c["instrument_id"]): c["sector"] for c in scenario_state["companies"]}
         prices = {str(m["instrument_id"]): m["trades"][-1]["price"]
                   for m in [scenario_state, *scenario_state["additional_markets"]] if m["trades"]}
