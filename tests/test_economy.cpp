@@ -29,6 +29,7 @@
 #include <sddl.h>
 #endif
 #include <limits>
+#include <ostream>
 #include <thread>
 
 using namespace basalt::economy;
@@ -1353,82 +1354,76 @@ TEST(EconomyParticipants, DefaultPopulationRunsTwoThousandStepsWithConservation)
     }
 }
 
-TEST(EconomyParticipants, MultipleSeedsAndScenariosConserveAndReplay) {
-    const std::array<std::pair<std::uint64_t, const char*>, 3> cases{{
-        {0, "normal"}, {42, "sector-shock"}, {std::numeric_limits<std::uint64_t>::max(), "high-volatility"}}};
-    for (const auto& [seed, scenario] : cases) {
-        auto config = scenario_genesis(scenario);
-        ASSERT_TRUE(config);
-        config->seed = seed;
-        auto initial = World::create(std::move(*config));
-        ASSERT_TRUE(initial);
-        WorldRuntime runtime(std::move(initial.value()));
-        for (int step = 1; step <= 1000; ++step) {
-            ASSERT_TRUE(runtime.step()) << scenario << " step " << step;
-            if (step % 100 == 0) {
-                const auto check = runtime.integrity();
-                ASSERT_TRUE(check.ledger_ok) << scenario << " step " << step;
-                ASSERT_TRUE(check.exchange_ok) << scenario << " step " << step;
-            }
+struct ScenarioStressCase {
+    const char* label;
+    const char* scenario;
+    std::uint64_t seed;
+};
+
+void PrintTo(const ScenarioStressCase& scenario, std::ostream* output) {
+    *output << scenario.label << " seed " << scenario.seed;
+}
+
+class EconomyScenarioStress : public testing::TestWithParam<ScenarioStressCase> {};
+
+TEST_P(EconomyScenarioStress, ConservesAndContinuesExactlyAfterRecovery) {
+    const auto [label, scenario, seed] = GetParam();
+    SCOPED_TRACE(label);
+    auto config = scenario_genesis(scenario);
+    ASSERT_TRUE(config);
+    config->seed = seed;
+    auto initial = World::create(std::move(*config));
+    ASSERT_TRUE(initial);
+    WorldRuntime runtime(std::move(initial.value()));
+    for (int step = 1; step <= 1000; ++step) {
+        ASSERT_TRUE(runtime.step()) << "Step " << step;
+        if (step % 100 == 0) {
+            const auto check = runtime.integrity();
+            ASSERT_TRUE(check.ledger_ok) << "Step " << step;
+            ASSERT_TRUE(check.exchange_ok) << "Step " << step;
         }
-        auto replayed = WorldRuntime::replay(runtime.journal());
-        ASSERT_TRUE(replayed);
-        for (int i = 0; i < 5; ++i) { ASSERT_TRUE(runtime.step()); ASSERT_TRUE(replayed.value()->step()); }
-        const auto original = runtime.snapshot(), restored = replayed.value()->snapshot();
-        ASSERT_EQ(original.revision, restored.revision);
-        ASSERT_EQ(original.virtual_time_ns, restored.virtual_time_ns);
-        ASSERT_EQ(original.accounts.size(), restored.accounts.size());
-        for (const auto& [id, account] : original.accounts) {
-            const auto& other = restored.accounts.at(id);
-            EXPECT_EQ(account.cash, other.cash); EXPECT_EQ(account.reserved_cash, other.reserved_cash);
-            EXPECT_EQ(account.asset_quantity, other.asset_quantity); EXPECT_EQ(account.reserved_assets, other.reserved_assets);
-            for (const auto& [instrument, position] : account.additional_assets) {
-                EXPECT_EQ(position.quantity, other.additional_assets.at(instrument).quantity);
-                EXPECT_EQ(position.reserved, other.additional_assets.at(instrument).reserved);
-            }
-        }
-        ASSERT_EQ(original.working_orders.size(), restored.working_orders.size());
-        for (std::size_t i = 0; i < original.working_orders.size(); ++i) {
-            EXPECT_EQ(original.working_orders[i].id, restored.working_orders[i].id);
-            EXPECT_EQ(original.working_orders[i].remaining_quantity, restored.working_orders[i].remaining_quantity);
-        }
-        ASSERT_EQ(original.trades.size(), restored.trades.size());
-        for (std::size_t i = 0; i < original.trades.size(); ++i) EXPECT_EQ(original.trades[i].trade, restored.trades[i].trade);
-        for (const auto& [instrument, market] : original.additional_markets) {
-            const auto& other = restored.additional_markets.at(instrument);
-            ASSERT_EQ(market.trades.size(), other.trades.size());
-            for (std::size_t i = 0; i < market.trades.size(); ++i) EXPECT_EQ(market.trades[i].trade, other.trades[i].trade);
-        }
-        const auto runtime_image = runtime.capture_state_image();
-        EXPECT_EQ(runtime_image.revision, original.revision);
-        EXPECT_EQ(runtime_image.virtual_time_ns, original.virtual_time_ns);
-        const auto& exchange_image = runtime_image.exchange;
-        auto image_initial = World::create(exchange_image.ownership.genesis);
-        ASSERT_TRUE(image_initial);
-        ExchangeWorld image_exchange(std::move(image_initial.value()));
-        const auto image_restored = image_exchange.restore_state(exchange_image);
-        ASSERT_TRUE(image_restored) << scenario;
-        EXPECT_EQ(image_exchange.accepted_order_count(), original.accepted_order_count);
-        EXPECT_EQ(image_exchange.ownership().accounts().at(1).cash, original.accounts.at(1).cash);
-        EXPECT_EQ(image_exchange.recent_trades().size(), original.trades.size());
-        EXPECT_TRUE(image_exchange.verify_invariants());
-        auto encoded_image = serialize_runtime_state_json(runtime_image);
-        ASSERT_TRUE(encoded_image) << scenario;
-        auto decoded_image = parse_runtime_state_json(encoded_image.value());
-        ASSERT_TRUE(decoded_image) << scenario;
-        auto image_runtime = WorldRuntime::restore_state_image(decoded_image.value());
-        ASSERT_TRUE(image_runtime) << scenario;
-        for (int i = 0; i < 5; ++i) { ASSERT_TRUE(runtime.step()); ASSERT_TRUE(image_runtime.value()->step()); }
-        const auto continued = runtime.snapshot(), from_image = image_runtime.value()->snapshot();
-        EXPECT_EQ(from_image.revision, continued.revision);
-        EXPECT_EQ(from_image.virtual_time_ns, continued.virtual_time_ns);
-        EXPECT_EQ(from_image.accounts.at(1).cash, continued.accounts.at(1).cash);
-        ASSERT_EQ(from_image.trades.size(), continued.trades.size());
-        for (std::size_t i = 0; i < continued.trades.size(); ++i) EXPECT_EQ(from_image.trades[i].trade, continued.trades[i].trade);
-        EXPECT_TRUE(image_runtime.value()->integrity().exchange_ok);
-        EXPECT_TRUE(replayed.value()->integrity().exchange_ok);
+    }
+    ASSERT_GT(runtime.status().accepted_order_count, 0U);
+    auto replayed = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replayed);
+
+    const auto image = serialize_runtime_state_json(runtime.capture_state_image());
+    ASSERT_TRUE(image);
+    const auto replay_image = serialize_runtime_state_json(replayed.value()->capture_state_image());
+    ASSERT_TRUE(replay_image);
+    EXPECT_TRUE(image.value() == replay_image.value()) << "Journal replay diverged at revision 1000";
+
+    const auto decoded = parse_runtime_state_json(image.value());
+    ASSERT_TRUE(decoded);
+    auto reopened = WorldRuntime::restore_state_image(decoded.value());
+    ASSERT_TRUE(reopened);
+    for (int i = 0; i < 10; ++i) {
+        ASSERT_TRUE(runtime.step());
+        ASSERT_TRUE(replayed.value()->step());
+        ASSERT_TRUE(reopened.value()->step());
+    }
+    const auto continued = serialize_runtime_state_json(runtime.capture_state_image());
+    const auto continued_from_journal = serialize_runtime_state_json(replayed.value()->capture_state_image());
+    const auto continued_from_image = serialize_runtime_state_json(reopened.value()->capture_state_image());
+    ASSERT_TRUE(continued);
+    ASSERT_TRUE(continued_from_journal);
+    ASSERT_TRUE(continued_from_image);
+    EXPECT_TRUE(continued.value() == continued_from_journal.value()) << "Journal continuation diverged";
+    EXPECT_TRUE(continued.value() == continued_from_image.value()) << "State image continuation diverged";
+    for (const auto* world : {&runtime, replayed.value().get(), reopened.value().get()}) {
+        const auto check = world->integrity();
+        EXPECT_TRUE(check.ledger_ok);
+        EXPECT_TRUE(check.exchange_ok);
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(Presets, EconomyScenarioStress, testing::Values(
+    ScenarioStressCase{"Normal", "normal", 0},
+    ScenarioStressCase{"PositiveSentiment", "positive-sentiment", 42},
+    ScenarioStressCase{"SectorShock", "sector-shock", 42},
+    ScenarioStressCase{"LiquidityContraction", "liquidity-contraction", 0},
+    ScenarioStressCase{"HighVolatility", "high-volatility", std::numeric_limits<std::uint64_t>::max()}),
+    [](const testing::TestParamInfo<ScenarioStressCase>& scenario) { return scenario.param.label; });
 
 TEST(EconomyRuntime, StateImageCapturesClockAndExchangeAtOneRevision) {
     auto initial = World::create(valid_genesis());
