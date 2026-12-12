@@ -7,8 +7,9 @@ import { SANDBOX_CHANGED } from "./sandboxSignals";
 vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, CandlestickSeries: {},
   createChart: () => ({ addSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() }) }));
 const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", issued_cash: 800, issued_assets: 4, durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 100, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 it("connects the index history control to the active world", async () => {
+  const consoleErrors = vi.spyOn(console, "error");
   const instance = "a".repeat(32);
   const index = { index_id: 1, name: "Broad", base_value: "10000", company_ids: [1], priced_companies: 1, value: "10000", status: "AVAILABLE" };
   const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).endsWith("/indices/1/history")
@@ -18,6 +19,7 @@ it("connects the index history control to the active world", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Load index history" }));
   expect(await screen.findByRole("region", { name: "Index history values" })).toHaveTextContent(new Intl.NumberFormat().format(10000));
   expect(fetcher.mock.calls.some(([url]) => String(url) === "/api/v1/sandbox/worlds/sandbox-default/indices/1/history")).toBe(true);
+  expect(consoleErrors.mock.calls.some(([message]) => String(message).includes("two children with the same key"))).toBe(false);
 });
 it("connects sector history to the active world", async () => {
   const instance = "a".repeat(32);

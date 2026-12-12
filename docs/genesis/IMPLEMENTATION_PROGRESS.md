@@ -535,3 +535,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - The strict MSVC Release build reported warning C4324 for the SPSC ring's intentional alignment padding. Scoped that warning exception to the class on MSVC, retaining warnings-as-errors elsewhere. The 14 targeted ring-buffer and market-data tests passed.
 
 - Added a shared revision-1,000 SHA-256 reference for each version-10 scenario stress fixture. All five fixtures matched under clean Windows x64 Release builds with Clang 22.1.8 and MSVC 19.51, and all continuation assertions passed. No WSL distribution is installed here. The existing Linux CI matrix can exercise the same assertions, but was not run locally.
+
+- Fixed duplicate React identity keys shared by the index history, sector history and order receipt panels. Each now keeps a distinct component identity within its world and server instance. All 204 frontend tests passed without the previous duplicate-key console warnings. Typechecking and the production build passed.
