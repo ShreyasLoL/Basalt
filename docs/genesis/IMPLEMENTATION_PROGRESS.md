@@ -531,3 +531,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - The lifetime-capacity fixture also passed an actual compacted checkpoint write and DurableWorld reopen. The retry returned the exact final execution at the same recovered revision. The native suite reported 405 passing CTest entries before this disk-round-trip assertion, and the extended boundary test passed in 2.94 seconds. Added the persistence and recovery contract.
 
 - Added opt-in CTest registration for both real-server integrations. The tests take the executable path from the CMake target and use disposable loopback servers. A fresh Windows Clang 22.1.8 Release build in build-genesis-verify linked all targets, including the default server filename. With BASALT_ENABLE_PROCESS_TESTS enabled, all 407 CTest entries passed in 33.54 seconds, including both process integrations and the durable full-capacity test.
+
+- The strict MSVC Release build reported warning C4324 for the SPSC ring's intentional alignment padding. Scoped that warning exception to the class on MSVC, retaining warnings-as-errors elsewhere. The 14 targeted ring-buffer and market-data tests passed.

@@ -9,6 +9,12 @@
 
 namespace basalt::common {
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma warning(push)
+// MSVC reports the deliberate padding between the cache-aligned counters.
+#pragma warning(disable : 4324)
+#endif
+
 // Bounded single-producer/single-consumer queue. Each endpoint must have exactly
 // one owning thread; counters are separated to reduce producer/consumer cache traffic.
 template <typename T>
@@ -82,5 +88,9 @@ private:
     Counter head_{};
     Counter tail_{};
 };
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma warning(pop)
+#endif
 
 } // namespace basalt::common
