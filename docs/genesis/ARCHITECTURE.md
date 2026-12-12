@@ -2,7 +2,7 @@
 
 BASALT runs three workstation environments over separate sources of state. Economy Sandbox owns an artificial economy. Real Markets reads the platform's market and paper-account state. Research Laboratory runs experiments against captured datasets. The workstation switches its controls and routes according to the selected environment. [Environment boundaries](ENVIRONMENT_ISOLATION.md)
 
-The Sandbox overview, exchange, and ownership views share one selected world and one set of world controls. System Monitor reads capacity and capability diagnostics from the same lightweight world status as the control bar. It also displays gateway telemetry under its own heading. [Browser shell](../../frontend/src/App.tsx) · [World controls and diagnostics](../../frontend/src/SandboxControlBar.tsx) · [Visual direction](VISUAL_DIRECTION.md)
+The Sandbox overview, companies, exchange, ownership, and events views share one selected world and one set of world controls. Company valuations and event states come from the same revision as the rest of the displayed economy. System Monitor reads capacity and capability diagnostics from the lightweight world status used by the control bar. It also displays gateway telemetry under its own heading. [Browser shell](../../frontend/src/App.tsx) · [World controls and diagnostics](../../frontend/src/SandboxControlBar.tsx) · [Visual direction](VISUAL_DIRECTION.md)
 
 ```mermaid
 flowchart LR

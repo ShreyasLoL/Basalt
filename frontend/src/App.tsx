@@ -31,13 +31,14 @@ import type {
   TradeRecord,
 } from "./types";
 
-const SANDBOX_NAV = ["Economy Sandbox", "Sandbox Companies", "Sandbox Exchange", "Sandbox Ownership"] as const;
 const SANDBOX_VIEWS = {
   "Economy Sandbox": "overview",
   "Sandbox Companies": "companies",
   "Sandbox Exchange": "exchange",
   "Sandbox Ownership": "ownership",
+  "Sandbox Events": "events",
 } as const;
+const SANDBOX_NAV = Object.keys(SANDBOX_VIEWS) as (keyof typeof SANDBOX_VIEWS)[];
 
 const NAV = [
   { group: "ECONOMY", items: SANDBOX_NAV },
@@ -1348,7 +1349,9 @@ function AppContent() {
       case "Sandbox Companies":
       case "Sandbox Exchange":
       case "Sandbox Ownership":
-        return <Sandbox key={sandboxKey} view={SANDBOX_VIEWS[workspace]} onOpenExchange={() => setWorkspace("Sandbox Exchange")} />;
+      case "Sandbox Events":
+        return <Sandbox key={sandboxKey} view={SANDBOX_VIEWS[workspace]}
+          onOpenExchange={() => setWorkspace("Sandbox Exchange")} onOpenEvents={() => setWorkspace("Sandbox Events")} />;
       case "Overview":
         return <Overview onNavigate={setWorkspace} />;
       case "Market Watch":

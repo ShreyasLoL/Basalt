@@ -559,6 +559,12 @@ td small { font-size: 10px; }
 .sandbox-company-table { max-block-size: 40rem; overflow: auto; }
 .sandbox-company-table button { min-height: 44px; }
 .sandbox-company-table button[aria-pressed="true"] { color: var(--text-strong); border-color: var(--blue); }
+.sandbox-event-counts, .sandbox-event-filters { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-block: 16px; }
+.sandbox-event-counts > div { min-width: 5rem; padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
+.sandbox-event-counts dt { color: var(--muted); }
+.sandbox-event-counts dd { margin: 4px 0 0; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.sandbox-event-filters label { max-width: 100%; min-width: 0; }
+.sandbox-event-filters select { max-width: 100%; }
 .sandbox-workstation .panel h2 { letter-spacing: -.01em; }
 .sandbox-workstation .panel p { color: var(--muted); line-height: 1.55; }
 .sandbox-workstation .sandbox-ticket { grid-template-columns: repeat(2, minmax(0, 1fr)); }

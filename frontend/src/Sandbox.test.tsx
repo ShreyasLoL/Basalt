@@ -661,8 +661,9 @@ it("displays full-width company, index and event identifiers", async () => {
   const id = "18446744073709551615";
   const registry = { ...snapshot, companies: [{ company_id: id, name: "Copper Labs", sector: "Technology", instrument_id: 1, outstanding_shares: "10", fundamental_reference: 50, last_trade_price: null, market_cap_minor: null, market_cap_status: "NO_TRADE" }], indices: [{ index_id: id, name: "Broad", base_value: "10000", company_ids: [1, id], priced_companies: 0, value: null, status: "MISSING_PRICES" }], events: [{ event_id: id, name: "Demand shift", instrument_id: 1, start_step: id, duration_steps: id, reference_delta_ticks: 5, status: "SCHEDULED" }] };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(registry)));
-  render(<Sandbox view="overview" />);
+  const view = render(<Sandbox view="overview" />);
   expect(await screen.findByText(`1, ${id}`)).toBeInTheDocument();
+  view.rerender(<Sandbox view="events" />);
   expect(screen.getByText("Demand shift")).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Sandbox events" })).toHaveTextContent(`${new Intl.NumberFormat().format(BigInt(id))} steps`);
 });
@@ -699,6 +700,7 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   expect(screen.getByText(/Technology sector.*unavailable until all constituents trade/)).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Broad" })).toBeInTheDocument();
   expect(screen.getByText("Awaiting prices")).toBeInTheDocument();
+  view.rerender(<Sandbox view="events" />);
   expect(screen.getByText("Demand shift")).toBeInTheDocument();
   expect(screen.getByText("+5 ticks")).toBeInTheDocument();
   view.rerender(<Sandbox view="exchange" />);
@@ -713,6 +715,26 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/orders") && init?.method === "POST")).toBe(true));
   const call = fetcher.mock.calls.find(([url]) => String(url).endsWith("/orders"));
   expect(JSON.parse(String(call?.[1]?.body)).instrument_id).toBe(9002);
+});
+
+it("filters scenario events by authoritative state and market across world revisions", async () => {
+  let revision = 10;
+  const slate = { instrument_id: 9002, asset_symbol: "SLATE", bids: [], asks: [], working_orders: [], trades: [], bars: [], trades_truncated: false, bars_truncated: false };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, revision, instrument_id: 9001, additional_markets: [slate], events: [
+    { event_id: 1, name: "Materials shock", instrument_id: 9001, start_step: 2, duration_steps: 5, reference_delta_ticks: -8, status: "COMPLETED" },
+    { event_id: 2, name: "Technology recovery", instrument_id: 9002, start_step: 8, duration_steps: 10, reference_delta_ticks: 5, status: revision === 10 ? "SCHEDULED" : "ACTIVE" },
+  ] })));
+  render(<Sandbox view="events" />);
+  expect(await screen.findByRole("row", { name: /Technology recovery Scheduled SLATE/ })).toBeInTheDocument();
+  expect(screen.getByText("Privileged researcher view · Revision 10")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Event market"), { target: { value: "9002" } });
+  expect(screen.queryByRole("row", { name: /Materials shock/ })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Event state"), { target: { value: "ACTIVE" } });
+  expect(screen.getByText("No events match these filters.")).toBeInTheDocument();
+  revision = 11;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" }));
+  expect(await screen.findByRole("row", { name: /Technology recovery Active SLATE/ })).toBeInTheDocument();
+  expect(screen.getByText("Privileged researcher view · Revision 11")).toBeInTheDocument();
 });
 
 it("reports the remaining lifetime order capacity independently of the journal window", async () => {
