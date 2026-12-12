@@ -9,18 +9,19 @@ it("routes research to an exact full-width instrument ID", async () => {
   const instrument = "18446744073709551615";
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
     ? Response.json({ message: "No finalized candles" }, { status: 422 })
-    : Response.json({ environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instrument_id: instrument, asset_symbol: "ORE" }));
+    : Response.json({ environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instruments: [{ instrument_id: instrument, symbol: "ORE" }] }));
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxResearchLab />);
   fireEvent.click(await screen.findByRole("button", { name: "Run Sandbox baseline" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("No finalized candles");
+  expect(fetcher.mock.calls[0][0]).toBe("/api/v1/sandbox/active/catalog");
   expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith(`/markets/${instrument}/research/baseline`) && init?.method === "POST")).toBe(true);
 });
 it("displays a research result for a full-width instrument ID", async () => {
   const instrument = "18446744073709551615";
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {
     environment: "SANDBOX", world_id: "sandbox-default", instrument_id: instrument, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 10, test_bar_count: 2, empty_intervals_between_bars: 0, equity_curve: [], fills: [], metrics: [], signals: [], execution_count: 0, valid: true, invalid_reason: "", history_truncated: false, manifest_json: "{}", manifest_sha256: "manifest", dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "dataset", output_sha256: "output", total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10000000", warnings: []
-  } : { environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instrument_id: instrument, asset_symbol: "ORE" }));
+  } : { environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instruments: [{ instrument_id: instrument, symbol: "ORE" }] }));
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxResearchLab />);
   fireEvent.click(await screen.findByRole("button", { name: "Run Sandbox baseline" }));
@@ -44,7 +45,7 @@ it("routes research through the safe alias for a legacy world", async () => {
   const route = `w-${"c".repeat(64)}`;
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
     ? Response.json({ message: "No finalized candles" }, { status: 422 })
-    : Response.json({ environment: "SANDBOX", world_id: "legacy/world", world_route_id: route, currency: "BSC", instrument_id: 1, asset_symbol: "ORE" }));
+    : Response.json({ environment: "SANDBOX", world_id: "legacy/world", world_route_id: route, currency: "BSC", instruments: [{ instrument_id: 1, symbol: "ORE" }] }));
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxResearchLab />);
   fireEvent.click(await screen.findByRole("button", { name: "Run Sandbox baseline" }));
@@ -58,7 +59,7 @@ it("reloads its market catalog after an instance mismatch without retrying resea
       instance = "b".repeat(32);
       return Response.json({ code: "SANDBOX_INSTANCE_CHANGED", message: "Refresh before retrying" }, { status: 409 });
     }
-    return Response.json({ environment: "SANDBOX", world_id: "sandbox-default", instance_id: instance, currency: "BSC", instrument_id: 1, asset_symbol: "AAA", additional_markets: [{ instrument_id: 2, asset_symbol: "BBB" }] });
+    return Response.json({ environment: "SANDBOX", world_id: "sandbox-default", instance_id: instance, currency: "BSC", instruments: [{ instrument_id: 1, symbol: "AAA" }, { instrument_id: 2, symbol: "BBB" }] });
   });
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxResearchLab />);
@@ -71,7 +72,7 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {
     environment: "SANDBOX", world_id: "sandbox-default", instrument_id: 2, world_revision: 31, world_durable: true, storage_uncertain: true, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 10, test_bar_count: 2, empty_intervals_between_bars: 1,
     equity_curve: [{ time_ns: "120", equity_research_units: "10000000" }, { time_ns: "300", equity_research_units: "10001" }], fills: [{ execution_id: "1", order_id: "2", time_ns: "180", side: "BUY", price_research_units: "5000", quantity: "1", fee_research_units: "0" }], metrics: [{ name: "Profit Factor", value: null, status: "NO_GROSS_LOSSES", units: "ratio", amount_research_units: null }], signals: [{ event_sequence: "4", time_ns: "120", signal_id: "sig", reason: "crossover", side: "BUY", quantity: "1", reference_price_research_units: "5000", approved: true, risk_code: "ACCEPTED" }], execution_count: 1, valid: true, invalid_reason: "", history_truncated: true, manifest_json: "{}", manifest_sha256: "manifest-hash", dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "dataset", output_sha256: "output", total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10001", warnings: []
-  } : { environment: "SANDBOX", world_id: "sandbox-default", instance_id: "b".repeat(32), currency: "BSC", instrument_id: 1, asset_symbol: "AAA", additional_markets: [{ instrument_id: 2, asset_symbol: "BBB" }] }));
+  } : { environment: "SANDBOX", world_id: "sandbox-default", instance_id: "b".repeat(32), currency: "BSC", instruments: [{ instrument_id: 1, symbol: "AAA" }, { instrument_id: 2, symbol: "BBB" }] }));
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxResearchLab />);
   fireEvent.change(await screen.findByLabelText("Sandbox market"), { target: { value: "2" } });
@@ -135,7 +136,7 @@ it("does not offer a research run for an unavailable world", async () => {
   expect(screen.queryByRole("button", { name: "Run Sandbox baseline" })).not.toBeInTheDocument();
 });
 it("discovers markets in a custom world", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "custom-world", currency: "BSC", instrument_id: 1, asset_symbol: "ORE" })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "custom-world", currency: "BSC", instruments: [{ instrument_id: 1, symbol: "ORE" }] })));
   render(<SandboxResearchLab />);
   expect(await screen.findByLabelText("Sandbox market")).toHaveValue("1");
   expect(screen.getByText(/synthetic candles for ORE/)).toBeInTheDocument();
@@ -150,7 +151,7 @@ it("saves a run and reopens it from the local archive", async () => {
     if (init?.method === "POST") return Response.json({ ...result, saved_run_id: id });
     if (path.endsWith(`/research/runs/${id}?view=exact`)) return Response.json(result);
     if (path.endsWith("/research/runs")) return Response.json({ world_id: "custom-world", runs: [{ id, instrument_id: 1, world_revision: 31 }] });
-    return Response.json({ environment: "SANDBOX", world_id: "custom-world", currency: "BSC", instrument_id: 1, asset_symbol: "ORE" });
+    return Response.json({ environment: "SANDBOX", world_id: "custom-world", currency: "BSC", instruments: [{ instrument_id: 1, symbol: "ORE" }] });
   });
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxResearchLab />);
@@ -187,7 +188,7 @@ it("imports a selected file in bounded chunks and reports replay comparisons", a
       expect(body.hex).toBe(Array.from(input, byte => byte.toString(16).padStart(2, "0")).join(""));
       return Response.json({ received: input.length, complete: true, saved_run_id: id, instrument_id: 1, input_events_match: true, output_match: false, assumptions_match: true, displayed_results_match: false });
     }
-    return Response.json({ environment: "SANDBOX", world_id: "custom-world", currency: "BSC", instrument_id: 1, asset_symbol: "ORE" });
+    return Response.json({ environment: "SANDBOX", world_id: "custom-world", currency: "BSC", instruments: [{ instrument_id: 1, symbol: "ORE" }] });
   });
   vi.stubGlobal("crypto", webcrypto);
   vi.stubGlobal("fetch", fetcher);
@@ -216,7 +217,7 @@ it("runs an exported history bundle with the selected settings and labels its so
         fast_period: 1, slow_period: 2, order_quantity: 1, slippage_ticks: 0, fee_basis_points: 0, initial_cash_research_units: "10000000"
       } });
     }
-    return Response.json({ environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instrument_id: 1, asset_symbol: "ORE" });
+    return Response.json({ environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instruments: [{ instrument_id: 1, symbol: "ORE" }] });
   });
   vi.stubGlobal("crypto", webcrypto); vi.stubGlobal("fetch", fetcher);
   render(<SandboxResearchLab />);
@@ -247,7 +248,7 @@ it("reopens a downloaded imported result only when its dataset and manifest hash
     Object.defineProperty(file, "text", { value: async () => text });
     return file;
   };
-  const fetcher = vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instrument_id: 1, asset_symbol: "ORE" }));
+  const fetcher = vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "sandbox-default", currency: "BSC", instruments: [{ instrument_id: 1, symbol: "ORE" }] }));
   vi.stubGlobal("crypto", webcrypto); vi.stubGlobal("fetch", fetcher);
   render(<SandboxResearchLab />);
   fireEvent.click(await screen.findByText("Run exported Sandbox history"));

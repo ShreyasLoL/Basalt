@@ -108,6 +108,12 @@ struct RuntimeStatus {
     bool storage_uncertain{};
 };
 
+struct RuntimeGenesisSnapshot {
+    GenesisConfig genesis;
+    std::uint64_t revision{};
+    bool storage_uncertain{};
+};
+
 struct RuntimeIntegrity {
     std::string world_id;
     std::uint64_t revision{};
@@ -148,6 +154,10 @@ public:
     }
     [[nodiscard]] virtual common::Result<CheckpointExport> export_checkpoint() const {
         return common::Result<CheckpointExport>::failure({"CHECKPOINT_EXPORT_UNAVAILABLE", "Checkpoint export is unavailable in this runtime"});
+    }
+    [[nodiscard]] virtual RuntimeGenesisSnapshot genesis_snapshot() const {
+        auto state = snapshot();
+        return {std::move(state.genesis), state.revision, state.storage_uncertain};
     }
     [[nodiscard]] virtual RuntimeSnapshot snapshot() const = 0;
     [[nodiscard]] virtual RuntimeStatus status() const = 0;
@@ -460,6 +470,10 @@ public:
         auto result = exchange_.cancel(participant, id);
         if (result) { journal_.push_back({WorldCommandKind::Cancel, participant, id}); ++revision_; }
         return result;
+    }
+    [[nodiscard]] RuntimeGenesisSnapshot genesis_snapshot() const override {
+        std::lock_guard lock(mutex_);
+        return {exchange_.ownership().genesis(), revision_, false};
     }
     [[nodiscard]] RuntimeStatus status() const override {
         std::lock_guard lock(mutex_);

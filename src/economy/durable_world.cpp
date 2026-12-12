@@ -235,6 +235,12 @@ RuntimeIntegrity DurableWorld::integrity() const {
     result.storage_uncertain = storage_uncertain_;
     return result;
 }
+RuntimeGenesisSnapshot DurableWorld::genesis_snapshot() const {
+    std::lock_guard lock(mutex_);
+    auto state = world_->genesis_snapshot();
+    state.storage_uncertain = storage_uncertain_;
+    return state;
+}
 RuntimeStatus DurableWorld::status() const {
     std::lock_guard lock(mutex_);
     auto result = world_->status();

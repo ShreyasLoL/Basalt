@@ -80,6 +80,10 @@ RuntimeIntegrity PacedWorld::integrity() const {
     std::lock_guard lock(mutex_);
     return world_->integrity();
 }
+RuntimeGenesisSnapshot PacedWorld::genesis_snapshot() const {
+    std::lock_guard lock(mutex_);
+    return world_->genesis_snapshot();
+}
 RuntimeStatus PacedWorld::status() const {
     std::lock_guard lock(mutex_);
     auto result = world_->status();

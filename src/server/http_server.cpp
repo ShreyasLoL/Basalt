@@ -1425,13 +1425,13 @@ void HttpServer::register_routes() {
             {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
             {"storage_uncertain", snapshot.storage_uncertain}, {"participants", std::move(participants)}, {"next_after", it == snapshot.accounts.end() ? json(nullptr) : json(std::to_string(last))}});
     });
-    server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/catalog)", [this](const httplib::Request& request, httplib::Response& response) {
+    server_.Get(R"(/api/v1/sandbox/(?:worlds/([^/]+)|active)/catalog)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        const auto snapshot = sandbox_->snapshot();
-        if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
+        const auto snapshot = sandbox_->genesis_snapshot();
+        if (request.matches[1].matched && !matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
         json instruments = json::array(), companies = json::array();
@@ -1804,7 +1804,7 @@ void HttpServer::register_routes() {
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        const auto snapshot = sandbox_->snapshot();
+        const auto snapshot = sandbox_->genesis_snapshot();
         if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }

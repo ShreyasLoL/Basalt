@@ -29,6 +29,7 @@ public:
     [[nodiscard]] common::Result<void> compact_checkpoint() override;
     [[nodiscard]] common::Result<CheckpointExport> export_checkpoint() const override;
     [[nodiscard]] RuntimeSnapshot snapshot() const override;
+    [[nodiscard]] RuntimeGenesisSnapshot genesis_snapshot() const override;
     [[nodiscard]] RuntimeStatus status() const override;
     [[nodiscard]] RuntimeIntegrity integrity() const override;
     [[nodiscard]] std::optional<AcceptedOrder> accepted_order(std::uint64_t participant, OrderId id) const override;

@@ -1898,6 +1898,10 @@ TEST_F(MultiAssetSandboxHttpTest, CompanyInspectionUsesActualInstrumentExecution
     const auto catalog = cli.Get("/api/v1/sandbox/worlds/test-world/catalog");
     ASSERT_TRUE(catalog); ASSERT_EQ(catalog->status, 200);
     const auto catalog_body = Json::parse(catalog->body);
+    const auto active_catalog = cli.Get("/api/v1/sandbox/active/catalog");
+    ASSERT_TRUE(active_catalog); ASSERT_EQ(active_catalog->status, 200);
+    EXPECT_EQ(Json::parse(active_catalog->body), catalog_body);
+    EXPECT_FALSE(catalog_body.contains("accounts"));
     ASSERT_EQ(catalog_body.at("instruments").size(), 2U);
     EXPECT_EQ(catalog_body.at("instruments").at(1).at("instrument_id"), "2");
     EXPECT_EQ(catalog_body.at("instruments").at(1).at("symbol"), "COPPER");
