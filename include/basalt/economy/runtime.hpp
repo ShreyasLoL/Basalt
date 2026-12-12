@@ -328,8 +328,8 @@ public:
             for (const auto& participant : genesis.participants) {
                 if (step_number % participant.interval_steps != participant.phase) continue;
                 if (!staged_cycle) {
+                    initial_orders = exchange_.working_order_ids_by_participant();
                     staged_cycle.emplace(exchange_);
-                    for (const auto& order : staged_cycle->working_orders()) initial_orders[order.participant].push_back(order.id);
                 }
                 auto& staged = *staged_cycle;
                 // Only replace orders created by the scheduler, never manually submitted orders.

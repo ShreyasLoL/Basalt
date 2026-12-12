@@ -117,6 +117,7 @@ public:
     [[nodiscard]] std::size_t accepted_order_count() const noexcept;
     [[nodiscard]] std::vector<WorkingOrderView> working_orders() const;
     [[nodiscard]] std::vector<OrderId> working_order_ids(std::uint64_t participant) const;
+    [[nodiscard]] std::map<std::uint64_t, std::vector<OrderId>> working_order_ids_by_participant() const;
     [[nodiscard]] bool verify_invariants() const;
     [[nodiscard]] ExchangeState capture_state() const;
     // The live exchange remains unchanged on validation failure.

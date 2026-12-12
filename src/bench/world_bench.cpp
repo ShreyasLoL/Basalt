@@ -109,12 +109,15 @@ int main(int argc, char** argv) {
             }
         }
         using Groups = std::map<std::uint64_t, std::vector<basalt::OrderId>>;
-        const auto group = [&] {
+        const auto group_snapshot = [&] {
             Groups groups;
             for (const auto& order : dense.working_orders()) groups[order.participant].push_back(order.id);
             return groups;
         };
-        const auto grouped = group();
+        const auto grouped = dense.working_order_ids_by_participant();
+        if (grouped != group_snapshot()) {
+            std::cerr << "Direct groups differ from the working order snapshot\n"; return 1;
+        }
         for (std::uint64_t id = 1; id <= 100; ++id) {
             const auto found = grouped.find(id);
             const auto reference = dense.working_order_ids(id);
@@ -124,22 +127,29 @@ int main(int argc, char** argv) {
             }
         }
         constexpr std::uint64_t repetitions = 100;
-        std::uint64_t scan_count = 0, group_count = 0;
+        std::uint64_t scan_count = 0, snapshot_count = 0, group_count = 0;
         start = Clock::now();
         for (std::uint64_t repeat = 0; repeat < repetitions; ++repeat)
             for (std::uint64_t id = 1; id <= 100; ++id) scan_count += dense.working_order_ids(id).size();
         const auto scans_ns = elapsed_ns(start);
         start = Clock::now();
         for (std::uint64_t repeat = 0; repeat < repetitions; ++repeat) {
-            const auto groups = group();
+            const auto groups = group_snapshot();
+            for (const auto& [id, orders] : groups) { static_cast<void>(id); snapshot_count += orders.size(); }
+        }
+        const auto snapshot_groups_ns = elapsed_ns(start);
+        start = Clock::now();
+        for (std::uint64_t repeat = 0; repeat < repetitions; ++repeat) {
+            const auto groups = dense.working_order_ids_by_participant();
             for (const auto& [id, orders] : groups) { static_cast<void>(id); group_count += orders.size(); }
         }
         const auto groups_ns = elapsed_ns(start);
-        if (scan_count != group_count || scan_count != dense_orders * repetitions || !dense.verify_invariants()) {
+        if (scan_count != group_count || snapshot_count != group_count || scan_count != dense_orders * repetitions || !dense.verify_invariants()) {
             std::cerr << "Dense lookup integrity failed\n"; return 1;
         }
         std::cout << "Dense order lookup: " << dense_orders << " resting orders, 100 participants, " << repetitions << " repetitions\n"
-                  << "Repeated scans ns: " << scans_ns << "; grouped lookup ns: " << groups_ns << '\n'
+                  << "Repeated scans ns: " << scans_ns << "; snapshot grouping ns: " << snapshot_groups_ns
+                  << "; direct grouping ns: " << groups_ns << '\n'
                   << "Lookup-only comparison excludes order creation and scheduler execution.\n";
     }
     if (durable_steps != 0) {

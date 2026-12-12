@@ -182,6 +182,13 @@ std::vector<OrderId> ExchangeWorld::working_order_ids(std::uint64_t participant)
     return ids;
 }
 
+std::map<std::uint64_t, std::vector<OrderId>> ExchangeWorld::working_order_ids_by_participant() const {
+    std::map<std::uint64_t, std::vector<OrderId>> groups;
+    for (const auto& [id, order] : state_->working)
+        groups[order.participant].push_back(id);
+    return groups;
+}
+
 bool ExchangeWorld::verify_invariants() const { return consistent(*state_); }
 
 ExchangeState ExchangeWorld::capture_state() const {

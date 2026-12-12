@@ -26,7 +26,14 @@ After cancellation prevalidation, a separate run measured 98,200 ns for 1,000 re
 
 The optional durable workload also compares rejected unfunded orders with a reference that clones a volatile world before attempting the same rejection. One unpinned Windows run of `basalt_world_bench 1 1 1 1` measured 268,000 ns for 1,000 durable rejections and 65,289,000 ns for the clone-before-order reference. The reference uses the current preflight inside the cloned world and omits some wrapper overhead; neither path writes a checkpoint. This is not a measurement of accepted orders or a latency guarantee.
 
-The optional fifth argument creates 1–2,000 non-crossing resting buy orders across 99 funded participants, then compares 100 rounds of per-participant scans with 100 rounds of grouping the working-order snapshot. It checks every participant's ordered ID list and final exchange integrity. For example, `basalt_world_bench 1 1 1 1 500` uses 500 orders. This is a lookup-only comparison across 100 participants: it excludes order creation and scheduler execution, and a real cycle may schedule fewer participants. One unpinned Windows run measured 22.15 ms for scans and 3.97 ms for grouping at 500 orders; at 2,000 orders it measured 103.86 ms and 13.16 ms respectively. These single observations are not end-to-end speedups or performance guarantees.
+The optional fifth argument creates 1–2,000 non-crossing resting buy orders across 99 funded participants. It measures 100 rounds of per-participant scans, grouping a full working-order snapshot, and grouping IDs directly from the engine's working-order registry. It compares each participant's ordered ID list and checks final exchange integrity. For example, `basalt_world_bench 1 1 1 1 500` uses 500 orders.
+
+| Resting orders | Repeated scans | Snapshot grouping | Direct ID grouping |
+|---:|---:|---:|---:|
+| 500 | 41.85 ms | 8.89 ms | 6.48 ms |
+| 2,000 | 139.26 ms | 19.67 ms | 10.90 ms |
+
+These are individual Release runs on Windows. The timed sections exclude order creation, scheduler decisions, settlement, and persistence. A real tick may schedule fewer participants.
 
 ## Twelve deterministic workloads
 

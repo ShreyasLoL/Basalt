@@ -1,4 +1,5 @@
 """Exercise additional checkpoint-backed worlds through real server restarts."""
+import argparse
 import hashlib
 import json
 import os
@@ -10,7 +11,10 @@ import time
 import urllib.error
 import urllib.request
 
-exe = pathlib.Path("build-genesis/basalt_server.exe" if os.name == "nt" else "build-genesis/basalt_server").resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--server", type=pathlib.Path,
+                    default=pathlib.Path("build-genesis/basalt_server.exe" if os.name == "nt" else "build-genesis/basalt_server"))
+exe = parser.parse_args().server.resolve(strict=True)
 with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
     env = os.environ.copy()
     env["LOCALAPPDATA" if os.name == "nt" else "HOME"] = directory
