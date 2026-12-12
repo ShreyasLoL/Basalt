@@ -482,3 +482,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Participant research now exposes sector-level marked holdings and their share of total portfolio value at a single world revision. Unclassified holdings have a separate bucket. Incomplete or overflowing valuations suppress sector weights. A real 60-step scenario independently reconciled the reported sector amounts to settled quantities, latest executions and cash. Passed nine portfolio/company tests, 95 Sandbox frontend tests and the production build.
 
 - Laboratory market discovery now uses the selected world's catalog. Production runtimes serve catalog and genesis requests from a locked genesis/revision read without copying live balances, order books or executions. The active catalog alias returned the same payload as its scoped route. Passed 92 native HTTP and 195 frontend tests, typechecking and build.
+
+- Laboratory market selection shows registered company names grouped by sector. Instruments without a company stay selectable. Verified selection across a mixed catalog, all 13 Laboratory tests and the production build.

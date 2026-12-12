@@ -141,6 +141,16 @@ it("discovers markets in a custom world", async () => {
   expect(await screen.findByLabelText("Sandbox market")).toHaveValue("1");
   expect(screen.getByText(/synthetic candles for ORE/)).toBeInTheDocument();
 });
+it("groups company markets by sector while keeping unregistered instruments selectable", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ environment: "SANDBOX", world_id: "custom-world", currency: "BSC",
+    instruments: [{ instrument_id: "1", symbol: "ORE" }, { instrument_id: "2", symbol: "TIN" }],
+    companies: [{ instrument_id: "2", name: "Foundry", sector: "Materials" }] })));
+  render(<SandboxResearchLab />);
+  expect(await screen.findByRole("group", { name: "Materials" })).toHaveTextContent("TIN · Foundry · instrument 2");
+  expect(screen.getByRole("group", { name: "Unclassified instruments" })).toHaveTextContent("ORE");
+  fireEvent.change(screen.getByLabelText("Sandbox market"), { target: { value: "2" } });
+  expect(screen.getByText(/synthetic candles for TIN/)).toBeInTheDocument();
+});
 it("saves a run and reopens it from the local archive", async () => {
   const id = "a".repeat(64);
   const result = { environment: "SANDBOX", world_id: "custom-world", instrument_id: 1, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 5, test_bar_count: 3, empty_intervals_between_bars: 0, equity_curve: [], fills: [], signals: [], metrics: [], execution_count: 0, valid: true, invalid_reason: "", history_truncated: false, manifest_json: "{}", manifest_sha256: "manifest", dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "dataset", output_sha256: "output", total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10000000", warnings: [], imported: true, imported_file_sha256: "c".repeat(64), import_check: { input_events_match: true, output_match: true, assumptions_match: true, displayed_results_match: false } };
