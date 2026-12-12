@@ -288,6 +288,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
   const canRunBaseline = !researchBusy && !archiveBusy && !verifying &&
     periodsValid && quantityValid && slippageValid && feeValid && initialCashValid;
   return (
+    <div className="sandbox-research-workbench" data-has-result={researchResult !== null}>
       <section className="panel sandbox-research" aria-labelledby="sandbox-research-title">
         <h2 id="sandbox-research-title">Sandbox research baseline</h2>
         <p>Run a separate SMA crossover backtest on finalized one-minute synthetic candles for {symbol}. Minutes without executions are omitted, so the next bar may be later than the next minute. Only the final portion is used as the test split; the strategy is not trained. It starts with the selected cash in {currency}, uses the selected order size and next-bar-open fills, applies the selected synthetic fee rate to each fill and adverse slippage to market orders. This is an illustrative simulation, not a forecast.</p>
@@ -335,15 +336,20 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
           {pendingRemoval && <div role="group" aria-label="Confirm saved run removal"><p>Remove saved run {pendingRemoval}? This cannot be undone. Download it first if you want a copy.</p><button type="button" disabled={archiveBusy} onClick={() => void removeSavedRun(pendingRemoval)}>Confirm removal</button> <button type="button" disabled={archiveBusy} onClick={() => setPendingRemoval("")}>Keep run</button></div>}
         </details>
         {researchError && <p role="alert">{researchError}</p>}
-        {researchResult && <div role="status">{inputsChanged && <p>Inputs have changed. The displayed and downloadable result uses the previous settings shown below; run again to use the new inputs.</p>}<p>Instrument {researchResult.instrument_id} · world revision {numberFormat.format(researchResult.world_revision)} · {researchResult.bar_count} finalized bars · {researchResult.test_bar_count} test bars · {researchResult.history_truncated ? "Earlier history omitted" : "Retained history complete"}</p>
+      </section>
+        {researchResult && <section className="panel sandbox-research-result" aria-labelledby="sandbox-result-title">
+          <h2 id="sandbox-result-title">Baseline result</h2>
+          {inputsChanged && <p role="status">Inputs have changed. The displayed and downloadable result uses the previous settings shown below; run again to use the new inputs.</p>}
+          <p>Instrument {researchResult.instrument_id} · world revision {numberFormat.format(researchResult.world_revision)} · {researchResult.bar_count} finalized bars · {researchResult.test_bar_count} test bars · {researchResult.history_truncated ? "Earlier history omitted" : "Retained history complete"}</p>
+          <p className="sandbox-research-outcome" role="status">{researchResult.valid ? "Run valid" : `Run invalid: ${researchResult.invalid_reason}`} · Test executions {numberFormat.format(researchResult.execution_count)} · Final test equity {researchResult.final_equity_research_units ?? "unavailable"} research units ({numberFormat.format(researchResult.price_scale)} per {researchResult.currency}).</p>
+          {outcome && <p>Test-period equity change: {outcome.change} research units · {outcome.percent} (rounded to two decimal places).</p>}
+          {researchResult.equity_curve.length > 0 && <SandboxEquityChart points={researchResult.equity_curve} currency={researchResult.currency} scale={researchResult.price_scale} />}
           <p>Source storage: {researchResult.storage_uncertain ? "checkpoint durability unconfirmed" : researchResult.world_durable === false ? "volatile world" : researchResult.world_durable === true && researchResult.storage_uncertain === false ? "checkpoint-backed at capture" : "not recorded"}. This is reported provenance, not proof of origin.</p>
           <p>Empty one-minute intervals between the first and last exported candles: {numberFormat.format(researchResult.empty_intervals_between_bars)}. This does not count time outside the exported range.</p>
           {researchResult.slow_period > researchResult.test_bar_count && <p>The slow period exceeds the test split; the strategy cannot warm up within this run.</p>}
-          <p>{researchResult.valid ? "Run valid" : `Run invalid: ${researchResult.invalid_reason}`} · Test executions {numberFormat.format(researchResult.execution_count)} · Final test equity {researchResult.final_equity_research_units ?? "unavailable"} research units ({numberFormat.format(researchResult.price_scale)} per {researchResult.currency}).</p>
-          {outcome && <p>Test-period equity change: {outcome.change} research units · {outcome.percent} (rounded to two decimal places).</p>}
           <p>Test execution costs: fees {researchResult.total_fees_research_units} research units · adverse slippage {researchResult.slippage_cost_research_units} research units. Slippage is included in fill prices; fees are charged separately.</p>
           <p>Seed {researchResult.seed} · SMA periods {researchResult.fast_period}, {researchResult.slow_period} · Order quantity {researchResult.order_quantity} · Slippage {researchResult.slippage_ticks} ticks · Fee {researchResult.fee_basis_points} basis points per fill · Initial test cash {researchResult.initial_cash_research_units} research units · Test virtual time [{researchResult.test_start_ns}, {researchResult.test_end_ns}) ns.</p>
-          <p>Dataset SHA-256: {researchResult.dataset_sha256} · Output SHA-256: {researchResult.output_sha256 || "unavailable"}</p>
+          <p className="sandbox-research-digests">Dataset SHA-256: {researchResult.dataset_sha256} · Output SHA-256: {researchResult.output_sha256 || "unavailable"}</p>
           {researchResult.imported && <p>Imported file SHA-256: {researchResult.imported_file_sha256}. The file's source and displayed results are not authenticated.</p>}
           {researchResult.import_check && <p>At import: input events {researchResult.import_check.input_events_match ? "matched" : "differed"}; output {researchResult.import_check.output_match ? "matched" : "differed"}; assumptions {researchResult.import_check.assumptions_match ? "matched" : "differed"}; displayed figures {researchResult.import_check.displayed_results_match ? "matched" : "differed"}. Replay again to compare with the current software.</p>}
           {savedRunId && <p><button type="button" className="subtle-button" disabled={archiveBusy || researchBusy || verifying} onClick={() => void replaySavedRun()}>Replay saved run</button> Replay uses the retained dataset and assumptions; a manifest may differ after a software rebuild.</p>}
@@ -360,7 +366,6 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
           <details><summary>Test equity path ({researchResult.equity_curve.length} points)</summary>
             <p>Virtual time in nanoseconds; equity uses research units ({numberFormat.format(researchResult.price_scale)} per {researchResult.currency}).</p>
             {researchResult.equity_curve.length === 0 ? <p>No equity points are available.</p> : <>
-              <SandboxEquityChart points={researchResult.equity_curve} currency={researchResult.currency} scale={researchResult.price_scale} />
               <div className="table-scroll" role="region" aria-label="Test equity path" tabIndex={0}><table><thead><tr><th scope="col">Virtual time (ns)</th><th scope="col">Equity (research units)</th></tr></thead><tbody>{researchResult.equity_curve.slice(equityPage * 10, equityPage * 10 + 10).map((point, index) => <tr key={equityPage * 10 + index}><td>{point.time_ns}</td><td>{point.equity_research_units}</td></tr>)}</tbody></table></div>
               <p><button disabled={equityPage === 0} onClick={() => setEquityPage(page => page - 1)}>Previous equity points</button> Page {equityPage + 1} of {Math.ceil(researchResult.equity_curve.length / 10)} <button disabled={(equityPage + 1) * 10 >= researchResult.equity_curve.length} onClick={() => setEquityPage(page => page + 1)}>Next equity points</button></p>
             </>}
@@ -379,7 +384,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
               <p><button disabled={fillPage === 0} onClick={() => setFillPage(page => page - 1)}>Previous executions</button> Page {fillPage + 1} of {Math.ceil(researchResult.fills.length / 10)} <button disabled={(fillPage + 1) * 10 >= researchResult.fills.length} onClick={() => setFillPage(page => page + 1)}>Next executions</button></p>
             </>}
           </details>
-        </div>}
-      </section>
+        </section>}
+    </div>
   );
 }

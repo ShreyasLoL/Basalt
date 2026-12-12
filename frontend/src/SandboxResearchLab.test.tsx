@@ -94,6 +94,8 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   fireEvent.change(screen.getByLabelText("Fast SMA period"), { target: { value: "1" } });
   fireEvent.click(screen.getByRole("button", { name: "Run Sandbox baseline" }));
   expect(await screen.findByText(/Instrument 2.*world revision 31/)).toHaveTextContent("Earlier history omitted");
+  expect(screen.getByRole("region", { name: "Baseline result" })).toHaveTextContent("Test executions 1");
+  expect(screen.getByRole("img", { name: /Synthetic test equity from 10000000 to 10001/ })).toBeInTheDocument();
   expect(screen.getByText(/Source storage: checkpoint durability unconfirmed/)).toHaveTextContent("not proof of origin");
   expect(screen.getByText(/Seed 42.*SMA periods 1, 2.*Test virtual time/)).toHaveTextContent("[120, 300)");
   expect(screen.getByText(/Test execution costs:/)).toHaveTextContent("Slippage is included in fill prices; fees are charged separately.");
@@ -116,7 +118,7 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   fireEvent.change(screen.getByLabelText("Synthetic fee (basis points per fill)"), { target: { value: "0" } });
   expect(screen.queryByText(/Inputs have changed/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByText("Test equity path (2 points)"));
-  expect(screen.getByRole("img", { name: /Synthetic test equity from 10000000 to 10001/ })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Test equity path" })).toHaveTextContent("10000000");
   fireEvent.click(screen.getByText("Test analytics"));
   expect(screen.getByRole("region", { name: "Synthetic test analytics" })).toHaveTextContent("Profit FactorUnavailableratioNO_GROSS_LOSSES");
   fireEvent.click(screen.getByText("Reproducibility manifest"));
