@@ -4,6 +4,7 @@ import { fetchSandbox, isTransientSandboxReadError } from "./sandboxApi";
 import { useSandboxPolling } from "./useSandboxPolling";
 import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
+import { SandboxCompanies, type SandboxCompany, type SandboxSector } from "./SandboxCompanies";
 import { SandboxOrderLookup } from "./SandboxOrderLookup";
 import { SandboxExecutionHistory } from "./SandboxExecutionHistory";
 import { SandboxParticipantHistory } from "./SandboxParticipantHistory";
@@ -25,15 +26,13 @@ type MarketTotals = { execution_count: string | null; volume: string | null; not
 type Order = { order_id: SandboxAmount; participant_id: SandboxAmount; instrument_id?: SandboxAmount; side: string; price: number; remaining_quantity: number; reserved_cash?: SandboxAmount; autonomous?: boolean };
 type Trade = { trade_id: number; buy_order_id?: SandboxAmount; sell_order_id?: SandboxAmount; price: number; quantity: number; virtual_time_ns?: SandboxNanoseconds; buyer_account_id: string; seller_account_id: string; buyer_fee_minor?: string; fee_recipient_participant_id?: string | null };
 type Market = { instrument_id: SandboxAmount; asset_symbol: string; tick_size?: number; issued_assets?: SandboxAmount; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[]; trades_truncated: boolean; bars: SandboxBar[]; bars_truncated: boolean; market_totals?: MarketTotals };
-type Company = { company_id?: SandboxAmount; name: string; sector: string; instrument_id: SandboxAmount; outstanding_shares: string; fundamental_reference: number; last_trade_price: number | null; previous_trade_price?: number | null; last_trade_change_minor?: number | null; market_cap_minor: string | null; market_cap_status: string; price_freshness?: string };
-type Sector = { sector: string; company_count: number; priced_companies: number; stale_companies?: number; unknown_age_companies?: number; market_cap_minor: string | null; market_cap_status: string };
 type WorldIndex = { index_id: SandboxAmount; name: string; base_value: string; company_ids: SandboxAmount[]; priced_companies: number; stale_companies?: number; unknown_age_companies?: number; value: string | null; status: string };
 type MarketBreadth = { method: string; rising: number; falling: number; unchanged: number; unavailable: number; stale: number; unknown_age: number };
 const validBreadth = (breadth: MarketBreadth | undefined) => !!breadth && breadth.method === "LAST_TWO_EXECUTIONS" &&
   ([breadth.rising, breadth.falling, breadth.unchanged, breadth.unavailable, breadth.stale, breadth.unknown_age].every(value => Number.isSafeInteger(value) && value >= 0));
 type WorldEvent = { event_id: SandboxAmount; name: string; instrument_id: SandboxAmount; start_step: SandboxAmount; duration_steps: SandboxAmount; reference_delta_ticks: number; cadence_multiplier?: number; jitter_ticks?: number; status: string };
 type SandboxSnapshot = { world_id: string; world_route_id?: string; instance_id?: string; pacing_generation?: string; environment: string; revision: number; virtual_time_ns: SandboxNanoseconds; currency: string; buyer_fee_bps?: number; fee_recipient_participant_id?: string | null; market_totals?: MarketTotals; market_breadth?: MarketBreadth; reverse_execution_history_supported?: boolean; participant_execution_history_supported?: boolean; index_history_supported?: boolean; sector_history_supported?: boolean;
-  asset_symbol: string; tick_size?: number; max_order_price?: number; max_order_quantity?: number; book_depth_limit?: number; issued_cash?: SandboxAmount; issued_assets?: SandboxAmount; accepted_order_count?: number; accepted_order_capacity?: number; command_capacity?: number; command_window?: number; journal_entry_count?: number; journal_entry_capacity?: number; scenario_name?: string; instrument_id?: SandboxAmount; additional_markets?: Market[]; companies?: Company[]; sectors?: Sector[]; indices?: WorldIndex[]; events?: WorldEvent[]; durable: boolean; checkpoint_compaction_supported?: boolean; checkpoint_export_supported?: boolean; automatic_checkpoint_rollover_supported?: boolean; storage_uncertain?: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; pacing_error_message?: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
+  asset_symbol: string; tick_size?: number; max_order_price?: number; max_order_quantity?: number; book_depth_limit?: number; issued_cash?: SandboxAmount; issued_assets?: SandboxAmount; accepted_order_count?: number; accepted_order_capacity?: number; command_capacity?: number; command_window?: number; journal_entry_count?: number; journal_entry_capacity?: number; scenario_name?: string; instrument_id?: SandboxAmount; additional_markets?: Market[]; companies?: SandboxCompany[]; sectors?: SandboxSector[]; indices?: WorldIndex[]; events?: WorldEvent[]; durable: boolean; checkpoint_compaction_supported?: boolean; checkpoint_export_supported?: boolean; automatic_checkpoint_rollover_supported?: boolean; storage_uncertain?: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; pacing_error_message?: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const activePath = "/api/v1/sandbox/active";
 const numberFormat = new Intl.NumberFormat();
 const sameId = (a: SandboxAmount | undefined, b: SandboxAmount | undefined) => a !== undefined && b !== undefined && String(a) === String(b);
@@ -63,7 +62,7 @@ function safeNumbers(value: unknown): boolean {
 const emptyOrderDraft = { participant: "1", id: "", price: "", quantity: "", side: "BUY", orderType: "LIMIT" };
 const staleSnapshotMessage = "Sandbox connection interrupted. Showing the last confirmed snapshot while retrying.";
 
-type SandboxView = "overview" | "exchange" | "ownership";
+type SandboxView = "overview" | "companies" | "exchange" | "ownership";
 
 export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExchange?: () => void }) {
   const { target } = useSandboxSelection();
@@ -133,6 +132,16 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
           Number.isSafeInteger(s.company_count) && s.company_count > 0 && Number.isSafeInteger(s.priced_companies) &&
           s.priced_companies >= 0 && s.priced_companies <= s.company_count &&
           (s.market_cap_minor == null || validSandboxAmount(s.market_cap_minor)))) throw new Error("Sandbox data cannot be displayed safely.");
+      const companies = result.companies ?? [];
+      if (!companies.every(company => company && validSandboxId(company.instrument_id) &&
+          (company.company_id === undefined || validSandboxId(company.company_id)) &&
+          typeof company.name === "string" && company.name.length > 0 && typeof company.sector === "string" && company.sector.length > 0 &&
+          validSandboxAmount(company.outstanding_shares) && positiveInteger(company.fundamental_reference) &&
+          (company.last_trade_price === null || positiveInteger(company.last_trade_price)) &&
+          (company.market_cap_minor === null || validSandboxAmount(company.market_cap_minor)) &&
+          (company.price_freshness === undefined || typeof company.price_freshness === "string")) ||
+          new Set(companies.map(company => String(company.instrument_id))).size !== companies.length)
+        throw new Error("Sandbox company data cannot be displayed safely.");
       const validHolding = (holding: Pick<Holding, "assets" | "reserved_assets">) => !!holding && validSandboxAmount(holding.assets) && validSandboxAmount(holding.reserved_assets) && BigInt(holding.reserved_assets) <= BigInt(holding.assets);
       const validAccount = (account: Account) => !!account && validSandboxId(account.participant_id) && validSandboxAmount(account.cash, maxSandboxCash) && validSandboxAmount(account.reserved_cash, maxSandboxCash) &&
         BigInt(account.reserved_cash) <= BigInt(account.cash) && validHolding(account) &&
@@ -150,7 +159,6 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
       if ((result.instrument_id !== undefined && !validSandboxId(result.instrument_id)) ||
           !(result.additional_markets ?? []).every(m => validSandboxId(m.instrument_id)) ||
           !(result.participants ?? []).every(p => p.instrument_id === undefined || validSandboxId(p.instrument_id)) ||
-          !(result.companies ?? []).every(c => c && validSandboxId(c.instrument_id) && (c.company_id === undefined || validSandboxId(c.company_id))) ||
           !(result.indices ?? []).every(i => i && validSandboxId(i.index_id) && Array.isArray(i.company_ids) && i.company_ids.every(validSandboxId)) ||
           !(result.events ?? []).every(e => e && validSandboxId(e.event_id) && validSandboxId(e.instrument_id) && validSandboxId(e.start_step) && validSandboxId(e.duration_steps))) throw new Error("Sandbox data cannot be displayed safely.");
       const validOrder = (order: Order) => !!order && validSandboxOrderId(order.order_id) && validSandboxId(order.participant_id) && (order.instrument_id === undefined || validSandboxId(order.instrument_id)) && (order.reserved_cash === undefined || validSandboxAmount(order.reserved_cash, maxSandboxCash));
@@ -364,12 +372,14 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
   const pageCount = Math.max(1, Math.ceil((world?.accounts.length ?? 0) / 20));
   const visiblePage = Math.min(accountPage, pageCount - 1);
   const overview = view === "overview";
+  const companies = view === "companies";
   const exchange = view === "exchange";
   const ownership = view === "ownership";
   const primaryIndex = world?.indices?.[0];
   const breadth = world?.market_breadth && validBreadth(world.market_breadth) ? world.market_breadth : null;
   const heading = {
     overview: ["Economy Sandbox", "Observe the local economy through its exchange activity and issued supply."],
+    companies: ["Sandbox Companies", "Inspect registered companies, execution prices, and sector capitalization."],
     exchange: ["Sandbox Exchange", "Inspect a market and submit simulated orders to the active world."],
     ownership: ["Sandbox Ownership", "Inspect participant balances, reservations, valuations, and trading activity."],
   }[view];
@@ -379,9 +389,9 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
     {!world && !error && <p role="status">Loading Sandbox world…</p>}
     {message && <p role="status" className="connection-banner">{message}</p>}
     {world && market && <div className={`sandbox-workstation sandbox-view-${view}`}>
-      <section className="panel sandbox-overview"><h2>{world.world_id} · {market.asset_symbol}</h2><p><a href={`${path}/genesis.json${downloadScope}`} download>Download initial genesis configuration</a> · Initial allocations and configuration, not current balances.</p>{(world.additional_markets?.length ?? 0) > 0 && <label>Market <select value={selectedMarket ? selectedInstrument : "primary"} onChange={event => setSelectedInstrument(event.target.value)}><option value="primary">{world.asset_symbol}</option>{world.additional_markets?.map(item => <option key={item.instrument_id} value={item.instrument_id}>{item.asset_symbol}</option>)}</select></label>}<p>Scenario {world.scenario_name ?? "normal"} · Revision {numberFormat.format(world.revision)} · Virtual time {numberFormat.format(BigInt(world.virtual_time_ns))} ns · {world.durable ? "Checkpoint-backed" : "Volatile: resets on restart"}</p>
-        {selectedCompany && <p>{selectedCompany.name} · {selectedCompany.sector} · Shares {selectedCompany.outstanding_shares} · Fundamental reference {numberFormat.format(selectedCompany.fundamental_reference)} · Last trade {selectedCompany.last_trade_price === null ? "unavailable" : numberFormat.format(selectedCompany.last_trade_price)} · Price freshness {selectedCompany.price_freshness?.toLowerCase() ?? "unavailable"} · Market capitalization {selectedCompany.market_cap_minor === null ? (selectedCompany.market_cap_status === "OVERFLOW" ? "exceeds supported range" : "unavailable until first trade") : `${selectedCompany.market_cap_minor} ${world.currency} minor units`}</p>}
-        {selectedSector && <p>{selectedSector.sector} sector · {selectedSector.priced_companies} of {selectedSector.company_count} companies have traded · Stale marks {selectedSector.stale_companies ?? "unavailable"} · Unknown mark ages {selectedSector.unknown_age_companies ?? "unavailable"} · Total capitalization {selectedSector.market_cap_minor === null ? (selectedSector.market_cap_status === "OVERFLOW" ? "exceeds supported range" : "unavailable until all constituents trade") : `${selectedSector.market_cap_minor} ${world.currency} minor units`}</p>}
+      <section className="panel sandbox-overview"><h2>{world.world_id}{!companies && ` · ${market.asset_symbol}`}</h2><p><a href={`${path}/genesis.json${downloadScope}`} download>Download initial genesis configuration</a> · Initial allocations and configuration, not current balances.</p>{!companies && (world.additional_markets?.length ?? 0) > 0 && <label>Market <select value={selectedMarket ? selectedInstrument : "primary"} onChange={event => setSelectedInstrument(event.target.value)}><option value="primary">{world.asset_symbol}</option>{world.additional_markets?.map(item => <option key={item.instrument_id} value={item.instrument_id}>{item.asset_symbol}</option>)}</select></label>}<p>Scenario {world.scenario_name ?? "normal"} · Revision {numberFormat.format(world.revision)} · Virtual time {numberFormat.format(BigInt(world.virtual_time_ns))} ns · {world.durable ? "Checkpoint-backed" : "Volatile: resets on restart"}</p>
+        {!companies && selectedCompany && <p>{selectedCompany.name} · {selectedCompany.sector} · Shares {selectedCompany.outstanding_shares} · Fundamental reference {numberFormat.format(selectedCompany.fundamental_reference)} · Last trade {selectedCompany.last_trade_price === null ? "unavailable" : numberFormat.format(selectedCompany.last_trade_price)} · Price freshness {selectedCompany.price_freshness?.toLowerCase() ?? "unavailable"} · Market capitalization {selectedCompany.market_cap_minor === null ? (selectedCompany.market_cap_status === "OVERFLOW" ? "exceeds supported range" : "unavailable until first trade") : `${selectedCompany.market_cap_minor} ${world.currency} minor units`}</p>}
+        {!companies && selectedSector && <p>{selectedSector.sector} sector · {selectedSector.priced_companies} of {selectedSector.company_count} companies have traded · Stale marks {selectedSector.stale_companies ?? "unavailable"} · Unknown mark ages {selectedSector.unknown_age_companies ?? "unavailable"} · Total capitalization {selectedSector.market_cap_minor === null ? (selectedSector.market_cap_status === "OVERFLOW" ? "exceeds supported range" : "unavailable until all constituents trade") : `${selectedSector.market_cap_minor} ${world.currency} minor units`}</p>}
         <p>Prices and cash use the smallest {world.currency} unit. Clock: {world.clock_mode === "RUNNING" ? `running · target ${world.speed}×` : "paused"}; each step advances one second{world.autonomous_demo ? (world.participant_model_version && world.participant_model_version >= 8 ? " and runs scheduled participants" : ` and runs participants in ${world.asset_symbol}`) : ""}.</p>
         {world.storage_uncertain && <p role="alert">Checkpoint durability could not be confirmed. Reopen the Sandbox before submitting orders or advancing the world.</p>}
         {world.pacing_error && <p role="alert">Automatic pacing stopped: {world.pacing_error_message || world.pacing_error}</p>}
@@ -400,6 +410,14 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
             {world.journal_entry_capacity !== undefined && world.journal_entry_count !== undefined &&
               ` Journal entries used ${numberFormat.format(world.journal_entry_count)} / ${numberFormat.format(world.journal_entry_capacity)}.`}</p> : null}
       </section>
+      {companies && <SandboxCompanies key={sandboxScope(world.world_id, world.instance_id)}
+        companies={world.companies ?? []} sectors={world.sectors ?? []} instrument={market.instrument_id}
+        markets={world.instrument_id === undefined ? world.additional_markets ?? [] : [
+          { instrument_id: world.instrument_id, asset_symbol: world.asset_symbol }, ...(world.additional_markets ?? []),
+        ]} currency={world.currency} revision={world.revision} onOpenExchange={onOpenExchange && (id => {
+          setSelectedInstrument(sameId(id, world.instrument_id) ? "primary" : String(id));
+          onOpenExchange();
+        })} />}
       {exchange && <>
         <div className="sandbox-exchange-layout">
           <div className="sandbox-chart"><SandboxChart bars={market.bars} truncated={market.bars_truncated} currency={world.currency} marketScope={`${sandboxScope(world.world_id, world.instance_id)}:${selectedInstrument}`} virtualTimeNs={world.virtual_time_ns} />
@@ -483,7 +501,7 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
         {world.sector_history_supported === true && !!world.sectors?.length && world.instance_id && <SandboxSectorHistory key={`sector-history:${sandboxScope(world.world_id, world.instance_id)}`} path={path} worldId={world.world_id} routeId={world.world_route_id ?? world.world_id} instanceId={world.instance_id} revision={world.revision} currency={world.currency} sectors={world.sectors} />}
         {(world.events?.length ?? 0) > 0 && <section className="panel sandbox-events"><h2>Scheduled events</h2><p>Events adjust participant references and decision cadence; exchange executions determine prices.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox events"><table><thead><tr><th>Event</th><th>Market</th><th>Start step</th><th>Duration</th><th>Reference shift</th><th>Cadence divisor</th><th>Jitter</th><th>Status</th></tr></thead><tbody>{world.events?.map(event => <tr key={event.event_id}><td>{event.name}</td><td>{sameId(event.instrument_id, world.instrument_id) ? world.asset_symbol : world.additional_markets?.find(m => sameId(m.instrument_id, event.instrument_id))?.asset_symbol ?? String(event.instrument_id)}</td><td>{numberFormat.format(BigInt(event.start_step))}</td><td>{numberFormat.format(BigInt(event.duration_steps))} steps</td><td>{event.reference_delta_ticks > 0 ? "+" : ""}{numberFormat.format(event.reference_delta_ticks)} ticks</td><td>{event.cadence_multiplier ?? 1}</td><td>{event.jitter_ticks ?? 0} ticks</td><td>{event.status.toLowerCase()}</td></tr>)}</tbody></table></div></section>}
       </>}
-      {!ownership && (
+      {(overview || exchange) && (
         <section className="panel sandbox-market-watch" aria-labelledby="sandbox-market-watch-title">
           <h2 id="sandbox-market-watch-title">Market watch</h2>
           <p>Best prices and the latest committed execution at revision {numberFormat.format(world.revision)}. Last change compares the two latest executions in {world.currency} minor units. Empty books and markets without two trades remain unavailable.</p>
@@ -501,7 +519,7 @@ export function Sandbox({ view, onOpenExchange }: { view: SandboxView; onOpenExc
           </tbody></table></div>
         </section>
       )}
-      {!exchange && <section className="panel sandbox-supply" aria-labelledby="sandbox-supply-title">
+      {(overview || ownership) && <section className="panel sandbox-supply" aria-labelledby="sandbox-supply-title">
         <h2 id="sandbox-supply-title">Supply and ownership</h2>
         <p>Account totals at revision {numberFormat.format(world.revision)} include reserved balances. These checks compare ownership with genesis issuance; they do not verify individual order reservations.</p>
         <dl className="sandbox-supply-grid">

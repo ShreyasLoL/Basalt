@@ -31,7 +31,13 @@ import type {
   TradeRecord,
 } from "./types";
 
-const SANDBOX_NAV = ["Economy Sandbox", "Sandbox Exchange", "Sandbox Ownership"] as const;
+const SANDBOX_NAV = ["Economy Sandbox", "Sandbox Companies", "Sandbox Exchange", "Sandbox Ownership"] as const;
+const SANDBOX_VIEWS = {
+  "Economy Sandbox": "overview",
+  "Sandbox Companies": "companies",
+  "Sandbox Exchange": "exchange",
+  "Sandbox Ownership": "ownership",
+} as const;
 
 const NAV = [
   { group: "ECONOMY", items: SANDBOX_NAV },
@@ -1339,11 +1345,10 @@ function AppContent() {
   function renderWorkspace() {
     switch (workspace) {
       case "Economy Sandbox":
+      case "Sandbox Companies":
       case "Sandbox Exchange":
       case "Sandbox Ownership":
-        return <Sandbox key={sandboxKey}
-          view={workspace === "Economy Sandbox" ? "overview" : workspace === "Sandbox Exchange" ? "exchange" : "ownership"}
-          onOpenExchange={() => setWorkspace("Sandbox Exchange")} />;
+        return <Sandbox key={sandboxKey} view={SANDBOX_VIEWS[workspace]} onOpenExchange={() => setWorkspace("Sandbox Exchange")} />;
       case "Overview":
         return <Overview onNavigate={setWorkspace} />;
       case "Market Watch":

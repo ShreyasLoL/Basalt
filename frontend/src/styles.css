@@ -546,12 +546,25 @@ td small { font-size: 10px; }
 .sandbox-exchange-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
 .sandbox-exchange-actions { display: grid; min-width: 0; gap: 16px; }
 .sandbox-exchange-actions > .panel, .sandbox-chart { min-width: 0; margin: 0; }
+.sandbox-companies-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.sandbox-companies-layout > .panel { min-width: 0; margin: 0; }
+.sandbox-company-filter { flex-wrap: wrap; }
+.sandbox-company-filter label { min-width: 0; max-width: 100%; }
+.sandbox-company-filter select { max-width: 100%; }
+.sandbox-company-detail { background: var(--panel-raised); overflow-wrap: anywhere; }
+.sandbox-company-facts { display: grid; gap: 8px; margin-block: 16px; }
+.sandbox-company-facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding-block-end: 8px; border-block-end: 1px solid var(--line); }
+.sandbox-company-facts dt { color: var(--muted); }
+.sandbox-company-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.sandbox-company-table { max-block-size: 40rem; overflow: auto; }
+.sandbox-company-table button { min-height: 44px; }
+.sandbox-company-table button[aria-pressed="true"] { color: var(--text-strong); border-color: var(--blue); }
 .sandbox-workstation .panel h2 { letter-spacing: -.01em; }
 .sandbox-workstation .panel p { color: var(--muted); line-height: 1.55; }
 .sandbox-workstation .sandbox-ticket { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sandbox-workstation .sandbox-ticket button { grid-column: 1 / -1; }
 @media (max-width: 1000px) {
-  .sandbox-view-overview, .sandbox-exchange-layout { grid-template-columns: minmax(0, 1fr); }
+  .sandbox-view-overview, .sandbox-exchange-layout, .sandbox-companies-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) { .sandbox-economy-pulse { grid-template-columns: minmax(0, 1fr); } }
 

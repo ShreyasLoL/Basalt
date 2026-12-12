@@ -161,6 +161,41 @@ describe("BASALT workstation", () => {
     expect(fetcher.mock.calls.some(([path]) => path === "/api/state")).toBe(false);
   });
 
+  it("opens a listed company's exact instrument in the Sandbox Exchange", async () => {
+    window.history.replaceState(null, "", "/?workspace=sandbox-companies");
+    const largeId = "18446744073709551615";
+    const emptyMarket = { bars_truncated: false, trades_truncated: false, bids: [], asks: [], working_orders: [], trades: [], bars: [] };
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) !== "/api/v1/sandbox/active") return jsonResponse({ error: "not_found" }, 404);
+      return jsonResponse({ ...emptyMarket, environment: "SANDBOX", world_id: "sandbox-default", revision: 7,
+        virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", instrument_id: 9001, durable: false, accounts: [],
+        additional_markets: [{ ...emptyMarket, asset_symbol: "SLATE", instrument_id: largeId }],
+        companies: [
+          { company_id: 1, instrument_id: 9001, name: "Basalt Materials", sector: "Materials", outstanding_shares: "10",
+            fundamental_reference: 50, last_trade_price: null, price_freshness: "NO_TRADE", market_cap_minor: null, market_cap_status: "NO_TRADE" },
+          { company_id: largeId, instrument_id: largeId, name: "Slate Systems", sector: "Technology", outstanding_shares: largeId,
+            fundamental_reference: 60, last_trade_price: 50, price_freshness: "STALE", market_cap_minor: null, market_cap_status: "OVERFLOW" },
+        ],
+        sectors: [{ sector: "Technology", company_count: 1, priced_companies: 1, market_cap_minor: null, market_cap_status: "OVERFLOW" }],
+      });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    render(<App />);
+    expect(await screen.findByRole("region", { name: "Basalt Materials" })).toHaveTextContent("Awaiting executions");
+    fireEvent.click(screen.getByRole("button", { name: "Inspect Slate Systems" }));
+    const detail = screen.getByRole("region", { name: "Slate Systems" });
+    expect(detail).toHaveTextContent(new Intl.NumberFormat().format(BigInt(largeId)));
+    expect(detail).toHaveTextContent(/Last committed execution\s*50 BSC minor units\s*Price freshness\s*stale/);
+    expect(detail).toHaveTextContent(/Market capitalization \(BSC minor units\)\s*Overflow/);
+    fireEvent.change(screen.getByLabelText("Company sector"), { target: { value: "Technology" } });
+    expect(screen.queryByRole("button", { name: "Inspect Basalt Materials" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Inspect Slate Systems" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Open SLATE in Sandbox Exchange" }));
+    expect(screen.getByRole("heading", { name: "Sandbox Exchange" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Market")).toHaveValue(largeId);
+    expect(fetcher.mock.calls.filter(([path]) => path === "/api/v1/sandbox/active")).toHaveLength(1);
+  });
+
   it("shows a real legacy simulation snapshot with its degraded provenance", async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText("BASALT-SIM")).toBeInTheDocument());
