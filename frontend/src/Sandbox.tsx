@@ -290,40 +290,52 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
     if ((world?.max_order_price !== undefined && values[0] > world.max_order_price) || (world?.max_order_quantity !== undefined && values[1] > world.max_order_quantity)) { setMessage("Price or quantity exceeds the exchange limit."); return; }
     void command(path + "/orders", { participant_id: sandboxWireId(participant), id: sandboxWireId(id), side, type: orderType, price: values[0], quantity: values[1], ...(selected ? { instrument_id: selected.instrument_id } : {}) }, "submit", id, values[1]);
   }
+  const overview = view === "overview";
+  const companies = view === "companies";
+  const exchange = view === "exchange";
+  const ownership = view === "ownership";
+  const marketContext = overview || exchange || ownership;
   const selectedMarket = world?.additional_markets?.find(m => String(m.instrument_id) === selectedInstrument);
   const orderCapacity = world?.accepted_order_capacity;
   const remainingOrders = world?.accepted_order_count !== undefined && orderCapacity !== undefined
     ? orderCapacity - world.accepted_order_count : undefined;
   const market = selectedMarket ?? world;
-  const bestBid = market?.bids[0]?.price;
-  const bestAsk = market?.asks[0]?.price;
+  const exchangeMarket = exchange ? market : undefined;
+  const bestBid = exchangeMarket?.bids[0]?.price;
+  const bestAsk = exchangeMarket?.asks[0]?.price;
   const opposingQuote = side === "BUY" ? bestAsk : bestBid;
-  const bidDepth = market?.bids.reduce((total, level) => total + BigInt(level.quantity), 0n);
-  const askDepth = market?.asks.reduce((total, level) => total + BigInt(level.quantity), 0n);
-  const totalDepth = (bidDepth ?? 0n) + (askDepth ?? 0n);
+  const bidDepth = exchangeMarket?.bids.reduce((total, level) => total + BigInt(level.quantity), 0n) ?? 0n;
+  const askDepth = exchangeMarket?.asks.reduce((total, level) => total + BigInt(level.quantity), 0n) ?? 0n;
+  const totalDepth = bidDepth + askDepth;
   // Signed bid-minus-ask imbalance in tenths of a percent, rounded toward zero.
-  const imbalanceTenths = totalDepth > 0n ? ((bidDepth! - askDepth!) * 1000n / totalDepth) : null;
+  const imbalanceTenths = totalDepth > 0n ? ((bidDepth - askDepth) * 1000n / totalDepth) : null;
   const imbalance = imbalanceTenths === null ? "unavailable" : `${imbalanceTenths < 0n ? "−" : imbalanceTenths > 0n ? "+" : ""}${numberFormat.format((imbalanceTenths < 0n ? -imbalanceTenths : imbalanceTenths) / 10n)}.${(imbalanceTenths < 0n ? -imbalanceTenths : imbalanceTenths) % 10n}%`;
-  const latestTrade = market?.trades.at(-1);
-  const retainedVolume = market?.trades.reduce((total, trade) => total + BigInt(trade.quantity), 0n);
-  const retainedNotional = market?.trades.reduce((total, trade) => total + BigInt(trade.price) * BigInt(trade.quantity), 0n);
-  const selectedCompany = world?.companies?.find(c => sameId(c.instrument_id, selectedMarket?.instrument_id ?? world.instrument_id));
-  const selectedSector = world?.sectors?.find(s => s.sector === selectedCompany?.sector);
+  const latestTrade = exchangeMarket?.trades.at(-1);
+  let retainedVolume = 0n;
+  let retainedNotional = 0n;
+  for (const trade of exchangeMarket?.trades ?? []) {
+    const tradedUnits = BigInt(trade.quantity);
+    retainedVolume += tradedUnits;
+    retainedNotional += BigInt(trade.price) * tradedUnits;
+  }
+  const selectedCompany = marketContext ? world?.companies?.find(c => sameId(c.instrument_id, market?.instrument_id)) : undefined;
+  const selectedSector = selectedCompany ? world?.sectors?.find(s => s.sector === selectedCompany.sector) : undefined;
   // Sum exact integer ownership from this single revision; never infer an absent holding as zero.
-  const cashOwned = world?.accounts.reduce((total, account) => total + BigInt(account.cash), 0n);
+  const supplyAccounts = overview || ownership ? world?.accounts : undefined;
+  const cashOwned = supplyAccounts?.reduce((total, account) => total + BigInt(account.cash), 0n);
   const selectedSupply = selectedMarket ? selectedMarket.issued_assets : world?.issued_assets;
-  const positions = world?.accounts.map(account => selectedMarket
+  const positions = supplyAccounts?.map(account => selectedMarket
     ? account.additional_assets?.find(holding => sameId(holding.instrument_id, selectedMarket.instrument_id))?.assets
     : account.assets);
   const assetsOwned = positions?.every(position => position !== undefined)
     ? positions.reduce<bigint>((total, position) => total + BigInt(position!), 0n) : undefined;
   const cashConserved = world?.issued_cash !== undefined && cashOwned !== undefined ? cashOwned === BigInt(world.issued_cash) : undefined;
   const assetsConserved = selectedSupply !== undefined && assetsOwned !== undefined ? assetsOwned === BigInt(selectedSupply) : undefined;
-  const ticketAccount = world?.accounts.find(account => String(account.participant_id) === participant);
+  const ticketAccount = exchange ? world?.accounts.find(account => String(account.participant_id) === participant) : undefined;
   const ticketHolding = selectedMarket ? ticketAccount?.additional_assets?.find(holding => sameId(holding.instrument_id, selectedMarket.instrument_id)) : undefined;
   const availableCash = ticketAccount ? (ticketAccount.available_cash === undefined ? BigInt(ticketAccount.cash) - BigInt(ticketAccount.reserved_cash) : BigInt(ticketAccount.available_cash)) : undefined;
   const availableAssets = ticketAccount ? (selectedMarket ? (ticketHolding ? BigInt(ticketHolding.assets) - BigInt(ticketHolding.reserved_assets) : undefined) : BigInt(ticketAccount.assets) - BigInt(ticketAccount.reserved_assets)) : undefined;
-  const ticketNumbers = [price, quantity].map(value => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? BigInt(value) : null);
+  const ticketNumbers = [price, quantity].map(value => exchange && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? BigInt(value) : null);
   const feeBps = BigInt(world?.buyer_fee_bps ?? 0);
   const [unitPrice, units] = ticketNumbers;
   const unitBound = unitPrice === null ? null : unitPrice + (side === "BUY" ? (unitPrice * feeBps + 9999n) / 10000n : 0n);
@@ -337,10 +349,10 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
     maximumUnits = resourceLimit < exchangeLimit ? resourceLimit : exchangeLimit;
   }
   const cashShortfall = side === "BUY" && orderBound !== null && availableCash !== undefined && orderBound > BigInt(availableCash) ? orderBound - BigInt(availableCash) : null;
-  const assetShortfall = side === "SELL" && ticketNumbers[1] !== null && availableAssets !== undefined && ticketNumbers[1] > BigInt(availableAssets) ? ticketNumbers[1] - BigInt(availableAssets) : null;
-  const inspectedAccount = world?.accounts.find(account => String(account.participant_id) === inspectedParticipant);
-  const inspectedConfig = world?.participants?.find(item => String(item.participant_id) === inspectedParticipant);
-  const researchMarkets = world ? [{ instrument_id: world.instrument_id, asset_symbol: world.asset_symbol, working_orders: world.working_orders, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])] : [];
+  const assetShortfall = side === "SELL" && units !== null && availableAssets !== undefined && units > availableAssets ? units - availableAssets : null;
+  const inspectedAccount = ownership && inspectedParticipant !== null ? world?.accounts.find(account => String(account.participant_id) === inspectedParticipant) : undefined;
+  const inspectedConfig = inspectedAccount ? world?.participants?.find(item => String(item.participant_id) === inspectedParticipant) : undefined;
+  const researchMarkets = world && inspectedAccount ? [world, ...(world.additional_markets ?? [])] : [];
   const researchOrders = researchMarkets.flatMap(item => item.working_orders.filter(order => String(order.participant_id) === inspectedParticipant).map(order => ({ ...order, symbol: item.asset_symbol })));
   const researchTrades = researchMarkets.flatMap(item => item.trades.filter(trade => trade.buyer_account_id === String(inspectedParticipant) || trade.seller_account_id === String(inspectedParticipant)).map(trade => ({ ...trade, symbol: item.asset_symbol })));
   const inventoryRisk = (() => {
@@ -373,11 +385,6 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
   }
   const pageCount = Math.max(1, Math.ceil((world?.accounts.length ?? 0) / 20));
   const visiblePage = Math.min(accountPage, pageCount - 1);
-  const overview = view === "overview";
-  const companies = view === "companies";
-  const exchange = view === "exchange";
-  const ownership = view === "ownership";
-  const marketContext = overview || exchange || ownership;
   const listedMarkets = world?.instrument_id === undefined ? world?.additional_markets ?? [] : [
     { instrument_id: world.instrument_id, asset_symbol: world.asset_symbol }, ...(world.additional_markets ?? []),
   ];
@@ -431,7 +438,7 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
             <div className="sandbox-export"><p>Research export contains finalized one-minute Sandbox candles with virtual timestamps shifted by 2 ns for research compatibility. Prices use 10,000 research units per {world.currency}; precision must be exact.{market.bars_truncated ? " Older candles are unavailable." : ""}</p>
             {(selectedMarket?.instrument_id ?? world.instrument_id) && market.bars.some(bar => BigInt(bar.start_ns) / 60_000_000_000n < BigInt(world.virtual_time_ns) / 60_000_000_000n) ? <><a href={`${path}/markets/${selectedMarket?.instrument_id ?? world.instrument_id}/history.csv${downloadScope}`} download>Download Sandbox history CSV</a>{" · "}<a href={`${path}/markets/${selectedMarket?.instrument_id ?? world.instrument_id}/history.json${downloadScope}`} download>Download history with provenance</a></> : <span>No finalized candles available to export.</span>}</div></div>
           <div className="sandbox-exchange-actions">
-            <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · Retained execution volume: {retainedVolume === undefined ? "unavailable" : numberFormat.format(retainedVolume)} · Retained notional: {retainedNotional === undefined ? "unavailable" : numberFormat.format(retainedNotional)} {world.currency} minor units</p><p>Volume and notional sum the retained executions for this market{market.trades_truncated ? "; earlier executions are excluded" : ""}.</p>
+            <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · Retained execution volume: {numberFormat.format(retainedVolume)} · Retained notional: {numberFormat.format(retainedNotional)} {world.currency} minor units</p><p>Volume and notional sum the retained executions for this market{market.trades_truncated ? "; earlier executions are excluded" : ""}.</p>
               <p>Since genesis: executions {totalLabel(market.market_totals?.execution_count)} · Volume {totalLabel(market.market_totals?.volume)} · Notional {totalLabel(market.market_totals?.notional_minor)} {world.currency} minor units · Buyer fees assessed {totalLabel(market.market_totals?.buyer_fees_minor)} {world.currency} minor units. Totals include executions outside the retained history.</p>
               <h3>Price levels</h3><p>Displayed-depth imbalance: {imbalance} (bid quantity minus ask quantity, divided by total displayed quantity).</p><p>Aggregated quantity at each price{world.book_depth_limit === undefined ? "; depth limit unavailable" : ` · up to ${numberFormat.format(world.book_depth_limit)} levels per side`}.</p>
               <div className="sandbox-depth"><div><h4>Bids</h4>{market.bids.length === 0 ? <p>No bids.</p> : <div className="table-scroll" role="region" aria-label="Bid depth" tabIndex={0}><table><thead><tr><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.bids.map(level => <tr key={level.price}><td>{numberFormat.format(level.price)}</td><td>{numberFormat.format(level.quantity)}</td></tr>)}</tbody></table></div>}</div>
