@@ -609,7 +609,56 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
             event_response = json.loads(company_mcp.stdout.splitlines()[5])['result']['structuredContent']
             assert len(event_response['events']) == len(restored_default['events'])
             assert [item['status'] for item in event_response['events']] == [item['status'] for item in restored_default['events']]
+
+            def clock_status():
+                with urllib.request.urlopen(url + '/status', timeout=5) as response:
+                    return json.load(response)
+
+            def clock_command(action, payload):
+                request = urllib.request.Request(url + '/' + action, json.dumps(payload).encode(),
+                    {'Content-Type': 'application/json', 'X-Basalt-Instance': restored_default['instance_id']}, method='POST')
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    return json.load(response)
+
+            assert clock_status()['clock_mode'] == 'PAUSED'
+            assert clock_command('play', {'speed': 10})['clock_mode'] == 'RUNNING'
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                running = clock_status()
+                if running['revision'] > restored_default['revision']:
+                    break
+                time.sleep(.05)
+            else:
+                raise AssertionError('playing did not advance the default world')
+            assert running['clock_mode'] == 'RUNNING' and running['speed'] == 10
+            assert int(running['virtual_time_ns']) > int(restored_default['virtual_time_ns'])
+
+            assert clock_command('pause', {})['clock_mode'] == 'PAUSED'
+            paused = clock_status()
+            time.sleep(.35)  # More than three scheduled intervals at 10×.
+            idle = clock_status()
+            assert idle['clock_mode'] == 'PAUSED'
+            assert idle['revision'] == paused['revision']
+            assert idle['virtual_time_ns'] == paused['virtual_time_ns']
+
+            assert clock_command('step', {'expected_revision': paused['revision']})['advanced_ns'] == 1_000_000_000
+            stepped = clock_status()
+            assert stepped['clock_mode'] == 'PAUSED'
+            assert stepped['revision'] == paused['revision'] + 1
+            assert int(stepped['virtual_time_ns']) == int(paused['virtual_time_ns']) + 1_000_000_000
+            with urllib.request.urlopen(url + '/integrity', timeout=5) as response:
+                health = json.load(response)
+            assert health['revision'] == stepped['revision']
+            assert health['ledger_ok'] and health['exchange_ok']
+        finally:
+            proc.terminate(); proc.wait(timeout=10)
+        proc, resumed = run_default()
+        try:
+            assert resumed['clock_mode'] == 'PAUSED'
+            assert resumed['revision'] == stepped['revision']
+            assert int(resumed['virtual_time_ns']) == int(stepped['virtual_time_ns'])
         finally:
             proc.terminate(); proc.wait(timeout=10)
         print('PASS: default private Sandbox survives actual server restart')
+        print('PASS: paced clock advances, pauses, steps once, and persists across restart')
 

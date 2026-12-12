@@ -502,3 +502,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - The Sandbox order lookup offers a direct receipt check for the most recent ambiguous response. A regression test simulates a lost response and a subsequent draft edit, then verifies the original full-width order ID and server-instance precondition on the receipt read. All 198 frontend tests and the production build passed.
 
 - The startup integration check now recovers a partially filled, self-trade-cancelled receipt after restart, resubmits the original order, and checks exact agreement in revision, accounts, working orders and trades. Release native build, all 400 CTest entries and all eight startup integration scenarios passed.
+
+- Default durable startup integration now verifies automatic advancement at 10x, a stable paused virtual clock and revision, one revision-conditional step, ledger and exchange integrity, and recovery of that exact clock and revision on a fresh process.
