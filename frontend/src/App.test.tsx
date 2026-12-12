@@ -118,6 +118,41 @@ describe("BASALT workstation", () => {
     expect(screen.getByLabelText("Operating environment")).toHaveValue("Economy Sandbox");
   });
 
+  it("opens a watched market in the Sandbox Exchange and keeps its draft across workspaces", async () => {
+    window.history.replaceState(null, "", "/");
+    const emptyMarket = { bars_truncated: false, trades_truncated: false, bids: [], asks: [], working_orders: [], trades: [], bars: [] };
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/v1/sandbox/active") return jsonResponse({
+        ...emptyMarket, environment: "SANDBOX", world_id: "sandbox-default", revision: 7, virtual_time_ns: 1,
+        currency: "BSC", asset_symbol: "BASALT", instrument_id: 9001, durable: false, accounts: [],
+        additional_markets: [{ ...emptyMarket, asset_symbol: "SLATE", instrument_id: 9002 }],
+      });
+      if (String(input).endsWith("/status")) return jsonResponse({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 7, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"] });
+      return jsonResponse({ error: "not_found" }, 404);
+    });
+    vi.stubGlobal("fetch", fetcher);
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "View SLATE market" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Order entry" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "View SLATE market" }));
+    expect(screen.getByRole("heading", { name: "Sandbox Exchange" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "sandbox-default · SLATE" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Sandbox Exchange" })).toHaveFocus();
+    expect(window.location.search).toContain("workspace=sandbox-exchange");
+    fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sandbox Ownership" }));
+    expect(screen.getByRole("heading", { name: "Supply and ownership" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Participant ownership" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Order entry" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Sandbox world controls" })).toHaveTextContent("Seed 42");
+    window.history.replaceState(null, "", "/?workspace=sandbox-exchange");
+    fireEvent.popState(window);
+    expect(screen.getByLabelText("Order ID")).toHaveValue("42");
+    expect(screen.getByLabelText("Market")).toHaveValue("9002");
+    expect(fetcher.mock.calls.filter(([path]) => path === "/api/v1/sandbox/active")).toHaveLength(1);
+    expect(fetcher.mock.calls.some(([path]) => path === "/api/state")).toBe(false);
+  });
+
   it("shows a real legacy simulation snapshot with its degraded provenance", async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText("BASALT-SIM")).toBeInTheDocument());

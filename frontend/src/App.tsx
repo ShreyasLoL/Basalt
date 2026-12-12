@@ -31,8 +31,10 @@ import type {
   TradeRecord,
 } from "./types";
 
+const SANDBOX_NAV = ["Economy Sandbox", "Sandbox Exchange", "Sandbox Ownership"] as const;
+
 const NAV = [
-  { group: "ECONOMY", items: ["Economy Sandbox"] },
+  { group: "ECONOMY", items: SANDBOX_NAV },
   { group: "MARKETS", items: ["Overview", "Market Watch", "Instrument Workstation", "Charts", "Order Book"] },
   { group: "PAPER TRADING", items: [ "Paper Trading", "Orders", "Executions", "Portfolio & Risk"] },
   { group: "RESEARCH", items: ["Strategy Lab", "Backtesting", "Market Replay", "Analytics", "Benchmarks"] },
@@ -43,9 +45,13 @@ type WorkspaceName = (typeof NAV)[number]["items"][number];
 type EnvironmentName = "Economy Sandbox" | "Real Markets" | "Research Laboratory";
 
 function environmentForWorkspace(workspace: WorkspaceName): EnvironmentName {
-  if (workspace === "Economy Sandbox") return "Economy Sandbox";
+  if (isSandboxWorkspace(workspace)) return "Economy Sandbox";
   if (NAV[3].items.some(item => item === workspace) || NAV[4].items.some(item => item === workspace)) return "Research Laboratory";
   return "Real Markets";
+}
+
+function isSandboxWorkspace(workspace: WorkspaceName): boolean {
+  return SANDBOX_NAV.some(item => item === workspace);
 }
 
 function isSystemWorkspace(workspace: WorkspaceName): boolean {
@@ -1332,7 +1338,11 @@ function AppContent() {
   function renderWorkspace() {
     switch (workspace) {
       case "Economy Sandbox":
-        return <Sandbox key={sandboxKey} />;
+      case "Sandbox Exchange":
+      case "Sandbox Ownership":
+        return <Sandbox key={sandboxKey}
+          view={workspace === "Economy Sandbox" ? "overview" : workspace === "Sandbox Exchange" ? "exchange" : "ownership"}
+          onOpenExchange={() => setWorkspace("Sandbox Exchange")} />;
       case "Overview":
         return <Overview onNavigate={setWorkspace} />;
       case "Market Watch":
@@ -1439,7 +1449,7 @@ function AppContent() {
         {environment === "Real Markets" && <p className="environment-note">Legacy and paper-market interfaces; external provider availability is shown in Data Sources.</p>}
         {environment === "Research Laboratory" && <p className="environment-note">Sandbox research uses explicitly selected synthetic world data. Other research gateway capabilities may be unavailable.</p>}
 
-        {workspace === "Economy Sandbox" ? null : error ? (
+        {isSandboxWorkspace(workspace) ? null : error ? (
           <div className="connection-banner" role="alert">
             <span>{error}{lastUpdated && mode === "disconnected" ? " Displaying the last successful snapshot from " + new Date(lastUpdated).toLocaleTimeString() + "." : ""}</span>
             <button className="text-button" onClick={() => void refresh({ forceV1Probe: true })}>Retry</button>

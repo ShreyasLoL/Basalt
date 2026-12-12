@@ -19,7 +19,7 @@ it("connects the index history control to the active world", async () => {
   const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).endsWith("/indices/1/history")
     ? Response.json({ world_id: "sandbox-default", world_route_id: "sandbox-default", instance_id: instance, index_id: "1", revision: "2", virtual_time_ns: "60000000000", interval_ns: "60000000000", storage_uncertain: false, source_history_truncated: false, earlier_points_omitted: false, points: [{ start_ns: "0", value: "10000", status: "AVAILABLE", priced_companies: 1 }] })
     : Response.json({ ...snapshot, instance_id: instance, world_route_id: "sandbox-default", index_history_supported: true, indices: [index] }));
-  vi.stubGlobal("fetch", fetcher); render(<Sandbox />);
+  vi.stubGlobal("fetch", fetcher); render(<Sandbox view="overview" />);
   fireEvent.click(await screen.findByRole("button", { name: "Load index history" }));
   expect(await screen.findByRole("region", { name: "Index history values" })).toHaveTextContent(new Intl.NumberFormat().format(10000));
   expect(fetcher.mock.calls.some(([url]) => String(url) === "/api/v1/sandbox/worlds/sandbox-default/indices/1/history")).toBe(true);
@@ -31,7 +31,7 @@ it("connects sector history to the active world", async () => {
   const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).includes("/sectors/history?")
     ? Response.json({ world_id: "sandbox-default", world_route_id: "sandbox-default", instance_id: instance, sector: "Materials", currency: "BSC", company_count: 1, revision: "2", virtual_time_ns: "60000000000", interval_ns: "60000000000", storage_uncertain: false, source_history_truncated: false, earlier_points_omitted: false, points: [{ start_ns: "0", market_cap_minor: "600", status: "AVAILABLE", priced_companies: 1 }] })
     : Response.json({ ...snapshot, instance_id: instance, world_route_id: "sandbox-default", sector_history_supported: true, sectors: [sector] }));
-  vi.stubGlobal("fetch", fetcher); render(<Sandbox />);
+  vi.stubGlobal("fetch", fetcher); render(<Sandbox view="overview" />);
   fireEvent.click(await screen.findByRole("button", { name: "Load sector history" }));
   expect(await screen.findByRole("region", { name: "Sector history values" })).toHaveTextContent("600");
   expect(fetcher.mock.calls.some(([url]) => String(url) === "/api/v1/sandbox/worlds/sandbox-default/sectors/history?sector=Materials")).toBe(true);
@@ -40,7 +40,7 @@ it("shows exact large virtual times and candle intervals", async () => {
   const time = "9007200000000001";
   const candle = { start_ns: "9007140000000000", open: 50, high: 50, low: 50, close: 50, volume: 1, trade_count: 1, finalized: true };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, virtual_time_ns: time, instrument_id: 1, bars: [candle] })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByText(new RegExp(`Virtual time ${new Intl.NumberFormat().format(BigInt(time))} ns`))).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Download Sandbox history CSV" })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Interval"), { target: { value: "5" } });
@@ -57,7 +57,7 @@ it("aggregates large candle timestamps with exact integer boundaries", () => {
 });
 it("rejects malformed exact timestamp strings", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, virtual_time_ns: "01" })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
 });
 it("shows and checks large ownership values exactly", async () => {
@@ -65,7 +65,7 @@ it("shows and checks large ownership values exactly", async () => {
   const account = { participant_id: 1, cash, available_cash: "9007199254740983", reserved_cash: 10, assets, reserved_assets: 2, additional_assets: [{ instrument_id: 2, assets, reserved_assets: 1 }] };
   const market = { instrument_id: 2, asset_symbol: "COPPER", issued_assets: assets, bids: [], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, issued_cash: cash, issued_assets: assets, accounts: [account], additional_markets: [market], working_orders: [{ order_id: 17, participant_id: 1, side: "BUY", price: 1, remaining_quantity: 1, reserved_cash: "9007199254740992" }] })));
-  render(<Sandbox />);
+  render(<Sandbox view="ownership" />);
   const supply = await screen.findByRole("heading", { name: "Supply and ownership" });
   expect(supply.parentElement).toHaveTextContent(new Intl.NumberFormat().format(BigInt(cash)));
   expect(supply.parentElement).toHaveTextContent(new Intl.NumberFormat().format(BigInt(assets)));
@@ -78,12 +78,12 @@ it("shows and checks large ownership values exactly", async () => {
 });
 it("rejects invalid exact ownership amounts", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts: [{ ...snapshot.accounts[0], cash: "18446744073709551616" }] })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
 });
 it("rejects inconsistent available cash in a snapshot", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts: [{ ...snapshot.accounts[0], available_cash: 701 }] })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
 });
 it("submits full-width order IDs and displays existing full-width orders", async () => {
@@ -92,7 +92,7 @@ it("submits full-width order IDs and displays existing full-width orders", async
     ? { order_id: id, status: "NEW", filled_quantity: 0, remaining_quantity: 1 }
     : { ...snapshot, working_orders: [{ order_id: "18446744073709551614", participant_id: 1, side: "BUY", price: 1, remaining_quantity: 1 }] }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByText("18446744073709551614")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: id } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "1" } });
@@ -117,7 +117,7 @@ it("looks up the original order after a lost response and a draft edit", async (
     reads++; return Response.json({ ...snapshot, instance_id: instance });
   });
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: orderId } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
@@ -141,7 +141,7 @@ it("treats an unreadable successful order response as an unknown outcome", async
     if (init?.method === "POST") { writes++; return new Response("unreadable", { status: 200 }); }
     return Response.json(snapshot);
   }));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
@@ -153,7 +153,7 @@ it("treats an unreadable successful order response as an unknown outcome", async
 it("does not confirm a response for another order", async () => {
   vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST"
     ? { order_id: 43, status: "NEW", filled_quantity: 0, remaining_quantity: 1 } : snapshot)));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
@@ -171,7 +171,7 @@ it.each([
 ])("does not confirm inconsistent $status order quantities", async response => {
   vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST"
     ? { order_id: 42, ...response } : snapshot)));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
@@ -183,7 +183,7 @@ it("does not confirm cancellation from a non-cancelled response", async () => {
   const state = { ...snapshot, working_orders: [{ order_id: 17, participant_id: 1, side: "BUY", price: 50, remaining_quantity: 1 }] };
   vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST"
     ? { order_id: 17, status: "NEW" } : state)));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
   expect(await screen.findByText(/Order response could not be verified/)).toBeInTheDocument();
 });
@@ -191,7 +191,7 @@ it("does not confirm cancellation from a non-cancelled response", async () => {
 it("keeps a confirmed order rejection distinct from an unknown outcome", async () => {
   vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST"
     ? Response.json({ code: "ORDER_REJECTED", message: "Insufficient available ownership" }, { status: 400 }) : Response.json(snapshot)));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
@@ -206,7 +206,7 @@ it("refreshes an uncertain cancellation without sending another cancellation", a
     if (init?.method === "POST") { writes++; return Response.json({ code: "SANDBOX_COMMAND_UNAVAILABLE", message: "Unavailable" }, { status: 503 }); }
     reads++; return Response.json(state);
   }));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
   expect(await screen.findByText(/Cancellation outcome is unknown/)).toHaveTextContent("use order lookup before retrying");
   await waitFor(() => expect(reads).toBeGreaterThan(1));
@@ -218,9 +218,10 @@ it("inspects and submits for full-width participant IDs", async () => {
     ? { order_id: 12, status: "NEW", filled_quantity: 0, remaining_quantity: 1 }
     : { ...snapshot, accounts: [{ ...snapshot.accounts[0], participant_id: participant }], participants: [{ ...snapshot.participants[0], participant_id: participant }], working_orders: [{ order_id: 11, participant_id: participant, side: "BUY", price: 1, remaining_quantity: 1 }] }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  const view = render(<Sandbox view="ownership" />);
   fireEvent.click(await screen.findByRole("button", { name: `Inspect participant ${participant}` }));
   expect(screen.getByRole("heading", { name: `Participant ${participant} · researcher inspection` })).toBeInTheDocument();
+  view.rerender(<Sandbox view="exchange" />);
   fireEvent.change(screen.getByLabelText("Participant ID"), { target: { value: participant } });
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "12" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "1" } });
@@ -235,9 +236,10 @@ it("selects and trades a full-width instrument ID", async () => {
     ? { order_id: 12, status: "NEW", filled_quantity: 0, remaining_quantity: 1 }
     : { ...snapshot, instrument_id: 1, accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: instrument, assets: 4, reserved_assets: 0 }] }], additional_markets: [market] }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  const view = render(<Sandbox view="ownership" />);
   fireEvent.change(await screen.findByLabelText("Market"), { target: { value: instrument } });
   expect(screen.getByText("4 / 4 units")).toBeInTheDocument();
+  view.rerender(<Sandbox view="exchange" />);
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "12" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "1" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
@@ -253,7 +255,7 @@ it.each([true, false])("compacts a paused world with its instance precondition (
   const instance = "a".repeat(32);
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { schema_version: 1, compacted: true } : { ...snapshot, durable, checkpoint_compaction_supported: true, instance_id: instance }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="overview" />);
   fireEvent.click(await screen.findByRole("button", { name: "Compact checkpoint" }));
   expect(await screen.findByText("Checkpoint compacted. Economic state and revision are unchanged.")).toBeInTheDocument();
   const call = fetcher.mock.calls.find(([url]) => String(url).endsWith("/checkpoint/compact"));
@@ -263,11 +265,11 @@ it.each([true, false])("compacts a paused world with its instance precondition (
 });
 it("prevents checkpoint compaction while running or storage is uncertain", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, checkpoint_compaction_supported: true, clock_mode: "RUNNING" })));
-  const view = render(<Sandbox />);
+  const view = render(<Sandbox view="overview" />);
   expect(await screen.findByRole("button", { name: "Compact checkpoint" })).toBeDisabled();
   view.unmount();
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, checkpoint_compaction_supported: true, storage_uncertain: true })));
-  render(<Sandbox />);
+  render(<Sandbox view="overview" />);
   expect(await screen.findByRole("button", { name: "Compact checkpoint" })).toBeDisabled();
 });
 it("reports a failed compaction without retrying it", async () => {
@@ -275,45 +277,45 @@ it("reports a failed compaction without retrying it", async () => {
     ? Response.json({ code: "SANDBOX_COMMAND_UNAVAILABLE", message: "Checkpoint could not be committed" }, { status: 503 })
     : Response.json({ ...snapshot, durable: true, checkpoint_compaction_supported: true }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="overview" />);
   fireEvent.click(await screen.findByRole("button", { name: "Compact checkpoint" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Checkpoint could not be committed");
   expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/checkpoint/compact"))).toHaveLength(1);
 });
 it("does not offer compaction when the server does not advertise it", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true })));
-  render(<Sandbox />);
+  render(<Sandbox view="overview" />);
   expect(await screen.findByRole("heading", { name: /sandbox-default/ })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Compact checkpoint" })).not.toBeInTheDocument();
 });
 it.each([true, false])("offers an instance-scoped checkpoint download (durable=%s)", async durable => {
   const instance = "a".repeat(32);
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable, checkpoint_export_supported: true, instance_id: instance })));
-  render(<Sandbox />);
+  render(<Sandbox view="overview" />);
   expect(await screen.findByRole("link", { name: "Download world checkpoint" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/sandbox-default/checkpoint.bcp?instance_id=${instance}`);
 });
 it("does not offer checkpoint download while durability is uncertain", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, durable: true, checkpoint_export_supported: true, storage_uncertain: true })));
-  render(<Sandbox />);
+  render(<Sandbox view="overview" />);
   expect(await screen.findByRole("alert")).toHaveTextContent("durability could not be confirmed");
   expect(screen.queryByRole("link", { name: "Download world checkpoint" })).not.toBeInTheDocument();
 });
 it("measures transition capacity relative to the current compacted window", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, revision: 1_000_000, command_capacity: 1_100_000, command_window: 100_000 })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("heading", { name: /sandbox-default/ })).toBeInTheDocument();
   expect(screen.queryByText(/The command journal is nearing its limit/)).not.toBeInTheDocument();
 });
 it("labels execution-based market breadth and incomplete observations", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, market_breadth: { method: "LAST_TWO_EXECUTIONS", rising: 2, falling: 1, unchanged: 0, unavailable: 3, stale: 1, unknown_age: 0 } })));
-  render(<Sandbox />);
+  render(<Sandbox view="overview" />);
   expect(await screen.findByRole("heading", { name: "Market breadth" })).toBeInTheDocument();
   expect(screen.getByText(/Rising 2/)).toHaveTextContent("Falling 1 · Unchanged 0 · Unavailable 3 · Stale 1 · Unknown age 0");
   expect(screen.getByText(/Each company compares/)).toHaveTextContent("not a daily return");
 });
 it("shows the last execution change in market watch", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, companies: [{ name: "Ore Works", sector: "Materials", instrument_id: 1, outstanding_shares: "4", fundamental_reference: 45, last_trade_price: 50, previous_trade_price: 47, last_trade_change_minor: 3, market_cap_minor: "200", market_cap_status: "AVAILABLE", price_freshness: "FRESH" }] })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   const watch = await screen.findByRole("region", { name: "Sandbox market watch" });
   expect(watch).toHaveTextContent("Last change");
   expect(watch).toHaveTextContent("+3");
@@ -322,7 +324,7 @@ it("shows the last execution change in market watch", async () => {
 it("routes orders and exports to the discovered custom world", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "NEW" } : { ...snapshot, world_id: "custom-world" }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByText(/custom-world/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Download initial genesis configuration" })).toHaveAttribute("href", "/api/v1/sandbox/worlds/custom-world/genesis.json");
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
@@ -334,19 +336,19 @@ it("routes orders and exports to the discovered custom world", async () => {
 it("rejects a world ID that could change the request path", async () => {
   const fetcher = vi.fn(async () => Response.json({ ...snapshot, world_id: "../other" }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 it("rejects an unsafe route alias even when the world ID is safe", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, world_route_id: "../other" })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
 });
 it("retains compatibility with long safe IDs from older servers", async () => {
   const worldId = "a".repeat(129);
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, world_id: worldId })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("heading", { name: new RegExp(worldId) })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Download initial genesis configuration" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/${worldId}/genesis.json`);
 });
@@ -354,7 +356,7 @@ it("uses the safe route while displaying the original legacy world identity", as
   const route = `w-${"a".repeat(64)}`;
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "NEW" } : { ...snapshot, world_id: "legacy/world with spaces", world_route_id: route }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("heading", { name: /legacy\/world with spaces/ })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Download initial genesis configuration" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/${route}/genesis.json`);
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
@@ -428,7 +430,7 @@ it("sends clock commands through the route alias for a legacy world ID", async (
 it("shows Sandbox state and submits an order", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "CANCELLED", filled_quantity: 1, remaining_quantity: 0, cancellation_reason: "SELF_TRADE_PREVENTION" } : snapshot));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  const view = render(<Sandbox view="ownership" />);
   expect(await screen.findByText(/sandbox-default/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Download initial genesis configuration" })).toHaveAttribute("href", "/api/v1/sandbox/worlds/sandbox-default/genesis.json");
   expect(screen.getByText("800")).toBeInTheDocument();
@@ -438,6 +440,7 @@ it("shows Sandbox state and submits an order", async () => {
   expect(screen.getByText("Every 20 steps, phase 3")).toBeInTheDocument();
   expect(screen.getByText("800 / 800 minor units")).toBeInTheDocument();
   expect(screen.getByText("4 / 4 units")).toBeInTheDocument();
+  view.rerender(<Sandbox view="exchange" />);
   expect(screen.getByText(/Last execution: 50.*Retained execution volume: 4.*Retained notional: 200 BSC minor units/)).toBeInTheDocument();
   expect(screen.getByText(/Spread: unavailable/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
@@ -455,7 +458,7 @@ it("shows Sandbox state and submits an order", async () => {
 it("submits a protected market order with an explicit maximum price", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 42, status: "CANCELLED", filled_quantity: 1, remaining_quantity: 0, cancellation_reason: "UNFILLED_IMMEDIATE" } : snapshot));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Order type"), { target: { value: "MARKET" } });
   expect(screen.getByText(/Executes immediately only at the protection price/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
@@ -474,7 +477,7 @@ it("copies the selected market's opposing quote into a draft without submitting"
     asks: [{ price: 50, quantity: 1 }], additional_markets: [{ instrument_id: 2, asset_symbol: "TIN",
       bids: [{ price: 25, quantity: 4 }], asks: [], trades: [], bars: [], working_orders: [] }] }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.click(await screen.findByRole("button", { name: "Use BASALT best ask (50)" }));
   expect(screen.getByLabelText("Price in BSC minor units")).toHaveValue("50");
   fireEvent.change(screen.getByLabelText("Market"), { target: { value: "2" } });
@@ -492,7 +495,7 @@ it("sizes a draft using available balances, per-unit fees, tick size and exchang
     accounts: [{ ...snapshot.accounts[0], reserved_assets: 1 }]
   }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   const price = await screen.findByLabelText("Price in BSC minor units");
   fireEvent.change(price, { target: { value: "50" } });
   fireEvent.click(screen.getByRole("button", { name: "Use maximum quantity (13)" }));
@@ -511,7 +514,7 @@ it("sizes a draft using available balances, per-unit fees, tick size and exchang
 });
 it("includes the conservative buyer fee reserve in the ticket", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, buyer_fee_bps: 100, fee_recipient_participant_id: "3", trades: [{ ...snapshot.trades[0], buyer_fee_minor: "1", fee_recipient_participant_id: "3" }] })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
   expect(screen.getByText("Maximum limit expenditure: 102 BSC minor units")).toBeInTheDocument();
@@ -522,14 +525,14 @@ it("includes the conservative buyer fee reserve in the ticket", async () => {
 it("distinguishes lifetime totals from retained history and reports overflow", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, trades_truncated: true,
     market_totals: { execution_count: "1001", volume: "5004", notional_minor: null, buyer_fees_minor: "19" } })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByText(/Since genesis: executions/)).toHaveTextContent("executions 1,001 · Volume 5,004 · Notional exceeds supported range BSC minor units · Buyer fees assessed 19 BSC minor units");
   expect(screen.getByText(/Volume and notional sum the retained executions/)).toHaveTextContent("earlier executions are excluded");
 });
 it("reports cash and inventory shortfalls from the current snapshot without blocking submission", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { status: "NEW" } : snapshot));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "200" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "5" } });
@@ -541,13 +544,13 @@ it("reports cash and inventory shortfalls from the current snapshot without bloc
 });
 it("shows the exchange cancellation receipt", async () => {
   vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? { order_id: 17, status: "CANCELLED" } : { ...snapshot, working_orders: [{ order_id: 17, participant_id: 1, side: "BUY", price: 50, remaining_quantity: 1 }] })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
   expect(await screen.findByText("Order 17 · CANCELLED")).toBeInTheDocument();
 });
 it("does not show values when Sandbox is unavailable", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ message: "World unavailable" }, { status: 503 })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("alert")).toHaveTextContent("World unavailable");
   expect(screen.queryByText("Participant ownership")).not.toBeInTheDocument();
 });
@@ -567,7 +570,7 @@ it("sends pacing commands and disables single-step while running", async () => {
     return Response.json({ ...snapshot, clock_mode: running ? "RUNNING" : "PAUSED", speed: 10 });
   });
   vi.stubGlobal("fetch", fetcher);
-  render(<><SandboxControlBar /><Sandbox /></>);
+  render(<><SandboxControlBar /><Sandbox view="exchange" /></>);
   await screen.findByLabelText("Speed");
   fireEvent.change(screen.getByLabelText("Speed"), { target: { value: "10" } });
   fireEvent.click(screen.getByRole("button", { name: "Play" }));
@@ -585,7 +588,7 @@ it("shows uncertain storage and disables world mutations", async () => {
     ? Response.json({ environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42", virtual_time_ns: 1, revision: 2, durable: true, storage_uncertain: true, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP", "PLAY", "PAUSE"] })
     : Response.json({ ...snapshot, durable: true, storage_uncertain: true, working_orders: [{ order_id: 17, participant_id: 1, side: "BUY", price: 50, remaining_quantity: 1 }] }));
   vi.stubGlobal("fetch", fetcher);
-  render(<><SandboxControlBar /><Sandbox /></>);
+  render(<><SandboxControlBar /><Sandbox view="exchange" /></>);
   await screen.findByRole("button", { name: "Cancel" });
   expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Advance one second" })).toBeDisabled();
@@ -605,7 +608,7 @@ it("refreshes a paused world after an uncertain order response", async () => {
     return Response.json({ ...snapshot, revision: uncertain ? 3 : 2, storage_uncertain: uncertain });
   });
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   await screen.findByRole("button", { name: "Submit limit order" });
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
@@ -619,7 +622,7 @@ it("distinguishes passing invariants from confirmed storage durability", async (
   vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) => String(url).endsWith("/integrity")
     ? Response.json({ world_id: "sandbox-default", revision: 2, ledger_ok: true, exchange_ok: true, storage_uncertain: true })
     : Response.json({ ...snapshot, storage_uncertain: true })));
-  render(<Sandbox />);
+  render(<Sandbox view="ownership" />);
   fireEvent.click(await screen.findByRole("button", { name: "Check ledger and exchange integrity" }));
   expect(await screen.findByText(/Integrity at revision 2/)).toHaveTextContent("Checkpoint durability was unconfirmed");
 });
@@ -627,7 +630,7 @@ it("distinguishes passing invariants from confirmed storage durability", async (
 it("paginates the participant table", async () => {
   const accounts = Array.from({ length: 21 }, (_, i) => ({ participant_id: i + 1, cash: 800, reserved_cash: 0, assets: 4, reserved_assets: 0 }));
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts })));
-  render(<Sandbox />);
+  render(<Sandbox view="ownership" />);
   await screen.findByText("Page 1 of 2");
   expect(screen.getByRole("button", { name: "Previous participants" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Next participants" }));
@@ -639,7 +642,7 @@ it("displays full-width company, index and event identifiers", async () => {
   const id = "18446744073709551615";
   const registry = { ...snapshot, companies: [{ company_id: id, name: "Copper Labs", sector: "Technology", instrument_id: 1, outstanding_shares: "10", fundamental_reference: 50, last_trade_price: null, market_cap_minor: null, market_cap_status: "NO_TRADE" }], indices: [{ index_id: id, name: "Broad", base_value: "10000", company_ids: [1, id], priced_companies: 0, value: null, status: "MISSING_PRICES" }], events: [{ event_id: id, name: "Demand shift", instrument_id: 1, start_step: id, duration_steps: id, reference_delta_ticks: 5, status: "SCHEDULED" }] };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(registry)));
-  render(<Sandbox />);
+  render(<Sandbox view="overview" />);
   expect(await screen.findByText(`1, ${id}`)).toBeInTheDocument();
   expect(screen.getByText("Demand shift")).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Sandbox events" })).toHaveTextContent(`${new Intl.NumberFormat().format(BigInt(id))} steps`);
@@ -650,7 +653,7 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   const multi = { ...snapshot, instrument_id: 9001, events: [{ event_id: 1, name: "Demand shift", instrument_id: 9002, start_step: 20, duration_steps: 10, reference_delta_ticks: 5, status: "SCHEDULED" }], indices: [{ index_id: 1, name: "Broad", base_value: "10000", company_ids: [1, 2], priced_companies: 1, value: null, status: "MISSING_PRICES" }], sectors: [{ sector: "Technology", company_count: 2, priced_companies: 1, market_cap_minor: null, market_cap_status: "MISSING_PRICES" }], companies: [{ name: "Slate Systems", sector: "Technology", instrument_id: 9002, outstanding_shares: "10000", fundamental_reference: 50, last_trade_price: null, price_freshness: "NO_TRADE", market_cap_minor: null, market_cap_status: "NO_TRADE" }], accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: 9002, assets: 75, reserved_assets: 0 }] }], additional_markets: [market] };
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {} : multi));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  const view = render(<Sandbox view="exchange" />);
   await screen.findByText(/sandbox-default/);
   expect(screen.getByRole("region", { name: "Sandbox market watch" })).toHaveTextContent("SLATE37");
   expect(screen.getByRole("region", { name: "Sandbox market watch" })).toHaveTextContent("No trade");
@@ -668,8 +671,10 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   fireEvent.change(screen.getByLabelText("Market"), { target: { value: "9002" } });
   expect(screen.getByRole("button", { name: "View SLATE market" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByText(/sandbox-default.*SLATE/)).toBeInTheDocument();
-  expect(screen.getByText("75")).toBeInTheDocument();
   expect(screen.getByText("Available SLATE: 75")).toBeInTheDocument();
+  view.rerender(<Sandbox view="ownership" />);
+  expect(screen.getByText("75")).toBeInTheDocument();
+  view.rerender(<Sandbox view="overview" />);
   expect(screen.getByText("75 / 75 units")).toBeInTheDocument();
   expect(screen.getByText(/Slate Systems.*unavailable until first trade/)).toBeInTheDocument();
   expect(screen.getByText(/Technology sector.*unavailable until all constituents trade/)).toBeInTheDocument();
@@ -677,6 +682,7 @@ it("switches market data and routes the ticket to the selected instrument", asyn
   expect(screen.getByText("Awaiting prices")).toBeInTheDocument();
   expect(screen.getByText("Demand shift")).toBeInTheDocument();
   expect(screen.getByText("+5 ticks")).toBeInTheDocument();
+  view.rerender(<Sandbox view="exchange" />);
   expect(screen.getByText(/Best bid: 37/)).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Bid depth" })).toHaveTextContent("372");
   expect(screen.getByText(/Displayed-depth imbalance: \+100\.0%/)).toBeInTheDocument();
@@ -692,14 +698,14 @@ it("switches market data and routes the ticket to the selected instrument", asyn
 
 it("reports the remaining lifetime order capacity independently of the journal window", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accepted_order_count: 91000, accepted_order_capacity: 100000, command_capacity: 20000 })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByText(/Order history has room for 9,000 more orders/)).toHaveTextContent("retain accepted order receipts across journal compaction");
   expect(screen.queryByText(/The command journal is nearing its limit/)).not.toBeInTheDocument();
 });
 
 it("explains automatic journal rollover and the remaining order limit", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, revision: 95000, durable: true, automatic_checkpoint_rollover_supported: true, accepted_order_count: 100000, accepted_order_capacity: 100000, command_capacity: 100000 })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByText(/Journal windows roll over automatically/)).toHaveTextContent("up to the absolute revision limit");
   expect(screen.getByRole("alert")).toHaveTextContent("Order history is full. New orders are unavailable in this world.");
   expect(screen.getByRole("button", { name: "Find order receipt" })).toBeEnabled();
@@ -707,20 +713,20 @@ it("explains automatic journal rollover and the remaining order limit", async ()
 
 it("rejects an order count above the advertised lifetime capacity", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accepted_order_count: 101, accepted_order_capacity: 100 })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox order capacity cannot be displayed safely.");
 });
 
 it("rejects a malformed automatic rollover capability", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, automatic_checkpoint_rollover_supported: "yes" })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
 });
 
 it("reports a supply mismatch without treating missing positions as zero", async () => {
   const market = { instrument_id: 9002, asset_symbol: "SLATE", issued_assets: 10, bids: [], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, issued_cash: 801, additional_markets: [market] })));
-  render(<Sandbox />);
+  render(<Sandbox view="ownership" />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Ownership does not match issued supply");
   fireEvent.change(screen.getByLabelText("Market"), { target: { value: "9002" } });
   expect(screen.getByText("Check unavailable")).toBeInTheDocument();
@@ -728,14 +734,14 @@ it("reports a supply mismatch without treating missing positions as zero", async
 
 it("labels portfolio valuations with stale or unknown-age marks", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts: [{ ...snapshot.accounts[0], stale_instruments: [1], unknown_age_instruments: [2] }] })));
-  render(<Sandbox />);
+  render(<Sandbox view="ownership" />);
   expect(await screen.findByText("1000 · stale marks · mark age unavailable")).toBeInTheDocument();
 });
 
 it("inspects one participant across markets and discloses truncated research history", async () => {
   const market = { instrument_id: 2, asset_symbol: "SLATE", bids: [], asks: [], working_orders: [{ order_id: 17, participant_id: 1, side: "SELL", price: 40, remaining_quantity: 2 }], trades: [{ trade_id: 3, price: 40, quantity: 1, buyer_account_id: "2", seller_account_id: "1" }], trades_truncated: true, bars: [], bars_truncated: false };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, accounts: [{ ...snapshot.accounts[0], sector_exposures: [{ sector: "Materials", value_minor: "520" }], asset_value_minor: "520", total_value_minor: "1320", largest_position_instrument_id: 2, largest_position_value_minor: "320", unpriced_instruments: [], stale_instruments: [2], unknown_age_instruments: [], additional_assets: [{ instrument_id: 2, assets: 8, reserved_assets: 2 }] }], additional_markets: [market] })));
-  render(<Sandbox />);
+  render(<Sandbox view="ownership" />);
   fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
   expect(screen.getByRole("heading", { name: "Participant 1 · researcher inspection" })).toBeInTheDocument();
   expect(screen.getByText(/older executions omitted/)).toBeInTheDocument();
@@ -759,7 +765,7 @@ it("loads participant history from the inspected world's selected market", async
         next_before: null, executions: [{ trade_id: "1", order_id: "4", role: "BUYER", price_minor: "50", quantity: "4", virtual_time_ns: "1" }] })
     : Response.json({ ...snapshot, instance_id: instance, instrument_id: 1, participant_execution_history_supported: true }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="ownership" />);
   fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
   fireEvent.click(screen.getByRole("button", { name: "Load participant history" }));
   expect(await screen.findByRole("region", { name: "Participant historical executions" })).toHaveTextContent("BUYER");
@@ -774,7 +780,7 @@ it("shows autonomous buy capacity using only manual same-market bids", async () 
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, participant_model_version: 10,
     participants: [{ ...snapshot.participants[0], instrument_id: 2, inventory_limit: 12 }],
     accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: 2, assets: 8, reserved_assets: 0 }] }], additional_markets: [market] })));
-  render(<Sandbox />);
+  render(<Sandbox view="ownership" />);
   fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
   expect(screen.getByText(/Autonomous buy capacity in SLATE/)).toHaveTextContent("2 units at this revision. 2 units of outstanding manual buys");
   expect(screen.getByText(/Autonomous buy capacity in SLATE/)).toHaveTextContent("manual orders are not limited");
@@ -784,7 +790,7 @@ it("computes participant capacity with a full-width inventory limit", async () =
   const limit = "18446744073709551615";
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, participant_model_version: 10,
     participants: [{ ...snapshot.participants[0], inventory_limit: limit }] })));
-  render(<Sandbox />);
+  render(<Sandbox view="ownership" />);
   fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
   expect(screen.getByText(/Inventory limit:/)).toHaveTextContent(new Intl.NumberFormat().format(BigInt(limit)));
   expect(screen.getByText(/Autonomous buy capacity in BASALT/)).toHaveTextContent(new Intl.NumberFormat().format(BigInt(limit) - 4n));
@@ -793,7 +799,7 @@ it("computes participant capacity with a full-width inventory limit", async () =
 it("distinguishes unpriced holdings from a zero-valued portfolio", async () => {
   const market = { instrument_id: 2, asset_symbol: "SLATE", bids: [], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, accounts: [{ ...snapshot.accounts[0], asset_value_minor: null, total_value_minor: null, valuation_status: "UNPRICED", unpriced_instruments: [2], stale_instruments: [], unknown_age_instruments: [], additional_assets: [{ instrument_id: 2, assets: 8, reserved_assets: 0 }] }, { participant_id: 2, cash: 0, reserved_cash: 0, assets: 0, reserved_assets: 0, asset_value_minor: "0", total_value_minor: "0", valuation_status: "COMPLETE", unpriced_instruments: [], stale_instruments: [], unknown_age_instruments: [], additional_assets: [{ instrument_id: 2, assets: 0, reserved_assets: 0 }] }], additional_markets: [market] })));
-  render(<Sandbox />);
+  render(<Sandbox view="ownership" />);
   fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
   expect(screen.getByText(/Asset value: Unavailable/)).toHaveTextContent("Status: unpriced");
   expect(screen.getByText(/Asset exposure:/)).toHaveTextContent("unavailable");
@@ -809,7 +815,7 @@ it("computes concentration exactly for large values and distinguishes cash-only 
     { ...snapshot.accounts[0], asset_value_minor: "9223372036854775807", total_value_minor: "18446744073709551615", largest_position_instrument_id: 1, largest_position_value_minor: "9223372036854775807" },
     { participant_id: 2, cash: 800, reserved_cash: 0, assets: 0, reserved_assets: 0, asset_value_minor: "0", total_value_minor: "800", largest_position_instrument_id: null, largest_position_value_minor: null }
   ] })));
-  render(<Sandbox />);
+  render(<Sandbox view="ownership" />);
   fireEvent.click(await screen.findByRole("button", { name: "Inspect participant 1" }));
   expect(screen.getByText(/Asset exposure:/)).toHaveTextContent("49.99% of total marked portfolio value. Largest position: BASALT · 49.99% of total");
   fireEvent.click(screen.getByRole("button", { name: "Inspect participant 2" }));
@@ -820,7 +826,7 @@ it("validates the selected market tick and exchange bounds before submitting", a
   const market = { instrument_id: 2, asset_symbol: "SLATE", tick_size: 5, bids: [], asks: [], working_orders: [], trades: [], trades_truncated: false, bars: [], bars_truncated: false };
   const fetcher = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({ ...snapshot, max_order_price: 100, max_order_quantity: 10, additional_markets: [market] }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Market"), { target: { value: "2" } });
   expect(screen.getByText(/Price increment: 5 BSC minor units/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
@@ -836,7 +842,7 @@ it("validates the selected market tick and exchange bounds before submitting", a
 
 it("shows the revision of an authoritative integrity check", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) => Response.json(String(url).endsWith("/integrity") ? { world_id: "sandbox-default", revision: 1, ledger_ok: true, exchange_ok: true } : snapshot)));
-  render(<Sandbox />);
+  render(<Sandbox view="ownership" />);
   fireEvent.click(await screen.findByRole("button", { name: "Check ledger and exchange integrity" }));
   expect(await screen.findByText(/Integrity at revision 1: ledger passed; exchange and reservations passed/)).toHaveTextContent("World revision has since changed.");
 });
@@ -855,13 +861,15 @@ it("discards pending commands and integrity results when the active world change
     return Response.json({ ...snapshot, world_id: worldId });
   });
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  const view = render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
-  fireEvent.change(screen.getByLabelText("Receipt order ID"), { target: { value: "99" } });
   fireEvent.click(screen.getByRole("button", { name: "Submit limit order" }));
+  view.rerender(<Sandbox view="ownership" />);
   fireEvent.click(screen.getByRole("button", { name: "Check ledger and exchange integrity" }));
+  view.rerender(<Sandbox view="exchange" />);
+  fireEvent.change(screen.getByLabelText("Receipt order ID"), { target: { value: "99" } });
   worldId = "world-new";
   fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" }));
   expect(await screen.findByRole("heading", { name: /world-new/ })).toBeInTheDocument();
@@ -877,7 +885,9 @@ it("discards pending commands and integrity results when the active world change
     finishIntegrity(Response.json({ world_id: "sandbox-default", revision: 2, ledger_ok: true, exchange_ok: true }));
   });
   expect(screen.queryByText(/Order 42 · FILLED/)).not.toBeInTheDocument();
+  view.rerender(<Sandbox view="ownership" />);
   expect(screen.queryByText(/Integrity at revision/)).not.toBeInTheDocument();
+  view.rerender(<Sandbox view="exchange" />);
   expect(screen.getByRole("button", { name: "Submit limit order" })).toBeDisabled();
   await act(async () => finishNewOrder(Response.json({ order_id: 43, status: "NEW", filled_quantity: 0, remaining_quantity: 1 })));
   expect(await screen.findByText(/Order 43 · NEW/)).toBeInTheDocument();
@@ -887,7 +897,7 @@ it("discards pending commands and integrity results when the active world change
 it("preserves the ticket draft across a temporary outage of the same world", async () => {
   let online = true;
   vi.stubGlobal("fetch", vi.fn(async () => online ? Response.json(snapshot) : Response.json({ message: "Offline" }, { status: 503 })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "3" } });
   online = false;
@@ -906,7 +916,7 @@ it("scopes orders to the server instance even when a replacement reuses the worl
   const pending = new Promise<Response>(resolve => { finish = resolve; });
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST" ? pending : Response.json({ ...snapshot, instance_id: instance }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
   expect(screen.getByRole("link", { name: "Download initial genesis configuration" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/sandbox-default/genesis.json?instance_id=${"a".repeat(32)}`);
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
@@ -931,7 +941,7 @@ it("rediscovers a replacement instance after a rejected command without retrying
     return Response.json({ ...snapshot, instance_id: instance });
   });
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Order ID"), { target: { value: "42" } });
   fireEvent.change(screen.getByLabelText("Price in BSC minor units"), { target: { value: "50" } });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
@@ -943,7 +953,7 @@ it("rediscovers a replacement instance after a rejected command without retrying
 it("does not replace a newer world revision with an older snapshot from the same instance", async () => {
   let revision = 5, instance = "a".repeat(32);
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, revision, instance_id: instance })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   const overview = (await screen.findByRole("heading", { name: /sandbox-default · BASALT/ })).parentElement;
   expect(overview).toHaveTextContent("Revision 5");
   revision = 4;
@@ -975,7 +985,7 @@ it.each([true, false])("refreshes a paused snapshot observed by the control bar 
     ? { ...current, scenario_name: "normal", seed: "42", controls: ["STEP"] }
     : current));
   vi.stubGlobal("fetch", fetcher);
-  await act(async () => { render(<><SandboxControlBar /><Sandbox /></>); });
+  await act(async () => { render(<><SandboxControlBar /><Sandbox view="exchange" /></>); });
   fireEvent.change(screen.getByLabelText("Order ID"), { target: { value: "42" } });
   current = { ...current, instance_id: replacementInstance, revision: replacementRevision };
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
@@ -995,7 +1005,7 @@ it("applies a slow running snapshot before polling again and stops after pause",
     .mockResolvedValueOnce(Response.json({ ...snapshot, clock_mode: "RUNNING" }))
     .mockReturnValueOnce(pending);
   vi.stubGlobal("fetch", fetcher);
-  await act(async () => { render(<Sandbox />); });
+  await act(async () => { render(<Sandbox view="exchange" />); });
   await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
   expect(fetcher).toHaveBeenCalledTimes(2);
   await act(async () => { settle(Response.json({ ...snapshot, revision: 3 })); });
@@ -1011,7 +1021,7 @@ it("keeps retrying a running world after a transient snapshot failure", async ()
     .mockRejectedValueOnce(new TypeError("Connection lost"))
     .mockResolvedValueOnce(Response.json({ ...snapshot, revision: 6 }));
   vi.stubGlobal("fetch", fetcher);
-  await act(async () => { render(<Sandbox />); });
+  await act(async () => { render(<Sandbox view="exchange" />); });
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
   expect(screen.getByRole("alert")).toHaveTextContent("Showing the last confirmed snapshot while retrying.");
   expect(screen.getByText(/Revision 2 · Virtual time/)).toBeInTheDocument();
@@ -1029,7 +1039,7 @@ it("retains a paused snapshot after a failed manual refresh and recovers at the 
     .mockRejectedValueOnce(new TypeError("Connection lost"))
     .mockResolvedValueOnce(Response.json(snapshot));
   vi.stubGlobal("fetch", fetcher);
-  await act(async () => { render(<Sandbox />); });
+  await act(async () => { render(<Sandbox view="exchange" />); });
   fireEvent.change(screen.getByRole("textbox", { name: "Order ID" }), { target: { value: "42" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" })));
   expect(screen.getByRole("alert")).toHaveTextContent("Showing the last confirmed snapshot while retrying.");
@@ -1052,7 +1062,7 @@ it("disables orders when paused status polling detects a connection outage", asy
     return Response.json(path.endsWith("/status") ? status : snapshot);
   });
   vi.stubGlobal("fetch", fetcher);
-  await act(async () => { render(<><SandboxControlBar /><Sandbox /></>); });
+  await act(async () => { render(<><SandboxControlBar /><Sandbox view="exchange" /></>); });
   online = false;
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
   expect(screen.getByRole("alert")).toHaveTextContent("Showing the last confirmed snapshot while retrying.");
@@ -1101,7 +1111,7 @@ it("does not revert a pause when an older pacing generation has the same revisio
 
 it("rejects malformed pacing generations instead of comparing unsafe values", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instance_id: "a".repeat(32), pacing_generation: "18446744073709551616" })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Sandbox data cannot be displayed safely");
 });
 
@@ -1143,11 +1153,11 @@ it("scopes clock commands to a replacement instance of the same world", async ()
 
 it("computes displayed depth imbalance and handles an empty book", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, bids: [{ price: 49, quantity: 1 }], asks: [{ price: 51, quantity: 3 }] })));
-  const view = render(<Sandbox />);
+  const view = render(<Sandbox view="exchange" />);
   expect(await screen.findByText(/Displayed-depth imbalance: −50\.0%/)).toBeInTheDocument();
   view.unmount();
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(snapshot)));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByText(/Displayed-depth imbalance: unavailable/)).toBeInTheDocument();
 });
 
@@ -1203,7 +1213,7 @@ it("switches chart intervals and warns when the first aggregate may be incomplet
 it("distinguishes retained market totals from the limited execution table", async () => {
   const trades = Array.from({ length: 101 }, (_, i) => ({ trade_id: i + 1, price: 10, quantity: 2, buyer_account_id: "1", seller_account_id: "2" }));
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, trades, trades_truncated: true })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByText(/Retained execution volume: 202.*Retained notional: 2,020/)).toBeInTheDocument();
   expect(screen.getByText(/earlier executions are excluded/)).toBeInTheDocument();
   expect(screen.getByText("Showing the latest 100 retained executions; older executions are not shown.")).toBeInTheDocument();
@@ -1222,7 +1232,7 @@ it("shows population and initializes speed from the connected world", async () =
 it("qualifies market-watch last prices with the reported freshness", async () => {
   const company = { name: "Basalt", sector: "Materials", instrument_id: 1, outstanding_shares: "4", fundamental_reference: 50, last_trade_price: 50, market_cap_minor: "200", market_cap_status: "AVAILABLE", price_freshness: "STALE" };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, companies: [company] })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   const watch = await screen.findByRole("region", { name: "Sandbox market watch" });
   expect(watch).toHaveTextContent("50");
   expect(watch).toHaveTextContent("stale");
@@ -1230,7 +1240,7 @@ it("qualifies market-watch last prices with the reported freshness", async () =>
 
 it("warns when encoded journal entries near capacity", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, journal_entry_count: 18000, journal_entry_capacity: 20000, command_capacity: 100000 })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByText(/The command journal is nearing its limit/)).toHaveTextContent("Journal entries used 18,000 / 20,000.");
 });
 
@@ -1248,7 +1258,7 @@ it("loads execution history for the selected market", async () => {
     ? { environment: "SANDBOX", world_id: "sandbox-default", instance_id: instance, instrument_id: "2", revision: "2", virtual_time_ns: "1", storage_uncertain: false, executions: [{ trade_id: "1", price_minor: "42", quantity: "1", virtual_time_ns: "1", aggressor_side: "BUY" }], next_before: null }
     : { ...snapshot, instance_id: instance, instrument_id: 1, reverse_execution_history_supported: true, additional_markets: [market] }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.change(await screen.findByLabelText("Market"), { target: { value: "2" } });
   expect(screen.getByRole("heading", { name: "Execution history · COPPER" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Load execution history" }));
@@ -1274,7 +1284,7 @@ it("distinguishes recovery-required lifecycle and rejects contradictory status",
 it("offers a labeled research export only after a candle is finalized", async () => {
   const bar = { start_ns: 0, open: 50, high: 50, low: 50, close: 50, volume: 1, trade_count: 1, finalized: true };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instance_id: "c".repeat(32), instrument_id: 9001, virtual_time_ns: 60_000_000_000, bars: [bar] })));
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   expect(await screen.findByRole("link", { name: "Download Sandbox history CSV" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/sandbox-default/markets/9001/history.csv?instance_id=${"c".repeat(32)}`);
   expect(screen.getByRole("link", { name: "Download history with provenance" })).toHaveAttribute("href", `/api/v1/sandbox/worlds/sandbox-default/markets/9001/history.json?instance_id=${"c".repeat(32)}`);
   expect(screen.getByText(/virtual timestamps/)).toBeInTheDocument();
@@ -1284,7 +1294,7 @@ it("runs a labeled Sandbox research baseline for the selected market", async () 
   const result = { environment: "SANDBOX", world_id: "sandbox-default", world_revision: 2, instrument_id: 9001, currency: "BSC", seed: "42", order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, bar_count: 5, test_bar_count: 3, empty_intervals_between_bars: 0, history_truncated: false, manifest_json: "{}", manifest_sha256: "manifest-hash", dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "dataset-hash", output_sha256: "output-hash", valid: true, invalid_reason: "", execution_count: 0, equity_curve: [], fills: [], signals: [], metrics: [], total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10000000", initial_cash_research_units: "10000000", warnings: ["fees: none (cost-free)"] };
   const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" && String(url).endsWith("/research/baseline") ? result : { ...snapshot, instrument_id: 9001 }));
   vi.stubGlobal("fetch", fetcher);
-  render(<Sandbox />);
+  render(<Sandbox view="exchange" />);
   fireEvent.click(await screen.findByRole("button", { name: "Run Sandbox baseline" }));
   expect(await screen.findByText(/Run valid.*Test executions 0/)).toBeInTheDocument();
   expect(screen.getByText(/Dataset SHA-256: dataset-hash/)).toBeInTheDocument();
