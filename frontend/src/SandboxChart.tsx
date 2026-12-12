@@ -48,7 +48,10 @@ export function SandboxChart({ bars: source, truncated, currency, virtualTimeNs 
         autoSize: true,
         layout: { background: { type: ColorType.Solid, color: color("--chart-canvas") }, textColor: color("--muted"), fontFamily: theme.fontFamily },
         grid: { vertLines: { color: color("--chart-grid") }, horzLines: { color: color("--chart-grid") } },
-        timeScale: { timeVisible: true, tickMarkFormatter: (time: Time) => typeof time === "number" ? virtualLabel(time) : "" },
+        timeScale: {
+          timeVisible: true, lockVisibleTimeRangeOnResize: true,
+          tickMarkFormatter: (time: Time) => typeof time === "number" ? virtualLabel(time) : "",
+        },
         localization: { timeFormatter: (time: Time) => typeof time === "number" ? virtualLabel(time) : "" },
       });
       const up = color("--green"), down = color("--red");
