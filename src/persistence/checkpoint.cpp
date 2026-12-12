@@ -32,10 +32,10 @@ T read_le(const std::string& bytes, std::size_t offset) {
 
 } // namespace
 
-common::Result<void> CheckpointStore::save(const Checkpoint& checkpoint) const {
+static common::Result<std::string> checkpoint_header(const Checkpoint& checkpoint) {
     if (checkpoint.state_hash.empty() || checkpoint.state_hash.size() > 256U ||
         checkpoint.state_blob.size() > 128U * 1024U * 1024U) {
-        return common::Result<void>::failure({"CHECKPOINT_SIZE", "Checkpoint hash or state blob is outside the supported bounds"});
+        return common::Result<std::string>::failure({"CHECKPOINT_SIZE", "Checkpoint hash or state blob is outside the supported bounds"});
     }
     std::string bytes{"BCP1", 4};
     bytes.reserve(26U);
@@ -46,7 +46,21 @@ common::Result<void> CheckpointStore::save(const Checkpoint& checkpoint) const {
     crc = EventLog::crc32_extend(crc, reinterpret_cast<const std::byte*>(checkpoint.state_hash.data()), checkpoint.state_hash.size());
     crc = EventLog::crc32_extend(crc, reinterpret_cast<const std::byte*>(checkpoint.state_blob.data()), checkpoint.state_blob.size());
     write_le(bytes, crc);
-    const std::array<std::string_view, 3> parts{bytes, checkpoint.state_hash, checkpoint.state_blob};
+    return common::Result<std::string>::success(std::move(bytes));
+}
+
+common::Result<std::string> CheckpointStore::encode(const Checkpoint& checkpoint) {
+    auto bytes = checkpoint_header(checkpoint);
+    if (!bytes) return bytes;
+    bytes.value().reserve(bytes.value().size() + checkpoint.state_hash.size() + checkpoint.state_blob.size());
+    bytes.value().append(checkpoint.state_hash).append(checkpoint.state_blob);
+    return bytes;
+}
+
+common::Result<void> CheckpointStore::save(const Checkpoint& checkpoint) const {
+    const auto header = checkpoint_header(checkpoint);
+    if (!header) return common::Result<void>::failure(header.error());
+    const std::array<std::string_view, 3> parts{header.value(), checkpoint.state_hash, checkpoint.state_blob};
     return detail::atomic_replace(path_, parts);
 }
 

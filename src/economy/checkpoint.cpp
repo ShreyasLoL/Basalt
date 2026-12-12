@@ -503,10 +503,25 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
     return save_checkpoint(world, path, cache);
 }
 common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path, CheckpointWriteCache& cache) {
-    const auto journal = world.journal();
+    auto checkpoint = cache.build(world.journal());
+    if (!checkpoint) return common::Result<void>::failure(checkpoint.error());
+    return persistence::CheckpointStore(path).save(checkpoint.value());
+}
+
+common::Result<CheckpointExport> WorldRuntime::export_checkpoint() const {
+    CheckpointWriteCache cache;
+    auto checkpoint = cache.build(journal());
+    if (!checkpoint) return common::Result<CheckpointExport>::failure(checkpoint.error());
+    auto bytes = persistence::CheckpointStore::encode(checkpoint.value());
+    if (!bytes) return common::Result<CheckpointExport>::failure(bytes.error());
+    return common::Result<CheckpointExport>::success({std::move(bytes.value()), checkpoint.value().event_sequence, false});
+}
+
+common::Result<persistence::Checkpoint> CheckpointWriteCache::build(const WorldJournal& journal) {
+    using Result = common::Result<persistence::Checkpoint>;
     const auto& g = journal.genesis;
     if (g.allocations.size() > 10000)
-        return common::Result<void>::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
+        return Result::failure({"WORLD_CHECKPOINT_SIZE", "Too many genesis allocations"});
     Json commands = Json::array();
     std::uint64_t sequence = journal.base ? journal.base->revision : 0;
     for (const auto& c : journal.commands) {
@@ -524,24 +539,24 @@ common::Result<void> save_checkpoint(const WorldRuntime& world, const std::files
         return command.kind == WorldCommandKind::SubmitProtected;
     });
     if (journal.base) {
-        if (cache.base_.lock() != journal.base) {
+        if (base_.lock() != journal.base) {
             auto base = serialize_runtime_state_json(*journal.base);
-            if (!base) return common::Result<void>::failure(base.error());
-            cache.encoded_ = std::move(base.value());
-            cache.base_ = journal.base;
+            if (!base) return Result::failure(base.error());
+            encoded_ = std::move(base.value());
+            base_ = journal.base;
         }
         // The cached bytes were produced by the bounded, validating image encoder.
         // Compose the JSON object directly to avoid reparsing an immutable image.
         auto prefix = std::string("{\"schema_version\":4,\"genesis\":") + genesis.dump() +
             ",\"commands\":" + commands.dump() + ",\"base\":";
         constexpr std::size_t max_blob = 128U * 1024U * 1024U;
-        if (prefix.size() >= max_blob || cache.encoded_.size() > max_blob - prefix.size() - 1)
-            return common::Result<void>::failure({"CHECKPOINT_SIZE", "Checkpoint state blob is outside the supported bounds"});
-        prefix += cache.encoded_;
+        if (prefix.size() >= max_blob || encoded_.size() > max_blob - prefix.size() - 1)
+            return Result::failure({"CHECKPOINT_SIZE", "Checkpoint state blob is outside the supported bounds"});
+        prefix += encoded_;
         prefix += '}';
-        return persistence::CheckpointStore(path).save({sequence, format, std::move(prefix)});
+        return Result::success({sequence, format, std::move(prefix)});
     }
-    return persistence::CheckpointStore(path).save({sequence, format,
+    return Result::success({sequence, format,
         Json{{"schema_version", protected_orders ? 3 : 2}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
 }
 common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesystem::path& path) {

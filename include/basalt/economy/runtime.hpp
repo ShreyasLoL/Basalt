@@ -549,6 +549,8 @@ public:
         std::lock_guard lock(mutex_);
         return {1, revision_, virtual_time_ns_, exchange_.capture_state()};
     }
+    [[nodiscard]] common::Result<CheckpointExport> export_checkpoint() const override;
+    [[nodiscard]] bool checkpoint_export_supported() const noexcept override { return true; }
     [[nodiscard]] bool checkpoint_compaction_supported() const noexcept override { return true; }
     [[nodiscard]] common::Result<void> compact_checkpoint() override {
         std::lock_guard lock(mutex_);

@@ -1,5 +1,6 @@
 #pragma once
 #include "basalt/economy/runtime.hpp"
+#include "basalt/persistence/checkpoint.hpp"
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -21,7 +22,8 @@ namespace basalt::economy {
 class CheckpointWriteCache {
     std::weak_ptr<const RuntimeStateImage> base_;
     std::string encoded_;
-    friend common::Result<void> save_checkpoint(const WorldRuntime&, const std::filesystem::path&, CheckpointWriteCache&);
+public:
+    [[nodiscard]] common::Result<persistence::Checkpoint> build(const WorldJournal& journal);
 };
 // Explicit checkpoint; commands after this point are not automatically persisted.
 [[nodiscard]] common::Result<void> save_checkpoint(const WorldRuntime& world, const std::filesystem::path& path);

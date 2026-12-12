@@ -2556,14 +2556,15 @@ TEST_F(HttpServerTest, SandboxManualStepAdvancesVirtualTime) {
     EXPECT_EQ(body.at("clock_mode"), "PAUSED");
 }
 
-TEST_F(HttpServerTest, VolatileWorldDoesNotOfferCheckpointExport) {
+TEST_F(HttpServerTest, VolatileWorldExportsCommittedCheckpoint) {
     auto cli = client();
     const auto status = cli.Get("/api/v1/sandbox/active/status");
     ASSERT_TRUE(status); ASSERT_EQ(status->status, 200);
-    EXPECT_FALSE(Json::parse(status->body).at("checkpoint_export_supported").get<bool>());
+    EXPECT_TRUE(Json::parse(status->body).at("checkpoint_export_supported").get<bool>());
     const auto response = cli.Get("/api/v1/sandbox/worlds/test-world/checkpoint.bcp");
-    ASSERT_TRUE(response); EXPECT_EQ(response->status, 409);
-    EXPECT_EQ(Json::parse(response->body).at("code"), "CHECKPOINT_EXPORT_UNAVAILABLE");
+    ASSERT_TRUE(response); ASSERT_EQ(response->status, 200);
+    EXPECT_EQ(response->body.substr(0, 4), "BCP1");
+    EXPECT_EQ(response->get_header_value("X-Basalt-World-Revision"), "0");
 }
 
 TEST_F(HttpServerTest, ConditionalStepAllowsOnlyOneConcurrentAdvance) {

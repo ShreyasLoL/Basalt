@@ -25,6 +25,7 @@ struct EncodedCheckpoint {
 class CheckpointStore {
 public:
     explicit CheckpointStore(std::filesystem::path path) : path_(std::move(path)) {}
+    [[nodiscard]] static common::Result<std::string> encode(const Checkpoint& checkpoint);
     [[nodiscard]] common::Result<void> save(const Checkpoint& checkpoint) const;
     [[nodiscard]] common::Result<Checkpoint> load() const;
     // Return the exact bytes and decoded metadata from the same checksum-validated read.
