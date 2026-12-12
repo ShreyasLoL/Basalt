@@ -285,23 +285,32 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
   }
   const inputsChanged = researchResult !== null && (fast !== String(researchResult.fast_period) || slow !== String(researchResult.slow_period) || orderQuantity !== String(researchResult.order_quantity) || slippage !== String(researchResult.slippage_ticks) || fee !== String(researchResult.fee_basis_points) || !initialCashValid || BigInt(initialCash) * 10000n !== BigInt(researchResult.initial_cash_research_units));
   const outcome = researchResult?.valid ? testReturn(researchResult.initial_cash_research_units, researchResult.final_equity_research_units) : null;
+  const canRunBaseline = !researchBusy && !archiveBusy && !verifying &&
+    periodsValid && quantityValid && slippageValid && feeValid && initialCashValid;
   return (
       <section className="panel sandbox-research" aria-labelledby="sandbox-research-title">
         <h2 id="sandbox-research-title">Sandbox research baseline</h2>
         <p>Run a separate SMA crossover backtest on finalized one-minute synthetic candles for {symbol}. Minutes without executions are omitted, so the next bar may be later than the next minute. Only the final portion is used as the test split; the strategy is not trained. It starts with the selected cash in {currency}, uses the selected order size and next-bar-open fills, applies the selected synthetic fee rate to each fill and adverse slippage to market orders. This is an illustrative simulation, not a forecast.</p>
-        <label>Fast SMA period <input type="number" min="1" max="999" disabled={researchBusy} value={fast} onChange={event => setFast(event.target.value)} /></label>
-        <label>Slow SMA period <input type="number" min="2" max="1000" disabled={researchBusy} value={slow} onChange={event => setSlow(event.target.value)} /></label>
-        <label>Order quantity <input type="number" min="1" max="100" disabled={researchBusy} value={orderQuantity} onChange={event => setOrderQuantity(event.target.value)} /></label>
-        <label>Adverse slippage (ticks) <input type="number" min="0" max="10" disabled={researchBusy} value={slippage} onChange={event => setSlippage(event.target.value)} /></label>
-        <label>Synthetic fee (basis points per fill) <input type="number" min="0" max="1000" disabled={researchBusy} value={fee} onChange={event => setFee(event.target.value)} /></label>
-        <label>Initial cash ({currency} units) <input type="number" min="1" max="1000000" disabled={researchBusy} value={initialCash} onChange={event => setInitialCash(event.target.value)} /></label>
-        <label><input type="checkbox" checked={saveRun} disabled={researchBusy || archiveBusy} onChange={event => setSaveRun(event.target.checked)} /> Save this run locally</label>
-        {!initialCashValid && <p role="alert">Initial cash must be a whole number from 1 to 1,000,000 currency units.</p>}
-        {!feeValid && <p role="alert">Fee must be a whole number from 0 to 1000 basis points.</p>}
-        {!slippageValid && <p role="alert">Slippage must be a whole number from 0 to 10 ticks.</p>}
-        {!quantityValid && <p role="alert">Order quantity must be a whole number from 1 to 100.</p>}
-        {!periodsValid && <p role="alert">Periods must satisfy 1 ≤ fast &lt; slow ≤ 1000.</p>}
-        <button className="subtle-button" disabled={researchBusy || archiveBusy || verifying || !instrumentId || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid} onClick={() => void runResearch(instrumentId!)}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
+        <form className="ticket-form sandbox-research-form" onSubmit={event => {
+          event.preventDefault();
+          if (instrumentId && canRunBaseline) void runResearch(instrumentId);
+        }}>
+          <div className="sandbox-research-parameters">
+            <label>Fast SMA period <input type="number" min="1" max="999" disabled={researchBusy} value={fast} onChange={event => setFast(event.target.value)} /></label>
+            <label>Slow SMA period <input type="number" min="2" max="1000" disabled={researchBusy} value={slow} onChange={event => setSlow(event.target.value)} /></label>
+            <label>Order quantity <input type="number" min="1" max="100" disabled={researchBusy} value={orderQuantity} onChange={event => setOrderQuantity(event.target.value)} /></label>
+            <label>Adverse slippage (ticks) <input type="number" min="0" max="10" disabled={researchBusy} value={slippage} onChange={event => setSlippage(event.target.value)} /></label>
+            <label>Synthetic fee (basis points per fill) <input type="number" min="0" max="1000" disabled={researchBusy} value={fee} onChange={event => setFee(event.target.value)} /></label>
+            <label>Initial cash ({currency} units) <input type="number" min="1" max="1000000" disabled={researchBusy} value={initialCash} onChange={event => setInitialCash(event.target.value)} /></label>
+          </div>
+          <label className="sandbox-research-save"><input type="checkbox" checked={saveRun} disabled={researchBusy || archiveBusy} onChange={event => setSaveRun(event.target.checked)} /> Save this run locally</label>
+          {!initialCashValid && <p role="alert">Initial cash must be a whole number from 1 to 1,000,000 currency units.</p>}
+          {!feeValid && <p role="alert">Fee must be a whole number from 0 to 1000 basis points.</p>}
+          {!slippageValid && <p role="alert">Slippage must be a whole number from 0 to 10 ticks.</p>}
+          {!quantityValid && <p role="alert">Order quantity must be a whole number from 1 to 100.</p>}
+          {!periodsValid && <p role="alert">Periods must satisfy 1 ≤ fast &lt; slow ≤ 1000.</p>}
+          <button type="submit" className="subtle-button" disabled={!canRunBaseline || !instrumentId}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
+        </form>
         <details><summary>Run exported Sandbox history</summary>
           <p>Choose a history JSON bundle exported by BASALT. The selected research settings apply; initial cash uses the bundle's currency. This run is separate from the active world and is not saved in the local archive. Its downloaded result cannot be imported as a saved run. Older bundles without instrument metadata must be exported again.</p>
           <label>Sandbox history JSON <input type="file" accept=".json,application/json" disabled={researchBusy || archiveBusy || verifying} onChange={event => { setHistoryFile(event.target.files?.[0] ?? null); setHistoryError(""); }} /></label>
