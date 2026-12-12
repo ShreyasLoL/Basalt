@@ -187,7 +187,7 @@ AnalyticsReport calculate_metrics(const AnalyticsInput& input) {
         average_equity /= input.equity_curve.size();
     }
     const auto turnover = input.turnover_micro >= 0 && average_equity > 0
-        ? ratio(input.turnover_micro, average_equity) : std::nullopt;
+        ? ratio(static_cast<Wide>(input.turnover_micro), average_equity) : std::nullopt;
     add(report, "Turnover", turnover, turnover ? "OK" : "NO_POSITIVE_AVERAGE_EQUITY", "equity_turnovers");
 
     std::optional<double> exposure;
