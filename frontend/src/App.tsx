@@ -1292,7 +1292,8 @@ function AppContent() {
   useEffect(() => {
     document.title = workspace + " · BASALT";
     if (previousWorkspace.current !== workspace) {
-      content.current?.focus();
+      if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+      content.current?.focus({ preventScroll: true });
       previousWorkspace.current = workspace;
     }
   }, [workspace]);
@@ -1434,7 +1435,7 @@ function AppContent() {
         </div>
       </aside>
 
-      <main className="main-shell">
+      <main className={environment === "Economy Sandbox" ? "main-shell sandbox-main" : "main-shell"}>
         <header className="topbar">
           <div className="breadcrumb"><span className="session-indicator" aria-hidden="true" /><strong>Local session</strong><i>/</i><span>{environment}</span></div>
           <div className="topbar-actions">
