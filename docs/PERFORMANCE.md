@@ -35,6 +35,19 @@ The optional fifth argument creates 1–2,000 non-crossing resting buy orders ac
 
 These are individual Release runs on Windows. The timed sections exclude order creation, scheduler decisions, settlement, and persistence. A real tick may schedule fewer participants.
 
+## Sandbox loopback HTTP reads
+
+Run `python scripts/benchmark_sandbox_http.py --server build-genesis-verify/basalt_server.exe` with a Release server. The script starts its own volatile loopback process and warms the default 100-participant, 12-instrument world through 120 actual virtual steps. It interleaves the four routes sequentially, discards 20 warm-up requests per route, and reports nearest-rank percentiles over 500 measured requests per route. Each sample opens a new TCP connection and reads the complete body. Timing includes HTTP request handling, projection, serialization and loopback transfer. JSON validation, browser rendering, concurrent readers, writes and disk persistence are outside this workload. The script checks that each observation has the same revision, response bytes stay constant, and ledger and exchange integrity agree before and after the run.
+
+Two December 12, 2026 runs on Windows x64 build 26300 used an Intel Core i5-12450HX, Clang 22.1.8 Release and Python 3.13.15. The ranges below are the two per-run percentiles in milliseconds. Timing includes host scheduling on an unpinned local machine.
+
+| Route | Response bytes | p50 ms | p95 ms | p99 ms |
+|---|---:|---:|---:|---:|
+| World status | 911 | 7.316–8.255 | 20.913–25.450 | 23.649–26.599 |
+| Instrument and company catalog | 2,071 | 16.325–16.342 | 17.496–17.545 | 18.449–22.728 |
+| Primary market observation | 9,315 | 16.551–16.744 | 17.961–17.999 | 18.280–18.708 |
+| Full coherent snapshot | 232,484 | 22.791–23.404 | 29.195–30.656 | 31.359–31.896 |
+
 ## Twelve deterministic workloads
 
 1. Balanced buy/sell flow.
