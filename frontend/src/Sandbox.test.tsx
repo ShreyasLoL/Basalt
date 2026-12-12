@@ -446,6 +446,22 @@ it("submits a protected market order with an explicit maximum price", async () =
   fireEvent.change(screen.getByLabelText("Side"), { target: { value: "SELL" } });
   expect(screen.getByLabelText("Minimum sell price in BSC minor units")).toBeInTheDocument();
 });
+it("copies the selected market's opposing quote into a draft without submitting", async () => {
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({ ...snapshot,
+    asks: [{ price: 50, quantity: 1 }], additional_markets: [{ instrument_id: 2, asset_symbol: "TIN",
+      bids: [{ price: 25, quantity: 4 }], asks: [], trades: [], bars: [], working_orders: [] }] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<Sandbox />);
+  fireEvent.click(await screen.findByRole("button", { name: "Use BASALT best ask (50)" }));
+  expect(screen.getByLabelText("Price in BSC minor units")).toHaveValue("50");
+  fireEvent.change(screen.getByLabelText("Market"), { target: { value: "2" } });
+  expect(screen.queryByRole("button", { name: /best ask/i })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Order type"), { target: { value: "MARKET" } });
+  fireEvent.change(screen.getByLabelText("Side"), { target: { value: "SELL" } });
+  fireEvent.click(screen.getByRole("button", { name: "Use TIN best bid (25)" }));
+  expect(screen.getByLabelText("Minimum sell price in BSC minor units")).toHaveValue("25");
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+});
 it("sizes a draft using available balances, per-unit fees, tick size and exchange limits", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({
     ...snapshot, tick_size: 5, max_order_quantity: 15, max_order_price: 1000,

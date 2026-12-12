@@ -486,3 +486,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Laboratory market selection shows registered company names grouped by sector. Instruments without a company stay selectable. Verified selection across a mixed catalog, all 13 Laboratory tests and the production build.
 
 - The order ticket can size a draft against available cash including per-unit buyer fee reserves, or available inventory, capped by the exchange quantity limit. The action requires a valid price increment and changes only the draft. Verified fee rounding, reserved units, off-tick prices, zero buying capacity and the exchange cap in 96 Sandbox tests and the production build.
+
+- Order drafts can take the selected instrument's displayed best ask for buys or best bid for sells, including protected orders. Empty book sides offer no quote action. Verified cross-market selection and explicit submission behaviour; all 198 frontend tests and production build passed.

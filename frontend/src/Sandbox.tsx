@@ -231,6 +231,7 @@ export function Sandbox() {
   const market = selectedMarket ?? world;
   const bestBid = market?.bids[0]?.price;
   const bestAsk = market?.asks[0]?.price;
+  const opposingQuote = side === "BUY" ? bestAsk : bestBid;
   const bidDepth = market?.bids.reduce((total, level) => total + BigInt(level.quantity), 0n);
   const askDepth = market?.asks.reduce((total, level) => total + BigInt(level.quantity), 0n);
   const totalDepth = (bidDepth ?? 0n) + (askDepth ?? 0n);
@@ -394,6 +395,8 @@ export function Sandbox() {
         <label>Side<select value={side} onChange={e => setSide(e.target.value)}><option>BUY</option><option>SELL</option></select></label>
         <label>Order type<select value={orderType} onChange={e => setOrderType(e.target.value)}><option value="LIMIT">Limit</option><option value="MARKET">Protected market</option></select></label>
         <label>{orderType === "MARKET" ? (side === "BUY" ? "Maximum buy price" : "Minimum sell price") : "Price"} in {world.currency} minor units<input inputMode="numeric" value={price} onChange={e => setPrice(e.target.value)} required /></label>
+        {positiveInteger(opposingQuote) && <button type="button" className="subtle-button" disabled={busy || world.storage_uncertain}
+          onClick={() => setPrice(String(opposingQuote))}>Use {market.asset_symbol} best {side === "BUY" ? "ask" : "bid"} ({numberFormat.format(opposingQuote)})</button>}
         <label>Quantity<input inputMode="numeric" value={quantity} onChange={e => setQuantity(e.target.value)} required /></label>
         {maximumUnits !== undefined && <button type="button" className="subtle-button" disabled={busy || world.storage_uncertain || maximumUnits === 0n}
           onClick={() => setQuantity(String(maximumUnits))}>Use maximum quantity ({numberFormat.format(maximumUnits)})</button>}
