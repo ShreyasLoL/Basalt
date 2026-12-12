@@ -8,6 +8,7 @@ export async function fetchSandbox<T>(path: string, instanceId: string | undefin
   try {
     return await fetchOptional<T>(path, { ...init, headers });
   } catch (error) {
+    if (init.signal?.aborted) throw error;
     if (error instanceof ApiError && error.code === "SANDBOX_INSTANCE_CHANGED") {
       window.dispatchEvent(new CustomEvent(SANDBOX_INSTANCE_CHANGED, { detail: instanceId }));
       window.dispatchEvent(new CustomEvent(SANDBOX_CHANGED, { detail: { instanceMismatch: instanceId } }));

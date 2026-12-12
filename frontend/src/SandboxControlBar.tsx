@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, fetchOptional } from "./api";
 import { fetchSandbox } from "./sandboxApi";
+import { useSandboxPolling } from "./useSandboxPolling";
 import { SANDBOX_CHANGED, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration } from "./sandboxSignals";
 import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
 import { matchesSandboxTarget, sandboxTargetPath, useSandboxSelection } from "./SandboxWorldSelection";
@@ -30,10 +31,13 @@ export function SandboxControlBar() {
   const activeWorld = useRef<string | null>(null);
   const lastRevision = useRef<{ scope: string; revision: number; pacing?: string } | null>(null);
   const commandSequence = useRef(0);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (signal?: AbortSignal) => {
     const request = ++sequence.current;
     try {
-      const next = target ? await fetchSandbox<WorldStatus>(sandboxTargetPath(target) + "/status", target.instanceId) : await fetchOptional<WorldStatus>(activePath + "/status");
+      const next = target
+        ? await fetchSandbox<WorldStatus>(sandboxTargetPath(target) + "/status", target.instanceId, { signal })
+        : await fetchOptional<WorldStatus>(activePath + "/status", { signal });
+      if (signal?.aborted) return;
       if (!matchesSandboxTarget(target, next.world_id, next.world_route_id, next.instance_id)) throw new Error("Sandbox world changed; refresh before continuing.");
       if (next.environment !== "SANDBOX" || !validSandboxRoute(next.world_id, next.world_route_id) || !validSandboxInstance(next.instance_id) || !validPacingGeneration(next.pacing_generation) || typeof next.seed !== "string" ||
           typeof next.scenario_name !== "string" || !Number.isSafeInteger(next.revision) || next.revision < 0 || !Number.isSafeInteger(next.speed) ||
@@ -59,7 +63,7 @@ export function SandboxControlBar() {
         setStatus(next); setError("");
       }
     } catch (cause) {
-      if (request === sequence.current) {
+      if (!signal?.aborted && request === sequence.current) {
         activeWorld.current = null; ++commandSequence.current; setBusy(false); setCommandError("");
         setStatus(null); setError(cause instanceof Error ? cause.message : "Sandbox status unavailable.");
       }
@@ -71,10 +75,10 @@ export function SandboxControlBar() {
       void refresh();
     };
     void refresh();
-    const timer = window.setInterval(changed, 1000);
     window.addEventListener(SANDBOX_CHANGED, changed);
-    return () => { ++sequence.current; ++commandSequence.current; window.clearInterval(timer); window.removeEventListener(SANDBOX_CHANGED, changed); };
+    return () => { ++sequence.current; ++commandSequence.current; window.removeEventListener(SANDBOX_CHANGED, changed); };
   }, [refresh]);
+  useSandboxPolling(refresh);
   useEffect(() => { if (status) setSpeed(String(status.speed)); }, [status?.speed]);
   async function command(action: "play" | "pause" | "step") {
     const worldId = activeWorld.current, request = ++commandSequence.current;

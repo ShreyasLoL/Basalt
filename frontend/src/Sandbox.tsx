@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, fetchOptional } from "./api";
 import { fetchSandbox } from "./sandboxApi";
+import { useSandboxPolling } from "./useSandboxPolling";
 import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
 import { SandboxOrderLookup } from "./SandboxOrderLookup";
@@ -102,10 +103,13 @@ export function Sandbox() {
       lastWorld.current = worldId;
     }
   }, []);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (signal?: AbortSignal) => {
     const sequence = ++requestSequence.current;
     try {
-      const result = target ? await fetchSandbox<SandboxSnapshot>(sandboxTargetPath(target), target.instanceId) : await fetchOptional<SandboxSnapshot>(activePath);
+      const result = target
+        ? await fetchSandbox<SandboxSnapshot>(sandboxTargetPath(target), target.instanceId, { signal })
+        : await fetchOptional<SandboxSnapshot>(activePath, { signal });
+      if (signal?.aborted) return;
       if (!matchesSandboxTarget(target, result.world_id, result.world_route_id, result.instance_id)) throw new Error("Sandbox world changed; refresh before continuing.");
       if (result.storage_uncertain !== undefined && typeof result.storage_uncertain !== "boolean") throw new Error("Sandbox data cannot be displayed safely.");
       if (result.checkpoint_compaction_supported !== undefined && typeof result.checkpoint_compaction_supported !== "boolean") throw new Error("Sandbox data cannot be displayed safely.");
@@ -153,7 +157,7 @@ export function Sandbox() {
       lastRevision.current = { scope, revision: result.revision, pacing: result.pacing_generation ?? (lastRevision.current?.scope === scope ? lastRevision.current.pacing : undefined) };
       changeWorld(scope);
       setWorld(result); setError("");
-    } catch (cause) { if (sequence === requestSequence.current) { changeWorld(null); setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }
+    } catch (cause) { if (!signal?.aborted && sequence === requestSequence.current) { changeWorld(null); setWorld(null); setError(cause instanceof Error ? cause.message : "Sandbox unavailable."); } }
   }, [changeWorld, target]);
   useEffect(() => { void refresh(); return () => { ++requestSequence.current; ++commandSequence.current; ++integritySequence.current; }; }, [refresh]);
   useEffect(() => {
@@ -164,11 +168,7 @@ export function Sandbox() {
     window.addEventListener(SANDBOX_CHANGED, changed);
     return () => window.removeEventListener(SANDBOX_CHANGED, changed);
   }, [refresh]);
-  useEffect(() => {
-    if (world?.clock_mode !== "RUNNING") return;
-    const interval = window.setInterval(() => void refresh(), 1000);
-    return () => window.clearInterval(interval);
-  }, [world?.clock_mode, refresh]);
+  useSandboxPolling(refresh, world?.clock_mode === "RUNNING");
   async function command<T extends { participant_id: SandboxAmount }>(url: string, body: T, kind: "submit" | "cancel", expectedId: SandboxAmount, expectedQuantity?: number) {
     if (world?.storage_uncertain) return;
     const worldId = activeWorld.current, sequence = ++commandSequence.current;

@@ -7,7 +7,7 @@ import { SANDBOX_CHANGED } from "./sandboxSignals";
 vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, CandlestickSeries: {},
   createChart: () => ({ addSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn() }) }));
 const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", issued_cash: 800, issued_assets: 4, durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 100, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 it("connects the index history control to the active world", async () => {
   const instance = "a".repeat(32);
   const index = { index_id: 1, name: "Broad", base_value: "10000", company_ids: [1], priced_companies: 1, value: "10000", status: "AVAILABLE" };
@@ -956,6 +956,43 @@ it("keeps newer clock status when an older revision arrives", async () => {
   await act(async () => window.dispatchEvent(new Event(SANDBOX_CHANGED)));
   expect(screen.getByText(/00:00:05/)).toBeInTheDocument();
   expect(screen.queryByText(/00:00:04/)).not.toBeInTheDocument();
+});
+
+it("applies a slow running snapshot before polling again and stops after pause", async () => {
+  vi.useFakeTimers();
+  let settle!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { settle = resolve; });
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ ...snapshot, clock_mode: "RUNNING" }))
+    .mockReturnValueOnce(pending);
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => { render(<Sandbox />); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  await act(async () => { settle(Response.json({ ...snapshot, revision: 3 })); });
+  expect(screen.getByText(/Revision 3 · Virtual time/)).toBeInTheDocument();
+  await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("releases the status polling slot after an aborted request", async () => {
+  vi.useFakeTimers();
+  const status = { environment: "SANDBOX", world_id: "sandbox-default", scenario_name: "normal", seed: "42",
+    virtual_time_ns: 1, revision: 1, durable: false, clock_mode: "PAUSED", speed: 1, pacing_error: "", controls: ["STEP"] };
+  let stalled: AbortSignal | undefined;
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json(status))
+    .mockImplementationOnce((_path: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      stalled = init.signal!;
+      stalled.addEventListener("abort", () => reject(stalled?.reason), { once: true });
+    }))
+    .mockResolvedValueOnce(Response.json({ ...status, virtual_time_ns: 3_000_000_001, revision: 4 }));
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => { render(<SandboxControlBar />); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
+  expect(stalled?.aborted).toBe(true);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(screen.getByText("Day 1 00:00:03")).toBeInTheDocument();
 });
 
 it("does not revert a pause when an older pacing generation has the same revision", async () => {
