@@ -21,4 +21,4 @@ cmake --build build-genesis --target basalt_economy_tests
 ctest --test-dir build-genesis -R EconomyScenarioStress --output-on-failure
 ```
 
-The recorded runs cover the configured Windows Release build and those five seed/preset pairs. Cross-platform reproducibility and behavior through the lifetime receipt ceiling require separate evidence.
+The tests also compare the revision-1,000 image against a fixed SHA-256 digest for each preset and seed pair. Clang 22.1.8 and MSVC 19.51 Windows x64 Release builds matched all five digests and passed continuation checks. This establishes agreement across those compilers on Windows for the tested inputs. The Linux CI jobs run the same assertions when the commit reaches CI. Cross-OS and cross-version reproducibility remain unverified. The separate lifetime-ceiling test covers recovery of 100,000 receipts and a final settled trade.

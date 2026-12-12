@@ -1358,6 +1358,7 @@ struct ScenarioStressCase {
     const char* label;
     const char* scenario;
     std::uint64_t seed;
+    const char* revision_1000_sha256;
 };
 
 void PrintTo(const ScenarioStressCase& scenario, std::ostream* output) {
@@ -1367,7 +1368,7 @@ void PrintTo(const ScenarioStressCase& scenario, std::ostream* output) {
 class EconomyScenarioStress : public testing::TestWithParam<ScenarioStressCase> {};
 
 TEST_P(EconomyScenarioStress, ConservesAndContinuesExactlyAfterRecovery) {
-    const auto [label, scenario, seed] = GetParam();
+    const auto [label, scenario, seed, revision_1000_sha256] = GetParam();
     SCOPED_TRACE(label);
     auto config = scenario_genesis(scenario);
     ASSERT_TRUE(config);
@@ -1389,6 +1390,7 @@ TEST_P(EconomyScenarioStress, ConservesAndContinuesExactlyAfterRecovery) {
 
     const auto image = serialize_runtime_state_json(runtime.capture_state_image());
     ASSERT_TRUE(image);
+    EXPECT_EQ(basalt::persistence::HistoryStore::sha256(image.value()), revision_1000_sha256);
     const auto replay_image = serialize_runtime_state_json(replayed.value()->capture_state_image());
     ASSERT_TRUE(replay_image);
     EXPECT_TRUE(image.value() == replay_image.value()) << "Journal replay diverged at revision 1000";
@@ -1417,12 +1419,19 @@ TEST_P(EconomyScenarioStress, ConservesAndContinuesExactlyAfterRecovery) {
     }
 }
 
+// SHA-256 of the canonical runtime image at revision 1000, with participant
+// model 10 and the specified seed. All compiler/OS test jobs use these vectors.
 INSTANTIATE_TEST_SUITE_P(Presets, EconomyScenarioStress, testing::Values(
-    ScenarioStressCase{"Normal", "normal", 0},
-    ScenarioStressCase{"PositiveSentiment", "positive-sentiment", 42},
-    ScenarioStressCase{"SectorShock", "sector-shock", 42},
-    ScenarioStressCase{"LiquidityContraction", "liquidity-contraction", 0},
-    ScenarioStressCase{"HighVolatility", "high-volatility", std::numeric_limits<std::uint64_t>::max()}),
+    ScenarioStressCase{"Normal", "normal", 0,
+        "6bebaedfb14d43b287085d70fa6157f6b5d2c0c3169706e02fa15abea9417946"},
+    ScenarioStressCase{"PositiveSentiment", "positive-sentiment", 42,
+        "5fdff435fc4ff4f0047e3773ee5a1e08d77e370d5a463a14bd2f02125a615951"},
+    ScenarioStressCase{"SectorShock", "sector-shock", 42,
+        "deb9ef95a51101a84447593976b3c24db8e07ea4e02fb6ad50a5219d3ae2b8ab"},
+    ScenarioStressCase{"LiquidityContraction", "liquidity-contraction", 0,
+        "dd193b7c4f52645d8c8fb80d908fe58f9f182271a941d285b2056e1943516598"},
+    ScenarioStressCase{"HighVolatility", "high-volatility", std::numeric_limits<std::uint64_t>::max(),
+        "806db14b54951212f8f354f18db6e63728414417fa26f0ec4f64db86a0e5071b"}),
     [](const testing::TestParamInfo<ScenarioStressCase>& scenario) { return scenario.param.label; });
 
 TEST(EconomyRuntime, StateImageCapturesClockAndExchangeAtOneRevision) {

@@ -533,3 +533,5 @@ E03 ENGINE IMAGE CODEC: added a bounded versioned JSON codec for matching-engine
 - Added opt-in CTest registration for both real-server integrations. The tests take the executable path from the CMake target and use disposable loopback servers. A fresh Windows Clang 22.1.8 Release build in build-genesis-verify linked all targets, including the default server filename. With BASALT_ENABLE_PROCESS_TESTS enabled, all 407 CTest entries passed in 33.54 seconds, including both process integrations and the durable full-capacity test.
 
 - The strict MSVC Release build reported warning C4324 for the SPSC ring's intentional alignment padding. Scoped that warning exception to the class on MSVC, retaining warnings-as-errors elsewhere. The 14 targeted ring-buffer and market-data tests passed.
+
+- Added a shared revision-1,000 SHA-256 reference for each version-10 scenario stress fixture. All five fixtures matched under clean Windows x64 Release builds with Clang 22.1.8 and MSVC 19.51, and all continuation assertions passed. No WSL distribution is installed here. The existing Linux CI matrix can exercise the same assertions, but was not run locally.
