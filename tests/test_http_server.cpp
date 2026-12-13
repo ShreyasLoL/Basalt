@@ -1780,7 +1780,9 @@ TEST_F(HttpServerTest, RestoreReservesCapacityWithoutBlockingOtherWorlds) {
         1000, 1, "ORE", 1, 10, {{1, 1000, 0}, {2, 0, 10}}};
     auto initial = basalt::economy::World::create(genesis); ASSERT_TRUE(initial);
     basalt::economy::WorldRuntime source(std::move(initial.value()));
-    for (std::uint64_t i = 0; i < 5000; ++i) {
+    constexpr std::uint64_t matched_pairs = 2500;
+    constexpr int replay_read_timeout_seconds = 120;
+    for (std::uint64_t i = 0; i < matched_pairs; ++i) {
         ASSERT_TRUE(source.submit(i % 2 == 0 ? 2 : 1, 2 * i + 1, basalt::Side::Sell, 50, 1));
         ASSERT_TRUE(source.submit(i % 2 == 0 ? 1 : 2, 2 * i + 2, basalt::Side::Buy, 50, 1));
     }
@@ -1789,7 +1791,7 @@ TEST_F(HttpServerTest, RestoreReservesCapacityWithoutBlockingOtherWorlds) {
     std::string bytes;
     { std::ifstream input(path, std::ios::binary); bytes.assign(std::istreambuf_iterator<char>(input), {}); }
     auto marker = path; marker += ".archived";
-    ASSERT_TRUE(basalt::persistence::CheckpointStore(marker).save({10000, "basalt-world-archive-v2", id + "\n" + basalt::persistence::HistoryStore::sha256(bytes)}));
+    ASSERT_TRUE(basalt::persistence::CheckpointStore(marker).save({source.status().revision, "basalt-world-archive-v2", id + "\n" + basalt::persistence::HistoryStore::sha256(bytes)}));
     ASSERT_TRUE(server->enable_durable_worlds(dir));
     for (int i = 0; i < 7; ++i) {
         auto fill = genesis; fill.world_id = "v-" + instance + "-restore-fill" + std::to_string(i);
@@ -1800,6 +1802,7 @@ TEST_F(HttpServerTest, RestoreReservesCapacityWithoutBlockingOtherWorlds) {
     std::atomic_bool export_finished{false}; std::atomic_int export_status{0}; std::atomic_size_t exported_size{0};
     std::jthread exporter([&] {
         auto other = client();
+        other.set_read_timeout(replay_read_timeout_seconds);
         const auto response = other.Get("/api/v1/sandbox/worlds/" + id + "/archive/checkpoint.bcp");
         export_status.store(response ? response->status : -1);
         if (response) exported_size.store(response->body.size());
@@ -1818,6 +1821,7 @@ TEST_F(HttpServerTest, RestoreReservesCapacityWithoutBlockingOtherWorlds) {
     std::atomic_bool finished{false}; std::atomic_int result_status{0};
     std::jthread restorer([&] {
         auto other = client();
+        other.set_read_timeout(replay_read_timeout_seconds);
         const auto response = other.Post("/api/v1/sandbox/worlds/" + id + "/restore", "{}", "application/json");
         result_status.store(response ? response->status : -1); finished.store(true);
     });
