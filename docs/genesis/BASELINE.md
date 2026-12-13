@@ -1,4 +1,6 @@
-# Genesis baseline — in progress
+# Genesis baseline
+
+This is the historical starting record. Later build, runtime, browser, and security results are in the [release evidence](FINAL_REPORT.md).
 
 Initial branch `main`, HEAD `76883efc3aab242843981b3a99640fd85a04c13d`. Index was empty. Existing unrelated changes included modified `.gitignore`, untracked `DESIGN.md`, `.agents/skills/`, `skills-lock.json`, `kraken/`, `docs/.mcp.json`, and the earlier preliminary `docs/architecture/` audit. Preserve them. No changes have been pushed.
 

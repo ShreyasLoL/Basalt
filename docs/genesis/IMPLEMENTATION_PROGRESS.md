@@ -1,6 +1,8 @@
 # Genesis implementation progress
 
-**NEXT ACTION:** Expand world instruments and real economic entities, improve scalable persistence, and continue environment-specific workstation and recovery verification.
+Current acceptance and verification results are in the [release evidence](FINAL_REPORT.md). The entries below record implementation history.
+
+**Initial handoff:** Expand world instruments and real economic entities, improve scalable persistence, and continue environment-specific workstation and recovery verification.
 
 | Milestones | Status | Evidence and limitations |
 |---|---|---|
