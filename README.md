@@ -9,6 +9,12 @@ It combines a deterministic exchange simulator with a growing research infrastru
 
 **BASALT is simulation-first. It does not place live brokerage orders.**
 
+## Project Axiom
+
+Run controlled economic experiments using the same native exchange and operating companies. Compare seeds and policy interventions, inspect cash flows, reconstruct execution costs and test recovery. In the application choose **Research Laboratory → Economic Research**. The workstation creates plans and reads local snapshots. Simulation runs in a separate local process.
+
+[Learn by following a trade](docs/handbook/00-START-HERE.md) · [Run a study](docs/axiom/RESEARCH.md) · [Reproduce the campaign](docs/axiom/REPRODUCE.md) · [Held-out results](docs/axiom/VALIDATION.md) · [Release evidence](docs/axiom/RELEASE.md)
+
 The optional **Project Equilibrium** Sandbox adds operating companies, household spending, inter-industry payments and delayed earnings. Choose `equilibrium` for seeded disruptions or `steady` for a comparison world. [Try a worked example](docs/handbook/01-OPERATING-ECONOMY.md) · [Model and implementation](docs/equilibrium/PROGRESS.md) · [Experiments](docs/equilibrium/EXPERIMENTS.md) · [Verification and limitations](docs/equilibrium/RELEASE.md)
 
 ---
@@ -402,7 +408,9 @@ Launch this mode through an MCP client that manages stdio servers. See [docs/MCP
 
 ## Verification
 
-Latest local verification on 2026-11-27:
+For current Axiom builds, recorded checks and unavailable platforms, see the [Axiom release record](docs/axiom/RELEASE.md).
+
+### Historical verification from 2026-11-27
 
 | Check | Recorded result |
 |---|---:|

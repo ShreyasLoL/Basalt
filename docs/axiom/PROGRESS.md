@@ -47,13 +47,26 @@ python -B scripts/axiom_freeze.py --bench build-genesis-verify/basalt_world_benc
 | Incompatible persistence or spoofed metadata | Version experiments, verify file hashes, reject unsupported input, preserve old worlds. Treat imported claims as untrusted. |
 | Operator or workflow compromise | No shell from browser, no public routes or uploads. Use a separate research directory. |
 
-## Progress
+## Release status
+
+All phases have implementation or investigation records. The final decision retains v7 defaults. The 623 planned attempts include 622 successes and one receipt-capacity failure. A separate rerun matched all 48 evaluation outcomes, both million-step states and the same capacity boundary. The release records unavailable platforms and the limits of the economic evidence.
+
+| Phases | Record |
+| --- | --- |
+| 0–3 | This inventory, [accounting](ACCOUNTING.md) and [supply interventions](SUPPLY.md) |
+| 4–7 | [Execution and strategies](MARKETS.md), [price discovery](VALUATION.md), [investor risk](RISK.md) |
+| 8–11 | [Experiment system and parameter registry](RESEARCH.md), [randomness](TRUST.md), [training](TRAINING.md), [statistics](VALIDATION.md) |
+| 12–16 | [Empirical context](VALUATION.md), [stress and interactions](SUPPLY.md), [scale and profiling](PERFORMANCE.md) |
+| 17–20 | [Recovery and security](TRUST.md), [workstation](RESEARCH.md), [observed verification](RELEASE.md) |
+| 21–23 | [Campaign](REPRODUCE.md), [conclusion](VALIDATION.md), [handbook](../handbook/00-START-HERE.md), [ADRs](DECISIONS.md) |
+
+## Earlier progress, newest first
 
 * Extended the study with eight long seed-42 ablations and 30 dense runs. With report reading disabled, the maximum gap fell from 96% to 4%. Slower dense makers reduced passive share and two-sided coverage. The active 100,000-step probe stopped on ORDER_CAPACITY at 20,108. Retain the failure. A post-selection three-factor study tests household funding, costs and redistribution on training seeds only.
-* The native server served the production Laboratory. Tested invalid, failed and complete snapshots, all seven diagnostic views, narrow layout and switching views after stopping the server. Vitest passed 220 checks. Clang ASan/UBSan passed 431/431. Tightened resumed metadata and observation census checks. Reprocessing original traces for conditional coverage, publication windows and comparison with published research.
+* The native server served the production Laboratory. Tested invalid, failed and complete snapshots, all seven diagnostic views, narrow layout and switching views after stopping the server. Vitest passed 220 checks. Clang ASan/UBSan passed 431/431. Tightened resumed metadata and observation census checks. Reprocessed original traces for conditional coverage and publication windows.
 
 * Implemented opt-in model 12 trials, native trace and restart, bounded plan expansion, collection recovery, statistics, market tape, publication-aware valuations, portfolios and report snapshots. No change to preset defaults. [Training decision](TRAINING.md) was locked before validation.
 * Completed 516 planned economic trials across training, validation, transfer, supply, liquidity and ecology, plus 18 paired performance runs and two sparse million-step runs. Initial adverse result is a fall in two-sided coverage under the candidate. Keep both arms. The position lookup optimization preserved all nine benchmark state digests.
-* Windows MSVC Release passed 431/431 and Clang Debug passed 23/23 targeted checks. The eight check-plan terminal digests match between Clang and MSVC. Patched Vite and reran dependency audit. Pending work includes browser checks, stress interpretation, empirical comparisons, release verification and handbook.
+* Windows MSVC Release passed 431/431 and Clang Debug passed 23/23 targeted checks. The eight check-plan terminal digests match between Clang and MSVC. Patched Vite and reran dependency audit.
 
 * Discovery complete. All 20 frozen rows reproduced. Added per-close circulation checks, isolated worker and issuer diagnostics. Reconstructed all eleven failures in the two long runs. [Accounting audit](ACCOUNTING.md) and [prospective calibration protocol](DESIGN.md) precede the model trials.
