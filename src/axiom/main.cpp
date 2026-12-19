@@ -125,6 +125,8 @@ int run(const GenesisConfig& g, unsigned steps, unsigned sample, unsigned restar
     CycleTrace trace;
     for (unsigned t = 1; t <= steps; ++t) {
         const auto start = Clock::now();
+        if (t > 1 && (t-1) % WorldRuntime::max_commands == 0 && !runtime->compact_checkpoint())
+            throw std::runtime_error("journal window rollover failed");
         const auto ok = runtime->step_impl(t - 1, &trace);
         step_ms += elapsed(start);
         if (!ok) {
@@ -183,7 +185,7 @@ int command(int argc, char** argv) {
     input.resize(static_cast<std::size_t>(std::cin.gcount()));
     const auto g = parse_genesis_json(input);
     if (!g || std::cin.bad()) throw std::invalid_argument("invalid genesis");
-    return run(g.value(),number(argv[2],1,100000),number(argv[3],1,100000),number(argv[4],0,99999));
+    return run(g.value(),number(argv[2],1,1000000),number(argv[3],1,100000),number(argv[4],0,999999));
 }
 } // namespace basalt::axiom
 

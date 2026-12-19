@@ -1,0 +1,5 @@
+{
+ "schema":1,"seeds":[42],
+ "base":{"steps":1000000,"period_steps":300,"sample":3000,"traders":25,"cadence":1800},
+ "cases":[{"name":"sparse"},{"name":"resume","restart":500001}]
+}

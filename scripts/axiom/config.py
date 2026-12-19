@@ -8,7 +8,8 @@ from functools import lru_cache
 
 TRIAL = dict(bonus_bps=0, rotate=False, firm=0, start=0, periods=0, capacity_bps=10000,
              demand_bps=10000, overhead_bps=10000, pause_step=0, pause_steps=0)
-BOUNDS = dict(traders=(12, 9987), steps=(1, 100000), sample=(1, 100000), restart=(0, 99999),
+BOUNDS = dict(traders=(12, 9987), steps=(1, 1000000), sample=(1, 100000), restart=(0, 999999),
+              period_steps=(30,3600),
               bonus_bps=(0, 10000), firm=(0, 12), start=(0, 10000), periods=(0, 10000),
               capacity_bps=(0, 20000), demand_bps=(0, 20000), overhead_bps=(0, 40000),
               pause_step=(0, 100000), pause_steps=(0, 100000), household=(0, 1740000),
@@ -66,7 +67,8 @@ def validate(c):
     require(bool(x['periods']) == active == bool(x['start']) and (active or not x['firm']),
             'condition needs both a change and a period window')
     require(bool(x['pause_step']) == bool(x['pause_steps']), 'incomplete maker withdrawal')
-    require(x['pause_step'] <= c['steps'] and x['start'] * 30 <= c['steps'], 'window never starts')
+    require(x['pause_step'] <= c['steps'] and x['start'] * c.get('period_steps',30) <= c['steps'],
+            'window never starts')
     if c.get('quiet'):
         require(not any(k in c for k in ('styles', 'cadence', 'sync', 'maker_cadence', 'fees',
                 'pause_step', 'pause_steps', 'reports', 'risk', 'delay', 'horizon', 'reference')),
@@ -139,6 +141,7 @@ def genesis(exe, job, custom=None):
     g = deepcopy(preset(exe, c['scenario'], c['traders']))
     g['seed'] = job['seed']
     e = g['economy']
+    e['period_steps'] = c.get('period_steps',e['period_steps'])
     if TRIAL.keys() & c.keys():
         g.update(version=8, participant_model_version=12)
         e['trial'] = TRIAL | {k: c[k] for k in TRIAL if k in c}
