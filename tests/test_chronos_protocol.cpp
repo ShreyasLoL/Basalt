@@ -26,4 +26,44 @@ TEST(ChronosProtocol, OverrideOnePathWithoutResettingTheRest) {
     EXPECT_EQ(c.defaults.sample(Path::Ack, 1, 2, 3), Delay(6));
 }
 
+TEST(ChronosProtocol, EveryCutInTwoOrderTimelineReproducesTheSameSuffix) {
+    auto request = decode(R"({"schema":1,"until_ns":"150","trace_limit":200,
+        "config":{"version":1,"population":24,"autonomous":false,
+            "defaults":{"market":["0","8","12"],"service":"9","report":{"min":"0","max":"30"}},
+            "commands":[{"actor":1,"order":11,"action":"sell","send_ns":"2","price":45,"quantity":3},
+                        {"actor":13,"order":12,"action":"buy","send_ns":"3","price":46,"quantity":2}]}})");
+    const auto whole = run(request);
+    ASSERT_EQ(whole.at("summary").at("trades"), 1);
+    const auto& events = whole.at("trace");
+    for (std::size_t i=0; i<=events.size(); ++i) {
+        SCOPED_TRACE(i);
+        request["max_events"] = i;
+        const auto first = run(request);
+        auto resumed = run(decode(Json{{"schema",1},{"until_ns","150"},{"trace_limit",200},
+                                        {"resume",first.at("checkpoint")}}.dump()));
+        EXPECT_EQ(whole.at("checkpoint"), resumed.at("checkpoint"));
+        EXPECT_EQ(whole.at("summary"), resumed.at("summary"));
+        ASSERT_EQ(events.size()-i, resumed.at("trace").size());
+        for (std::size_t j=i; j<events.size(); ++j)
+            ASSERT_EQ(events[j], resumed.at("trace")[j-i]);
+    }
+}
+
+TEST(ChronosProtocol, AutonomousReplayIgnoresTraceSettingsAndRejectsTampering) {
+    auto request = decode(R"({"schema":1,"until_ns":"65000000001","config":{"version":1,
+        "population":24,"defaults":{"order":"5","ack":"17","compute":["1","2"]}}})");
+    const auto whole = run(request);
+    request["trace_limit"] = 5U;
+    request["max_events"] = 173U;
+    auto first = run(request);
+    EXPECT_EQ(first.at("status"), "event_limit");
+    request.erase("config");
+    request.erase("max_events");
+    request["resume"] = first.at("checkpoint");
+    const auto resumed = run(request);
+    EXPECT_EQ(whole.at("checkpoint"), resumed.at("checkpoint"));
+    request["resume"]["config"]["population"] = 36U;
+    EXPECT_THROW((void)run(request), std::invalid_argument);
+}
+
 } // namespace basalt::chronos::protocol
