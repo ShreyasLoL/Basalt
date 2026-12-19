@@ -570,7 +570,11 @@ add_executable(basalt_chronos_capacity EXCLUDE_FROM_ALL tests/chronos_capacity.c
 target_link_libraries(basalt_chronos_capacity PRIVATE basalt_economy)
 basalt_enable_sanitizers(basalt_chronos_capacity)
 
+add_library(basalt_chronos STATIC src/chronos/simulation.cpp)
+target_link_libraries(basalt_chronos PUBLIC basalt_economy)
+basalt_enable_sanitizers(basalt_chronos)
+
 add_executable(basalt_chronos_tests tests/test_chronos.cpp)
-target_link_libraries(basalt_chronos_tests PRIVATE basalt_economy GTest::gtest_main)
+target_link_libraries(basalt_chronos_tests PRIVATE basalt_chronos GTest::gtest_main)
 gtest_discover_tests(basalt_chronos_tests)
 basalt_enable_sanitizers(basalt_chronos_tests)

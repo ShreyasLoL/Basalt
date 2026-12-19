@@ -2,6 +2,7 @@
 #include "basalt/chronos/latency.hpp"
 #include "basalt/chronos/service.hpp"
 #include "basalt/chronos/view.hpp"
+#include "basalt/chronos/simulation.hpp"
 #include "basalt/chronos/time.hpp"
 #include <gtest/gtest.h>
 #include <type_traits>
@@ -153,5 +154,24 @@ TEST(Chronos, FrozenViewsSurviveGapsAndOutOfOrderDelivery) {
     auto private_data = std::make_shared<Balance>(*v.wallet);
     private_data->owner = 2;
     EXPECT_THROW(v.receive(private_data, Instant(5)), std::logic_error);
+}
+Config manual() {
+    Config c;
+    c.autonomous = false;
+    c.population = 24;
+    return c;
+}
+
+TEST(Chronos, WorldStartsFromUnmodifiedEquilibriumAndRejectsInvalidRoots) {
+    auto c = manual();
+    Simulation sim(c);
+    EXPECT_EQ(sim.calendar().peek()->key.time, Instant(30000000001LL));
+    EXPECT_EQ(sim.local(1).wallet->cash, sim.exchange().ownership().accounts().at(1).cash);
+    EXPECT_EQ(sim.local(2).wallet->assets, sim.exchange().ownership().accounts().at(2).additional_assets.at(9002).quantity);
+    c.commands = {{Instant(2), 1, 42}, {Instant(3), 13, 42}};
+    EXPECT_THROW((void)Simulation(c), std::invalid_argument);
+    c.commands.clear();
+    c.profiles[10001] = {};
+    EXPECT_THROW((void)Simulation(c), std::invalid_argument);
 }
 } // namespace basalt::chronos
