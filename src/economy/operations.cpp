@@ -113,6 +113,14 @@ bool operate(World& world, Operations& history) {
         auto& r = rows[i];
         r.profit = r.sales + r.input_sales - r.costs - r.wages - r.overhead;
         if (!payroll(world, f, r)) return false;
+        if (!r.failed) {
+            r.missed = r.payable ? r.missed + 1 : 0;
+            if (r.missed >= p.failure_periods) {
+                r.failed = true;
+                r.writeoff = r.payable;
+                r.payable = 0;
+            }
+        }
         if (!distribute(world, i, r)) return false;
         r.cash = balance(world, f.treasury);
         if (r.equity() != opening[i] + r.profit + r.writeoff - r.dividends) return false;

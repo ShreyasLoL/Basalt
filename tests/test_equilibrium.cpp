@@ -53,6 +53,29 @@ TEST(Equilibrium, PaysRegisteredOwnersIncludingReservedSharesAndRetainsDust) {
     EXPECT_TRUE(w.value().verify_invariants());
 }
 
+TEST(Equilibrium, WritesOffUnpaidLabourWithoutRedeemingOrCreatingMoney) {
+    auto g = village();
+    g.economy.firms.front().overhead = 110;
+    auto w = World::create(g);
+    ASSERT_TRUE(w);
+    Operations history;
+    ASSERT_TRUE(close_period(w.value(), history));
+    EXPECT_EQ(history.reports.back()[0].payable, 10);
+    EXPECT_EQ(history.reports.back()[0].equity(), -10);
+    EXPECT_EQ(history.reports.back()[1].produced, 0);
+    ASSERT_TRUE(close_period(w.value(), history));
+    EXPECT_FALSE(history.reports.back()[0].failed);
+    ASSERT_TRUE(close_period(w.value(), history));
+    EXPECT_TRUE(history.reports.back()[0].failed);
+    EXPECT_EQ(history.reports.back()[0].writeoff, 230);
+    EXPECT_EQ(history.reports.back()[0].equity(), 0);
+    ASSERT_TRUE(close_period(w.value(), history));
+    EXPECT_EQ(history.reports.back()[0].writeoff, 0);
+    EXPECT_EQ(history.reports.back()[0].overhead, 0);
+    EXPECT_EQ(w.value().accounts().at(1).asset_quantity, 4);
+    EXPECT_TRUE(w.value().verify_invariants());
+}
+
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
     const auto json = serialize_genesis_json(village());
     const auto parsed = parse_genesis_json(json);
