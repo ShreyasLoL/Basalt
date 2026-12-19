@@ -52,7 +52,12 @@ def publish(path, value):
         f.write(canonical(value))
         f.flush()
         os.fsync(f.fileno())
-    os.replace(f.name, path)
+    # Never replace a concurrent writer's result after a stale existence check.
+    if os.name == 'nt':
+        os.rename(f.name, path)
+    else:
+        os.link(f.name, path)
+        os.unlink(f.name)
 
 
 def rows(path):
@@ -106,9 +111,14 @@ def inspect(root, collection, index, job):
         return None, 'pending', 0
     directory(folder)
     state = 'interrupted'
+    indices = set()
+    for entry in folder.iterdir():
+        require(entry.name in {str(i) for i in range(32)}, 'unexpected attempt identifier')
+        indices.add(int(entry.name))
+    require(indices == set(range(len(indices))), 'missing intermediate attempt')
     for i in range(32):
         attempt = folder/str(i)
-        if not attempt.exists() and not attempt.is_symlink():
+        if i not in indices:
             return None, state, i
         directory(attempt)
         marker = attempt/'run.json'
@@ -116,6 +126,7 @@ def inspect(root, collection, index, job):
             m = verify(attempt, expected, job)
             state = m['status']
             if state == 'complete':
+                require(i+1 == len(indices), 'duplicate completed job')
                 return attempt, state, i
         else:
             state = 'interrupted'

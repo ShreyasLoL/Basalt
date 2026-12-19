@@ -2,6 +2,7 @@
 import argparse
 import concurrent.futures
 import gzip
+import json
 import os
 import shutil
 import subprocess
@@ -20,6 +21,21 @@ def source():
         return subprocess.check_output(['git', *args], cwd=repo, text=True).strip()
     return dict(revision=git('rev-parse','HEAD'), dirty=bool(git('status','--porcelain',
                 '--untracked-files=no')), python=sys.version.split()[0])
+
+
+def failure_reason(raw, stderr):
+    if stderr:
+        return stderr[:512].decode(errors='replace')
+    raw.seek(max(0,raw.tell()-1024))
+    lines = raw.read().splitlines()
+    if lines:
+        try:
+            last = json.loads(lines[-1])
+            if isinstance(last,dict) and last.get('kind')=='failed':
+                return f"{last['reason']} at step {last['step']}"
+        except (ValueError, KeyError):
+            pass
+    return 'worker terminated without a failure record'
 
 
 def compress(raw, target):
@@ -55,9 +71,7 @@ def execute(exe, root, collection, index, job, timeout, retry, provenance):
                                     timeout=timeout, shell=False)
             record.update(exit_code=result.returncode, trace_bytes=raw.tell())
             if result.returncode:
-                raw.seek(max(0,raw.tell()-200))
-                raise ValueError(result.stderr[:512].decode(errors='replace') or
-                                 raw.read().decode(errors='replace') or 'worker terminated')
+                raise ValueError(failure_reason(raw, result.stderr))
             compress(raw,attempt/'trace.gz')
         it = rows(attempt/'trace.gz')
         first = next(it)
