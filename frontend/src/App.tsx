@@ -1,3 +1,4 @@
+import { AxiomLab } from "./AxiomLab";
 import { SandboxResearchLab } from "./SandboxResearchLab";
 import { MetricReference } from "./MetricReference";
 import { EmptyState, Metric, MetricBand, PageHeader } from "./WorkspaceUI";
@@ -44,7 +45,7 @@ const NAV = [
   { group: "ECONOMY", items: SANDBOX_NAV },
   { group: "MARKETS", items: ["Overview", "Market Watch", "Instrument Workstation", "Charts", "Order Book"] },
   { group: "PAPER TRADING", items: [ "Paper Trading", "Orders", "Executions", "Portfolio & Risk"] },
-  { group: "RESEARCH", items: ["Strategy Lab", "Backtesting", "Market Replay", "Analytics", "Benchmarks"] },
+  { group: "RESEARCH", items: ["Strategy Lab", "Backtesting", "Market Replay", "Analytics", "Benchmarks", "Economic Research"] },
   { group: "SYSTEM", items: ["Data Sources", "System Monitor", "Settings"] },
 ] as const;
 
@@ -1374,6 +1375,8 @@ function AppContent() {
         return <Backtesting onMessage={notify} runs={runs} onQueued={rememberRun} onInspect={id => { setInspectedRun(id); setWorkspace("Analytics"); }} />;
       case "Market Replay":
         return <Replay />;
+      case "Economic Research":
+        return <AxiomLab />;
       case "Benchmarks":
         return <><PageHeader title="Benchmarks" subtitle="Measure matching-engine workloads on the local gateway." /><Benchmarks connected={connected} /></>;
       case "Analytics":

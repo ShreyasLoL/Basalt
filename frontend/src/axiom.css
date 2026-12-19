@@ -1,0 +1,21 @@
+.axiom { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.axiom .panel { border-radius: 3px; }
+.axiom h2 { font-size: 15px; color: var(--text-strong); font-weight: 600; margin-right: auto; }
+.axiom p { color: var(--muted); line-height: 1.55; margin: 10px 0; }
+.axiom p[role="alert"] { color: var(--red); }
+.axiom summary { cursor: pointer; color: var(--amber); padding: 11px 0; }
+.axiom details { margin-top: 12px; border-top: 1px solid var(--line-soft); }
+.axiom pre { white-space: pre-wrap; padding: 12px; max-height: 190px; overflow: auto; background: var(--surface-inset); }
+.axiom .ax-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.ax-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr)); align-items: end; gap: 12px; }
+.axiom label { display: grid; gap: 5px; min-width: 0; max-width: 100%; color: var(--muted); }
+.axiom :is(select, input, button) { min-width: 0; max-width: 100%; padding: 8px; min-height: 36px; border-radius: 3px; }
+.axiom :is(select, input) { background: var(--field); border: 1px solid var(--field-border); color: var(--text); }
+.axiom input::file-selector-button { color: var(--amber); margin-right: 12px; cursor: pointer; }
+.axiom :is(progress, input) { accent-color: var(--amber); }
+.axiom .table-scroll { max-height: 415px; overflow: auto; }
+.axiom table { width: 100%; white-space: nowrap; }
+.axiom :is(th,td) { text-align: right; padding: 8px 10px; }
+.axiom :is(th,td):first-child { text-align: left; }
+.axiom th { position: sticky; top: 0; background: var(--panel-raised); }
+.axiom summary:focus-visible { outline: 2px solid var(--amber); }
