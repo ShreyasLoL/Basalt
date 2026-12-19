@@ -7,6 +7,7 @@ import { SandboxChart, type SandboxBar } from "./SandboxChart";
 import { SandboxCompanies, type SandboxCompany, type SandboxSector } from "./SandboxCompanies";
 import { validOperations, validMandate, operatingRole, type Operations, type Mandate } from "./operatingData";
 import { SandboxEvents, validSandboxEvent, type SandboxEvent } from "./SandboxEvents";
+import { MarketQuality, OperatingCompanies, OperatingEvents } from "./OperatingEconomy";
 import { SandboxOrderLookup } from "./SandboxOrderLookup";
 import { SandboxExecutionHistory } from "./SandboxExecutionHistory";
 import { SandboxParticipantHistory } from "./SandboxParticipantHistory";
@@ -430,13 +431,18 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
             {world.journal_entry_capacity !== undefined && world.journal_entry_count !== undefined &&
               ` Journal entries used ${numberFormat.format(world.journal_entry_count)} / ${numberFormat.format(world.journal_entry_capacity)}.`}</p> : null}
       </section>
+      {companies && world.operations && <OperatingCompanies key={sandboxScope(world.world_id, world.instance_id)}
+        data={world.operations} companies={world.companies ?? []} revision={world.revision} currency={world.currency} />}
+      {overview && world.operations && <MarketQuality data={world.operations} revision={world.revision} />}
       {companies && <SandboxCompanies key={sandboxScope(world.world_id, world.instance_id)}
         companies={world.companies ?? []} sectors={world.sectors ?? []} instrument={market.instrument_id}
         markets={listedMarkets} currency={world.currency} revision={world.revision} onOpenExchange={onOpenExchange && (id => {
           setSelectedInstrument(sameId(id, world.instrument_id) ? "primary" : String(id));
           onOpenExchange();
         })} />}
-      {view === "events" && <SandboxEvents key={sandboxScope(world.world_id, world.instance_id)}
+      {view === "events" && world.operations && <OperatingEvents data={world.operations}
+        companies={world.companies ?? []} revision={world.revision} currency={world.currency} />}
+      {view === "events" && !world.operations && <SandboxEvents key={sandboxScope(world.world_id, world.instance_id)}
         events={world.events ?? []} markets={listedMarkets} revision={world.revision} />}
       {exchange && <>
         <div className="sandbox-exchange-layout">
