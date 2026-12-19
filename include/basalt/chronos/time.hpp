@@ -16,7 +16,8 @@ template<class Domain>
 class Nanoseconds {
     std::int64_t ns_{};
 public:
-    explicit constexpr Nanoseconds(std::int64_t ns = 0) : ns_(ns) {
+    constexpr Nanoseconds() = default;
+    explicit constexpr Nanoseconds(std::int64_t ns) : ns_(ns) {
         if (ns < 0) throw std::invalid_argument("negative virtual time or delay");
     }
     [[nodiscard]] constexpr std::int64_t count() const noexcept { return ns_; }

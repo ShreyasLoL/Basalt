@@ -1,4 +1,5 @@
 #include "basalt/chronos/calendar.hpp"
+#include "basalt/chronos/latency.hpp"
 #include "basalt/chronos/time.hpp"
 #include <gtest/gtest.h>
 #include <type_traits>
@@ -81,5 +82,30 @@ TEST(Chronos, RejectCausalInversionAndReentrantMutation) {
     EXPECT_THROW(q.step(bad), std::invalid_argument);
     EXPECT_EQ(q.revision().value, 0U);
     EXPECT_EQ(q.size(), 1U);
+}
+TEST(Chronos, IndependentBoundedLatencySamples) {
+    Profile p;
+    p.paths[0] = {Delay(30), Delay(33)};
+    p.paths[1].empirical = {Delay(8), Delay(15), Delay(15)};
+    p.paths[2] = {Delay(17), Delay(17)};
+    p.validate();
+    std::array<unsigned,4> buckets{};
+    for (unsigned i=0; i<1000; ++i) {
+        const auto a = p.sample(Path::Public, 42, 1, i);
+        const auto b = p.sample(Path::Market, 42, 1, i);
+        ASSERT_TRUE(b == Delay(8) || b == Delay(15));
+        ASSERT_EQ(p.sample(Path::Observe, 42, 1, i), Delay(17));
+        ASSERT_EQ(a, p.sample(Path::Public, 42, 1, i));
+        ++buckets.at(static_cast<std::size_t>(a.count()-30));
+    }
+    for (const auto n : buckets) EXPECT_GT(n, 180U);
+    p.paths[0].minimum = Delay(34);
+    EXPECT_THROW(p.validate(), std::invalid_argument);
+    p.paths[0] = {};
+    p.paths[1].maximum = Delay(1);
+    EXPECT_THROW(p.validate(), std::invalid_argument);
+    p.paths[1].maximum = Delay();
+    p.paths[1].empirical.resize(257);
+    EXPECT_THROW(p.validate(), std::invalid_argument);
 }
 } // namespace basalt::chronos
