@@ -4,10 +4,10 @@ import csv
 import io
 from pathlib import Path
 
-from .archive import canonical, digest, read, regular
-from .config import decode, expand, require
+from .archive import canonical, digest, read
+from .config import expand, require
+from .studies import STUDIES, study_plan
 
-STUDIES = 'training validation holdout interaction supply liquidity ecology dominance extremes scale_before scale_after million capacity'.split()
 FIELDS = ('failures consumption labour household inputs dividends writeoff mean_sales_hhi constrained lost_units '
           'orders units fills cancellations maker_arrivals maker_share maker_passive maker_pnl maker_wealth '
           'paired idle spread depth impact fill_probability max_deviation drawdown wealth_hhi top turnover '
@@ -28,8 +28,7 @@ def collect(root):
     medians, effects, provenance, scale = [], [], [], []
     for name in STUDIES:
         snapshot = read(root/f'verified-{name}.json',16*1024**2)
-        key = 'scale' if name.startswith('scale_') else name
-        plan = decode(regular(Path('experiments/axiom')/(key+'.json'),4*1024**2).read_bytes())
+        plan = study_plan(name)
         jobs = expand(plan)
         runs = snapshot['runs']
         require(snapshot['kind']=='axiom' and snapshot['schema']==1 and

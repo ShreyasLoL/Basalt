@@ -4,14 +4,12 @@ import csv
 from pathlib import Path
 
 from .archive import canonical, digest, directory, inspect, read
-from .config import decode, expand, require
-
-ROOT = Path(__file__).resolve().parents[2]
+from .config import expand, require
+from .studies import ROOT, study_plan
 
 
 def check(root, name, reference):
-    key = 'scale' if name in ('scale_before','scale_after') else name
-    plan = decode((ROOT/'experiments/axiom'/f'{key}.json').read_bytes())
+    plan = study_plan(name)
     collection = read(directory(root)/'collection.json')
     jobs = expand(plan)
     require(collection['schema']==1 and canonical(collection['plan'])==canonical(plan)
