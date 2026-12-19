@@ -12,6 +12,20 @@
 
 namespace basalt::economy {
 
+// Ephemeral local research data. No callback into the world and no
+// externally supplied quotes or participant inputs.
+struct ObservedOrder {
+    std::uint64_t participant{};
+    Side side{};
+    Price limit{};
+    BestPrices before;
+    AdvancedOrderResult result;
+};
+struct CycleTrace {
+    std::vector<OrderId> cancelled;
+    std::vector<ObservedOrder> submitted;
+};
+
 enum class WorldCommandKind { Submit, Cancel, Step, SubmitProtected };
 struct WorldCommand {
     WorldCommandKind kind{};
@@ -312,8 +326,9 @@ public:
     [[nodiscard]] common::Result<void> step() override { return step_impl(std::nullopt); }
     [[nodiscard]] common::Result<void> step_if_revision(std::uint64_t expected) override { return step_impl(expected); }
     [[nodiscard]] bool conditional_step_supported() const noexcept override { return true; }
-    [[nodiscard]] common::Result<void> step_impl(std::optional<std::uint64_t> expected) {
+    [[nodiscard]] common::Result<void> step_impl(std::optional<std::uint64_t> expected, CycleTrace* trace = nullptr) {
         std::lock_guard lock(mutex_);
+        CycleTrace pending;
         if (expected && *expected != revision_) return common::Result<void>::failure({"REVISION_MISMATCH", "World revision changed; refresh before stepping"});
         const auto next = validate_step_locked();
         if (!next) return common::Result<void>::failure(next.error());
@@ -350,9 +365,11 @@ public:
                 const auto& participant_orders = found_orders == initial_orders.end() ? empty_orders : found_orders->second;
                 for (const auto id : participant_orders) {
                     const auto* existing = staged.receipt(id);
-                    if (existing && existing->autonomous && staged.can_cancel(participant.participant_id, id) &&
-                        !staged.apply_cancel(ExchangeWorld::Boundary::Cycle, participant.participant_id, id))
+                    if (!existing || !existing->autonomous || !staged.can_cancel(participant.participant_id, id))
+                        continue;
+                    if (!staged.apply_cancel(ExchangeWorld::Boundary::Cycle, participant.participant_id, id))
                         return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order replacement failed"});
+                    if (trace) pending.cancelled.push_back(id);
                 }
                 if (withdrawn) continue;
                 const auto instrument = participant.instrument_id == 0 ? genesis.instrument_id : participant.instrument_id;
@@ -433,10 +450,13 @@ public:
                     while (candidate > 1 && staged.receipt(candidate)) --candidate;
                     if (candidate <= 1) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});
                     const auto id = candidate--;
-                    const auto submitted = staged.apply_order(ExchangeWorld::Boundary::Cycle, instrument,
+                    const auto before = trace ? staged.best_prices(instrument) : BestPrices{};
+                    auto submitted = staged.apply_order(ExchangeWorld::Boundary::Cycle, instrument,
                         participant.participant_id, id, decision->side, decision->limit, decision->quantity,
                         static_cast<TimestampNs>(next.value()), revision_ + 1, true, false);
                     if (!submitted) return common::Result<void>::failure(submitted.error());
+                    if (trace) pending.submitted.push_back({participant.participant_id, decision->side,
+                        decision->limit, before, std::move(submitted.value())});
                 }
             }
             if (staged_cycle) exchange_.swap(*staged_cycle);
@@ -482,6 +502,7 @@ public:
         if (!journal_.empty() && journal_.back().kind == WorldCommandKind::Step) ++journal_.back().repeat;
         else journal_.push_back({WorldCommandKind::Step});
         ++revision_;
+        if (trace) *trace = std::move(pending);
         return common::Result<void>::success();
     }
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id) override {

@@ -418,6 +418,36 @@ TEST(Axiom, MakerWithdrawsOffScheduleThenWaitsForNextTurn) {
     }
 }
 
+TEST(Axiom, TraceIsPostCommitAndLeavesReceiptsIdentical) {
+    auto g = operating_genesis("equilibrium");
+    ASSERT_TRUE(g);
+    auto left = World::create(*g), right = World::create(*g);
+    WorldRuntime a(std::move(left.value())), b(std::move(right.value()));
+    CycleTrace trace;
+    std::size_t fills = 0, orders = 0;
+    for (unsigned t = 0; t < 47; ++t) {
+        ASSERT_TRUE(a.step());
+        ASSERT_TRUE(b.step_impl(t, &trace));
+        orders += trace.submitted.size();
+        for (const auto& o : trace.submitted) {
+            for (const auto& x : o.result.trades) {
+                ++fills;
+                EXPECT_EQ(o.result.order_id, x.trade.aggressor_order_id);
+                EXPECT_TRUE(o.side == Side::Buy ? o.before.ask.has_value() : o.before.bid.has_value());
+            }
+        }
+    }
+    EXPECT_GT(fills, 0U);
+    EXPECT_EQ(orders, b.snapshot().accepted_order_count);
+    auto last = trace.submitted.size();
+    EXPECT_FALSE(b.step_impl(0, &trace));
+    EXPECT_EQ(last, trace.submitted.size());
+    auto plain = serialize_runtime_state_json(a.capture_state_image());
+    auto observed = serialize_runtime_state_json(b.capture_state_image());
+    ASSERT_TRUE(plain && observed);
+    EXPECT_EQ(plain.value(), observed.value());
+}
+
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
     const auto json = serialize_genesis_json(village());
     const auto parsed = parse_genesis_json(json);
