@@ -4,6 +4,16 @@ from scripts.axiom.valuation import discovery, references
 
 
 class Disclosures(unittest.TestCase):
+    def test_paired_window_volatility(self):
+        row = dict(profit=1,dividends=0,equity=10,failed=False)
+        m = Market(10)
+        for t,price in enumerate([10,10,10,10,20,20],start=17):
+            m.fill(t,1,price-1,price,price,1)
+        m.sample(29,9,10,1,1,6,6)
+        r = discovery(m,1,[(20,1,row)])['publication']['shock']
+        self.assertAlmostEqual(r['volatility_change']['mean'], .5 ** .5)
+        self.assertEqual(r['after'],3)
+
     def test_release_boundary(self):
         row = dict(profit=7,dividends=0,equity=100,failed=False)
         market = Market(10)

@@ -37,8 +37,12 @@ def discovery(market, shares, releases, multiple=12, window=10):
         change = None
         if mid>left and right>mid:
             change = market.fills[mid][3]/market.fills[mid-1][3]-1
+        def window_sd(start, end):
+            return describe(market.fills[i][3]/market.fills[i-1][3]-1
+                            for i in range(start+1,end))['sd']
         reactions.append(dict(step=published,shock=cause!=0,failed=row['failed'],before=mid-left,
-                              after=right-mid,change=change))
+                              after=right-mid,change=change, pre_sd=window_sd(left,mid),
+                              post_sd=window_sd(mid,right)))
     gaps = {}
     for k in ('anchor','book','earnings','payout'):
         seq = [p.get(k) for p in paths]
@@ -53,7 +57,10 @@ def discovery(market, shares, releases, multiple=12, window=10):
     for name, condition in [('shock',True),('ordinary',False)]:
         r = [v for v in reactions if v['shock']==condition]
         groups[name] = dict(windows=len(r), response=describe(v['change'] for v in r),
-                            before=sum(v['before'] for v in r),after=sum(v['after'] for v in r))
+                            before=sum(v['before'] for v in r),after=sum(v['after'] for v in r),
+                            volatility_change=describe(v['post_sd']-v['pre_sd']
+                                if v['post_sd'] is not None and v['pre_sd'] is not None else None
+                                for v in r))
     # Ex-post screen for recovery after the first 50% distance from the anchor.
     extreme = next((s['step'] for s in paths if abs(s.get('anchor',0))>=.5),None)
     recovered = next((s['step'] for s in paths if extreme and s['step']>extreme
