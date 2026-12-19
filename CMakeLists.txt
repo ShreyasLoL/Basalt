@@ -593,6 +593,10 @@ add_executable(basalt_chronos_queue EXCLUDE_FROM_ALL bench/chronos_queue.cpp)
 target_link_libraries(basalt_chronos_queue PRIVATE basalt_chronos)
 basalt_enable_sanitizers(basalt_chronos_queue)
 
+add_executable(basalt_chronos_fanout EXCLUDE_FROM_ALL bench/chronos_fanout.cpp)
+target_link_libraries(basalt_chronos_fanout PRIVATE basalt_chronos)
+basalt_enable_sanitizers(basalt_chronos_fanout)
+
 add_executable(basalt_chronos_tests tests/test_chronos.cpp tests/test_chronos_protocol.cpp)
 target_link_libraries(basalt_chronos_tests PRIVATE basalt_chronos GTest::gtest_main)
 gtest_discover_tests(basalt_chronos_tests)
