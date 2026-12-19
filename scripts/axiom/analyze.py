@@ -54,9 +54,10 @@ def summarize(attempt, multiple, detail):
     require(row==m['result'], 'no terminal record')
     interval = m['worker']['sample']
     traders, styles = investors.summary(interval)
-    market_data, views = [], {}
+    market_data, views, valuations = [], {}, []
     for i,market in tape.markets.items():
         analysis = discovery(market,investors.instruments[i]['issued_assets'],releases[i],multiple)
+        valuations.append(analysis)
         output = market.summary(interval)
         market_data.append(output)
         if detail:
@@ -93,6 +94,31 @@ def summarize(attempt, multiple, detail):
         fee_total=sum(p['fees'] for p in traders),
         extreme_drought=max(x['drought_samples'] for x in market_data),
         jumps=sum(x['jumps'] for x in market_data), crashes=sum(x['crashes'] for x in market_data))
+    # Equal instrument weights. Record coverage for every conditional measure.
+    def field(key, observations):
+        dist = describe(observations)
+        s[key] = dist['mean']
+        s[key+'_markets'] = dist['n']
+    for key in ('spread','depth','effective','realized','impact','resilience','imbalance'):
+        field(key,(m[key]['mean'] for m in market_data))
+    for key in ('slippage','outside_three_sd','fill_probability','partial_frequency'):
+        field(key,(m[key] for m in market_data))
+    for key in ('lag','absolute_lag'):
+        field(key,(m[key]['pearson'] for m in market_data))
+    for ref in ('anchor','book','earnings','payout'):
+        field(ref+'_gap',(v['references'][ref]['gap']['mean'] for v in valuations))
+    for event in ('ordinary','shock'):
+        for measure in ('response','volatility_change'):
+            field(event+'_'+measure,(v['publication'][event][measure]['mean'] for v in valuations))
+    field('profit_cap',(v['profit_cap']['pearson'] for v in valuations))
+    s.update(recoveries=sum(m['recoveries'] for m in market_data),
+             stale=sum(m['stale'] for m in market_data),
+             zero_free=sum(p['zero_free'] for p in traders),
+             turnover=describe(p['turnover'] for p in traders)['median'],
+             maker_pnl=maker['pnl']['median'] if maker else None,
+             maker_executions=maker['shares']['sides'] if maker else None,
+             constrained=sum(v['constrained'] for v in accounts.exposure.values()),
+             lost_units=sum(v['lost_units'] for v in accounts.exposure.values()))
     result = m['result']
     resource = {k:result[k] for k in ('step_ms','observe_ms','restore_ms','checkpoint_bytes','image_bytes','peak_bytes')}
     resource.update(wall_ms=m['wall_ms'],compressed_bytes=m['compressed_bytes'],
@@ -162,7 +188,9 @@ def report(root, selected=0, multiple=12):
         except (OSError, KeyError, ValueError, TypeError, IndexError, ArithmeticError, EOFError, RecursionError) as exc:
             run.update(status='invalid',error=str(exc)[:200])
         output.append(run)
-    return dict(schema=1,kind='axiom',collection=digest(canonical(coll)),worker=coll['binary_sha256'],
+    module = Path(__file__).parent
+    analysis = digest(canonical({p.name:digest(p.read_bytes()) for p in module.glob('*.py')}))
+    return dict(schema=1,kind='axiom',analysis_sha256=analysis,python=sys.version.split()[0],collection=digest(canonical(coll)),worker=coll['binary_sha256'],
                 plan=canonical(coll['plan']).decode(),currency=coll['plan'].get('genesis',{}).get('currency','BSC'),
                 multiple=multiple,selected=selected,runs=output,groups=aggregate(output),detail=detail)
 
