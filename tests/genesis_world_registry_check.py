@@ -239,4 +239,41 @@ with tempfile.TemporaryDirectory(prefix="basalt-world-registry-") as directory:
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     assert invalid.returncode == 2 and b"existing absolute private directory" in invalid.stderr
+
+    # Exercise a real v7 restart with one closed but unpublished period.
+    operating = pathlib.Path(directory) / "operating.bcp"
+    options = ("--sandbox-checkpoint", str(operating), "--sandbox-scenario", "equilibrium")
+    operating_path = "/worlds/sandbox-default"
+
+    def snapshot():
+        with urllib.request.urlopen(root + operating_path, timeout=15) as response:
+            state = json.load(response)
+        assert sum(a["cash"] for a in state["accounts"]) == 1980000
+        return state
+
+    process, registry = run(options)
+    try:
+        for _ in range(31):
+            post(operating_path + "/step", {}, registry["instance_id"])
+        before = snapshot()
+        assert before["operations"]["history"][0]["publish_step"] == 32
+        assert all(p["mandate"]["eligible_period"] is None for p in before["participants"])
+        post(operating_path + "/checkpoint/compact", {}, registry["instance_id"])
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+    process, registry = run(options)
+    try:
+        reopened = snapshot()
+        for field in ("operations", "participants", "accounts", "trades", "working_orders"):
+            assert reopened[field] == before[field], field
+        post(operating_path + "/step", {}, registry["instance_id"])
+        mandates = [p["mandate"] for p in snapshot()["participants"]]
+        assert any(m["eligible_period"] == 1 for m in mandates)
+        for m in mandates:
+            ready = m["reports"] and m["feed_steps"] + m["decision_steps"] == 0
+            assert m["eligible_period"] == (1 if ready else None)
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
 print("Additional durable world survived a server restart and retained settlement and reservations.")
