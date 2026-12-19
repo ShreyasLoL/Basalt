@@ -49,4 +49,8 @@ python -B scripts/axiom_freeze.py --bench build-genesis-verify/basalt_world_benc
 
 ## Progress
 
+* Implemented opt-in model 12 trials, native trace and restart, bounded plan expansion, collection recovery, statistics, market tape, publication-aware valuations, portfolios and report snapshots. No change to preset defaults. [Training decision](TRAINING.md) was locked before validation.
+* Completed 516 planned economic trials across training, validation, transfer, supply, liquidity and ecology, plus 18 paired performance runs and two sparse million-step runs. Initial adverse result is a fall in two-sided coverage under the candidate. Keep both arms. The position lookup optimization preserved all nine benchmark state digests.
+* Windows MSVC Release passed 431/431 and Clang Debug passed 23/23 targeted checks. The eight check-plan terminal digests match between Clang and MSVC. Patched Vite and reran dependency audit. Pending work includes browser checks, stress interpretation, empirical comparisons, release verification and handbook.
+
 * Discovery complete. All 20 frozen rows reproduced. Added per-close circulation checks, isolated worker and issuer diagnostics. Reconstructed all eleven failures in the two long runs. [Accounting audit](ACCOUNTING.md) and [prospective calibration protocol](DESIGN.md) precede the model trials.
