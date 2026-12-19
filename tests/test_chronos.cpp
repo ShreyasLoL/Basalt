@@ -3,6 +3,7 @@
 #include "basalt/chronos/service.hpp"
 #include "basalt/chronos/view.hpp"
 #include "basalt/chronos/simulation.hpp"
+#include "basalt/chronos/metrics.hpp"
 #include "basalt/chronos/time.hpp"
 #include <gtest/gtest.h>
 #include <type_traits>
@@ -463,5 +464,23 @@ TEST(Chronos, OlderReportCannotReinstateCancelledReservations) {
         return;
     }
     FAIL() << "did not exercise delayed partial fill";
+}
+TEST(Chronos, ObservedServiceAndWaitingAreSeparateFromTransmission) {
+    auto c = manual();
+    fixed(c.defaults, Path::Order, 7);
+    fixed(c.defaults, Path::Service, 20);
+    c.commands = {{Instant(1), 1, 10, false, Side::Sell, 50, 1},
+                  {Instant(2), 13, 11, false, Side::Buy, 50, 1}};
+    Simulation s(c);
+    Measurements metrics;
+    for (const auto& t : through(s, 100)) metrics.observe(t);
+    EXPECT_EQ(metrics.waiting.total, 19U);
+    EXPECT_EQ(metrics.paths.at(static_cast<std::size_t>(Path::Service)).total, 40U);
+    EXPECT_EQ(metrics.sent_to_completion.minimum, Delay(27));
+    EXPECT_EQ(metrics.sent_to_completion.maximum, Delay(46));
+    Durations large;
+    for (int i=0; i<3; ++i) large.record(Delay(INT64_MAX));
+    EXPECT_FALSE(large.total);
+    EXPECT_EQ(large.count, 3U);
 }
 } // namespace basalt::chronos
