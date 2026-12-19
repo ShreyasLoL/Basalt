@@ -9,6 +9,12 @@ It combines a deterministic exchange simulator with a growing research infrastru
 
 **BASALT is simulation-first. It does not place live brokerage orders.**
 
+## Project Chronos
+
+Give two buyers the same order and change just one transmission delay. The opt-in Chronos worker simulates market data, decisions, exchange service and private reports on a deterministic virtual clock. Inspect a race event by event or resume an autonomous economy from a recorded checkpoint. Existing Sandbox and Axiom experiments keep their fixed-step behavior.
+
+[Run the race](docs/chronos/README.md) · [Understand event ordering](docs/chronos/SEMANTICS.md) · [Investigate the receipt limit](docs/chronos/CAPACITY.md)
+
 ## Project Axiom
 
 Run controlled economic experiments using the same native exchange and operating companies. Compare seeds and policy interventions, inspect cash flows, reconstruct execution costs and test recovery. In the application choose **Research Laboratory → Economic Research**. The workstation creates plans and reads local snapshots. Simulation runs in a separate local process.
