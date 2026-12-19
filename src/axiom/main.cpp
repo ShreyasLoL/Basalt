@@ -8,11 +8,31 @@
 #include <chrono>
 #include <iostream>
 #include <stdexcept>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <psapi.h>
+#elif defined(__linux__)
+#include <sys/resource.h>
+#endif
 
 namespace basalt::axiom {
 using namespace economy;
 using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
+
+Json peak_bytes() {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS memory{};
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory))) return memory.PeakWorkingSetSize;
+#elif defined(__linux__)
+    rusage usage{};
+    if (getrusage(RUSAGE_SELF, &usage) == 0) return static_cast<std::uint64_t>(usage.ru_maxrss) * 1024;
+#endif
+    return nullptr;
+}
 
 unsigned number(std::string_view arg, unsigned min, unsigned max) {
     unsigned n{};
@@ -144,7 +164,8 @@ int run(const GenesisConfig& g, unsigned steps, unsigned sample, unsigned restar
     if (!encoded) throw std::runtime_error("terminal image encoding failed");
     out.write({{"kind","end"},{"step",steps},{"orders",image.exchange.receipts.size()},
         {"state_sha256",persistence::HistoryStore::sha256(encoded.value())},{"image_bytes",encoded.value().size()},
-        {"checkpoint_bytes",checkpoint_bytes},{"step_ms",step_ms},{"observe_ms",observe_ms},{"restore_ms",restore_ms}});
+        {"peak_bytes",peak_bytes()},{"checkpoint_bytes",checkpoint_bytes},
+        {"step_ms",step_ms},{"observe_ms",observe_ms},{"restore_ms",restore_ms}});
     return 0;
 }
 
