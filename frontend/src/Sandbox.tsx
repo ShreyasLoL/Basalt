@@ -422,7 +422,7 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
             {world.journal_entry_capacity !== undefined && world.journal_entry_count !== undefined &&
               ` Journal entries used ${numberFormat.format(world.journal_entry_count)} / ${numberFormat.format(world.journal_entry_capacity)}.`}</p> : null}
       </section>
-      {companies && world.operations && <OperatingCompanies key={sandboxScope(world.world_id, world.instance_id)}
+      {companies && world.operations && <OperatingCompanies key={"operations-" + sandboxScope(world.world_id, world.instance_id)}
         data={world.operations} companies={world.companies ?? []} revision={world.revision} currency={world.currency} />}
       {overview && world.operations && <MarketQuality data={world.operations} revision={world.revision} />}
       {companies && <SandboxCompanies key={sandboxScope(world.world_id, world.instance_id)}

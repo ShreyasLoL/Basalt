@@ -12,6 +12,23 @@ const chartMocks = vi.hoisted(() => {
 vi.mock("lightweight-charts", () => ({ ColorType: { Solid: "solid" }, CandlestickSeries: {}, createChart: chartMocks.createChart }));
 const snapshot = { environment: "SANDBOX", world_id: "sandbox-default", revision: 2, virtual_time_ns: 1, currency: "BSC", asset_symbol: "BASALT", issued_cash: 800, issued_assets: 4, durable: false, autonomous_demo: true, participants: [{ participant_id: 1, strategy: "MARKET_MAKER", interval_steps: 20, phase: 3 }], clock_mode: "PAUSED", speed: 1, pacing_error: "", trades_truncated: false, bars_truncated: false, bars: [], accounts: [{ participant_id: 1, cash: 800, available_cash: 700, total_value_minor: "1000", valuation_status: "COMPLETE", reserved_cash: 100, assets: 4, reserved_assets: 0 }], bids: [], asks: [], working_orders: [], trades: [{ trade_id: 1, price: 50, quantity: 4, buyer_account_id: "1", seller_account_id: "2" }] };
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+it("unmounts operating statements on navigation with live fractional analytics", async () => {
+  const operations = {
+    schema: 1, step: 0, period_steps: 30, household: "3", household_cash: 0, history: [],
+    firms: [{ company: "1", supplier: "0", treasury: "4", cash: 0, payout_bps: 0, unit_price: 2 }],
+    markets: [{ symbol: "BASALT", spread: 2, volume: 9, bid_depth: 1, ask_depth: 2, truncated: false,
+      fills: 9, signed_move: -0.75, sweep_cost: 0, volatility_bps: 773.994 }],
+  };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, operations })));
+  const { rerender } = render(<Sandbox view="companies" />);
+  expect(await screen.findByText("Operating statements")).toBeInTheDocument();
+  rerender(<Sandbox view="events" />);
+  expect(await screen.findByText("Economic events and earnings")).toBeInTheDocument();
+  expect(screen.queryByText("Operating statements")).not.toBeInTheDocument();
+  rerender(<Sandbox view="overview" />);
+  expect(await screen.findByText("Market quality")).toBeInTheDocument();
+  expect(screen.queryByText("Economic events and earnings")).not.toBeInTheDocument();
+});
 it("connects the index history control to the active world", async () => {
   const consoleErrors = vi.spyOn(console, "error");
   const instance = "a".repeat(32);
