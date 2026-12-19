@@ -5,7 +5,7 @@ import { useSandboxPolling } from "./useSandboxPolling";
 import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
 import { SandboxCompanies, type SandboxCompany, type SandboxSector } from "./SandboxCompanies";
-import { validOperations, validMandate, operatingRole, type Operations, type Mandate } from "./operatingData";
+import { validSnapshotNumbers, validMandate, operatingRole, type Operations, type Mandate } from "./operatingData";
 import { SandboxEvents, validSandboxEvent, type SandboxEvent } from "./SandboxEvents";
 import { MarketQuality, OperatingCompanies, OperatingEvents } from "./OperatingEconomy";
 import { SandboxOrderLookup } from "./SandboxOrderLookup";
@@ -52,13 +52,6 @@ function totalLabel(value: unknown): string {
   if (typeof value !== "string" || !/^(0|[1-9]\d{0,19})$/.test(value)) return "unavailable";
   const number = BigInt(value);
   return number <= 18446744073709551615n ? numberFormat.format(number) : "unavailable";
-}
-
-function safeNumbers(value: unknown): boolean {
-  if (typeof value === "number") return Number.isSafeInteger(value);
-  if (Array.isArray(value)) return value.every(safeNumbers);
-  if (value && typeof value === "object") return Object.values(value).every(safeNumbers);
-  return true;
 }
 
 const emptyOrderDraft = { participant: "1", id: "", price: "", quantity: "", side: "BUY", orderType: "LIMIT" };
@@ -127,7 +120,7 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
           (result.accepted_order_count !== undefined && result.accepted_order_count !== 0 && !positiveInteger(result.accepted_order_count)) ||
           (result.accepted_order_count !== undefined && result.accepted_order_capacity !== undefined &&
             result.accepted_order_count > result.accepted_order_capacity)) throw new Error("Sandbox order capacity cannot be displayed safely.");
-      if (!safeNumbers(result) || result.environment !== "SANDBOX" || !validSandboxRoute(result.world_id, result.world_route_id) || !validSandboxInstance(result.instance_id) || !validPacingGeneration(result.pacing_generation) || !Number.isSafeInteger(result.revision) || result.revision < 0 || (result.buyer_fee_bps !== undefined && (!Number.isSafeInteger(result.buyer_fee_bps) || result.buyer_fee_bps < 0 || result.buyer_fee_bps > 1000 || (result.buyer_fee_bps > 0 && (typeof result.fee_recipient_participant_id !== "string" || !/^[1-9]\d*$/.test(result.fee_recipient_participant_id))))) || (result.events !== undefined && !Array.isArray(result.events)) || (result.indices !== undefined && !Array.isArray(result.indices)) || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
+      if (!validSnapshotNumbers(result) || result.environment !== "SANDBOX" || !validSandboxRoute(result.world_id, result.world_route_id) || !validSandboxInstance(result.instance_id) || !validPacingGeneration(result.pacing_generation) || !Number.isSafeInteger(result.revision) || result.revision < 0 || (result.buyer_fee_bps !== undefined && (!Number.isSafeInteger(result.buyer_fee_bps) || result.buyer_fee_bps < 0 || result.buyer_fee_bps > 1000 || (result.buyer_fee_bps > 0 && (typeof result.fee_recipient_participant_id !== "string" || !/^[1-9]\d*$/.test(result.fee_recipient_participant_id))))) || (result.events !== undefined && !Array.isArray(result.events)) || (result.indices !== undefined && !Array.isArray(result.indices)) || (result.sectors !== undefined && !Array.isArray(result.sectors)) || (result.companies !== undefined && !Array.isArray(result.companies)) || (result.additional_markets !== undefined && (!Array.isArray(result.additional_markets) || !result.additional_markets.every(m => m && Array.isArray(m.bids) && Array.isArray(m.asks) && Array.isArray(m.working_orders) && Array.isArray(m.trades) && Array.isArray(m.bars)))) || (result.participants !== undefined && (!Array.isArray(result.participants) || !result.participants.every(p => p && typeof p.strategy === "string"))) || !Array.isArray(result.accounts) || !Array.isArray(result.bids) || !Array.isArray(result.asks) || !Array.isArray(result.working_orders) || !Array.isArray(result.trades) || !Array.isArray(result.bars)) throw new Error("Sandbox data cannot be displayed safely.");
       const validTimes = (market: { bars: SandboxBar[]; trades: Trade[] }) => market.bars.every(bar => bar && validSandboxNanoseconds(bar.start_ns)) && market.trades.every(trade => trade && (trade.virtual_time_ns === undefined || validSandboxNanoseconds(trade.virtual_time_ns)));
       if (!validSandboxNanoseconds(result.virtual_time_ns) || !validTimes(result) || !(result.additional_markets ?? []).every(validTimes)) throw new Error("Sandbox data cannot be displayed safely.");
       if (!(result.sectors ?? []).every(s => s && typeof s.sector === "string" && s.sector.length > 0 &&
@@ -135,9 +128,7 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
           s.priced_companies >= 0 && s.priced_companies <= s.company_count &&
           (s.market_cap_minor == null || validSandboxAmount(s.market_cap_minor)))) throw new Error("Sandbox data cannot be displayed safely.");
       const companies = result.companies ?? [];
-      if ((result.operations !== undefined && !validOperations(result.operations)) ||
-          (result.participants !== undefined && (!Array.isArray(result.participants) ||
-           !result.participants.every(p => p && (p.mandate === undefined || validMandate(p.mandate))))))
+      if (result.participants?.some(p => p.mandate !== undefined && !validMandate(p.mandate)))
         throw new Error("Sandbox operating records cannot be displayed safely.");
       if (!companies.every(company => company && validSandboxId(company.instrument_id) &&
           (company.company_id === undefined || validSandboxId(company.company_id)) &&

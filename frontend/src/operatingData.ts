@@ -52,7 +52,28 @@ export function validOperations(o: Operations) {
     && Array.isArray(o.markets) && o.markets.length <= 257 &&
       o.markets.every(m => m && typeof m.symbol === "string" && typeof m.truncated === "boolean" &&
         [m.bid_depth, m.ask_depth, m.volume, m.fills].every(count) &&
-        [m.spread, m.volatility_bps, m.sweep_cost, m.signed_move].every(n => n === null || Number.isFinite(n)));
+        (m.spread === null || count(m.spread)) &&
+        [m.volatility_bps, m.sweep_cost, m.signed_move].every(n => n === null ||
+          (Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER)));
+}
+
+function safeIntegers(value: unknown): boolean {
+  if (typeof value === "number") return Number.isSafeInteger(value);
+  if (Array.isArray(value)) return value.every(safeIntegers);
+  if (value && typeof value === "object") return Object.values(value).every(safeIntegers);
+  return true;
+}
+
+// Preserve exact integer checks everywhere except the three derived statistics.
+export function validSnapshotNumbers<T extends { operations?: Operations }>(snapshot: T) {
+  if (!snapshot || typeof snapshot !== "object") return false;
+  const { operations, ...rest } = snapshot;
+  if (!safeIntegers(rest)) return false;
+  if (operations === undefined) return true;
+  if (!validOperations(operations)) return false;
+  const { markets, ...ledger } = operations;
+  return safeIntegers(ledger) && markets.every(({ volatility_bps, sweep_cost, signed_move, ...book }) =>
+    safeIntegers(book));
 }
 
 export function operatingRole(data: Operations | undefined, account: number | string) {

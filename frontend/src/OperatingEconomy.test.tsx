@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { MarketQuality, OperatingCompanies, OperatingEvents } from "./OperatingEconomy";
-import { operatingRole, validOperations, type Operations } from "./operatingData";
+import { operatingRole, validOperations, validSnapshotNumbers, type Operations } from "./operatingData";
 
 afterEach(cleanup);
 
@@ -17,6 +17,20 @@ function sample(): Operations {
         profit: -10, dividends: 0, cash: 90, payable: 0, writeoff: 0, equity: 90, failed: false }] }],
   };
 }
+
+it("admits fractional execution analytics without relaxing ledger or book validation", () => {
+  const operations = sample();
+  const market = operations.markets[0];
+  Object.assign(market, { fills: 9, volume: 9, spread: 2, signed_move: -0.75, sweep_cost: 0.5, volatility_bps: 773.994 });
+  expect(validSnapshotNumbers({ operations })).toBe(true);
+  expect(validSnapshotNumbers({ operations, accounts: [{ cash: 0.5 }] })).toBe(false);
+  expect(validSnapshotNumbers({ operations, signed_move: -0.75 })).toBe(false);
+  market.spread = 0.5;
+  expect(validSnapshotNumbers({ operations })).toBe(false);
+  market.spread = 2;
+  market.volatility_bps = Infinity;
+  expect(validSnapshotNumbers({ operations })).toBe(false);
+});
 
 it("rejects mismatched company ledgers and unsafe cash", () => {
   const data = sample();
