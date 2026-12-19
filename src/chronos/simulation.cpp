@@ -179,4 +179,41 @@ void Simulation::settle(Trace& trace, Transition& t, Next& next) {
     notify(next, at, c.actor, m, trace.outcome, exchange, changes);
 }
 
+void Simulation::corporate(Trace& trace, Transition& t, Next& next) {
+    const auto& e = trace.event;
+    const auto at = e.key.time;
+    if (e.key.phase == Phase::Publish) {
+        const auto& news = std::get<Snapshot<Bulletin>>(e.data);
+        for (auto id : markets_.at(news->market).subscribers) {
+            const auto delivery = advance(at, sample(Path::Public, id, news->statement.period));
+            next.add(delivery, Phase::Statement, id, 0, news);
+        }
+        return;
+    }
+    t.exchange = std::make_unique<economy::ExchangeWorld>(exchange_);
+    const auto result = t.exchange->close_operations();
+    if (!result) throw std::runtime_error(result.error().message);
+    const auto& g = exchange_.ownership().genesis();
+    const auto& records = t.exchange->operations();
+    const auto publication = advance(at, scale(legacy_step, g.economy.publication_steps));
+    for (std::size_t i=0; i<g.companies.size(); ++i) {
+        const auto market = g.companies[i].instrument_id;
+        Bulletin b{market, at, publication, records.reports.back().at(i), {}};
+        for (auto it=records.reports.rbegin(); it!=records.reports.rend() && b.profits.size()<5; ++it)
+            b.profits.push_back(it->at(i).profit);
+        next.add(publication, Phase::Publish, market, 0, std::make_shared<const Bulletin>(std::move(b)));
+    }
+    // Settled distributions are private account information. These notices
+    // contain only the recipient's resulting balances, never issuer reports.
+    for (const auto& [id, actor] : actors_) {
+        if (exchange_.ownership().accounts().at(id).cash == t.exchange->ownership().accounts().at(id).cash)
+            continue;
+        const auto wallet = balance(*t.exchange, id, at, Revision{queue_.revision().value + 1});
+        const auto report = std::make_shared<const Notification>(Notification{wallet, {}, {}, {}, 0, {}});
+        const auto lag = sample(Path::Report, id, stream(records.periods, 22, id, 0));
+        next.add(advance(at, lag), Phase::Report, id, 0, report);
+    }
+    next.add(advance(at, scale(legacy_step, g.economy.period_steps)), Phase::Close, 0, 0, {});
+}
+
 } // namespace basalt::chronos
