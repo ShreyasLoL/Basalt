@@ -1,0 +1,23 @@
+# Architectural decisions
+
+The first decision is implemented. The remaining records specify constraints for future work only. They introduce no participant endpoint, latency model, external trading system or deployment obligation.
+
+## ADR A1 · Keep the operator outside the exchange
+
+**Accepted.** A second simulator would risk producing different matches or skipping ledger checks. A command endpoint on the market server would add a privileged boundary for arbitrary workloads. Use one existing native runtime per isolated process. A trusted operator owns configuration, trial scheduling and audit files. Research observers read committed data after decisions. Built-in traders submit through the ordinary order path. The Laboratory imports bounded snapshots. The cost is a file handoff and progress at snapshot granularity. Automated process tests compare serial, parallel, restored and differently sampled worlds. A future live job manager must address cancellation, identity, quotas and recovery before replacing this handoff.
+
+## ADR A2 · Chronos must version the clock
+
+**Proposed.** Current step order and immediate public quotes are part of replay. Finer time should add a separate version with integer virtual timestamps. Define stable ties by explicit phase and monotonic sequence, including receipt, matching, publication, delivery, decision and cancellation. Record distinct communication, information and execution delays. Give each stream a documented seed domain and preserve pending deliveries, scheduler counters and queued orders through checkpoint recovery. Passing a delayed quote into the present immediate execution loop would leave ordering ambiguous. Keep zero-latency legacy replay available. Require equivalence fixtures for old images, simultaneous events and restore between send and receive. Measure the cost of queue growth and sensitivity to ordering before adoption.
+
+## ADR A3 · Gateway must narrow capabilities
+
+**Proposed.** The workstation is a trusted operator surface. Reusing its session or exposing runtime snapshots would reveal private accounts, schedules and future conditions. A future participant protocol needs explicit version negotiation, account-scoped credentials, per-account order and cancellation checks, unique client request IDs, bounded subscriptions and rate limits. Publish only entitled market data and the account's own acknowledgements, fills, rejections and inventory. A client needs a sequence watermark for snapshot plus deltas, independent execution reconciliation and duplicate-safe replay after reconnect. If a gap falls outside retention, require resynchronization. Cancellation competes with fills at authoritative arrival time. Test account separation, stale sessions, duplicate orders and delivery loss. Keep administrator reset, checkpoint import, seed, private liquidity, order owners and future events unreachable.
+
+## ADR A4 · Crucible must preserve economic equivalence
+
+**Proposed.** Keep reference receipts and the single ordered writer as a correctness oracle. Profile order entry, staged copies, settlement, book access, replay and traces separately before considering sharding. An instrument partition alone does not partition participant cash. Two simultaneous bids on different books can claim the same funds. Any parallel model must serialize shared reservations and settle atomically in a documented order. Benchmark latency distributions, tail stalls, queue pressure, allocations and sustained working set under disclosed hardware and compiler flags. Require conservation, replay, failure injection, concurrency testing and bounded shutdown alongside throughput. Reject faster paths that relax durability or silently change priority. A separate retention design is required to exceed the receipt ceiling.
+
+## ADR A5 · Keep a future trader independent
+
+**Proposed.** A future trading repository must consume only the documented participant contract. It owns strategy logic, conservative local risk estimates, its own order state and recovery from missing execution messages. It must reconcile positions against account-scoped executions and snapshots. It cannot link a simulator object, read operator files, inspect intercepted order flow, use unreleased reports, rely on scheduler state or obtain world seeds. Give it the same matching rules and funding limits as other participants. A separate observer can compare outcomes after the run. Keep calibration data and evaluation scenarios outside the client's runtime. A protocol conformance suite should compare local order state after disconnection, partial fills and cancellation races without granting access to privileged logs.
