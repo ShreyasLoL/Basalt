@@ -66,5 +66,8 @@ def paired(control, candidate, draws=2000, seed=181):
 def serial(returns):
     data = list(returns)
     absolute = [abs(v) for v in data]
-    return dict(returns=describe(data), lag=correlation(data[:-1],data[1:]),
+    summary = describe(data)
+    sigma = summary['sd']
+    extreme = (sum(abs(r-summary['mean']) > 3*sigma for r in data) / len(data)) if sigma else None
+    return dict(returns=summary, outside_three_sd=extreme, lag=correlation(data[:-1],data[1:]),
                 absolute_lag=correlation(absolute[:-1],absolute[1:]))
