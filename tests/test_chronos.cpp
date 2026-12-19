@@ -294,4 +294,67 @@ TEST(Chronos, SimultaneousCancelAndFillFollowLotteryAcrossInsertionOrders) {
     EXPECT_GT(fills, 0U);
     EXPECT_LT(fills, 64U);
 }
+TEST(Chronos, SaturatedServiceRejectsAtArrivalAndSendsPrivateResponse) {
+    auto c = manual();
+    c.service_limit = 1;
+    fixed(c.defaults, Path::Service, 10);
+    c.commands = {{Instant(2), 1, 10, false, Side::Sell, 50, 2},
+                  {Instant(12), 13, 11, false, Side::Buy, 50, 1}};
+    Simulation s(c);
+    const auto events = through(s, 13);
+    SCOPED_TRACE(timeline(events));
+    ASSERT_EQ(s.statistics().overloaded, 1U);
+    EXPECT_EQ(s.statistics().acknowledgements, 2U);
+    EXPECT_EQ(s.local(13).wallet->reserved_cash, 0);
+    EXPECT_FALSE(s.exchange().receipt(11));
+    EXPECT_EQ(s.statistics().trades, 0U);
+}
+
+TEST(Chronos, FullCalendarRollsBackTentativeFinancialAdmission) {
+    auto c = manual();
+    c.capacity = 3;
+    c.commands = {{Instant(2), 1, 10, false, Side::Sell, 50, 2}};
+    Simulation s(c);
+    while (s.calendar().peek()->key.phase != Phase::Settle) s.step();
+    auto head = s.calendar().peek()->key;
+    for (int i=0; i<2; ++i) {
+        EXPECT_THROW(s.step(), std::length_error);
+        EXPECT_EQ(head, s.calendar().peek()->key);
+        EXPECT_EQ(s.calendar().size(), 2U);
+        EXPECT_EQ(s.service().busy(), 1U);
+        EXPECT_EQ(s.statistics().accepted, 0U);
+        EXPECT_FALSE(s.exchange().receipt(10));
+        EXPECT_EQ(s.exchange().ownership().accounts().at(1).reserved_assets, 0U);
+        EXPECT_TRUE(s.exchange().verify_invariants());
+    }
+}
+
+TEST(Chronos, StalePrivateCashAndInventoryCannotBypassAdmission) {
+    auto c = manual();
+    fixed(c.defaults, Path::Report, 30);
+    c.commands = {{Instant(2), 1, 10, false, Side::Sell, 1000, 80},
+                  {Instant(3), 1, 11, false, Side::Sell, 1000, 80},
+                  {Instant(4), 13, 12, false, Side::Buy, 500, 80},
+                  {Instant(5), 13, 13, false, Side::Buy, 500, 80}};
+    Simulation s(c);
+    SCOPED_TRACE(timeline(through(s, 6)));
+    EXPECT_EQ(s.statistics().rejected, 2U);
+    EXPECT_EQ(s.local(1).wallet->reserved_assets, 0U);
+    EXPECT_EQ(s.local(13).wallet->reserved_cash, 0);
+    through(s, 36);
+    EXPECT_EQ(s.local(1).wallet->reserved_assets, 80U);
+    EXPECT_EQ(s.local(13).wallet->reserved_cash, 40000);
+    EXPECT_TRUE(s.exchange().verify_invariants());
+}
+
+TEST(Chronos, OverflowDuringSendLeavesSealedCommandPending) {
+    auto c = manual();
+    fixed(c.defaults, Path::Order, INT64_MAX);
+    c.commands = {{Instant(2), 1, 10, false, Side::Sell, 1000, 80}};
+    Simulation s(c);
+    EXPECT_THROW(s.step(), std::overflow_error);
+    EXPECT_EQ(s.calendar().revision().value, 0U);
+    EXPECT_EQ(s.calendar().now(), Instant(1));
+    EXPECT_EQ(s.statistics().sent, 0U);
+}
 } // namespace basalt::chronos
