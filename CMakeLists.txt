@@ -583,6 +583,11 @@ basalt_enable_sanitizers(basalt_chronos)
 add_executable(basalt_chronos_worker src/chronos/main.cpp)
 target_link_libraries(basalt_chronos_worker PRIVATE basalt_chronos)
 basalt_enable_sanitizers(basalt_chronos_worker)
+if(BASALT_ENABLE_PROCESS_TESTS)
+    add_test(NAME ChronosProcess.Replay
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/chronos_process.py" "$<TARGET_FILE:basalt_chronos_worker>")
+    set_tests_properties(ChronosProcess.Replay PROPERTIES LABELS "integration;research" TIMEOUT 180)
+endif()
 
 add_executable(basalt_chronos_queue EXCLUDE_FROM_ALL bench/chronos_queue.cpp)
 target_link_libraries(basalt_chronos_queue PRIVATE basalt_chronos)
