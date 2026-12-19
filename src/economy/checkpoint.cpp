@@ -32,12 +32,34 @@ std::int64_t i64(const Json& value) {
         throw std::invalid_argument("integer overflow");
     return value.get<std::int64_t>();
 }
+std::uint32_t u32(const Json& value) {
+    const auto n = u64(value);
+    if (n > UINT32_MAX) throw std::invalid_argument("32-bit value overflow");
+    return static_cast<std::uint32_t>(n);
+}
+
+EconomyPolicy parse_economy(const Json& j) {
+    if (!j.is_object() || j.size() != 5) throw std::invalid_argument("economy policy");
+    EconomyPolicy p{u64(j.at("household")), u32(j.at("period_steps")),
+        u32(j.at("failure_periods")), u32(j.at("publication_steps"))};
+    const auto& firms = j.at("firms");
+    if (!firms.is_array() || firms.size() > 64) throw std::invalid_argument("firms");
+    for (const auto& f : firms) {
+        if (!f.is_array() || f.size() != 9) throw std::invalid_argument("firm policy");
+        p.firms.push_back({u64(f[0]), u64(f[1]), u64(f[2]), u32(f[3]), u32(f[4]),
+            u32(f[5]), u32(f[6]), u32(f[7]), u32(f[8])});
+    }
+    return p;
+}
+
 GenesisConfig parse_genesis(const Json& j) {
         GenesisConfig g;
         const auto version = u64(j.at("version"));
         const auto decimals = u64(j.at("currency_decimals"));
         if (version > UINT32_MAX || decimals > UINT32_MAX) throw std::invalid_argument("metadata overflow");
         g.version = static_cast<std::uint32_t>(version);
+        if (g.version == 7) g.economy = parse_economy(j.at("economy"));
+        else if (j.contains("economy")) throw std::invalid_argument("economy requires version 7");
         if (g.version >= 6) {
             const auto fee = u64(j.at("buyer_fee_bps"));
             if (fee > UINT32_MAX) throw std::invalid_argument("fee overflow");
@@ -151,7 +173,7 @@ common::Result<GenesisConfig> parse_genesis_json(std::string_view text) {
         if (!j.is_object()) throw std::invalid_argument("genesis object required");
         static const std::set<std::string> allowed{"version", "world_id", "seed", "start_time_ns", "currency", "currency_decimals", "issued_cash", "instrument_id", "asset_symbol", "tick_size", "issued_assets", "allocations", "autonomous_demo", "participant_model_version", "participants", "additional_instruments", "companies", "indices", "events", "scenario_name", "buyer_fee_bps", "fee_recipient_participant_id"};
         for (auto it = j.begin(); it != j.end(); ++it)
-            if (!allowed.contains(it.key())) throw std::invalid_argument("unknown genesis field");
+            if (!allowed.contains(it.key()) && it.key() != "economy") throw std::invalid_argument("unknown genesis field");
         if (j.contains("additional_instruments") && j.at("additional_instruments").is_array()) {
             static const std::set<std::string> instrument_allowed{"instrument_id", "symbol", "tick_size", "issued_assets", "allocations"};
             for (const auto& instrument : j.at("additional_instruments")) {
@@ -191,6 +213,16 @@ static Json encode_genesis(const GenesisConfig& g) {
         {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
         {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version},
         {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}, {"indices", std::move(indices)}, {"events", std::move(events)}, {"scenario_name", g.scenario_name}};
+    if (g.version == 7) {
+        const auto& p = g.economy;
+        Json firms = Json::array();
+        for (const auto& f : p.firms)
+            firms.push_back({f.company_id, f.treasury, f.supplier, f.capacity, f.demand,
+                f.price, f.unit_wage, f.overhead, f.dividend_bps});
+        result["economy"] = {{"household", p.household}, {"period_steps", p.period_steps},
+            {"failure_periods", p.failure_periods}, {"publication_steps", p.publication_steps},
+            {"firms", std::move(firms)}};
+    }
     if (g.version >= 6) {
         result["buyer_fee_bps"] = g.buyer_fee_bps;
         result["fee_recipient_participant_id"] = g.fee_recipient_participant_id;

@@ -1,4 +1,6 @@
 #include "basalt/economy/world.hpp"
+#include "basalt/economy/checkpoint.hpp"
+#include <nlohmann/json.hpp>
 #include <gtest/gtest.h>
 
 namespace basalt::economy {
@@ -13,6 +15,18 @@ GenesisConfig village() {
     g.participants = {{1, 100, 99, 50, 10, ParticipantStrategy::Value}};
     g.economy = {3, 10, 3, 2, {{1, 4, 0, 8, 2, 5, 2, 4, 0}, {2, 5, 1, 10, 8, 10, 1, 3, 0}}};
     return g;
+}
+
+TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
+    const auto json = serialize_genesis_json(village());
+    const auto parsed = parse_genesis_json(json);
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed.value(), village());
+    auto j = nlohmann::json::parse(json);
+    j["economy"]["firms"][1][8] = 4294967296ULL;
+    EXPECT_FALSE(parse_genesis_json(j.dump()));
+    j.erase("economy");
+    EXPECT_FALSE(parse_genesis_json(j.dump()));
 }
 
 TEST(Equilibrium, RequiresSeparateFundedNonTradingAccounts) {
