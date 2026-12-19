@@ -174,4 +174,50 @@ TEST(Chronos, WorldStartsFromUnmodifiedEquilibriumAndRejectsInvalidRoots) {
     c.profiles[10001] = {};
     EXPECT_THROW((void)Simulation(c), std::invalid_argument);
 }
+std::vector<Trace> through(Simulation& sim, std::int64_t ns) {
+    std::vector<Trace> result;
+    while (sim.calendar().peek()->key.time <= Instant(ns)) {
+        if (result.size() >= 100000) throw std::logic_error("test budget exhausted");
+        result.push_back(sim.step());
+    }
+    return result;
+}
+
+void fixed(Profile& p, Path path, std::int64_t ns) {
+    p.paths.at(static_cast<std::size_t>(path)) = {Delay(ns), Delay(ns)};
+}
+
+TEST(Chronos, ExchangeActsOnlyAtCompletionAndParticipantsLearnLater) {
+    auto c = manual();
+    c.commands = {{Instant(10), 1, 1, false, Side::Sell, 50, 3},
+                  {Instant(11), 13, 2, false, Side::Buy, 51, 2}};
+    fixed(c.defaults, Path::Order, 3);
+    fixed(c.defaults, Path::Service, 5);
+    fixed(c.defaults, Path::Report, 7);
+    fixed(c.defaults, Path::Market, 10);
+    Simulation s(c);
+    const auto& x = s.exchange();
+    through(s, 17);
+    EXPECT_EQ(s.service().busy(), 2U);
+    EXPECT_FALSE(x.receipt(1));
+    through(s, 18);
+    EXPECT_EQ(x.ownership().accounts().at(1).reserved_assets, 3U);
+    EXPECT_EQ(s.local(1).wallet->reserved_assets, 0U);
+    EXPECT_EQ(s.statistics().acknowledgements, 1U);
+    through(s, 23);
+    EXPECT_EQ(x.receipt(1)->current_status, OrderStatus::PartiallyFilled);
+    EXPECT_EQ(x.receipt(2)->current_status, OrderStatus::Filled);
+    EXPECT_EQ(x.ownership().accounts().at(1).reserved_assets, 1U);
+    EXPECT_TRUE(x.verify_invariants());
+    through(s, 28);
+    EXPECT_EQ(s.local(1).wallet->reserved_assets, 3U);
+    EXPECT_EQ(s.local(13).quote->ask, 50);
+    EXPECT_FALSE(s.local(13).quote->last);
+    through(s, 33);
+    EXPECT_EQ(s.local(1).wallet->reserved_assets, 1U);
+    EXPECT_EQ(s.local(1).quote->last, 50);
+    EXPECT_EQ(s.local(1).quote, s.local(13).quote);
+    EXPECT_FALSE(s.local(2).quote->last);
+    EXPECT_EQ(s.statistics().trades, 1U);
+}
 } // namespace basalt::chronos

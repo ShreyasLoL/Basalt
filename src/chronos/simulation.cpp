@@ -216,4 +216,101 @@ void Simulation::corporate(Trace& trace, Transition& t, Next& next) {
     next.add(advance(at, scale(legacy_step, g.economy.period_steps)), Phase::Close, 0, 0, {});
 }
 
+void Simulation::participant(Trace& trace, Transition& t, Next& next) {
+    const auto& e = trace.event;
+    const auto id = e.entity;
+    const auto at = e.key.time;
+    auto& a = t.actor;
+    const auto& policy = a.policy;
+    switch (e.key.phase) {
+    case Phase::Market:
+        a.view.receive(std::get<Snapshot<Quote>>(e.data), at);
+        ++t.stats.deliveries;
+        break;
+    case Phase::Statement:
+        a.view.receive(std::get<Snapshot<Bulletin>>(e.data), at);
+        break;
+    case Phase::Report: {
+        const auto& report = *std::get<Snapshot<Notification>>(e.data);
+        a.view.receive(report.balance, at);
+        if (report.decision.value) {
+            if (!a.outstanding) throw std::logic_error("unexpected decision response");
+            --a.outstanding; // even an overtaken snapshot completes its own request
+        }
+        ++t.stats.reports;
+        break;
+    }
+    case Phase::Acknowledge:
+        ++t.stats.acknowledgements;
+        break;
+    case Phase::Wake:
+        next.add(advance(at, scale(config_.cadence_unit, policy.interval_steps)), Phase::Wake, id, 0, {});
+        ++a.wakes;
+        if (a.busy()) { ++t.stats.skipped; break; }
+        a.computing = true;
+        next.add(advance(at, sample(Path::Observe, id, a.wakes)), Phase::Observe, id, 0, {});
+        break;
+    case Phase::Observe: {
+        const auto frame = std::make_shared<const Observation>(Observation{at, e.key.id, a.view, a.wakes});
+        next.add(advance(at, sample(Path::Compute, id, a.wakes)), Phase::Decide, id, 0, frame);
+        break;
+    }
+    case Phase::Decide: {
+        const auto& frame = *std::get<Snapshot<Observation>>(e.data);
+        ++t.stats.decisions;
+        a.computing = false;
+        auto issue = [&](Command command) {
+            if (a.outstanding >= 2 || frame.slot >= (1ULL << 47))
+                throw std::overflow_error("decision instruction budget exhausted");
+            const auto ordinal = automatic_base + 2 * frame.slot + a.outstanding;
+            if (!command.cancel)
+                command.order = automatic_base + (frame.slot << 15) + (id << 1) + a.outstanding;
+            next.add(at, Phase::Send, id, 0, Instruction{command, ordinal, frame.decision});
+            ++a.outstanding;
+        };
+        const auto& working = frame.view.wallet->automatic_orders;
+        if (!working.empty()) {
+            for (auto order : working) issue(Command{at, id, order, true});
+        } else {
+            const auto seed = stream(config_.strategy_seed, 23, id, 0);
+            const auto decisions = evaluate(policy, a.tick, exchange_.ownership().genesis().buyer_fee_bps, seed, frame);
+            for (const auto& d : decisions)
+                if (d) issue(Command{at, id, 0, false, d->side, d->limit, d->quantity});
+        }
+        break;
+    }
+    default: throw std::logic_error("invalid participant phase");
+    }
+}
+
+Trace Simulation::step() {
+    Trace trace{};
+    queue_.step([&](const Agenda::Item& e, Next& next) {
+        trace.event = e;
+        Transition t{service_, stats_, {}, {}, nullptr};
+        const auto corporate_event = e.key.phase == Phase::Close || e.key.phase == Phase::Publish;
+        auto* actor = corporate_event ? nullptr : &actors_.at(e.entity);
+        if (actor) t.actor = *actor;
+        switch (e.key.phase) {
+        case Phase::Close:
+        case Phase::Publish: corporate(trace, t, next); break;
+        case Phase::Send:
+        case Phase::Arrival:
+        case Phase::Service: transport(trace, t, next); break;
+        case Phase::Settle: settle(trace, t, next); break;
+        default: participant(trace, t, next); break;
+        }
+        return [this, actor, t=std::move(t)]() mutable noexcept {
+            static_assert(std::is_nothrow_move_assignable_v<Actor>);
+            if (t.exchange) exchange_.swap(*t.exchange);
+            if (t.published) ++t.published->sequence.value;
+            if (actor) *actor = std::move(t.actor);
+            service_ = t.service;
+            stats_ = t.stats;
+            stats_.peak_pending = std::max(stats_.peak_pending, queue_.size());
+        };
+    });
+    return trace;
+}
+
 } // namespace basalt::chronos
