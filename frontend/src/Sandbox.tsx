@@ -5,6 +5,7 @@ import { useSandboxPolling } from "./useSandboxPolling";
 import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
 import { SandboxCompanies, type SandboxCompany, type SandboxSector } from "./SandboxCompanies";
+import { validOperations, validMandate, operatingRole, type Operations, type Mandate } from "./operatingData";
 import { SandboxEvents, validSandboxEvent, type SandboxEvent } from "./SandboxEvents";
 import { SandboxOrderLookup } from "./SandboxOrderLookup";
 import { SandboxExecutionHistory } from "./SandboxExecutionHistory";
@@ -21,7 +22,7 @@ type IntegrityReport = { world_id: string; revision: number; ledger_ok: boolean;
 type Holding = { instrument_id: SandboxAmount; assets: SandboxAmount; reserved_assets: SandboxAmount };
 type SectorExposure = { sector: string | null; value_minor: string };
 type Account = { sector_exposures?: SectorExposure[] | null; participant_id: SandboxAmount; cash: SandboxAmount; reserved_cash: SandboxAmount; assets: SandboxAmount; reserved_assets: SandboxAmount; additional_assets?: Holding[]; available_cash?: SandboxAmount; asset_value_minor?: string | null; total_value_minor?: string | null; largest_position_instrument_id?: SandboxAmount | null; largest_position_value_minor?: string | null; unpriced_instruments?: SandboxAmount[]; valuation_status?: string; stale_instruments?: SandboxAmount[]; unknown_age_instruments?: SandboxAmount[] };
-type Participant = { participant_id: SandboxAmount; strategy: string; interval_steps: number; phase: number; instrument_id?: SandboxAmount; reference_ticks?: number; inventory_limit?: SandboxAmount };
+type Participant = { mandate?: Mandate; participant_id: SandboxAmount; strategy: string; interval_steps: number; phase: number; instrument_id?: SandboxAmount; reference_ticks?: number; inventory_limit?: SandboxAmount };
 type Level = { price: number; quantity: number };
 type MarketTotals = { execution_count: string | null; volume: string | null; notional_minor: string | null; buyer_fees_minor: string | null };
 type Order = { order_id: SandboxAmount; participant_id: SandboxAmount; instrument_id?: SandboxAmount; side: string; price: number; remaining_quantity: number; reserved_cash?: SandboxAmount; autonomous?: boolean };
@@ -32,7 +33,7 @@ type MarketBreadth = { method: string; rising: number; falling: number; unchange
 const validBreadth = (breadth: MarketBreadth | undefined) => !!breadth && breadth.method === "LAST_TWO_EXECUTIONS" &&
   ([breadth.rising, breadth.falling, breadth.unchanged, breadth.unavailable, breadth.stale, breadth.unknown_age].every(value => Number.isSafeInteger(value) && value >= 0));
 type SandboxSnapshot = { world_id: string; world_route_id?: string; instance_id?: string; pacing_generation?: string; environment: string; revision: number; virtual_time_ns: SandboxNanoseconds; currency: string; buyer_fee_bps?: number; fee_recipient_participant_id?: string | null; market_totals?: MarketTotals; market_breadth?: MarketBreadth; reverse_execution_history_supported?: boolean; participant_execution_history_supported?: boolean; index_history_supported?: boolean; sector_history_supported?: boolean;
-  asset_symbol: string; tick_size?: number; max_order_price?: number; max_order_quantity?: number; book_depth_limit?: number; issued_cash?: SandboxAmount; issued_assets?: SandboxAmount; accepted_order_count?: number; accepted_order_capacity?: number; command_capacity?: number; command_window?: number; journal_entry_count?: number; journal_entry_capacity?: number; scenario_name?: string; instrument_id?: SandboxAmount; additional_markets?: Market[]; companies?: SandboxCompany[]; sectors?: SandboxSector[]; indices?: WorldIndex[]; events?: SandboxEvent[]; durable: boolean; checkpoint_compaction_supported?: boolean; checkpoint_export_supported?: boolean; automatic_checkpoint_rollover_supported?: boolean; storage_uncertain?: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; pacing_error_message?: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
+  asset_symbol: string; tick_size?: number; max_order_price?: number; max_order_quantity?: number; book_depth_limit?: number; issued_cash?: SandboxAmount; issued_assets?: SandboxAmount; accepted_order_count?: number; accepted_order_capacity?: number; command_capacity?: number; command_window?: number; journal_entry_count?: number; journal_entry_capacity?: number; operations?: Operations; scenario_name?: string; instrument_id?: SandboxAmount; additional_markets?: Market[]; companies?: SandboxCompany[]; sectors?: SandboxSector[]; indices?: WorldIndex[]; events?: SandboxEvent[]; durable: boolean; checkpoint_compaction_supported?: boolean; checkpoint_export_supported?: boolean; automatic_checkpoint_rollover_supported?: boolean; storage_uncertain?: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; pacing_error_message?: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const activePath = "/api/v1/sandbox/active";
 const numberFormat = new Intl.NumberFormat();
 const sameId = (a: SandboxAmount | undefined, b: SandboxAmount | undefined) => a !== undefined && b !== undefined && String(a) === String(b);
@@ -133,6 +134,10 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
           s.priced_companies >= 0 && s.priced_companies <= s.company_count &&
           (s.market_cap_minor == null || validSandboxAmount(s.market_cap_minor)))) throw new Error("Sandbox data cannot be displayed safely.");
       const companies = result.companies ?? [];
+      if ((result.operations !== undefined && !validOperations(result.operations)) ||
+          (result.participants !== undefined && (!Array.isArray(result.participants) ||
+           !result.participants.every(p => p && (p.mandate === undefined || validMandate(p.mandate))))))
+        throw new Error("Sandbox operating records cannot be displayed safely.");
       if (!companies.every(company => company && validSandboxId(company.instrument_id) &&
           (company.company_id === undefined || validSandboxId(company.company_id)) &&
           typeof company.name === "string" && company.name.length > 0 && typeof company.sector === "string" && company.sector.length > 0 &&
@@ -288,6 +293,7 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
     const tick = selected ? selected.tick_size : world?.tick_size;
     if (tick !== undefined && values[0] % tick !== 0) { setMessage(`Price must be a multiple of ${numberFormat.format(tick)} minor units.`); return; }
     if ((world?.max_order_price !== undefined && values[0] > world.max_order_price) || (world?.max_order_quantity !== undefined && values[1] > world.max_order_quantity)) { setMessage("Price or quantity exceeds the exchange limit."); return; }
+    if (operatingRole(world?.operations, participant)) { setMessage("Household and company accounts cannot trade."); return; }
     void command(path + "/orders", { participant_id: sandboxWireId(participant), id: sandboxWireId(id), side, type: orderType, price: values[0], quantity: values[1], ...(selected ? { instrument_id: selected.instrument_id } : {}) }, "submit", id, values[1]);
   }
   const overview = view === "overview";
@@ -552,7 +558,7 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
       {ownership && <>
         <section className="panel sandbox-ownership"><h2>Participant ownership</h2><p>Researcher view: account balances, strategy parameters, and order ownership are privileged world information.</p><p>Total value includes cash and all owned assets marked at their latest committed trade; it is unavailable if a held asset has no trade price. Marks older than five virtual minutes are labelled stale.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Participant ownership"><table><thead><tr><th>Participant</th><th>Strategy</th><th>Schedule</th><th>Cash</th><th>Available cash</th><th>Cash reserved</th><th>Assets</th><th>Assets reserved</th><th>Total value</th><th>Inspect</th></tr></thead><tbody>{world.accounts.slice(visiblePage * 20, visiblePage * 20 + 20).map(a => {
           const configured = world.participants?.find(p => String(p.participant_id) === String(a.participant_id));
-          const strategy = configured ? configured.strategy.toLowerCase().replaceAll("_", " ") : "Manual or legacy";
+          const strategy = configured ? configured.strategy.toLowerCase().replaceAll("_", " ") : operatingRole(world.operations, a.participant_id) ?? "Manual or legacy";
           const strategyMarket = configured?.instrument_id && !sameId(configured.instrument_id, world.instrument_id)
             ? world.additional_markets?.find(m => sameId(m.instrument_id, configured.instrument_id))?.asset_symbol : world.asset_symbol;
           const holding = selectedMarket ? a.additional_assets?.find(h => sameId(h.instrument_id, selectedMarket.instrument_id)) : undefined;
@@ -560,6 +566,8 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
         })}</tbody></table></div>{pageCount > 1 && <div className="button-row"><button className="subtle-button" disabled={visiblePage === 0} onClick={() => setAccountPage(visiblePage - 1)}>Previous participants</button><span aria-live="polite">Page {visiblePage + 1} of {pageCount}</span><button className="subtle-button" disabled={visiblePage + 1 >= pageCount} onClick={() => setAccountPage(visiblePage + 1)}>Next participants</button></div>}</section>
         {inspectedAccount && <section className="panel sandbox-participant" aria-labelledby="participant-detail-title">
           <h2 id="participant-detail-title">Participant {inspectedAccount.participant_id} · researcher inspection</h2>
+          {operatingRole(world.operations, inspectedAccount.participant_id) && <p>{operatingRole(world.operations, inspectedAccount.participant_id)} · operating account, excluded from trading.</p>}
+          {inspectedConfig?.mandate && <p>Buy budget {numberFormat.format(inspectedConfig.mandate.risk_bps / 100)}% of free cash · Earnings horizon {inspectedConfig.mandate.horizon} periods · Feed delay {inspectedConfig.mandate.feed_steps} steps · Reaction delay {inspectedConfig.mandate.decision_steps} steps · Sensitivity {inspectedConfig.mandate.sensitivity} · {inspectedConfig.mandate.reports ? inspectedConfig.mandate.eligible_period === null ? "Waiting for eligible earnings" : "Latest eligible period " + inspectedConfig.mandate.eligible_period : "No earnings feed"}</p>}
           <p>Private balances and configured strategy parameters are shown for research. Executions are limited to the histories retained in this snapshot{researchMarkets.some(item => item.trades_truncated) ? "; at least one market has older executions omitted" : ""}.</p>
           <p>Strategy: {inspectedConfig ? inspectedConfig.strategy.toLowerCase().replaceAll("_", " ") : "manual or legacy"}{inspectedConfig && !world.autonomous_demo ? " (disabled)" : ""} · Schedule: {inspectedConfig ? `every ${numberFormat.format(inspectedConfig.interval_steps)} steps, phase ${numberFormat.format(inspectedConfig.phase)}` : "unavailable"} · Reference ticks: {inspectedConfig?.reference_ticks ?? "unavailable"} · Inventory limit: {inspectedConfig?.inventory_limit === undefined ? "unavailable" : numberFormat.format(BigInt(inspectedConfig.inventory_limit))}</p>
           {inventoryRisk && <p>Autonomous buy capacity in {inventoryRisk.symbol}: {numberFormat.format(inventoryRisk.room)} units at this revision. {inventoryRisk.countsPending ? `${numberFormat.format(inventoryRisk.counted)} units of outstanding manual buys count toward the limit; scheduler orders are replaced before the next decision.` : "This older participant model does not count pending buys."} Capacity can change before the next decision; manual orders are not limited by this setting.</p>}
