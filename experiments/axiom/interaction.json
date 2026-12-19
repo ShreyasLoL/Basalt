@@ -1,0 +1,9 @@
+{
+ "schema":1, "seeds":[0,1,3,8,19,42],
+ "base":{"quiet":true, "sample":600, "steps":6000},
+ "sweep":{"household":[300000,740000],"bonus_bps":[0,2500]},
+ "cases":[
+   {"name":"control"},
+   {"name":"fixed_cost","start":10,"periods":100,"overhead_bps":12500}
+ ]
+}
