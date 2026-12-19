@@ -315,6 +315,18 @@ TEST(Equilibrium, LongerHoldingPeriodProjectsOnlyEligibleEarnings) {
     EXPECT_EQ(long_term.reference_ticks, 57);
 }
 
+TEST(Equilibrium, RefuseExcessReplayWorkBeforeApplyingAnyCloses) {
+    auto w = World::create(village());
+    ASSERT_TRUE(w);
+    const auto limit = operating_period_limit(w.value());
+    EXPECT_EQ(limit, 10000);
+    ExchangeWorld exchange(std::move(w.value()));
+    auto image = exchange.capture_state();
+    image.completed_periods = limit + 1;
+    EXPECT_FALSE(exchange.restore_state(image));
+    EXPECT_EQ(exchange.operations().periods, 0);
+}
+
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
     const auto json = serialize_genesis_json(village());
     const auto parsed = parse_genesis_json(json);

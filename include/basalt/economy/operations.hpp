@@ -22,6 +22,9 @@ struct Operations {
     friend bool operator==(const Operations&, const Operations&) = default;
 };
 
+// Account-instrument work budget shared by live progression and replay.
+[[nodiscard]] std::uint64_t operating_period_limit(const World& ledger);
+
 // Only publish the new ledger and its reports together after all payments succeed.
 [[nodiscard]] common::Result<void> close_period(World& ledger, Operations& history);
 

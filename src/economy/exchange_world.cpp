@@ -221,6 +221,7 @@ common::Result<void> ExchangeWorld::restore_state(const ExchangeState& image) {
     auto opening_world = World::restore_state(opening);
     auto ledger = World::restore_state(opening);
     if (!ownership || !opening_world || !ledger) return invalid();
+    if (operating && image.completed_periods > operating_period_limit(ledger.value())) return invalid();
     ExchangeWorld candidate(std::move(opening_world.value()));
     auto& state = *candidate.state_;
     state.world = std::move(ownership.value());

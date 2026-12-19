@@ -142,6 +142,11 @@ bool operate(World& world, Operations& history) {
 }
 } // namespace
 
+std::uint64_t operating_period_limit(const World& world) {
+    const auto positions = world.accounts().size() * (1 + world.genesis().additional_instruments.size());
+    return positions ? std::min<std::uint64_t>(10000, 20'000'000 / positions) : 0;
+}
+
 common::Result<void> close_period(World& ledger, Operations& history) {
     using Result = common::Result<void>;
     if (ledger.genesis().version != 7 || (history.periods == 0) != history.reports.empty() ||
@@ -149,8 +154,7 @@ common::Result<void> close_period(World& ledger, Operations& history) {
         return Result::failure({"INVALID_PERIOD", "Operating state does not match the world"});
     // Recovery rebuilds the ledger from receipts and period boundaries. Bound
     // work for a hostile image and refuse to create an unrecoverable world.
-    const auto slots = ledger.accounts().size() * (1 + ledger.genesis().additional_instruments.size());
-    if (history.periods >= std::min<std::uint64_t>(10000, 20'000'000 / slots))
+    if (history.periods >= operating_period_limit(ledger))
         return Result::failure({"PERIOD_LIMIT", "Operating history reached its replay capacity"});
     auto candidate = ledger;
     auto reports = history;
