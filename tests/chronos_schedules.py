@@ -32,6 +32,8 @@ def check(output):
         raise ValueError('trace truncated')
     events, reports, acks, receipts = {}, {}, set(), set()
     last_time = last_finish = 0
+    snapshots = {}
+    lifecycle = {'arrival': 'send', 'service': 'arrival', 'settle': 'service'}
     for row in rows:
         t, created = int(row['time_ns']), int(row['created_ns'])
         if t < max(created, last_time) or row['event'] in events:
@@ -40,6 +42,18 @@ def check(output):
             parent = events[row['parent']]
             if int(parent['time_ns']) != created:
                 raise ValueError('creation time mismatch')
+            if row['phase'] in lifecycle and (parent['phase'] != lifecycle[row['phase']] or
+                    parent['instruction'] != row['instruction']):
+                raise ValueError('instruction changed across a transport boundary')
+        if row['phase'] == 'market':
+            quote = row['quote']
+            key = (quote['market'], quote['seq'])
+            if int(quote['published_ns']) != created or events[row['parent']]['phase'] != 'settle':
+                raise ValueError('quote missing its authoritative settlement')
+            recipients = snapshots.setdefault(key, {})
+            if row['entity'] in recipients:
+                raise ValueError('duplicate snapshot delivery')
+            recipients[row['entity']] = quote
         last_time = t
         events[row['event']] = row
         if row['phase'] == 'settle':
@@ -64,6 +78,10 @@ def check(output):
                 if key in seen or events[origin]['phase'] != 'send':
                     raise ValueError('duplicate or unrelated response')
                 seen.add(key)
+    if any(set(batch) != {1, 13} or batch[1] != batch[13] for batch in snapshots.values()):
+        raise ValueError('subscribers received inconsistent quotes')
+    if sorted(key[1] for key in snapshots) != list(range(1, output['summary']['quotes'] + 1)):
+        raise ValueError('missing snapshot sequence')
     sent = {(e['entity'], e['event']) for e in rows if e['phase'] == 'send'}
     if sent != acks or sent != receipts:
         raise ValueError('lost acknowledgement or report')
@@ -81,6 +99,8 @@ def main():
     parser.add_argument('worker', type=Path)
     parser.add_argument('--seeds', type=int, default=64)
     args = parser.parse_args()
+    if not 1 <= args.seeds <= 4096:
+        parser.error('expected 1..4096 seeds')
     worker = args.worker.resolve(strict=True)
     events = fills = 0
     for seed in range(args.seeds):
