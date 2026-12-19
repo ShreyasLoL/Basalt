@@ -1,6 +1,7 @@
 #include "basalt/chronos/calendar.hpp"
 #include "basalt/chronos/latency.hpp"
 #include "basalt/chronos/service.hpp"
+#include "basalt/chronos/view.hpp"
 #include "basalt/chronos/time.hpp"
 #include <gtest/gtest.h>
 #include <type_traits>
@@ -131,5 +132,26 @@ TEST(Chronos, BothParticipantsWinEqualTimeLottery) {
         first += arrival_rank(seed, Instant(42), 1, 1) < arrival_rank(seed, Instant(42), 2, 1);
     EXPECT_GT(first, 1850U);
     EXPECT_LT(first, 2246U);
+}
+TEST(Chronos, FrozenViewsSurviveGapsAndOutOfOrderDelivery) {
+    View v{};
+    v.quote = std::make_shared<Quote>(Quote{9001, {}, Instant(1), {}, {}, {}, {}});
+    v.wallet = std::make_shared<Balance>(Balance{1, {}, Instant(1), 1000, 0, 10, 0, 0, {}});
+    auto q = std::make_shared<Quote>(*v.quote);
+    q->sequence = {3};
+    q->published = Instant(4);
+    q->ask = 50;
+    EXPECT_THROW(v.receive(q, Instant(3)), std::logic_error);
+    const Observation before{Instant(3), {1}, v, 1};
+    v.receive(q, Instant(4));
+    v.receive(before.view.quote, Instant(5));
+    EXPECT_EQ(v.stale, 1U);
+    EXPECT_EQ(v.gaps, 2U);
+    economy::ParticipantConfig p{1, 1, 0, 50, 20, economy::ParticipantStrategy::Retail, 9001};
+    EXPECT_FALSE(evaluate(p, 1, 0, 1, before)[0]);
+    EXPECT_TRUE(evaluate(p, 1, 0, 1, {Instant(4), {2}, v, 2})[0]);
+    auto private_data = std::make_shared<Balance>(*v.wallet);
+    private_data->owner = 2;
+    EXPECT_THROW(v.receive(private_data, Instant(5)), std::logic_error);
 }
 } // namespace basalt::chronos
