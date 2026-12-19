@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "seeds": [101, 202, 307, 409, 503, 607, 709, 811],
+  "base": {"steps": 6000, "sample": 30},
+  "cases": [
+    {"name": "control"},
+    {"name": "challenger", "bonus_bps": 5000, "rotate": true}
+  ],
+  "sweep": {"scenario": ["steady", "equilibrium"]}
+}
