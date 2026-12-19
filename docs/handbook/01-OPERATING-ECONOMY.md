@@ -57,3 +57,5 @@ A default period ends every 30 virtual steps. Step 30 produces statements. The f
 An order buys two units at 20 and two more at 23. It pays 86. Four units at the first fill price would have cost 80. The extra 6 spread across four units gives a sweep cost of 1.5 per unit. The signed move between the two prints is +3 for this buyer. You cannot infer whether a different order would have faced the same book later. [Market measures](../../include/basalt/economy/market_quality.hpp)
 
 Run the [paired experiments](../equilibrium/EXPERIMENTS.md). Compare two worlds at the same step. Check how often both sides offered prices and how many observations had fresh marks. A missing profit number can be evidence of a thin market. Write one claim the measurements support and one question that needs another experiment.
+
+[Continue to chapter 9 and reconstruct an actual close](02-FOLLOW-THE-CASH.md).
