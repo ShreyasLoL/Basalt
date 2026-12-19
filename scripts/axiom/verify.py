@@ -16,14 +16,14 @@ def check(root, name, reference):
             and collection['jobs']==len(jobs)==int(reference['planned']), 'study mismatch')
     states = []
     for index,job in enumerate(jobs):
-        attempt, status, number = inspect(root,collection,index,job)
-        if status=='failed':
-            reason = read(root/f'{index:04d}'/str(number-1)/'run.json')['error']
+        inspected = inspect(root,collection,index,job)
+        if inspected.status=='failed':
+            reason = inspected.marker['error']
             require(expected_failure(name, reason), f'unexpected failure in job {index}')
             states.append(None)
             continue
-        require(attempt is not None, f'job {index} is {status}')
-        states.append(read(attempt/'run.json')['result']['state_sha256'])
+        require(inspected.completed is not None, f'job {index} is {inspected.status}')
+        states.append(inspected.marker['result']['state_sha256'])
     require(sum(bool(s) for s in states)==int(reference['completed']) and
             digest(canonical(states))==reference['states'], 'terminal state sequence changed')
     return collection['binary_sha256']==reference['worker']

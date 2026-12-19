@@ -19,9 +19,9 @@ def sample_path(data, limit=240):
     return [data[i*(len(data)-1)//(limit-1)] for i in range(limit)]
 
 
-def summarize(attempt, multiple, detail):
-    m = read(attempt/'run.json')
-    g = read(attempt/'genesis.json')
+def summarize(inspection, multiple, detail):
+    attempt = inspection.completed
+    m, g = inspection.marker, inspection.genesis
     accounts = Accounts(g)
     investors = Portfolios(g)
     tape = Tape(investors)
@@ -176,15 +176,15 @@ def report(root, selected=0, multiple=12):
     for i,job in enumerate(jobs):
         run = dict(index=i,case=job['case'],point=job['point'],seed=str(job['seed']),config=job['config'])
         try:
-            p,status,number = inspect(root,coll,i,job)
-            run.update(status=status,attempt=number)
-            if p:
-                info = summarize(p,multiple,i==selected)
+            inspected = inspect(root,coll,i,job)
+            run.update(status=inspected.status,attempt=inspected.number)
+            if inspected.completed:
+                info = summarize(inspected,multiple,i==selected)
                 if i==selected:
                     detail = info.pop('detail')
                 run.update(info)
-            elif status=='failed':
-                run['error'] = read(root/f'{i:04d}'/str(number-1)/'run.json')['error']
+            elif inspected.status=='failed':
+                run['error'] = inspected.marker['error']
         except (OSError, KeyError, ValueError, TypeError, IndexError, ArithmeticError, EOFError, RecursionError) as exc:
             run.update(status='invalid',error=str(exc)[:200])
         output.append(run)

@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 from .config import require
@@ -78,6 +79,16 @@ def genesis_digest(g):
     return digest(raw.encode())
 
 
+@dataclass(frozen=True)
+class Inspection:
+    status: str
+    # Completed slot, or the next slot to claim when resuming.
+    number: int
+    marker: dict | None = None
+    completed: Path | None = None
+    genesis: dict | None = None
+
+
 def verify(attempt, expected, job):
     directory(attempt)
     m = read(attempt/'run.json')
@@ -87,6 +98,7 @@ def verify(attempt, expected, job):
     require(isinstance(m['source']['revision'], str) and type(m['source']['dirty']) is bool and
             type(m['wall_ms']) in (int,float) and m['wall_ms'] >= 0, 'invalid provenance')
     require(m['status'] in ('complete','failed'), 'unexpected status')
+    g = None
     if m['status'] == 'complete':
         for file in ('genesis.json', 'trace.gz'):
             path = regular(attempt/file, MAX_TRACE + 1024**2)
@@ -101,16 +113,16 @@ def verify(attempt, expected, job):
     else:
         require('result' not in m and 'hashes' not in m and isinstance(m['error'], str)
                 and 0 < len(m['error']) <= 640, 'inconsistent failure marker')
-    return m
+    return m, g
 
 
 def inspect(root, collection, index, job):
     expected = identity(collection, index, job)
     folder = root/f'{index:04d}'
     if not folder.exists() and not folder.is_symlink():
-        return None, 'pending', 0
+        return Inspection('pending', 0)
     directory(folder)
-    state = 'interrupted'
+    result = Inspection('interrupted', 0)
     indices = set()
     for entry in folder.iterdir():
         require(entry.name in {str(i) for i in range(32)}, 'unexpected attempt identifier')
@@ -119,17 +131,17 @@ def inspect(root, collection, index, job):
     for i in range(32):
         attempt = folder/str(i)
         if i not in indices:
-            return None, state, i
+            return result
         directory(attempt)
         marker = attempt/'run.json'
         if marker.exists() or marker.is_symlink():
-            m = verify(attempt, expected, job)
-            state = m['status']
-            if state == 'complete':
+            m, g = verify(attempt, expected, job)
+            if m['status'] == 'complete':
                 require(i+1 == len(indices), 'duplicate completed job')
-                return attempt, state, i
+                return Inspection('complete', i, m, attempt, g)
+            result = Inspection('failed', i+1, m)
         else:
-            state = 'interrupted'
+            result = Inspection('interrupted', i+1)
     raise ValueError('attempt budget exhausted')
 
 

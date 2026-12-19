@@ -49,14 +49,14 @@ def compress(raw, target):
 
 def execute(exe, root, collection, index, job, timeout, retry, provenance):
     rid = identity(collection, index, job)
-    attempt, state, number = inspect(root, collection, index, job)
-    if attempt:
+    prior = inspect(root, collection, index, job)
+    if prior.completed:
         return 'verified'
-    if state == 'failed' and not retry:
+    if prior.status == 'failed' and not retry:
         return 'failed'
     folder = root/f'{index:04d}'
     folder.mkdir(exist_ok=True)
-    attempt = directory(folder)/str(number)
+    attempt = directory(folder)/str(prior.number)
     attempt.mkdir()
     c = job['config']
     start = time.monotonic()
