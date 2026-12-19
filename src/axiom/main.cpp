@@ -54,6 +54,41 @@ double elapsed(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
+void actions(Output& out, unsigned t, const CycleTrace& trace) {
+    if (trace.cancelled.empty() && trace.submitted.empty()) return;
+    Json orders = Json::array();
+    for (const auto& o : trace.submitted) {
+        const auto& r = o.result;
+        Json fills = Json::array();
+        for (const auto& x : r.trades)
+            fills.push_back({x.trade.resting_order_id,x.trade.price,x.trade.quantity,x.buyer_fee_minor});
+        orders.push_back({r.order_id,o.participant,r.instrument_id,o.side == Side::Buy ? 1 : -1,
+            o.limit,r.initial_quantity,o.before.bid.value_or(0),o.before.ask.value_or(0),std::move(fills)});
+    }
+    out.write({{"kind","cycle"},{"step",t},{"cancel",trace.cancelled},{"orders",std::move(orders)}});
+}
+
+void sample_world(Output& out, const RuntimeSnapshot& s) {
+    Json markets = Json::array(), accounts = Json::array();
+    const auto emit = [&](std::uint64_t id, const auto& m) {
+        const auto& b = m.book;
+        std::uint64_t bids = 0, asks = 0;
+        for (const auto& l : b.bids) bids += l.total_volume;
+        for (const auto& l : b.asks) asks += l.total_volume;
+        markets.push_back({id,b.bids.empty() ? 0 : b.bids.front().price,
+            b.asks.empty() ? 0 : b.asks.front().price,bids,asks,
+            m.market_totals.execution_count.value(),m.market_totals.volume.value()});
+    };
+    emit(s.genesis.instrument_id,s);
+    for (const auto& [id,m] : s.additional_markets) emit(id,m);
+    for (const auto& p : s.genesis.participants) {
+        const auto& a = s.accounts.at(p.participant_id);
+        accounts.push_back({p.participant_id,a.cash,a.reserved_cash});
+    }
+    out.write({{"kind","sample"},{"step",s.revision},{"markets",std::move(markets)},
+        {"accounts",std::move(accounts)}});
+}
+
 int run(const GenesisConfig& g, unsigned steps, unsigned sample, unsigned restart) {
     auto w = World::create(g);
     if (!w || g.version < 7 || steps / g.economy.period_steps > operating_period_limit(w.value()) ||
@@ -65,22 +100,27 @@ int run(const GenesisConfig& g, unsigned steps, unsigned sample, unsigned restar
         {"sample",sample},{"genesis_sha256",persistence::HistoryStore::sha256(serialize_genesis_json(g))}});
     double step_ms = 0, observe_ms = 0, restore_ms = 0;
     std::size_t checkpoint_bytes = 0;
+    CycleTrace trace;
     for (unsigned t = 1; t <= steps; ++t) {
         const auto start = Clock::now();
-        const auto ok = runtime->step();
+        const auto ok = runtime->step_impl(t - 1, &trace);
         step_ms += elapsed(start);
         if (!ok) {
             out.write({{"kind","failed"},{"step",t},{"reason",ok.error().code}});
             return 3;
         }
-        if (t % g.economy.period_steps == 0 || t % sample == 0 || t == steps) {
-            const auto observed = Clock::now();
+        const auto observed = Clock::now();
+        const bool close = t % g.economy.period_steps == 0;
+        const bool sampled = t % sample == 0 || t == steps;
+        if (close || sampled) {
             const auto integrity = runtime->integrity();
             if (!integrity.exchange_ok || !integrity.ledger_ok) throw std::runtime_error("invariant failure");
             auto state = runtime->snapshot();
-            if (t % g.economy.period_steps == 0) audit_close(out, state, prior);
-            observe_ms += elapsed(observed);
-        }
+            if (close) audit_close(out, state, prior);
+            actions(out,t,trace);
+            if (sampled) sample_world(out,state);
+        } else actions(out,t,trace);
+        observe_ms += elapsed(observed);
         if (t == restart) {
             const auto before = runtime->capture_state_image();
             const auto bytes = serialize_runtime_state_json(before);
