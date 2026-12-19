@@ -13,5 +13,6 @@ void fields(const Json& object, std::initializer_list<std::string_view> allowed)
 [[nodiscard]] Config configuration(const Json& object);
 [[nodiscard]] Json event_record(const Agenda::Item&);
 [[nodiscard]] Json view_record(const View&);
+[[nodiscard]] Json run(const Json& request);
 
 } // namespace basalt::chronos::protocol
