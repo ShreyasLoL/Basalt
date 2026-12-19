@@ -38,8 +38,8 @@ function list(x: unknown, max = 512) {
   check(Array.isArray(x) && x.length <= max);
   return x.map(record);
 }
-function label(x: unknown) {
-  check(typeof x === "string" && x.length <= 256);
+function label(x: unknown, limit = 256) {
+  check(typeof x === "string" && x.length <= limit);
   return x;
 }
 function hash(x: unknown) {
@@ -108,7 +108,7 @@ export function snapshot(text: string) {
     const complete = status === "complete";
     return { status, seed, name: label(run.case), point: count(run.point), scenario: label(c.scenario),
       steps: count(c.steps), sample: count(c.sample), traders: count(c.traders),
-      error: run.error === undefined ? "" : label(run.error),
+      error: run.error === undefined ? "" : label(run.error, 640),
       state: complete ? hash(run.state) : "", build: complete ? label(run.build) : "",
       source: complete ? label(record(run.source).revision) : "",
       dirty: complete && record(run.source).dirty !== false,
