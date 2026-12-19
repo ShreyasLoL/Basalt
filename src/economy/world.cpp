@@ -156,9 +156,7 @@ common::Result<World> World::create(GenesisConfig config) {
             !world.accounts_.contains(participant.participant_id) || participant.participant_id == previous_id ||
             participant.interval_steps == 0 || participant.phase >= participant.interval_steps ||
             participant.reference_ticks < 3 || participant.inventory_limit == 0 ||
-            (participant.strategy != ParticipantStrategy::Noise && participant.strategy != ParticipantStrategy::Value &&
-             participant.strategy != ParticipantStrategy::MarketMaker && participant.strategy != ParticipantStrategy::Momentum &&
-             participant.strategy != ParticipantStrategy::MeanReversion && participant.strategy != ParticipantStrategy::LiquidityTaker) ||
+            participant.strategy > (config.version == 7 ? ParticipantStrategy::Retail : ParticipantStrategy::LiquidityTaker) ||
             (config.participant_model_version < 7 && participant.strategy == ParticipantStrategy::LiquidityTaker) ||
             (config.participant_model_version < 6 && (participant.strategy == ParticipantStrategy::Momentum ||
              participant.strategy == ParticipantStrategy::MeanReversion)) ||

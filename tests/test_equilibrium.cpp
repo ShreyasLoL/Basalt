@@ -170,6 +170,28 @@ TEST(Equilibrium, EarningsRequirePublicationDeliveryAndDecisionTime) {
     EXPECT_EQ(decoded.value(), g);
 }
 
+TEST(Equilibrium, InstitutionalAndRetailOrdersRespectCapitalAndSignalBounds) {
+    auto p = village().participants.front();
+    p.mandate.risk_bps = 8000;
+    ParticipantObservation o{1, 42, 15, 100, 0, 4, 1, 49, 45, 50};
+    auto decision = rebalance(p, o);
+    ASSERT_TRUE(decision);
+    EXPECT_EQ(decision->quantity, 2);
+    o.buyer_fee_bps = 10;
+    decision = rebalance(p, o);
+    ASSERT_TRUE(decision);
+    EXPECT_EQ(decision->quantity, 1);
+    o.pending_buy_assets = 4;
+    EXPECT_FALSE(rebalance(p, o));
+    EXPECT_TRUE(retail_order(p, o));
+    o.available_cash = 50;
+    EXPECT_FALSE(retail_order(p, o));
+    adjust_reference(p, EarningsSignal{1, 12, 1, -1900, false}, 1);
+    EXPECT_EQ(p.reference_ticks, 38);
+    adjust_reference(p, EarningsSignal{2, 22, 1, 0, true}, 1);
+    EXPECT_EQ(p.reference_ticks, 3);
+}
+
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
     const auto json = serialize_genesis_json(village());
     const auto parsed = parse_genesis_json(json);

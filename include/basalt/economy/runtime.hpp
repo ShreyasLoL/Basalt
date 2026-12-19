@@ -2,6 +2,7 @@
 
 #include "basalt/economy/exchange_world.hpp"
 #include "basalt/economy/participant_strategy.hpp"
+#include "basalt/economy/mandate.hpp"
 #include <limits>
 #include <algorithm>
 #include <memory>
@@ -353,8 +354,10 @@ public:
                 if (!primary) for (const auto& item : genesis.additional_instruments)
                     if (item.instrument_id == instrument) { tick = item.tick_size; break; }
                 auto effective = participant;
+                if (genesis.version == 7)
+                    adjust_reference(effective, earnings_at(genesis, staged.operations(), participant, step_number), tick);
                 if (genesis.participant_model_version >= 9) {
-                    std::int64_t reference = participant.reference_ticks;
+                    std::int64_t reference = effective.reference_ticks;
                     std::uint32_t cadence = 1;
                     for (const auto& event : genesis.events) {
                         if (event.instrument_id != instrument || step_number < event.start_step ||
@@ -394,8 +397,10 @@ public:
                 }
                 const auto trade_prices = staged.recent_trade_prices(instrument);
                 const auto quotes = staged.best_prices(instrument);
+                const auto budget = genesis.version == 7 ?
+                    account.available_cash() * participant.mandate.risk_bps / 10000 : account.available_cash();
                 const ParticipantObservation observation{participant.participant_id, genesis.seed, step_number,
-                    account.available_cash(), available_assets, total_assets, tick,
+                    budget, available_assets, total_assets, tick,
                     trade_prices[0],
                     quotes.bid, quotes.ask,
                     trade_prices[1], genesis.buyer_fee_bps, pending_buys};
@@ -410,6 +415,10 @@ public:
                     decisions[0] = decide_mean_reversion(effective, observation);
                 else if (participant.strategy == ParticipantStrategy::LiquidityTaker)
                     decisions[0] = decide_liquidity_taker(effective, observation);
+                else if (participant.strategy == ParticipantStrategy::Institutional)
+                    decisions[0] = rebalance(effective, observation);
+                else if (participant.strategy == ParticipantStrategy::Retail)
+                    decisions[0] = retail_order(effective, observation);
                 else
                     decisions[0] = decide_noise(effective, observation);
                 for (const auto& decision : decisions) {

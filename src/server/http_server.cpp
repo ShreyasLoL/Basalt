@@ -1414,6 +1414,8 @@ void HttpServer::register_routes() {
                 case economy::ParticipantStrategy::Momentum: strategy = "MOMENTUM"; break;
                 case economy::ParticipantStrategy::MeanReversion: strategy = "MEAN_REVERSION"; break;
                 case economy::ParticipantStrategy::LiquidityTaker: strategy = "LIQUIDITY_TAKER"; break;
+                case economy::ParticipantStrategy::Institutional: strategy = "INSTITUTIONAL"; break;
+                case economy::ParticipantStrategy::Retail: strategy = "RETAIL"; break;
                 }
                 instrument = std::to_string(config->second->instrument_id ? config->second->instrument_id : snapshot.genesis.instrument_id);
             }
@@ -2039,6 +2041,8 @@ void HttpServer::register_routes() {
             case economy::ParticipantStrategy::Momentum: strategy = "MOMENTUM"; break;
             case economy::ParticipantStrategy::MeanReversion: strategy = "MEAN_REVERSION"; break;
             case economy::ParticipantStrategy::LiquidityTaker: strategy = "LIQUIDITY_TAKER"; break;
+            case economy::ParticipantStrategy::Institutional: strategy = "INSTITUTIONAL"; break;
+            case economy::ParticipantStrategy::Retail: strategy = "RETAIL"; break;
             }
             participants.push_back({{"participant_id", sandbox_exact_integer(participant.participant_id)}, {"strategy", strategy},
                 {"instrument_id", sandbox_exact_integer(participant.instrument_id == 0 ? snapshot.genesis.instrument_id : participant.instrument_id)},

@@ -42,7 +42,10 @@ struct Reservation {
     std::uint64_t instrument_id{};
 };
 
-enum class ParticipantStrategy : std::uint8_t { Noise = 0, Value = 1, MarketMaker = 2, Momentum = 3, MeanReversion = 4, LiquidityTaker = 5 };
+enum class ParticipantStrategy : std::uint8_t {
+    Noise = 0, Value = 1, MarketMaker = 2, Momentum = 3, MeanReversion = 4, LiquidityTaker = 5,
+    Institutional = 6, Retail = 7
+};
 
 struct Mandate {
     std::uint32_t risk_bps{10000}, horizon{1}, decision_steps{}, feed_steps{}, sensitivity{1};

@@ -91,7 +91,7 @@ GenesisConfig parse_genesis(const Json& j) {
                 if (interval > UINT32_MAX || phase > UINT32_MAX || reference > UINT32_MAX)
                     throw std::invalid_argument("participant overflow");
                 const auto strategy = p.size() >= 6 ? u64(p[5]) : 0;
-                if (strategy > 5) throw std::invalid_argument("participant strategy");
+                if (strategy > (g.version == 7 ? 7U : 5U)) throw std::invalid_argument("participant strategy");
                 g.participants.push_back({u64(p[0]), static_cast<std::uint32_t>(interval),
                     static_cast<std::uint32_t>(phase), static_cast<std::uint32_t>(reference), u64(p[4]),
                     static_cast<ParticipantStrategy>(strategy), p.size() >= 7 ? u64(p[6]) : 0});
