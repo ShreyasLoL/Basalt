@@ -1,0 +1,10 @@
+{
+  "schema": 1, "seeds": [0, 42],
+  "base": {"steps": 120, "sample": 10},
+  "cases": [
+    {"name": "original"},
+    {"name": "resumed", "restart": 61},
+    {"name": "slower_observer", "sample": 60},
+    {"name": "withdrawal", "pause_step": 42, "pause_steps": 30, "restart": 55}
+  ]
+}
