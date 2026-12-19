@@ -1,0 +1,104 @@
+"""Local research artifacts. Every attempt is immutable after publication."""
+import gzip
+import hashlib
+import json
+import os
+import stat
+import tempfile
+from pathlib import Path
+
+from .config import require
+
+MAX_TRACE = 128 * 1024**2
+
+
+def canonical(data):
+    return json.dumps(data, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_hash(path):
+    with path.open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def regular(path, limit):
+    st = path.lstat()
+    require(stat.S_ISREG(st.st_mode) and st.st_size <= limit and st.st_nlink == 1,
+            'invalid or oversized artifact ' + path.name)
+    return path
+
+
+def directory(path):
+    require(path.is_dir() and not path.is_symlink() and not getattr(path, 'is_junction', lambda: False)(),
+            'expected dedicated research directory')
+    return path
+
+
+def read(path, limit=5*1024**2):
+    raw = regular(path, limit).read_bytes()
+    value = json.loads(raw)
+    require(raw == canonical(value), 'noncanonical or duplicate fields in ' + path.name)
+    return value
+
+
+def publish(path, value):
+    # Only called on new files in a uniquely claimed directory.
+    require(not path.exists() and not path.is_symlink(), 'artifact already exists')
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        f.write(canonical(value))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, path)
+
+
+def rows(path):
+    total = 0
+    with gzip.open(regular(path, MAX_TRACE + 1024**2), 'rb') as f:
+        while True:
+            line = f.readline(8 * 1024**2 + 1)
+            if not line:
+                break
+            total += len(line)
+            require(total <= MAX_TRACE and line.endswith(b'\n'), 'trace exceeds budget or incomplete row')
+            yield json.loads(line)
+
+
+def verify(attempt, identity):
+    directory(attempt)
+    m = read(attempt/'run.json')
+    require(m['schema'] == 1 and m['identity'] == identity, 'incompatible run identity')
+    require(m['status'] in ('complete','failed'), 'unexpected status')
+    if m['status'] == 'complete':
+        for file in ('genesis.json', 'trace.gz'):
+            path = regular(attempt/file, MAX_TRACE + 1024**2)
+            require(file_hash(path) == m['hashes'][file], 'digest mismatch: ' + file)
+    return m
+
+
+def inspect(root, identity, index):
+    folder = root/f'{index:04d}'
+    if not folder.exists():
+        return None, 'pending', 0
+    directory(folder)
+    state = 'interrupted'
+    for i in range(32):
+        attempt = folder/str(i)
+        if not attempt.exists():
+            return None, state, i
+        directory(attempt)
+        if (attempt/'run.json').exists():
+            m = verify(attempt, identity)
+            state = m['status']
+            if state == 'complete':
+                return attempt, state, i
+        else:
+            state = 'interrupted'
+    raise ValueError('attempt budget exhausted')
+
+
+def identity(collection, index, job):
+    return digest(canonical([collection,index,job]))
