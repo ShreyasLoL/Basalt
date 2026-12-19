@@ -220,4 +220,78 @@ TEST(Chronos, ExchangeActsOnlyAtCompletionAndParticipantsLearnLater) {
     EXPECT_FALSE(s.local(2).quote->last);
     EXPECT_EQ(s.statistics().trades, 1U);
 }
+std::string timeline(const std::vector<Trace>& events) {
+    std::string output;
+    for (const auto& row : events) {
+        const auto& e = row.event;
+        output += "\n" + std::to_string(e.key.time.count()) + "ns round " + std::to_string(e.key.round) +
+            " phase " + std::to_string(static_cast<int>(e.key.phase)) + " event " + std::to_string(e.key.id.value) +
+            " parent " + std::to_string(e.parent.value) + " actor " + std::to_string(e.entity) + " " + row.outcome;
+        if (const auto* m = std::get_if<Instruction>(&e.data))
+            output += " order " + std::to_string(m->command.order);
+    }
+    return output;
+}
+
+TEST(Chronos, CancelCanOvertakeSubmitButCannotReserveOrTombstone) {
+    auto c = manual();
+    fixed(c.defaults, Path::Order, 8);
+    c.commands = {{Instant(2), 1, 15, false, Side::Sell, 50, 5}, {Instant(3), 1, 15, true},
+                  {Instant(4), 1, 99, true}, {Instant(11), 13, 15, true}};
+    Simulation s(c);
+    SCOPED_TRACE(timeline(through(s, 11)));
+    EXPECT_EQ(s.statistics().rejected, 3U);
+    EXPECT_TRUE(s.exchange().can_cancel(1, 15));
+    EXPECT_EQ(s.local(1).wallet->reserved_assets, 5U);
+    EXPECT_TRUE(s.exchange().verify_invariants());
+}
+
+TEST(Chronos, CancelReleasesOnlyUnfilledRemainderOnce) {
+    for (Quantity take : {2U, 5U}) {
+        auto c = manual();
+        c.commands = {{Instant(2), 1, 10, false, Side::Sell, 50, 5},
+                      {Instant(3), 13, 11, false, Side::Buy, 55, take},
+                      {Instant(4), 1, 10, true}, {Instant(5), 1, 10, true}};
+        fixed(c.defaults, Path::Report, 10);
+        Simulation s(c);
+        const auto opening = *s.local(1).wallet;
+        SCOPED_TRACE(timeline(through(s, 5)));
+        ASSERT_EQ(s.statistics().acknowledgements, 4U);
+        EXPECT_EQ(s.statistics().reports, 0U);
+        EXPECT_EQ(s.statistics().cancelled, take < 5 ? 1U : 0U);
+        auto* receipt = s.exchange().receipt(10);
+        ASSERT_TRUE(receipt);
+        EXPECT_EQ(receipt->cumulative_filled, take);
+        EXPECT_EQ(receipt->current_status, take < 5 ? OrderStatus::Cancelled : OrderStatus::Filled);
+        const auto updates = through(s, 15);
+        SCOPED_TRACE(timeline(updates));
+        EXPECT_EQ(s.local(1).wallet->cash, opening.cash + static_cast<std::int64_t>(take)*50);
+        EXPECT_EQ(s.local(1).wallet->assets, opening.assets - take);
+        EXPECT_EQ(s.local(1).wallet->reserved_assets, 0U);
+        EXPECT_EQ(s.local(13).wallet->reserved_cash, 0);
+        EXPECT_TRUE(s.exchange().verify_invariants());
+    }
+}
+
+TEST(Chronos, SimultaneousCancelAndFillFollowLotteryAcrossInsertionOrders) {
+    unsigned fills{};
+    for (unsigned seed=0; seed<64; ++seed) {
+        auto c = manual();
+        c.tie_seed = seed;
+        c.commands = {{Instant(1), 1, 10, false, Side::Sell, 50, 1},
+                      {Instant(2), 13, 11, false, Side::Buy, 50, 1}, {Instant(2), 1, 10, true}};
+        const auto buy_first = arrival_rank(seed, Instant(2), 13, 1) < arrival_rank(seed, Instant(2), 1, 2);
+        fills += buy_first;
+        for (int order=0; order<2; ++order) {
+            std::swap(c.commands[1], c.commands[2]);
+            Simulation s(c);
+            SCOPED_TRACE(timeline(through(s, 2)));
+            ASSERT_EQ(s.statistics().trades, buy_first ? 1U : 0U);
+            ASSERT_EQ(s.statistics().cancelled, buy_first ? 0U : 1U);
+            ASSERT_TRUE(s.exchange().verify_invariants());
+        }
+    }
+    EXPECT_GT(fills, 0U);
+    EXPECT_LT(fills, 64U);
+}
 } // namespace basalt::chronos
