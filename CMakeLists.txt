@@ -579,7 +579,7 @@ else()
 endif()
 basalt_enable_sanitizers(basalt_chronos)
 
-add_executable(basalt_chronos_tests tests/test_chronos.cpp)
+add_executable(basalt_chronos_tests tests/test_chronos.cpp tests/test_chronos_protocol.cpp)
 target_link_libraries(basalt_chronos_tests PRIVATE basalt_chronos GTest::gtest_main)
 gtest_discover_tests(basalt_chronos_tests)
 basalt_enable_sanitizers(basalt_chronos_tests)
