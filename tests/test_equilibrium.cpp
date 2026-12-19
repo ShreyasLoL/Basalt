@@ -1,4 +1,5 @@
 #include "basalt/economy/world.hpp"
+#include "basalt/economy/disclosure.hpp"
 #include "basalt/economy/operations.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include <nlohmann/json.hpp>
@@ -142,6 +143,31 @@ TEST(Equilibrium, SupplyOutagePropagatesAndEndsWithoutDirectPriceWrites) {
     EXPECT_TRUE(disrupted);
     EXPECT_EQ(exchange.operations().reports.back()[0].capacity, 8);
     EXPECT_EQ(exchange.operations().reports.back()[1].final_units, 6);
+}
+
+TEST(Equilibrium, EarningsRequirePublicationDeliveryAndDecisionTime) {
+    auto g = village();
+    auto& p = g.participants.front();
+    p.mandate = {7000, 2, 3, 4, 2, true};
+    auto w = World::create(g);
+    ASSERT_TRUE(w);
+    Operations history;
+    ASSERT_TRUE(close_period(w.value(), history));
+    ASSERT_TRUE(close_period(w.value(), history));
+    EXPECT_FALSE(earnings_at(g, history, p, 18));
+    auto first = earnings_at(g, history, p, 19);
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->published_step, 12);
+    EXPECT_EQ(first->samples, 1);
+    EXPECT_EQ(first->mean_profit, 20);
+    auto next = earnings_at(g, history, p, 29);
+    ASSERT_TRUE(next);
+    EXPECT_EQ(next->samples, 2);
+    p.mandate.reports = false;
+    EXPECT_FALSE(earnings_at(g, history, p, 30));
+    auto decoded = parse_genesis_json(serialize_genesis_json(g));
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(decoded.value(), g);
 }
 
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {

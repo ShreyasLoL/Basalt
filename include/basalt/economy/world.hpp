@@ -44,6 +44,12 @@ struct Reservation {
 
 enum class ParticipantStrategy : std::uint8_t { Noise = 0, Value = 1, MarketMaker = 2, Momentum = 3, MeanReversion = 4, LiquidityTaker = 5 };
 
+struct Mandate {
+    std::uint32_t risk_bps{10000}, horizon{1}, decision_steps{}, feed_steps{}, sensitivity{1};
+    bool reports{true};
+    friend bool operator==(const Mandate&, const Mandate&) = default;
+};
+
 struct ParticipantConfig {
     std::uint64_t participant_id{};
     std::uint32_t interval_steps{1};
@@ -52,6 +58,7 @@ struct ParticipantConfig {
     std::uint64_t inventory_limit{};
     ParticipantStrategy strategy{ParticipantStrategy::Noise};
     std::uint64_t instrument_id{};
+    Mandate mandate{};
     friend bool operator==(const ParticipantConfig&, const ParticipantConfig&) = default;
 };
 

@@ -142,6 +142,11 @@ common::Result<World> World::create(GenesisConfig config) {
         return fail("Invalid participant configuration count");
     std::uint64_t previous_id = 0;
     for (const auto& participant : config.participants) {
+        const auto& m = participant.mandate;
+        if ((config.version < 7 && m != Mandate{}) || m.risk_bps > 10000 ||
+            m.horizon < 1 || m.horizon > 5 || m.sensitivity > 10 ||
+            m.feed_steps > config.economy.period_steps || m.decision_steps > config.economy.period_steps)
+            return fail("Invalid participant mandate");
         const auto instrument_id = participant.instrument_id == 0 ? config.instrument_id : participant.instrument_id;
         std::int64_t tick = instrument_id == config.instrument_id ? config.tick_size : 0;
         for (const auto& instrument : config.additional_instruments)

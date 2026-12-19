@@ -85,7 +85,8 @@ GenesisConfig parse_genesis(const Json& j) {
             const auto& participants = j.at("participants");
             if (!participants.is_array() || participants.size() > 10000) throw std::invalid_argument("participants");
             for (const auto& p : participants) {
-                if (!p.is_array() || (p.size() != 5 && p.size() != 6 && p.size() != 7)) throw std::invalid_argument("participant");
+                if (!p.is_array() || (g.version == 7 ? p.size() != 13 : p.size() < 5 || p.size() > 7))
+                    throw std::invalid_argument("participant");
                 const auto interval = u64(p[1]), phase = u64(p[2]), reference = u64(p[3]);
                 if (interval > UINT32_MAX || phase > UINT32_MAX || reference > UINT32_MAX)
                     throw std::invalid_argument("participant overflow");
@@ -93,7 +94,9 @@ GenesisConfig parse_genesis(const Json& j) {
                 if (strategy > 5) throw std::invalid_argument("participant strategy");
                 g.participants.push_back({u64(p[0]), static_cast<std::uint32_t>(interval),
                     static_cast<std::uint32_t>(phase), static_cast<std::uint32_t>(reference), u64(p[4]),
-                    static_cast<ParticipantStrategy>(strategy), p.size() == 7 ? u64(p[6]) : 0});
+                    static_cast<ParticipantStrategy>(strategy), p.size() >= 7 ? u64(p[6]) : 0});
+                if (g.version == 7) g.participants.back().mandate = {
+                    u32(p[7]), u32(p[8]), u32(p[9]), u32(p[10]), u32(p[11]), p[12].get<bool>()};
             }
         }
         if (j.contains("additional_instruments")) {
@@ -203,7 +206,11 @@ static Json encode_genesis(const GenesisConfig& g) {
     }
     for (const auto& p : g.participants) {
         Json participant = {p.participant_id, p.interval_steps, p.phase, p.reference_ticks, p.inventory_limit, static_cast<unsigned>(p.strategy)};
-        if (p.instrument_id != 0) participant.push_back(p.instrument_id);
+        if (g.version == 7) {
+            const auto& m = p.mandate;
+            participant.insert(participant.end(), {p.instrument_id, m.risk_bps, m.horizon,
+                m.decision_steps, m.feed_steps, m.sensitivity, m.reports});
+        } else if (p.instrument_id != 0) participant.push_back(p.instrument_id);
         participants.push_back(std::move(participant));
     }
     for (const auto& a : g.allocations) allocations.push_back({a.participant_id, a.cash, a.asset_quantity});
