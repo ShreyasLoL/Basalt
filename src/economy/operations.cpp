@@ -58,6 +58,28 @@ bool produce(World& world, std::vector<Statement>& rows, std::size_t i) {
     return pay(world, f.treasury, p.household, units * f.unit_wage) && pay(world, p.household, f.treasury, r.sales);
 }
 
+bool distribute(World& world, std::size_t i, Statement& r) {
+    const auto& g = world.genesis();
+    const auto& f = g.economy.firms[i];
+    if (r.payable || r.failed || r.profit <= 0 || !f.dividend_bps) return true;
+    const Id symbol = g.companies[i].instrument_id;
+    const auto shares = [&](const Account& a) {
+        return symbol == g.instrument_id ? a.asset_quantity : a.additional_assets.at(symbol).quantity;
+    };
+    const auto budget = std::min(balance(world, f.treasury), r.profit * f.dividend_bps / 10000);
+    std::uint64_t issued = 0;
+    for (const auto& [id, account] : world.accounts()) issued += shares(account);
+    if (!issued) return true;
+    const auto rate = static_cast<std::uint64_t>(budget) / issued;
+    if (!rate) return true;
+    for (const auto& [id, account] : world.accounts()) {
+        const auto credit = static_cast<Amount>(rate * shares(account));
+        if (!pay(world, f.treasury, id, credit)) return false;
+        r.dividends += credit;
+    }
+    return true;
+}
+
 bool operate(World& world, Operations& history) {
     const auto& p = world.genesis().economy;
     std::vector<Statement> rows(p.firms.size());
@@ -91,6 +113,7 @@ bool operate(World& world, Operations& history) {
         auto& r = rows[i];
         r.profit = r.sales + r.input_sales - r.costs - r.wages - r.overhead;
         if (!payroll(world, f, r)) return false;
+        if (!distribute(world, i, r)) return false;
         r.cash = balance(world, f.treasury);
         if (r.equity() != opening[i] + r.profit + r.writeoff - r.dividends) return false;
     }

@@ -37,6 +37,22 @@ TEST(Equilibrium, FundsLabourAndInputsOnlyForDeliveredUnits) {
     EXPECT_TRUE(w.value().verify_invariants());
 }
 
+TEST(Equilibrium, PaysRegisteredOwnersIncludingReservedSharesAndRetainsDust) {
+    auto g = village();
+    for (auto& f : g.economy.firms) f.dividend_bps = 10000;
+    auto w = World::create(g);
+    ASSERT_TRUE(w);
+    ASSERT_TRUE(w.value().reserve(1, {1, 0, 4}));
+    Operations history;
+    ASSERT_TRUE(close_period(w.value(), history));
+    EXPECT_EQ(w.value().accounts().at(1).cash, 108);
+    EXPECT_EQ(w.value().accounts().at(2).cash, 132);
+    EXPECT_EQ(w.value().accounts().at(5).cash, 101);
+    EXPECT_EQ(history.reports.back()[1].dividends, 20);
+    EXPECT_EQ(w.value().accounts().at(1).reserved_assets, 4);
+    EXPECT_TRUE(w.value().verify_invariants());
+}
+
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
     const auto json = serialize_genesis_json(village());
     const auto parsed = parse_genesis_json(json);
