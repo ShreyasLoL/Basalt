@@ -1,4 +1,5 @@
 #include "basalt/chronos/protocol.hpp"
+#include "basalt/chronos/metrics.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/persistence/history.hpp"
 
@@ -46,8 +47,24 @@ Json summary(const Simulation& s) {
         {"pending",s.calendar().size()},{"periods",s.exchange().operations().periods}};
 }
 
-Json step(Simulation& s, Digest& history) {
+Json duration_record(const Durations& values) {
+    if (!values.count) return Json{{"count",0}};
+    return {{"count",values.count},{"min_ns",std::to_string(values.minimum.count())},
+        {"max_ns",std::to_string(values.maximum.count())},
+        {"sum_ns",values.total ? Json(std::to_string(*values.total)) : Json(nullptr)}};
+}
+
+Json measured(const Measurements& m) {
+    Json result{{"waiting",duration_record(m.waiting)},{"sent_to_completion",duration_record(m.sent_to_completion)},
+        {"quote_age",duration_record(m.quote_age)},{"news_age",duration_record(m.news_age)}};
+    for (std::size_t i=0; i<path_names.size(); ++i)
+        result[std::string(path_names[i])] = duration_record(m.paths[i]);
+    return result;
+}
+
+Json step(Simulation& s, Digest& history, Measurements& metrics) {
     const auto t = s.step();
+    metrics.observe(t);
     Json row = event_record(t.event);
     row["outcome"] = t.outcome;
     row["trades"] = t.trades;
@@ -70,13 +87,14 @@ Json run(const Json& request) {
     if (config.dump().size() > input_limit / 2) throw std::length_error("checkpoint config exceeds budget");
     Simulation s(configuration(config));
     Digest history;
+    Measurements metrics;
     if (resume) {
         const auto count = number(source.at("events"), event_limit);
         Json copy = source;
         copy.erase("sha256");
         if (source.at("sha256") != HistoryStore::sha256(copy.dump()))
             throw std::invalid_argument("invalid checkpoint checksum");
-        for (std::uint64_t i=0; i<count; ++i) step(s, history);
+        for (std::uint64_t i=0; i<count; ++i) step(s, history, metrics);
         if (checkpoint(s, config, history) != source) throw std::invalid_argument("replay mismatch");
     }
     if (until < s.calendar().now()) throw std::invalid_argument("horizon before committed time");
@@ -84,14 +102,15 @@ Json run(const Json& request) {
     std::size_t trace_bytes{};
     const auto due = [&] { return s.calendar().peek() && s.calendar().peek()->key.time <= until; };
     for (std::uint64_t i=0; i<max_events && due() && s.calendar().revision().value<event_limit; ++i) {
-        auto row = step(s, history);
+        auto row = step(s, history, metrics);
         if (trace.size() < trace_limit && trace_bytes < 8*1024*1024) {
             trace_bytes += row.dump().size();
             trace.push_back(std::move(row));
         }
     }
     return {{"schema",1},{"status",due() ? "event_limit" : "horizon"},
-        {"checkpoint",checkpoint(s,config,history)},{"summary",summary(s)},{"trace",std::move(trace)}};
+        {"checkpoint",checkpoint(s,config,history)},{"summary",summary(s)},
+        {"observed",measured(metrics)},{"trace",std::move(trace)}};
 }
 
 } // namespace basalt::chronos::protocol

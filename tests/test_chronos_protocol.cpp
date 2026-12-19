@@ -43,6 +43,7 @@ TEST(ChronosProtocol, EveryCutInTwoOrderTimelineReproducesTheSameSuffix) {
                                         {"resume",first.at("checkpoint")}}.dump()));
         EXPECT_EQ(whole.at("checkpoint"), resumed.at("checkpoint"));
         EXPECT_EQ(whole.at("summary"), resumed.at("summary"));
+        EXPECT_EQ(whole.at("observed"), resumed.at("observed"));
         ASSERT_EQ(events.size()-i, resumed.at("trace").size());
         for (std::size_t j=i; j<events.size(); ++j)
             ASSERT_EQ(events[j], resumed.at("trace")[j-i]);
