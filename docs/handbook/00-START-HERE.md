@@ -2,6 +2,14 @@
 
 After the seven exercises below, continue with [8. Follow money through an operating company](01-OPERATING-ECONOMY.md) for the optional Equilibrium scenarios.
 
+The Axiom chapters build from a household budget to repeatable systems experiments. Read them in sequence or choose the question you want to answer.
+
+9. [Where did the money go?](02-FOLLOW-THE-CASH.md)
+10. [How did a buyer and seller create a price?](03-READ-THE-BOOK.md)
+11. [Did the trader actually do well?](04-MEASURE-WEALTH.md)
+12. [How would you know whether the change helped?](05-EXPERIMENTS.md)
+13. [Can someone reproduce your evidence?](06-REPLAY.md)
+
 BASALT runs a local artificial economy. Genesis defines what exists at the opening revision. Participants and manual orders create exchange activity. Market prices are observed when an actual trade commits. The Laboratory can replay finalized synthetic market data in a separate backtest.
 
 Work through the chapters in order. Each exercise points to a test or an observation you can reproduce in a disposable Sandbox world. The [API contract](../genesis/API.md) gives the request bodies and response fields. Use [configuration](../genesis/CONFIGURATION.md) for startup and checkpoint options.
