@@ -1,5 +1,21 @@
 # Project Equilibrium
 
+## Delivery ledger
+
+The operating economy is opt-in. Choose **equilibrium** for seeded conditions or **steady** for the matched control. The existing normal Sandbox stays the default. [Start with a worked trade](../handbook/00-START-HERE.md) or [follow one company's cash](../handbook/01-OPERATING-ECONOMY.md).
+
+| Phase | Implementation and checks |
+| --- | --- |
+| 1. Foundation | [Accounting decisions](MODEL.md) committed before implementation. Explicit funding, strict tuples and non-trading account checks in Genesis 7. |
+| 2. Companies | Capacity-limited funded production, input transfers, retained statements, registered-holder payouts, arrears and permanent failure. Generated ledger tests and actual settlement replay. |
+| 3. Participants | Eight strategies, personal budgets, inventory, cadence and horizons in model 11. Orders use the same exchange and reservations. |
+| 4. Events | Seeded demand, supply and firm changes with bounded duration and recovery of conditions. Outage propagation and paired control tests. |
+| 5. Information | Separate earnings eligibility and operator history. A real restart spans close and publication. [Ordering and versions](ARCHITECTURE.md) specify the exact limits. |
+| 6. Analytics | Execution and wealth measures, concentration screens and [paired experiments](EXPERIMENTS.md). Weak liquidity, late failures and missing valuations remain visible. |
+| 7. Workstation | Statements, supply, announcements, execution quality and mandate inspection. Fixed decimal-statistic rejection and stale navigation after browser checks. |
+| 8. Engineering | Reconstructed closes in exchange images, transactional scheduler optimization, corruption and failure tests, two Release compilers and focused sanitizer verification. |
+| 9. Delivery | [Release evidence](RELEASE.md), reproducible data, reference and handbook. The remaining host-specific verification limits are recorded there. |
+
 ## Genesis audit at 01c7dc8
 
 Scope is the synthetic Sandbox. The existing paper session, market adapters, Laboratory dataset export and MCP boundary stay separate. No external trading client is introduced.
@@ -19,6 +35,6 @@ Scope is the synthetic Sandbox. The existing paper session, market adapters, Lab
 
 Windows Clang Release, existing build-genesis-verify, single invocation of basalt_world_bench 200 1000 100 before changes. After 20 warm-up steps, 200 world steps took 635,563,000 ns with 438 retained executions. 100 snapshots took 7,443,100 ns. 1,000 engine-only pairs took 376,900 ns and 1,000 settled pairs took 84,858,100 ns. These are local wall times, excluding HTTP and disk. Different populations and economic workloads need separate comparisons.
 
-No installed WSL distribution was listed outside the sandbox. Neither Docker nor Podman was on PATH. Linux, Linux TSan, fuzz jobs and cross-OS determinism remain unverified. The outstanding Windows sanitizer suite was restarted on the pre-change build with UBSan halt-on-error, two workers and a 1,800-second per-case ceiling. Results follow when available.
+No installed WSL distribution was listed outside the sandbox. Neither Docker nor Podman was on PATH. Linux, Linux TSan, fuzz jobs and cross-OS determinism remain unverified. The outstanding Windows sanitizer suite was restarted on the pre-change build with UBSan halt-on-error, two workers and a 1,800-second per-case ceiling. The [verification record](RELEASE.md) distinguishes the baseline run, targeted reruns and current tests.
 
 Related specifications are [Genesis invariants](../genesis/ECONOMIC_INVARIANTS.md), [settlement](../genesis/SETTLEMENT_MODEL.md), [persistence](../genesis/PERSISTENCE_AND_RECOVERY.md), [scenarios](../genesis/SCENARIOS.md) and [workstation evidence](../genesis/VISUAL_DIRECTION.md).

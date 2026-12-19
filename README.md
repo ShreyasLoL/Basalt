@@ -9,6 +9,8 @@ It combines a deterministic exchange simulator with a growing research infrastru
 
 **BASALT is simulation-first. It does not place live brokerage orders.**
 
+The optional **Project Equilibrium** Sandbox adds operating companies, household spending, inter-industry payments and delayed earnings. Choose `equilibrium` for seeded disruptions or `steady` for a comparison world. [Try a worked example](docs/handbook/01-OPERATING-ECONOMY.md) · [Model and implementation](docs/equilibrium/PROGRESS.md) · [Experiments](docs/equilibrium/EXPERIMENTS.md) · [Verification and limitations](docs/equilibrium/RELEASE.md)
+
 ---
 
 ## What it does
