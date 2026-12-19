@@ -18,6 +18,11 @@ def main(worker):
     resumed = invoke(worker, {'schema': 1, 'until_ns': '1000', 'resume': cut['checkpoint']})
     if direct['checkpoint'] != resumed['checkpoint'] or resumed['trace']:
         raise RuntimeError('restored service queue or trace policy changed')
+    overloaded = json.loads(RACE.read_bytes())
+    overloaded['config']['service_limit'] = 1
+    measured = invoke(worker, overloaded)['observed']
+    if measured['rejection_reasons'] != {'SERVICE_FULL': 1}:
+        raise RuntimeError('expected one lost race at the admission queue')
     for invalid in (b'{}', b'{"schema":1,"schema":1}', b' ' * (2 * 1024**2 + 1)):
         bad = subprocess.run([worker], input=invalid, capture_output=True, timeout=30)
         if bad.returncode != 2 or bad.stdout or not bad.stderr:

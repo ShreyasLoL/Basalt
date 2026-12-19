@@ -55,7 +55,8 @@ Json duration_record(const Durations& values) {
 }
 
 Json measured(const Measurements& m) {
-    Json result{{"waiting",duration_record(m.waiting)},{"sent_to_completion",duration_record(m.sent_to_completion)},
+    Json result{{"rejection_reasons",m.rejections},
+        {"waiting",duration_record(m.waiting)},{"sent_to_completion",duration_record(m.sent_to_completion)},
         {"quote_age",duration_record(m.quote_age)},{"news_age",duration_record(m.news_age)}};
     for (std::size_t i=0; i<path_names.size(); ++i)
         result[std::string(path_names[i])] = duration_record(m.paths[i]);

@@ -23,8 +23,10 @@ struct Durations {
 struct Measurements {
     std::array<Durations, path_names.size()> paths{};
     Durations waiting, sent_to_completion, quote_age, news_age;
+    std::map<std::string, std::uint64_t> rejections;
 
     void observe(const Trace& trace) {
+        if (!trace.outcome.empty()) ++rejections[trace.outcome];
         const auto& e = trace.event;
         const auto delay = elapsed(e.created, e.key.time);
         auto record = [&](Path path) { paths.at(static_cast<std::size_t>(path)).record(delay); };
