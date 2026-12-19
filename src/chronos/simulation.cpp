@@ -82,4 +82,101 @@ Snapshot<Balance> Simulation::balance(const economy::ExchangeWorld& exchange, Ac
     return std::make_shared<const Balance>(std::move(b));
 }
 
+void Simulation::notify(Next& next, Instant at, ActorId sender, const Instruction& request,
+    std::string error, const economy::ExchangeWorld& exchange,
+    const std::map<ActorId,std::vector<Update>>& changes) const {
+    // An ack is a response to the sender only. It carries no account image.
+    const auto ack = std::make_shared<const Notification>(Notification{{}, {}, request.transmission,
+        request.decision, request.command.order, std::move(error)});
+    next.add(advance(at, sample(Path::Ack, sender, request.ordinal)), Phase::Acknowledge, sender, 0, ack);
+    const Revision revision{queue_.revision().value + 1};
+    for (const auto& [id, updates] : changes) {
+        const bool own = id == sender;
+        const auto report = std::make_shared<const Notification>(Notification{
+            balance(exchange, id, at, revision), updates, own ? request.transmission : EventId{},
+            own ? request.decision : EventId{}, own ? request.command.order : 0, ack->error});
+        const auto serial = stream(request.ordinal, 21, sender, 0);
+        next.add(advance(at, sample(Path::Report, id, serial)), Phase::Report, id, 0, report);
+    }
+}
+
+void Simulation::transport(Trace& trace, Transition& t, Next& next) {
+    const auto& e = trace.event;
+    auto m = std::get<Instruction>(e.data);
+    const auto at = e.key.time;
+    const auto actor = e.entity;
+    if (e.key.phase == Phase::Send) {
+        m.transmission = e.key.id;
+        const auto path = m.command.cancel ? Path::Cancel : Path::Order;
+        const auto arrival = advance(at, sample(path, actor, m.ordinal));
+        next.add(arrival, Phase::Arrival, actor, arrival_rank(config_.tie_seed, arrival, actor, m.ordinal), m);
+        ++t.stats.sent;
+    } else if (e.key.phase == Phase::Arrival) {
+        const auto slot = t.service.admit(at, sample(Path::Service, actor, m.ordinal));
+        if (!slot) {
+            trace.outcome = "SERVICE_FULL";
+            ++t.stats.overloaded;
+            notify(next, at, actor, m, trace.outcome, exchange_, {{actor, {}}});
+            return;
+        }
+        ++t.stats.admitted;
+        m.slot = *slot;
+        trace.waiting_ns = static_cast<std::uint64_t>(elapsed(at, slot->start).count());
+        next.add(slot->start, Phase::Service, actor, slot->ticket, m);
+    } else {
+        if (at != m.slot.start) throw std::logic_error("invalid service start");
+        next.add(m.slot.finish, Phase::Settle, actor, m.slot.ticket, m);
+    }
+}
+
+void Simulation::publish_market(Trace& trace, Transition& t, Next& next, MarketId market) {
+    const auto at = trace.event.key.time;
+    const auto& exchange = *t.exchange;
+    const auto prices = exchange.recent_trade_prices(market);
+    const auto quotes = exchange.best_prices(market);
+    t.published = &markets_.at(market);
+    const FeedId seq{t.published->sequence.value + 1};
+    const auto q = std::make_shared<const Quote>(Quote{market, seq, at, quotes.bid, quotes.ask,
+                                                        prices[0], prices[1]});
+    for (const auto id : t.published->subscribers)
+        next.add(advance(at, sample(Path::Market, id, seq.value)), Phase::Market, id, 0, q);
+    ++t.stats.quotes;
+}
+
+void Simulation::settle(Trace& trace, Transition& t, Next& next) {
+    const auto& e = trace.event;
+    const auto& m = std::get<Instruction>(e.data);
+    const auto& c = m.command;
+    const auto at = e.key.time;
+    t.service.complete(m.slot, at);
+    t.exchange = std::make_unique<economy::ExchangeWorld>(exchange_);
+    auto& exchange = *t.exchange;
+    std::map<ActorId,std::vector<Update>> changes{{e.entity, {}}};
+    auto snapshot = [&](OrderId order) {
+        const auto& r = *exchange.receipt(order);
+        changes[r.participant].push_back({order, r.current_status, r.cumulative_filled});
+    };
+    if (c.cancel) {
+        const auto result = exchange.cancel(c.actor, c.order);
+        if (!result) trace.outcome = "NOT_WORKING";
+        else ++t.stats.cancelled;
+    } else {
+        const auto result = exchange.submit_instrument(t.actor.policy.instrument_id, c.actor, c.order,
+            c.side, c.price, c.quantity, static_cast<TimestampNs>(at.count()), queue_.revision().value + 1,
+            m.decision.value != 0);
+        if (!result) trace.outcome = result.error().code + " " + result.error().message;
+        else {
+            ++t.stats.accepted;
+            trace.trades = result.value().trades.size();
+            t.stats.trades += trace.trades;
+            for (const auto& fill : result.value().trades) snapshot(fill.trade.resting_order_id);
+        }
+    }
+    if (trace.outcome.empty()) {
+        snapshot(c.order);
+        publish_market(trace, t, next, t.actor.policy.instrument_id);
+    } else ++t.stats.rejected;
+    notify(next, at, c.actor, m, trace.outcome, exchange, changes);
+}
+
 } // namespace basalt::chronos
