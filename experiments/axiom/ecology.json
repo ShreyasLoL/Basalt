@@ -1,0 +1,19 @@
+{
+ "schema":1,"seeds":[0,1,3,8,19,42],
+ "base":{"steps":600,"sample":10},
+ "cases":[
+   {"name":"control"}, {"name":"homogeneous","styles":[2]},
+   {"name":"noise","styles":[0]}, {"name":"no_maker","styles":[0,1,6,3,7,4,5]},
+   {"name":"double_maker","styles":[2,0,1,6,3,7,2,5]},
+   {"name":"withdraw","pause_step":200,"pause_steps":180},
+   {"name":"no_reports","reports":false}, {"name":"delay","delay":30},
+   {"name":"risk","risk":50}, {"name":"rich","rich_weight":10000},
+   {"name":"maker_cash","maker_weight":0}, {"name":"ownership","shares_weight":10000},
+   {"name":"cancel","maker_cadence":2}, {"name":"slow","maker_cadence":18},
+   {"name":"synchronized","sync":true}, {"name":"fees","fees":1000},
+   {"name":"recession","start":4,"periods":12,"demand_bps":1000},
+   {"name":"expansion","start":4,"periods":12,"capacity_bps":15000,"demand_bps":15000},
+   {"name":"outage","firm":1,"start":4,"periods":12,"capacity_bps":0},
+   {"name":"distress","start":1,"periods":20,"overhead_bps":40000,"demand_bps":0}
+ ]
+}

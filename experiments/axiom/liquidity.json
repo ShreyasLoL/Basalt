@@ -1,0 +1,10 @@
+{
+ "schema":1, "seeds":[1,3,8,42],
+ "base":{"steps":300,"sample":10},
+ "sweep":{"traders":[12,25,48,96,192]},
+ "cases":[
+   {"name":"control"}, {"name":"more_makers","styles":[2,5,2,0]},
+   {"name":"maker_taker","styles":[2,5]}, {"name":"frequent","cadence":6},
+   {"name":"fees","fees":1000}, {"name":"concentrated","shares_weight":10000}
+ ]
+}
