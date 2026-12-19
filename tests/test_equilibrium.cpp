@@ -1,4 +1,5 @@
 #include "basalt/economy/world.hpp"
+#include "basalt/economy/market_quality.hpp"
 #include "basalt/economy/default_genesis.hpp"
 #include "basalt/economy/disclosure.hpp"
 #include "basalt/economy/operations.hpp"
@@ -215,6 +216,25 @@ TEST(Equilibrium, AutonomousOperatingWorldReplaysFillsWithNoExtraIssuance) {
         ASSERT_TRUE(recovered);
         EXPECT_EQ(image.value(), recovered.value());
     }
+}
+
+TEST(Equilibrium, QualityMeasuresExecutedSweepAndLeavesMissingSpreadUnknown) {
+    auto g = village();
+    g.allocations[0].cash = 300;
+    g.allocations[2].cash -= 200;
+    auto w = World::create(g);
+    ASSERT_TRUE(w);
+    ExchangeWorld exchange(std::move(w.value()));
+    ASSERT_TRUE(exchange.submit(2, 1, Side::Sell, 20, 2));
+    ASSERT_TRUE(exchange.submit(2, 2, Side::Sell, 23, 3));
+    ASSERT_TRUE(exchange.submit(1, 3, Side::Buy, 23, 4));
+    auto q = market_quality(exchange.book(), exchange.recent_trades());
+    EXPECT_EQ(q.volume, 4);
+    EXPECT_EQ(q.ask_depth, 1);
+    EXPECT_EQ(q.sweep_cost, 1.5);
+    EXPECT_EQ(q.signed_move, 3);
+    EXPECT_FALSE(q.spread);
+    EXPECT_FALSE(q.volatility_bps);
 }
 
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
