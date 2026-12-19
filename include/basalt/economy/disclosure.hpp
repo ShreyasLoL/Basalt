@@ -16,7 +16,7 @@ struct EarningsSignal {
 [[nodiscard]] inline std::optional<EarningsSignal> earnings_at(
     const GenesisConfig& g, const Operations& records, const ParticipantConfig& p, std::uint64_t step) {
     const auto& m = p.mandate;
-    if (!m.reports || g.version != 7) return std::nullopt;
+    if (!m.reports || g.version < 7) return std::nullopt;
     const auto instrument = p.instrument_id ? p.instrument_id : g.instrument_id;
     std::size_t index = 0;
     while (index < g.companies.size() && g.companies[index].instrument_id != instrument) ++index;

@@ -2049,7 +2049,7 @@ void HttpServer::register_routes() {
                 {"instrument_id", sandbox_exact_integer(participant.instrument_id == 0 ? snapshot.genesis.instrument_id : participant.instrument_id)},
                 {"interval_steps", participant.interval_steps}, {"phase", participant.phase},
                 {"reference_ticks", participant.reference_ticks}, {"inventory_limit", sandbox_exact_integer(participant.inventory_limit)}});
-            if (snapshot.genesis.version == 7) {
+            if (snapshot.genesis.version >= 7) {
                 const auto& m = participant.mandate;
                 const auto step = static_cast<std::uint64_t>((snapshot.virtual_time_ns - snapshot.genesis.start_time_ns) / 1'000'000'000);
                 const auto signal = economy::earnings_at(snapshot.genesis, snapshot.operations, participant, step);
@@ -2141,7 +2141,7 @@ void HttpServer::register_routes() {
             {"trades", std::move(trades)}, {"trades_truncated", snapshot.trades_truncated},
             {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
             {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"checkpoint_export_supported", sandbox_->checkpoint_export_supported()}, {"automatic_checkpoint_rollover_supported", sandbox_->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", snapshot.storage_uncertain}};
-        if (snapshot.genesis.version == 7) payload["operations"] = operating_snapshot(snapshot);
+        if (snapshot.genesis.version >= 7) payload["operations"] = operating_snapshot(snapshot);
         send_json(response, payload);
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+))", [this](const httplib::Request& request, httplib::Response& response) {

@@ -327,14 +327,19 @@ public:
             // Earlier participants may fill them; recheck liveness before use.
             std::map<std::uint64_t, std::vector<OrderId>> initial_orders;
             const std::vector<OrderId> empty_orders;
-            if (genesis.version == 7 && step_number % genesis.economy.period_steps == 0) {
+            if (genesis.version >= 7 && step_number % genesis.economy.period_steps == 0) {
                 initial_orders = exchange_.working_order_ids_by_participant();
                 staged_cycle.emplace(exchange_);
                 auto result = staged_cycle->close_operations();
                 if (!result) return result;
             }
             for (const auto& participant : genesis.participants) {
-                if (step_number % participant.interval_steps != participant.phase) continue;
+                const auto& x = genesis.economy.trial;
+                const bool withdrawn = participant.strategy == ParticipantStrategy::MarketMaker &&
+                    step_number >= x.pause_step && step_number - x.pause_step < x.pause_steps;
+                // Withdraw live maker quotes immediately on entry, even off cadence.
+                if (withdrawn ? step_number != x.pause_step :
+                    step_number % participant.interval_steps != participant.phase) continue;
                 if (!staged_cycle) {
                     initial_orders = exchange_.working_order_ids_by_participant();
                     staged_cycle.emplace(exchange_);
@@ -349,13 +354,14 @@ public:
                         !staged.apply_cancel(ExchangeWorld::Boundary::Cycle, participant.participant_id, id))
                         return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order replacement failed"});
                 }
+                if (withdrawn) continue;
                 const auto instrument = participant.instrument_id == 0 ? genesis.instrument_id : participant.instrument_id;
                 const bool primary = instrument == genesis.instrument_id;
                 Price tick = genesis.tick_size;
                 if (!primary) for (const auto& item : genesis.additional_instruments)
                     if (item.instrument_id == instrument) { tick = item.tick_size; break; }
                 auto effective = participant;
-                if (genesis.version == 7)
+                if (genesis.version >= 7)
                     adjust_reference(effective, earnings_at(genesis, staged.operations(), participant, step_number), tick);
                 if (genesis.participant_model_version >= 9) {
                     std::int64_t reference = effective.reference_ticks;
@@ -398,7 +404,7 @@ public:
                 }
                 const auto trade_prices = staged.recent_trade_prices(instrument);
                 const auto quotes = staged.best_prices(instrument);
-                const auto budget = genesis.version == 7 ?
+                const auto budget = genesis.version >= 7 ?
                     account.available_cash() * participant.mandate.risk_bps / 10000 : account.available_cash();
                 const ParticipantObservation observation{participant.participant_id, genesis.seed, step_number,
                     budget, available_assets, total_assets, tick,
@@ -606,7 +612,7 @@ public:
         const auto steps = static_cast<std::uint64_t>(elapsed / 1'000'000'000LL);
         if (elapsed % 1'000'000'000LL != 0 || steps > image.revision) return invalid();
         const auto& config = image.exchange.ownership.genesis;
-        if (config.version == 7 && (config.economy.period_steps == 0 ||
+        if (config.version >= 7 && (config.economy.period_steps == 0 ||
             image.exchange.completed_periods != steps / config.economy.period_steps)) return invalid();
         if (image.revision == 0 && (!image.exchange.receipts.empty() || image.exchange.engine.next_sequence != 0 ||
             image.exchange.engine.next_trade_id != 0 || image.exchange.engine.logical_time != 0 || !image.exchange.engine.instruments.empty())) return invalid();

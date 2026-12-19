@@ -194,7 +194,7 @@ bool ExchangeWorld::verify_invariants() const { return consistent(*state_); }
 ExchangeState ExchangeWorld::capture_state() const {
     ExchangeState image{};
     image.ownership = state_->world.capture_state();
-    if (image.ownership.genesis.version == 7) {
+    if (image.ownership.genesis.version >= 7) {
         image.version = 2;
         image.completed_periods = state_->operations.periods;
     }
@@ -213,7 +213,7 @@ ExchangeState ExchangeWorld::capture_state() const {
 common::Result<void> ExchangeWorld::restore_state(const ExchangeState& image) {
     using Result = common::Result<void>;
     const auto invalid = [] { return Result::failure({"EXCHANGE_STATE_INVALID", "Exchange state is inconsistent"}); };
-    const bool operating = image.ownership.genesis.version == 7;
+    const bool operating = image.ownership.genesis.version >= 7;
     if (image.version != (operating ? 2U : 1U) || (!operating && image.completed_periods) ||
         image.receipts.size() > accepted_order_capacity || !image.engine.stop_orders.empty()) return invalid();
     auto ownership = World::restore_state(image.ownership);

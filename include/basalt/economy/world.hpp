@@ -115,10 +115,24 @@ struct FirmPolicy {
     friend bool operator==(const FirmPolicy&, const FirmPolicy&) = default;
 };
 
+// Genesis 8 controls. Zero windows mean disabled. All time is virtual.
+struct Intervention {
+    std::uint32_t bonus_bps{};
+    bool rotate{};
+    std::uint64_t firm{};
+    std::uint32_t start{}, periods{}, capacity_bps{10000}, demand_bps{10000}, overhead_bps{10000};
+    std::uint32_t pause_step{}, pause_steps{};
+    [[nodiscard]] bool active(std::uint64_t period) const noexcept {
+        return period >= start && period - start < periods;
+    }
+    friend bool operator==(const Intervention&, const Intervention&) = default;
+};
+
 struct EconomyPolicy {
     std::uint64_t household{};
     std::uint32_t period_steps{}, failure_periods{}, publication_steps{};
     std::vector<FirmPolicy> firms{};
+    Intervention trial{};
     friend bool operator==(const EconomyPolicy&, const EconomyPolicy&) = default;
 };
 

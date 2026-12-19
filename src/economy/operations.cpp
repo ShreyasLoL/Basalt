@@ -86,8 +86,8 @@ bool operate(World& world, Operations& history) {
     std::vector<Statement> rows(p.firms.size());
     std::vector<Amount> opening(rows.size());
     const auto event = conditions(world.genesis(), history.periods + 1);
-    // Genesis caps each quantity and unit price at 10,000, overhead at 1M
-    // and arrears at 120 cycles. Period products fit comfortably in int64.
+    // After interventions at most 30,000 units at 10,000, overhead 4M
+    // and 120 cycles of arrears. All period products fit in int64.
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto& f = p.firms[i];
         auto& r = rows[i];
@@ -112,11 +112,18 @@ bool operate(World& world, Operations& history) {
             }
         }
         r.overhead = f.overhead;
+        const auto& x = p.trial;
+        if (x.active(r.period) && (!x.firm || x.firm == f.company_id)) {
+            r.capacity = r.capacity * x.capacity_bps / 10000;
+            r.demand = r.demand * x.demand_bps / 10000;
+            r.overhead = r.overhead * x.overhead_bps / 10000;
+        }
         r.payable += r.overhead;
         if (!payroll(world, f, r)) return false;
     }
+    const auto offset = p.trial.rotate ? history.periods % rows.size() : 0;
     for (std::size_t i = 0; i < rows.size(); ++i)
-        if (!produce(world, rows, i)) return false;
+        if (!produce(world, rows, (i + offset) % rows.size())) return false;
 
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto& f = p.firms[i];
@@ -130,6 +137,12 @@ bool operate(World& world, Operations& history) {
                 r.writeoff = r.payable;
                 r.payable = 0;
             }
+        }
+        if (p.trial.bonus_bps && !r.failed && !r.payable && r.profit > 0) {
+            const auto bonus = std::min(balance(world, f.treasury), r.profit * p.trial.bonus_bps / 10000);
+            if (!pay(world, f.treasury, p.household, bonus)) return false;
+            r.wages += bonus;
+            r.profit -= bonus;
         }
         if (!distribute(world, i, r)) return false;
         r.cash = balance(world, f.treasury);
@@ -149,7 +162,7 @@ std::uint64_t operating_period_limit(const World& world) {
 
 common::Result<void> close_period(World& ledger, Operations& history) {
     using Result = common::Result<void>;
-    if (ledger.genesis().version != 7 || (history.periods == 0) != history.reports.empty() ||
+    if (ledger.genesis().version < 7 || (history.periods == 0) != history.reports.empty() ||
         (!history.reports.empty() && history.reports.back().size() != ledger.genesis().economy.firms.size()))
         return Result::failure({"INVALID_PERIOD", "Operating state does not match the world"});
     // Recovery rebuilds the ledger from receipts and period boundaries. Bound

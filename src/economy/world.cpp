@@ -16,7 +16,17 @@ bool operating_account(const EconomyPolicy& policy, std::uint64_t id) {
 bool valid_economy(const GenesisConfig& g, const std::map<std::uint64_t, Account>& accounts) {
     const auto& policy = g.economy;
     if (g.version < 7) return policy == EconomyPolicy{} && g.participant_model_version <= 10;
-    if (g.participant_model_version != 11 || !g.autonomous_demo || !g.events.empty() ||
+    const auto& x = policy.trial;
+    const bool adjusted = x.capacity_bps != 10000 || x.demand_bps != 10000 || x.overhead_bps != 10000;
+    if ((g.version == 7 && x != Intervention{}) || x.bonus_bps > 10000 ||
+        x.capacity_bps > 20000 || x.demand_bps > 20000 || x.overhead_bps > 40000 ||
+        (x.periods != 0) != adjusted || (x.start != 0) != adjusted ||
+        x.start > 10000 || x.periods > 10000 ||
+        (x.firm && (!adjusted || std::none_of(policy.firms.begin(), policy.firms.end(),
+            [&](const auto& f) { return f.company_id == x.firm; }))) ||
+        (x.pause_step == 0) != (x.pause_steps == 0) || x.pause_step > 1000000 || x.pause_steps > 1000000)
+        return false;
+    if (g.participant_model_version != (g.version == 8 ? 12U : 11U) || !g.autonomous_demo || !g.events.empty() ||
         policy.firms.empty() || policy.firms.size() > 64 || policy.firms.size() != g.companies.size() ||
         policy.period_steps == 0 || policy.period_steps > 3600 || policy.failure_periods == 0 ||
         policy.failure_periods > 120 || policy.publication_steps > policy.period_steps ||
@@ -50,10 +60,10 @@ common::Result<World> World::create(GenesisConfig config) {
     const auto fail = [](const char* message) {
         return common::Result<World>::failure({"INVALID_GENESIS", message});
     };
-    if (config.version < 1 || config.version > 7 || config.world_id.empty() || config.start_time_ns < 0 ||
+    if (config.version < 1 || config.version > 8 || config.world_id.empty() || config.start_time_ns < 0 ||
         config.currency.empty() || config.currency_decimals > 9 || config.issued_cash < 0 ||
         config.instrument_id == 0 || config.asset_symbol.empty() || config.tick_size <= 0 ||
-        config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 11)
+        config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 12)
         return fail("Invalid genesis metadata");
     World world;
     std::int64_t cash = 0;
@@ -156,7 +166,7 @@ common::Result<World> World::create(GenesisConfig config) {
             !world.accounts_.contains(participant.participant_id) || participant.participant_id == previous_id ||
             participant.interval_steps == 0 || participant.phase >= participant.interval_steps ||
             participant.reference_ticks < 3 || participant.inventory_limit == 0 ||
-            participant.strategy > (config.version == 7 ? ParticipantStrategy::Retail : ParticipantStrategy::LiquidityTaker) ||
+            participant.strategy > (config.version >= 7 ? ParticipantStrategy::Retail : ParticipantStrategy::LiquidityTaker) ||
             (config.participant_model_version < 7 && participant.strategy == ParticipantStrategy::LiquidityTaker) ||
             (config.participant_model_version < 6 && (participant.strategy == ParticipantStrategy::Momentum ||
              participant.strategy == ParticipantStrategy::MeanReversion)) ||

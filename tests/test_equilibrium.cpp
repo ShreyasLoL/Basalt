@@ -355,6 +355,69 @@ TEST(Equilibrium, RefuseExcessReplayWorkBeforeApplyingAnyCloses) {
     EXPECT_EQ(exchange.operations().periods, 0);
 }
 
+TEST(Axiom, InterventionsRequireExplicitSchemaAndKnownIssuer) {
+    auto g = village();
+    g.economy.trial.bonus_bps = 5000;
+    EXPECT_FALSE(World::create(g));
+    g.version = 8;
+    g.participant_model_version = 12;
+    auto& x = g.economy.trial;
+    x.start = 2; x.periods = 1; x.firm = 33; x.capacity_bps = 0;
+    EXPECT_FALSE(World::create(g));
+    x.firm = 1;
+    auto decoded = parse_genesis_json(serialize_genesis_json(g));
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(decoded.value(), g);
+    auto j = nlohmann::json::parse(serialize_genesis_json(g));
+    j["economy"]["trial"]["rotate"] = 1;
+    EXPECT_FALSE(parse_genesis_json(j.dump()));
+    x.bonus_bps = 10001;
+    EXPECT_FALSE(World::create(g));
+}
+
+TEST(Axiom, ProfitSharingAndTemporaryShutdownReconcileWithoutIssuance) {
+    auto g = village();
+    g.version = 8;
+    g.participant_model_version = 12;
+    g.scenario_name = "steady";
+    g.economy.trial = {5000, true, 1, 2, 1, 0};
+    auto w = World::create(g);
+    ASSERT_TRUE(w);
+    WorldRuntime runtime(std::move(w.value()));
+    auto prior = opening_stocks(g);
+    for (int n = 1; n <= 3; ++n) {
+        for (int i = 0; i < 10; ++i) ASSERT_TRUE(runtime.step());
+        auto s = runtime.snapshot();
+        const auto& rows = s.operations.reports.back();
+        prior = circulation(g, s.accounts, rows, prior);
+        EXPECT_TRUE(prior.reconciled);
+        if (n == 1) {
+            EXPECT_EQ(prior.household, 579);
+            EXPECT_EQ(rows.front().profit, 10);
+        }
+        EXPECT_EQ(rows.back().final_units, n == 2 ? 0 : 6);
+        auto restored = WorldRuntime::restore_state_image(runtime.capture_state_image());
+        ASSERT_TRUE(restored);
+        EXPECT_EQ(restored.value()->snapshot().operations,s.operations);
+    }
+}
+
+TEST(Axiom, MakerWithdrawsOffScheduleThenWaitsForNextTurn) {
+    auto g = village();
+    g.version = 8;
+    g.participant_model_version = 12;
+    g.economy.trial.pause_step = 2;
+    g.economy.trial.pause_steps = 2;
+    g.participants = {{1, 2, 1, 50, 10, ParticipantStrategy::MarketMaker}};
+    auto w = World::create(g);
+    ASSERT_TRUE(w);
+    WorldRuntime runtime(std::move(w.value()));
+    for (int i = 1; i <= 5; ++i) {
+        ASSERT_TRUE(runtime.step());
+        EXPECT_EQ(runtime.snapshot().working_orders.size(), (i == 1 || i == 5) ? 2U : 0U);
+    }
+}
+
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
     const auto json = serialize_genesis_json(village());
     const auto parsed = parse_genesis_json(json);

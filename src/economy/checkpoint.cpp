@@ -38,10 +38,18 @@ std::uint32_t u32(const Json& value) {
     return static_cast<std::uint32_t>(n);
 }
 
-EconomyPolicy parse_economy(const Json& j) {
-    if (!j.is_object() || j.size() != 5) throw std::invalid_argument("economy policy");
+EconomyPolicy parse_economy(const Json& j, bool trial) {
+    if (!j.is_object() || j.size() != (trial ? 6U : 5U)) throw std::invalid_argument("economy policy");
     EconomyPolicy p{u64(j.at("household")), u32(j.at("period_steps")),
         u32(j.at("failure_periods")), u32(j.at("publication_steps"))};
+    if (trial) {
+        const auto& x = j.at("trial");
+        if (!x.is_object() || x.size() != 10 || !x.at("rotate").is_boolean())
+            throw std::invalid_argument("trial policy");
+        p.trial = {u32(x.at("bonus_bps")), x.at("rotate").get<bool>(), u64(x.at("firm")),
+            u32(x.at("start")), u32(x.at("periods")), u32(x.at("capacity_bps")),
+            u32(x.at("demand_bps")), u32(x.at("overhead_bps")), u32(x.at("pause_step")), u32(x.at("pause_steps"))};
+    }
     const auto& firms = j.at("firms");
     if (!firms.is_array() || firms.size() > 64) throw std::invalid_argument("firms");
     for (const auto& f : firms) {
@@ -58,7 +66,7 @@ GenesisConfig parse_genesis(const Json& j) {
         const auto decimals = u64(j.at("currency_decimals"));
         if (version > UINT32_MAX || decimals > UINT32_MAX) throw std::invalid_argument("metadata overflow");
         g.version = static_cast<std::uint32_t>(version);
-        if (g.version == 7) g.economy = parse_economy(j.at("economy"));
+        if (g.version >= 7) g.economy = parse_economy(j.at("economy"), g.version == 8);
         else if (j.contains("economy")) throw std::invalid_argument("economy requires version 7");
         if (g.version >= 6) {
             const auto fee = u64(j.at("buyer_fee_bps"));
@@ -85,17 +93,17 @@ GenesisConfig parse_genesis(const Json& j) {
             const auto& participants = j.at("participants");
             if (!participants.is_array() || participants.size() > 10000) throw std::invalid_argument("participants");
             for (const auto& p : participants) {
-                if (!p.is_array() || (g.version == 7 ? p.size() != 13 : p.size() < 5 || p.size() > 7))
+                if (!p.is_array() || (g.version >= 7 ? p.size() != 13 : p.size() < 5 || p.size() > 7))
                     throw std::invalid_argument("participant");
                 const auto interval = u64(p[1]), phase = u64(p[2]), reference = u64(p[3]);
                 if (interval > UINT32_MAX || phase > UINT32_MAX || reference > UINT32_MAX)
                     throw std::invalid_argument("participant overflow");
                 const auto strategy = p.size() >= 6 ? u64(p[5]) : 0;
-                if (strategy > (g.version == 7 ? 7U : 5U)) throw std::invalid_argument("participant strategy");
+                if (strategy > (g.version >= 7 ? 7U : 5U)) throw std::invalid_argument("participant strategy");
                 g.participants.push_back({u64(p[0]), static_cast<std::uint32_t>(interval),
                     static_cast<std::uint32_t>(phase), static_cast<std::uint32_t>(reference), u64(p[4]),
                     static_cast<ParticipantStrategy>(strategy), p.size() >= 7 ? u64(p[6]) : 0});
-                if (g.version == 7) g.participants.back().mandate = {
+                if (g.version >= 7) g.participants.back().mandate = {
                     u32(p[7]), u32(p[8]), u32(p[9]), u32(p[10]), u32(p[11]), p[12].get<bool>()};
             }
         }
@@ -206,7 +214,7 @@ static Json encode_genesis(const GenesisConfig& g) {
     }
     for (const auto& p : g.participants) {
         Json participant = {p.participant_id, p.interval_steps, p.phase, p.reference_ticks, p.inventory_limit, static_cast<unsigned>(p.strategy)};
-        if (g.version == 7) {
+        if (g.version >= 7) {
             const auto& m = p.mandate;
             participant.insert(participant.end(), {p.instrument_id, m.risk_bps, m.horizon,
                 m.decision_steps, m.feed_steps, m.sensitivity, m.reports});
@@ -220,7 +228,7 @@ static Json encode_genesis(const GenesisConfig& g) {
         {"tick_size", g.tick_size}, {"issued_assets", g.issued_assets}, {"allocations", std::move(allocations)},
         {"autonomous_demo", g.autonomous_demo}, {"participant_model_version", g.participant_model_version},
         {"participants", std::move(participants)}, {"additional_instruments", std::move(instruments)}, {"companies", std::move(companies)}, {"indices", std::move(indices)}, {"events", std::move(events)}, {"scenario_name", g.scenario_name}};
-    if (g.version == 7) {
+    if (g.version >= 7) {
         const auto& p = g.economy;
         Json firms = Json::array();
         for (const auto& f : p.firms)
@@ -229,6 +237,13 @@ static Json encode_genesis(const GenesisConfig& g) {
         result["economy"] = {{"household", p.household}, {"period_steps", p.period_steps},
             {"failure_periods", p.failure_periods}, {"publication_steps", p.publication_steps},
             {"firms", std::move(firms)}};
+        if (g.version == 8) {
+            const auto& x = p.trial;
+            result["economy"]["trial"] = {{"bonus_bps",x.bonus_bps},{"rotate",x.rotate},
+                {"firm",x.firm},{"start",x.start},{"periods",x.periods},{"capacity_bps",x.capacity_bps},
+                {"demand_bps",x.demand_bps},{"overhead_bps",x.overhead_bps},
+                {"pause_step",x.pause_step},{"pause_steps",x.pause_steps}};
+        }
     }
     if (g.version >= 6) {
         result["buyer_fee_bps"] = g.buyer_fee_bps;
