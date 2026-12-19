@@ -1,0 +1,10 @@
+{
+ "schema": 1, "seeds":[0,1,3,8,19,42],
+ "base":{"traders":384,"steps":300,"sample":5},
+ "cases":[
+  {"name":"control"}, {"name":"slow","maker_cadence":18},
+  {"name":"pause","pause_step":90,"pause_steps":90},
+  {"name":"uniform","cadence":12},
+  {"name":"undercapitalized","maker_weight":0}
+ ]
+}

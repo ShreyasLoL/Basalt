@@ -1,0 +1,10 @@
+{
+ "schema":1,"seeds":[42],"base":{"steps":6000,"sample":10},
+ "cases":[
+   {"name":"control"}, {"name":"steady","scenario":"steady"},
+   {"name":"no_announcement","reports":false}, {"name":"no_events_no_reports","scenario":"steady","reports":false},
+   {"name":"patient","horizon":5}, {"name":"no_spending_cash","household":0},
+   {"name":"no_investor_cash","household":1740000},
+   {"name":"neutral","bonus_bps":0}
+ ]
+}
