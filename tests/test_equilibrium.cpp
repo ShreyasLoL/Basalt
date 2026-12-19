@@ -304,6 +304,17 @@ TEST(Equilibrium, GeneratedOperatingPoliciesConserveCashAndReconcileEquity) {
     }
 }
 
+TEST(Equilibrium, LongerHoldingPeriodProjectsOnlyEligibleEarnings) {
+    auto short_term = village().participants.front();
+    auto long_term = short_term;
+    long_term.mandate.horizon = 4;
+    const EarningsSignal known{1, 12, 1, 175, false};
+    adjust_reference(short_term, known, 1);
+    adjust_reference(long_term, known, 1);
+    EXPECT_EQ(short_term.reference_ticks, 51);
+    EXPECT_EQ(long_term.reference_ticks, 57);
+}
+
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
     const auto json = serialize_genesis_json(village());
     const auto parsed = parse_genesis_json(json);

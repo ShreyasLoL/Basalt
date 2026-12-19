@@ -6,12 +6,13 @@
 
 namespace basalt::economy {
 
-// Model 11: one signal unit per 100 minor units of average earnings. This
+// Project the trailing mean over the intended holding period. One tick
+// per 100 projected minor units at sensitivity one. This
 // bounded heuristic is a participant preference, never an exchange price.
 inline void adjust_reference(ParticipantConfig& p, std::optional<EarningsSignal> signal, Price tick) {
     if (!signal) return;
     const auto change = signal->failed ? -static_cast<std::int64_t>(p.reference_ticks) :
-        std::clamp<std::int64_t>(signal->mean_profit * p.mandate.sensitivity / 100, -12, 12);
+        std::clamp<std::int64_t>(signal->mean_profit * p.mandate.horizon * p.mandate.sensitivity / 100, -12, 12);
     const auto ceiling = std::min<std::int64_t>(UINT32_MAX - 2, MAX_ORDER_PRICE / tick - 2);
     p.reference_ticks = static_cast<std::uint32_t>(
         std::clamp<std::int64_t>(p.reference_ticks + change, 3, ceiling));
