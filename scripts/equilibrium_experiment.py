@@ -1,0 +1,49 @@
+"""Run paired operating scenarios. Diagnostics flag review cases, never gate the simulator."""
+import argparse
+import csv
+import io
+import subprocess
+import sys
+from pathlib import Path
+
+
+def warnings(row):
+    # Screening thresholds only. Missing observations are not numerical zeros.
+    tests = [
+        ("idle", float, lambda x: x >= 0.5, "stagnation"),
+        ("paired", float, lambda x: x < 0.25, "one-sided"),
+        ("max_deviation", float, lambda x: x >= 1, "price-excursion"),
+        ("top_share", float, lambda x: x > 5 / int(row["traders"]), "wealth-tail"),
+        ("leader_side_share", float, lambda x: x > 0.5, "style-dominance"),
+    ]
+    flags = [name for field, parse, test, name in tests if row[field] and test(parse(row[field]))]
+    if int(row["marked_samples"]) < 2:
+        flags.append("insufficient-marks")
+    return "|".join(flags)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--bench", type=Path, required=True)
+    parser.add_argument("--steps", type=int, default=3000)
+    parser.add_argument("--traders", type=int, default=96)
+    parser.add_argument("--seeds", type=int, nargs="+", default=[0, 42, 18446744073709551615])
+    args = parser.parse_args()
+    writer = None
+    for seed in args.seeds:
+        for scenario in ("steady", "equilibrium"):
+            result = subprocess.run([str(args.bench.resolve()), "--economy", scenario, str(seed),
+                                     str(args.traders), str(args.steps)], capture_output=True, text=True)
+            if result.returncode:
+                raise SystemExit(f"{scenario} {seed}: {result.stderr or result.returncode}")
+            row, = csv.DictReader(io.StringIO(result.stdout))
+            row["flags"] = warnings(row)
+            if writer is None:
+                writer = csv.DictWriter(sys.stdout, fieldnames=list(row), lineterminator="\n")
+                writer.writeheader()
+            writer.writerow(row)
+            sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()
