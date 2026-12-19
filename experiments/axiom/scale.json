@@ -1,0 +1,14 @@
+{
+ "schema": 1, "seeds": [42],
+ "cases": [
+   {"name":"tiny","traders":25,"steps":1000,"restart":500},
+   {"name":"normal","traders":100,"steps":1000,"restart":500},
+   {"name":"busy","traders":500,"steps":100,"restart":50},
+   {"name":"large","traders":1200,"steps":30,"restart":15},
+   {"name":"larger","traders":2500,"steps":10,"restart":5},
+   {"name":"dense","traders":5000,"steps":4,"restart":2},
+   {"name":"ceiling","traders":9987,"steps":2,"restart":1},
+   {"name":"long","steps":10000,"restart":5000},
+   {"name":"sparse","steps":100000,"cadence":1800,"sample":300,"restart":50000}
+ ]
+}
