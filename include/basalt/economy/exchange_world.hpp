@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/economy/world.hpp"
+#include "basalt/economy/operations.hpp"
 #include "basalt/core/multi_instrument_engine.hpp"
 #include <memory>
 #include <optional>
@@ -68,6 +69,7 @@ struct ExchangeState {
     std::set<std::uint64_t> trades_truncated;
     std::map<std::uint64_t, std::deque<TradeBar>> bars;
     std::set<std::uint64_t> bars_truncated;
+    std::uint64_t completed_periods{};
 };
 
 // A single-threaded command boundary. Callers must serialize access.
@@ -120,6 +122,10 @@ public:
     [[nodiscard]] std::map<std::uint64_t, std::vector<OrderId>> working_order_ids_by_participant() const;
     [[nodiscard]] bool verify_invariants() const;
     [[nodiscard]] ExchangeState capture_state() const;
+    [[nodiscard]] const Operations& operations() const noexcept { return state_->operations; }
+    [[nodiscard]] common::Result<void> close_operations() {
+        return close_period(state_->world, state_->operations);
+    }
     // The live exchange remains unchanged on validation failure.
     [[nodiscard]] common::Result<void> restore_state(const ExchangeState& image);
 private:
@@ -128,6 +134,7 @@ private:
         explicit State(World value) : world(std::move(value)), opening_accounts(std::make_shared<const std::map<std::uint64_t, Account>>(world.accounts())) {}
         State(const State&) = default;
         World world;
+        Operations operations{};
         std::shared_ptr<const std::map<std::uint64_t, Account>> opening_accounts;
         MultiInstrumentEngine engine;
         std::map<OrderId, WorkingOrder> working;

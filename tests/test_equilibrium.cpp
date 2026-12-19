@@ -76,6 +76,30 @@ TEST(Equilibrium, WritesOffUnpaidLabourWithoutRedeemingOrCreatingMoney) {
     EXPECT_TRUE(w.value().verify_invariants());
 }
 
+TEST(Equilibrium, ImageRebuildInterleavesOperatingCashAndExecutedTransfers) {
+    auto g = village();
+    g.economy.firms[0].dividend_bps = 10000;
+    auto w = World::create(g);
+    ASSERT_TRUE(w);
+    ExchangeWorld exchange(std::move(w.value()));
+    ASSERT_TRUE(exchange.submit(1, 44, Side::Sell, 50, 1, 1));
+    ASSERT_TRUE(exchange.close_operations());
+    ASSERT_TRUE(exchange.submit(2, 45, Side::Buy, 50, 1, 10'000'000'001ULL));
+    ASSERT_TRUE(exchange.close_operations());
+    EXPECT_EQ(exchange.ownership().accounts().at(1).cash, 100 + 8 + 50 + 6);
+    auto image = exchange.capture_state();
+    const auto encoded = serialize_exchange_state_json(image);
+    ASSERT_TRUE(encoded);
+    auto decoded = parse_exchange_state_json(encoded.value());
+    ASSERT_TRUE(decoded);
+    ASSERT_TRUE(exchange.restore_state(decoded.value()));
+    EXPECT_EQ(exchange.operations().periods, 2);
+    ++image.ownership.accounts.at(1).cash;
+    --image.ownership.accounts.at(2).cash;
+    EXPECT_FALSE(exchange.restore_state(image));
+    EXPECT_EQ(exchange.ownership().accounts().at(1).cash, 164);
+}
+
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
     const auto json = serialize_genesis_json(village());
     const auto parsed = parse_genesis_json(json);

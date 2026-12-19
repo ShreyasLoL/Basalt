@@ -396,7 +396,7 @@ std::optional<std::uint64_t> image_optional_u64(const Json& v) { return v.is_nul
 common::Result<std::string> serialize_exchange_state_json(const ExchangeState& state) {
     using Result = common::Result<std::string>;
     const auto invalid = [] { return Result::failure({"EXCHANGE_IMAGE_INVALID", "Exchange image is invalid or exceeds its bounds"}); };
-    if (state.version != 1 || state.receipts.size() > ExchangeWorld::accepted_order_capacity || !valid_exchange_image(state)) return invalid();
+    if (state.receipts.size() > ExchangeWorld::accepted_order_capacity || !valid_exchange_image(state)) return invalid();
     try {
         WorldState opening{1, state.ownership.genesis, state.opening_accounts, {}};
         auto ownership = serialize_ownership_state_json(state.ownership);
@@ -425,10 +425,12 @@ common::Result<std::string> serialize_exchange_state_json(const ExchangeState& s
             for (const auto& b : history) entries.push_back({b.start_ns, b.open, b.high, b.low, b.close, b.volume, b.trade_count});
             bars.push_back({id, std::move(entries)});
         }
-        auto bytes = Json{{"schema_version", 1}, {"ownership", Json::parse(ownership.value())}, {"opening", Json::parse(initial.value())},
+        Json document{{"schema_version", state.version}, {"ownership", Json::parse(ownership.value())}, {"opening", Json::parse(initial.value())},
             {"engine", Json::parse(engine.value())}, {"receipts", std::move(receipts)}, {"trades", std::move(trades)},
             {"totals", std::move(totals)}, {"trades_truncated", state.trades_truncated}, {"bars", std::move(bars)},
-            {"bars_truncated", state.bars_truncated}}.dump();
+            {"bars_truncated", state.bars_truncated}};
+        if (state.version == 2) document["completed_periods"] = state.completed_periods;
+        auto bytes = document.dump();
         if (bytes.size() > 128U * 1024U * 1024U) return invalid();
         return Result::success(std::move(bytes));
     } catch (const std::exception&) { return invalid(); }
@@ -440,13 +442,16 @@ common::Result<ExchangeState> parse_exchange_state_json(std::string_view text) {
     if (text.empty() || text.size() > 128U * 1024U * 1024U) return invalid();
     try {
         const auto j = parse_bounded_json(text);
-        if (!j.is_object() || j.size() != 10 || u64(j.at("schema_version")) != 1) return invalid();
+        const auto schema = u32(j.at("schema_version"));
+        if (!j.is_object() || (schema != 1 && schema != 2) || j.size() != (schema == 2 ? 11 : 10)) return invalid();
         auto ownership = parse_ownership_state_json(j.at("ownership").dump());
         auto opening = parse_ownership_state_json(j.at("opening").dump());
         auto engine = parse_engine_state_json(j.at("engine").dump());
         if (!ownership || !opening || !engine || !opening.value().reservations.empty() ||
             opening.value().genesis != ownership.value().genesis) return invalid();
         ExchangeState state;
+        state.version = schema;
+        if (schema == 2) state.completed_periods = u64(j.at("completed_periods"));
         state.ownership = std::move(ownership.value()); state.opening_accounts = std::move(opening.value().accounts);
         state.engine = std::move(engine.value());
         const auto& receipts = j.at("receipts");

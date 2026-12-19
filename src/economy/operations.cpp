@@ -137,6 +137,11 @@ common::Result<void> close_period(World& ledger, Operations& history) {
     if (ledger.genesis().version != 7 || (history.periods == 0) != history.reports.empty() ||
         (!history.reports.empty() && history.reports.back().size() != ledger.genesis().economy.firms.size()))
         return Result::failure({"INVALID_PERIOD", "Operating state does not match the world"});
+    // Recovery rebuilds the ledger from receipts and period boundaries. Bound
+    // work for a hostile image and refuse to create an unrecoverable world.
+    const auto slots = ledger.accounts().size() * (1 + ledger.genesis().additional_instruments.size());
+    if (history.periods >= std::min<std::uint64_t>(10000, 20'000'000 / slots))
+        return Result::failure({"PERIOD_LIMIT", "Operating history reached its replay capacity"});
     auto candidate = ledger;
     auto reports = history;
     if (!operate(candidate, reports) || !candidate.verify_invariants())

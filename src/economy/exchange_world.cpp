@@ -194,6 +194,10 @@ bool ExchangeWorld::verify_invariants() const { return consistent(*state_); }
 ExchangeState ExchangeWorld::capture_state() const {
     ExchangeState image{};
     image.ownership = state_->world.capture_state();
+    if (image.ownership.genesis.version == 7) {
+        image.version = 2;
+        image.completed_periods = state_->operations.periods;
+    }
     image.opening_accounts = *state_->opening_accounts;
     image.engine = state_->engine.capture_state();
     for (const auto& shard : state_->receipts)
@@ -209,7 +213,9 @@ ExchangeState ExchangeWorld::capture_state() const {
 common::Result<void> ExchangeWorld::restore_state(const ExchangeState& image) {
     using Result = common::Result<void>;
     const auto invalid = [] { return Result::failure({"EXCHANGE_STATE_INVALID", "Exchange state is inconsistent"}); };
-    if (image.version != 1 || image.receipts.size() > accepted_order_capacity || !image.engine.stop_orders.empty()) return invalid();
+    const bool operating = image.ownership.genesis.version == 7;
+    if (image.version != (operating ? 2U : 1U) || (!operating && image.completed_periods) ||
+        image.receipts.size() > accepted_order_capacity || !image.engine.stop_orders.empty()) return invalid();
     auto ownership = World::restore_state(image.ownership);
     WorldState opening{1, image.ownership.genesis, image.opening_accounts, {}};
     auto opening_world = World::restore_state(opening);
@@ -220,6 +226,20 @@ common::Result<void> ExchangeWorld::restore_state(const ExchangeState& image) {
     state.world = std::move(ownership.value());
     if (!state.engine.restore_state(image.engine)) return invalid();
     const auto& genesis = state.world.genesis();
+    std::set<std::uint64_t> restricted;
+    if (operating) {
+        restricted.insert(genesis.economy.household);
+        for (const auto& f : genesis.economy.firms) restricted.insert(f.treasury);
+        // An arbitrary supply-conserving opening split could divert dividends.
+        const auto initial = World::create(genesis);
+        if (!initial) return invalid();
+        for (const auto& [id, a] : initial.value().accounts()) {
+            const auto& b = image.opening_accounts.at(id);
+            if (a.cash != b.cash || a.asset_quantity != b.asset_quantity) return invalid();
+            for (const auto& [instrument, h] : a.additional_assets)
+                if (h.quantity != b.additional_assets.at(instrument).quantity) return invalid();
+        }
+    }
     std::map<std::uint64_t, Price> ticks{{genesis.instrument_id, genesis.tick_size}};
     for (const auto& item : genesis.additional_instruments) ticks.emplace(item.instrument_id, item.tick_size);
     for (const auto instrument : image.engine.instruments) if (!ticks.contains(instrument)) return invalid();
@@ -228,7 +248,7 @@ common::Result<void> ExchangeWorld::restore_state(const ExchangeState& image) {
     for (const auto& [id, receipt] : image.receipts) {
         const auto tick = ticks.find(receipt.instrument_id);
         const auto& result = receipt.result;
-        if (id == 0 || !state.world.accounts().contains(receipt.participant) || tick == ticks.end() ||
+        if (id == 0 || restricted.contains(receipt.participant) || !state.world.accounts().contains(receipt.participant) || tick == ticks.end() ||
             (receipt.side != Side::Buy && receipt.side != Side::Sell) || receipt.price <= 0 || receipt.price > MAX_ORDER_PRICE ||
             receipt.price % tick->second != 0 || receipt.quantity == 0 || receipt.quantity > MAX_ORDER_QUANTITY ||
             receipt.cumulative_filled > receipt.quantity || result.order_id != id || result.instrument_id != receipt.instrument_id ||
@@ -340,6 +360,12 @@ common::Result<void> ExchangeWorld::restore_state(const ExchangeState& image) {
         else if (value) *value += amount;
     };
     TradeId expected_id = 0;
+    const auto through = [&](std::uint64_t target) {
+        if (target < state.operations.periods || target > image.completed_periods) return false;
+        while (state.operations.periods < target)
+            if (!close_period(ledger.value(), state.operations)) return false;
+        return true;
+    };
     SequenceNumber previous_trade_sequence = 0;
     for (const auto& [id, execution] : executions) {
         if (id != ++expected_id || execution.trade.sequence <= previous_trade_sequence) return invalid();
@@ -351,6 +377,12 @@ common::Result<void> ExchangeWorld::restore_state(const ExchangeState& image) {
         if (!notional) return invalid();
         const auto& buyer = image.receipts.at(trade.buy_order_id);
         const auto& seller = image.receipts.at(trade.sell_order_id);
+        if (operating) {
+            const auto start = static_cast<TimestampNs>(genesis.start_time_ns);
+            if (trade.timestamp_ns < start ||
+                !through((trade.timestamp_ns - start) / 1'000'000'000ULL / genesis.economy.period_steps))
+                return invalid();
+        }
         if (!ledger.value().transfer_cash(buyer.participant, seller.participant, notional.value()) ||
             !ledger.value().transfer_assets(instrument, seller.participant, buyer.participant, trade.quantity) ||
             (execution.buyer_fee_minor > 0 && buyer.participant != execution.fee_recipient_participant_id &&
@@ -401,6 +433,7 @@ common::Result<void> ExchangeWorld::restore_state(const ExchangeState& image) {
         if (found == image.totals.end() || found->second.execution_count != expected.execution_count || found->second.volume != expected.volume ||
             found->second.notional_minor != expected.notional_minor || found->second.buyer_fees_minor != expected.buyer_fees_minor) return invalid();
     }
+    if (!through(image.completed_periods)) return invalid();
     for (const auto& [id, expected] : ledger.value().accounts()) {
         const auto found = state.world.accounts().find(id);
         if (found == state.world.accounts().end() || found->second.cash != expected.cash || found->second.asset_quantity != expected.asset_quantity ||
