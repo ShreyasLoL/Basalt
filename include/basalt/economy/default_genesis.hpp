@@ -49,9 +49,54 @@ namespace basalt::economy {
     return genesis;
 }
 
+// Allocate the same total currency and shares as Genesis across a different
+// population. The residual units go to the first IDs in a stable order.
+[[nodiscard]] inline std::optional<GenesisConfig> operating_genesis(
+    std::string_view name, std::uint32_t count = 96) {
+    if ((name != "equilibrium" && name != "steady") || count < 12 || count > 2000) return std::nullopt;
+    auto g = default_genesis();
+    g.version = 7;
+    g.participant_model_version = 11;
+    g.scenario_name = name;
+    g.allocations = {{10001, 740000, 0}};
+    g.economy = {10001, 30, 3, 2};
+    // Materials, energy and industrial firms supply the other six issuers.
+    constexpr std::uint64_t inputs[] = {0, 1, 5, 0, 0, 0, 4, 11, 6, 12, 0, 0};
+    for (const auto& c : g.companies) {
+        const auto id = c.company_id;
+        const auto treasury = 10001 + id;
+        g.allocations.push_back({treasury, 20000, 0});
+        const auto supplier = inputs[id - 1];
+        if (id == 1) g.economy.firms.push_back({id, treasury, 0, 600, 240, 20, 6, 2200, 5000});
+        else if (supplier) g.economy.firms.push_back({id, treasury, supplier, 300,
+            supplier == 1 ? 260U : 120U, supplier == 1 ? 32U : 22U, 7, 450, 5000});
+        else g.economy.firms.push_back({id, treasury, 0, 210, 80, 10, 4, 1000, 5000});
+    }
+    g.participants.clear();
+    for (auto& asset : g.additional_instruments) asset.allocations.clear();
+    using S = ParticipantStrategy;
+    constexpr S styles[] = {S::MarketMaker, S::Noise, S::Value, S::Institutional,
+        S::Momentum, S::Retail, S::MeanReversion, S::LiquidityTaker};
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto id = i + 1;
+        const auto portion = [=](std::uint64_t units) { return units / count + (i < units % count); };
+        g.allocations.push_back({id, static_cast<std::int64_t>(portion(1000000)), portion(g.issued_assets)});
+        for (auto& asset : g.additional_instruments) asset.allocations.push_back({id, portion(asset.issued_assets)});
+        const auto market = i % 12;
+        const auto style = styles[(i / 12 + market) % std::size(styles)];
+        const auto cadence = style == S::MarketMaker ? 6U : 12U + i % 13;
+        const auto limit = 2 * portion(market ? 10000 : g.issued_assets) + 10;
+        const bool informed = style != S::Noise && style != S::Momentum && style != S::LiquidityTaker;
+        g.participants.push_back({id, cadence, (i * 7 + i / 12) % cadence, 50, limit, style, 9001 + market,
+            {2000 + (i * 397) % 6500, 1 + i % 5, i % 4, i % 7, 1 + i % 3, informed}});
+    }
+    return g;
+}
+
 // Presets alter participant inputs during a bounded interval. They never seed
 // trades or write prices, and are recorded in the world's immutable genesis.
 [[nodiscard]] inline std::optional<GenesisConfig> scenario_genesis(std::string_view name) {
+    if (name == "equilibrium" || name == "steady") return operating_genesis(name);
     auto genesis = default_genesis();
     if (name == "normal") return genesis;
     if (name != "positive-sentiment" && name != "sector-shock" &&

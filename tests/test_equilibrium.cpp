@@ -1,4 +1,5 @@
 #include "basalt/economy/world.hpp"
+#include "basalt/economy/default_genesis.hpp"
 #include "basalt/economy/disclosure.hpp"
 #include "basalt/economy/operations.hpp"
 #include "basalt/economy/checkpoint.hpp"
@@ -190,6 +191,30 @@ TEST(Equilibrium, InstitutionalAndRetailOrdersRespectCapitalAndSignalBounds) {
     EXPECT_EQ(p.reference_ticks, 38);
     adjust_reference(p, EarningsSignal{2, 22, 1, 0, true}, 1);
     EXPECT_EQ(p.reference_ticks, 3);
+}
+
+TEST(Equilibrium, AutonomousOperatingWorldReplaysFillsWithNoExtraIssuance) {
+    for (auto name : {"equilibrium", "steady"}) {
+        auto g = scenario_genesis(name);
+        ASSERT_TRUE(g);
+        EXPECT_EQ(g->issued_cash, default_genesis().issued_cash);
+        auto w = World::create(*g);
+        ASSERT_TRUE(w);
+        WorldRuntime runtime(std::move(w.value()));
+        for (unsigned i = 0; i < 95; ++i) ASSERT_TRUE(runtime.step());
+        const auto s = runtime.snapshot();
+        EXPECT_EQ(s.operations.periods, 3);
+        std::size_t fills = s.trades.size();
+        for (const auto& [id, m] : s.additional_markets) fills += m.trades.size();
+        EXPECT_GT(fills, 0);
+        auto image = serialize_runtime_state_json(runtime.capture_state_image());
+        ASSERT_TRUE(image);
+        auto replay = WorldRuntime::replay(runtime.journal());
+        ASSERT_TRUE(replay);
+        auto recovered = serialize_runtime_state_json(replay.value()->capture_state_image());
+        ASSERT_TRUE(recovered);
+        EXPECT_EQ(image.value(), recovered.value());
+    }
 }
 
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
