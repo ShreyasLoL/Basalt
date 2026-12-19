@@ -419,4 +419,49 @@ TEST(Chronos, AutonomousEconomyTradesAndReconcilesAfterManyIndependentCadences) 
     EXPECT_GT(s.statistics().cancelled, 0U);
     EXPECT_TRUE(s.exchange().verify_invariants());
 }
+TEST(Chronos, PriceTimePriorityStartsAtAdmissionAcrossDifferentRoutes) {
+    auto c = manual();
+    c.population = 48;
+    fixed(c.profiles[1], Path::Order, 9);
+    c.commands = {{Instant(1), 1, 1, false, Side::Sell, 50, 1},
+                  {Instant(2), 13, 2, false, Side::Sell, 50, 1},
+                  {Instant(11), 25, 3, false, Side::Sell, 49, 1},
+                  {Instant(12), 37, 4, false, Side::Buy, 52, 2}};
+    Simulation s(c);
+    SCOPED_TRACE(timeline(through(s, 12)));
+    const auto trades = s.exchange().recent_trades(9001);
+    ASSERT_EQ(trades.size(), 2U);
+    EXPECT_EQ(trades[0].trade.resting_order_id, 3U);
+    EXPECT_EQ(trades[1].trade.resting_order_id, 2U);
+    EXPECT_EQ(trades[0].trade.timestamp_ns, 12U);
+    EXPECT_TRUE(s.exchange().can_cancel(1, 1));
+    EXPECT_TRUE(s.exchange().verify_invariants());
+}
+
+TEST(Chronos, OlderReportCannotReinstateCancelledReservations) {
+    auto c = manual();
+    c.commands = {{Instant(1), 1, 10, false, Side::Sell, 50, 5},
+                  {Instant(2), 13, 11, false, Side::Buy, 50, 2},
+                  {Instant(3), 1, 10, true}};
+    c.profiles[1].paths[static_cast<std::size_t>(Path::Report)].empirical = {Delay(0), Delay(50)};
+    for (unsigned seed=0; seed<64; ++seed) {
+        c.latency_seed = seed;
+        Simulation s(c);
+        const auto events = through(s, 53);
+        std::vector<Update> updates;
+        for (const auto& t : events) {
+            if (t.event.entity != 1 || t.event.key.phase != Phase::Report) continue;
+            const auto& report = *std::get<Snapshot<Notification>>(t.event.data);
+            updates.push_back(report.changes.at(0));
+        }
+        if (updates.back().status != OrderStatus::PartiallyFilled) continue;
+        SCOPED_TRACE(timeline(events));
+        EXPECT_GT(s.local(1).stale, 0U);
+        EXPECT_EQ(s.local(1).wallet->reserved_assets, 0U);
+        EXPECT_EQ(s.local(1).wallet->as_of, Instant(3));
+        EXPECT_EQ(s.local(1).wallet->cash, s.exchange().ownership().accounts().at(1).cash);
+        return;
+    }
+    FAIL() << "did not exercise delayed partial fill";
+}
 } // namespace basalt::chronos
