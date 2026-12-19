@@ -533,11 +533,19 @@ common::Result<void> ExchangeWorld::validate_submission(std::uint64_t instrument
 
 common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64_t instrument, std::uint64_t participant,
     OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns, std::uint64_t accepted_revision, bool autonomous, bool immediate) {
+    return apply_order(Boundary::Single, instrument, participant, id, side, limit, quantity,
+        virtual_time_ns, accepted_revision, autonomous, immediate);
+}
+
+common::Result<AdvancedOrderResult> ExchangeWorld::apply_order(Boundary boundary, std::uint64_t instrument,
+    std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity, TimestampNs virtual_time_ns,
+    std::uint64_t accepted_revision, bool autonomous, bool immediate) {
     using Result = common::Result<AdvancedOrderResult>;
     const auto checked = reservation_for_submission(instrument, participant, id, side, limit, quantity);
     if (!checked) return Result::failure(checked.error());
     const auto& genesis = state_->world.genesis();
-    auto staged = std::make_unique<State>(*state_);
+    auto copy = boundary == Boundary::Single ? std::make_unique<State>(*state_) : nullptr;
+    auto* staged = copy ? copy.get() : state_.get();
     const auto reservation = checked.value();
     if (!staged->world.reserve(id, reservation)) return Result::failure(error("Insufficient available ownership"));
     staged->working.emplace(id, WorkingOrder{participant, side, limit, quantity, instrument});
@@ -650,14 +658,19 @@ common::Result<AdvancedOrderResult> ExchangeWorld::submit_instrument(std::uint64
     }
     if (!consistent(*staged))
         return Result::failure(error("Post-trade invariant failed"));
-    state_.swap(staged);
+    if (copy) state_.swap(copy);
     return Result::success(std::move(result));
 }
 
 common::Result<void> ExchangeWorld::cancel(std::uint64_t participant, OrderId id) {
+    return apply_cancel(Boundary::Single, participant, id);
+}
+
+common::Result<void> ExchangeWorld::apply_cancel(Boundary boundary, std::uint64_t participant, OrderId id) {
     if (!can_cancel(participant, id))
         return common::Result<void>::failure(error("Order not owned or not working"));
-    auto staged = std::make_unique<State>(*state_);
+    auto copy = boundary == Boundary::Single ? std::make_unique<State>(*state_) : nullptr;
+    auto* staged = copy ? copy.get() : state_.get();
     const auto reservation = staged->world.reservations().at(id);
     if (!staged->engine.cancel_order(reservation.instrument_id, id).success ||
         !staged->world.release(id, reservation.cash, reservation.assets))
@@ -666,7 +679,7 @@ common::Result<void> ExchangeWorld::cancel(std::uint64_t participant, OrderId id
     staged->working.erase(id);
     if (!consistent(*staged))
         return common::Result<void>::failure(error("Cancellation invariant failed"));
-    state_.swap(staged);
+    if (copy) state_.swap(copy);
     return common::Result<void>::success();
 }
 } // namespace basalt::economy

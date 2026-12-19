@@ -129,6 +129,14 @@ public:
     // The live exchange remains unchanged on validation failure.
     [[nodiscard]] common::Result<void> restore_state(const ExchangeState& image);
 private:
+    // Only the runtime can use Cycle on its unpublished step copy. It discards
+    // the entire copy on the first failure, including earlier cancellations.
+    friend class WorldRuntime;
+    enum class Boundary { Single, Cycle };
+    [[nodiscard]] common::Result<AdvancedOrderResult> apply_order(Boundary boundary, std::uint64_t instrument,
+        std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity,
+        TimestampNs time, std::uint64_t revision, bool autonomous, bool immediate);
+    [[nodiscard]] common::Result<void> apply_cancel(Boundary boundary, std::uint64_t participant, OrderId id);
     struct WorkingOrder { std::uint64_t participant; Side side; Price limit; Quantity remaining; std::uint64_t instrument; };
     struct State {
         explicit State(World value) : world(std::move(value)), opening_accounts(std::make_shared<const std::map<std::uint64_t, Account>>(world.accounts())) {}

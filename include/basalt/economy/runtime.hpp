@@ -345,7 +345,8 @@ public:
                 const auto& participant_orders = found_orders == initial_orders.end() ? empty_orders : found_orders->second;
                 for (const auto id : participant_orders) {
                     const auto* existing = staged.receipt(id);
-                    if (existing && existing->autonomous && staged.can_cancel(participant.participant_id, id) && !staged.cancel(participant.participant_id, id))
+                    if (existing && existing->autonomous && staged.can_cancel(participant.participant_id, id) &&
+                        !staged.apply_cancel(ExchangeWorld::Boundary::Cycle, participant.participant_id, id))
                         return common::Result<void>::failure({"PARTICIPANT_CYCLE", "Participant order replacement failed"});
                 }
                 const auto instrument = participant.instrument_id == 0 ? genesis.instrument_id : participant.instrument_id;
@@ -426,8 +427,9 @@ public:
                     while (candidate > 1 && staged.receipt(candidate)) --candidate;
                     if (candidate <= 1) return common::Result<void>::failure({"PARTICIPANT_IDS", "Participant order IDs exhausted"});
                     const auto id = candidate--;
-                    const auto submitted = staged.submit_instrument(instrument, participant.participant_id, id, decision->side,
-                        decision->limit, decision->quantity, static_cast<TimestampNs>(next.value()), revision_ + 1, true);
+                    const auto submitted = staged.apply_order(ExchangeWorld::Boundary::Cycle, instrument,
+                        participant.participant_id, id, decision->side, decision->limit, decision->quantity,
+                        static_cast<TimestampNs>(next.value()), revision_ + 1, true, false);
                     if (!submitted) return common::Result<void>::failure(submitted.error());
                 }
             }
