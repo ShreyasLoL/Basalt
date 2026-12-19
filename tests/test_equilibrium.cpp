@@ -1,4 +1,5 @@
 #include "basalt/economy/world.hpp"
+#include "basalt/economy/circulation.hpp"
 #include "basalt/economy/market_quality.hpp"
 #include "basalt/economy/default_genesis.hpp"
 #include "basalt/economy/disclosure.hpp"
@@ -24,6 +25,28 @@ GenesisConfig village() {
     return g;
 }
 
+TEST(Equilibrium, CashCirculationDistinguishesInputBillingAndWriteoffs) {
+    auto g = village();
+    g.economy.firms[0].dividend_bps = 10000;
+    g.economy.firms[1].overhead = 110;
+    auto w = World::create(g);
+    ASSERT_TRUE(w);
+    auto prior = opening_stocks(g);
+    Operations history;
+    for (int i = 1; i <= 3; ++i) {
+        ASSERT_TRUE(close_period(w.value(), history));
+        auto rows = history.reports.back();
+        auto c = circulation(g, w.value().accounts(), rows, prior);
+        EXPECT_TRUE(c.reconciled);
+        EXPECT_EQ(c.relief, i == 3 ? 230 : 0);
+        EXPECT_EQ(c.inputs, 0);
+        EXPECT_EQ(c.labour, (i == 1 ? 100 : 0) + rows[0].wages + 4);
+        ++rows[0].input_sales;
+        EXPECT_FALSE(circulation(g, w.value().accounts(), rows, prior).reconciled);
+        prior = c;
+    }
+}
+
 TEST(Equilibrium, FundsLabourAndInputsOnlyForDeliveredUnits) {
     auto w = World::create(village());
     ASSERT_TRUE(w);
@@ -37,6 +60,11 @@ TEST(Equilibrium, FundsLabourAndInputsOnlyForDeliveredUnits) {
     EXPECT_EQ(rows[1].final_units, 6);
     EXPECT_EQ(rows[0].profit, 20);
     EXPECT_EQ(rows[1].profit, 21);
+    const auto c = circulation(village(), w.value().accounts(), rows, opening_stocks(village()));
+    EXPECT_TRUE(c.reconciled);
+    EXPECT_EQ(c.inputs, 30);
+    EXPECT_EQ(c.labour, 29);
+    EXPECT_EQ(c.consumption, 70);
     EXPECT_EQ(w.value().accounts().at(3).cash, 559);
     EXPECT_EQ(w.value().accounts().at(4).cash, 120);
     EXPECT_EQ(w.value().accounts().at(5).cash, 121);
