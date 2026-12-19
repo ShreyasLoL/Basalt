@@ -11,5 +11,7 @@ inline constexpr std::size_t input_limit = 2 * 1024 * 1024;
 void fields(const Json& object, std::initializer_list<std::string_view> allowed);
 [[nodiscard]] std::uint64_t number(const Json& value, std::uint64_t maximum = UINT64_MAX);
 [[nodiscard]] Config configuration(const Json& object);
+[[nodiscard]] Json event_record(const Agenda::Item&);
+[[nodiscard]] Json view_record(const View&);
 
 } // namespace basalt::chronos::protocol
