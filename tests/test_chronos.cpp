@@ -1,3 +1,4 @@
+#include "basalt/chronos/calendar.hpp"
 #include "basalt/chronos/time.hpp"
 #include <gtest/gtest.h>
 #include <type_traits>
@@ -19,5 +20,66 @@ TEST(Chronos, ExactTimeDomainsAndBounds) {
     EXPECT_THROW((void)Delay(-1), std::invalid_argument);
     for (auto bad : {"", "-0", "-1", "+2", "01", "1.5", "3us", "9223372036854775808"})
         EXPECT_THROW((void)parse_ns<VirtualInterval>(bad), std::invalid_argument);
+}
+TEST(Chronos, SkipEmptyTimeAndRespectCausalRounds) {
+    Calendar<int> q(Instant(12), 16, 10);
+    auto at = Instant(1'000'000'000'012);
+    const auto parent = q.seed(at, Phase::Decide, 1, 3, 1);
+    q.seed(at, Phase::Arrival, 2, 4, 3);
+    q.seed(at, Phase::Arrival, 3, 1, 2);
+    EXPECT_EQ(q.pending().front().key.id, parent);
+    std::vector<int> order;
+    while (q.peek()) {
+        q.step([&](const auto& e, auto& children) {
+            order.push_back(e.data);
+            if (e.data == 1) {
+                children.add(at, Phase::Wake, 1, 0, 5);
+                children.add(at, Phase::Settle, 1, 0, 4);
+            }
+            if (e.data >= 4) EXPECT_EQ(e.parent, parent);
+            return []() noexcept {};
+        });
+    }
+    EXPECT_EQ(order, (std::vector<int>{1,2,3,4,5}));
+    EXPECT_EQ(q.now(), at);
+    EXPECT_EQ(q.revision().value, 5U);
+}
+
+TEST(Chronos, FailedPreparationPreservesHeadClockAndSequence) {
+    Calendar<int> q(Instant(0), 1, 2);
+    q.seed(Instant(8), Phase::Wake, 7, 0, 1);
+    const auto before = q.peek()->key;
+    auto bad = [&](const auto&, auto& children) {
+        children.add(Instant(8), Phase::Wake, 7, 0, 2);
+        children.add(Instant(8), Phase::Wake, 7, 0, 3);
+        return []() noexcept {};
+    };
+    EXPECT_THROW(q.step(bad), std::length_error);
+    EXPECT_EQ(q.peek()->key, before);
+    EXPECT_EQ(q.now(), Instant(0));
+    auto repeat = [](const auto& e, auto& children) {
+        children.add(e.key.time, Phase::Wake, 7, 0, 2);
+        return []() noexcept {};
+    };
+    q.step(repeat);
+    EXPECT_EQ(q.peek()->key.id.value, 2U);
+    q.step(repeat);
+    EXPECT_THROW(q.step(repeat), std::length_error);
+    EXPECT_EQ(q.revision().value, 2U);
+    EXPECT_EQ(q.peek()->key.id.value, 3U);
+}
+
+TEST(Chronos, RejectCausalInversionAndReentrantMutation) {
+    Calendar<int> q(Instant(1), 4, 4);
+    EXPECT_THROW(q.seed(Instant(0), Phase::Send, 1, 0, 1), std::invalid_argument);
+    q.seed(Instant(2), Phase::Send, 1, 0, 1);
+    auto bad = [&](const auto&, auto& children) {
+        EXPECT_THROW(q.seed(Instant(1), Phase::Arrival, 2, 0, 2), std::logic_error);
+        children.add(Instant(1), Phase::Arrival, 1, 0, 2);
+        return []() noexcept {};
+    };
+    EXPECT_THROW(q.step(bad), std::invalid_argument);
+    EXPECT_EQ(q.revision().value, 0U);
+    EXPECT_EQ(q.size(), 1U);
 }
 } // namespace basalt::chronos
