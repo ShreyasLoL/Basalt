@@ -53,7 +53,8 @@ namespace basalt::economy {
 // population. The residual units go to the first IDs in a stable order.
 [[nodiscard]] inline std::optional<GenesisConfig> operating_genesis(
     std::string_view name, std::uint32_t count = 96) {
-    if ((name != "equilibrium" && name != "steady") || count < 12 || count > 2000) return std::nullopt;
+    // Twelve treasuries and one household share the 10,000-account limit.
+    if ((name != "equilibrium" && name != "steady") || count < 12 || count > 9987) return std::nullopt;
     auto g = default_genesis();
     g.version = 7;
     g.participant_model_version = 11;

@@ -92,6 +92,8 @@ void sample_world(Output& out, const RuntimeSnapshot& s) {
 int run(const GenesisConfig& g, unsigned steps, unsigned sample, unsigned restart) {
     auto w = World::create(g);
     if (!w || g.version < 7 || steps / g.economy.period_steps > operating_period_limit(w.value()) ||
+        g.participants.size() * steps > 30000000ULL ||
+        g.participants.size() * (1 + (steps - 1) / sample) > 800000ULL ||
         restart >= steps) throw std::invalid_argument("invalid operating world, horizon or restart");
     auto runtime = std::make_unique<WorldRuntime>(std::move(w.value()));
     auto prior = opening_stocks(g);
@@ -148,7 +150,7 @@ int run(const GenesisConfig& g, unsigned steps, unsigned sample, unsigned restar
 
 int command(int argc, char** argv) {
     if (argc == 4 && std::string_view(argv[1]) == "preset") {
-        const auto g = operating_genesis(argv[2], number(argv[3],12,2000));
+        const auto g = operating_genesis(argv[2], number(argv[3],12,9987));
         if (!g) throw std::invalid_argument("unknown preset");
         std::cout << serialize_genesis_json(*g) << '\n';
         return 0;
