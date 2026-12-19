@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "until_ns": "1000",
+  "trace_limit": 128,
+  "config": {
+    "version": 1,
+    "scenario": "equilibrium",
+    "population": 36,
+    "autonomous": false,
+    "tie_seed": 42,
+    "defaults": {
+      "market": "30",
+      "order": "10",
+      "service": "20",
+      "report": {"min": "30", "max": "50"},
+      "ack": ["10", "12", "15"]
+    },
+    "commands": [
+      {"actor": 1, "send_ns": "1", "action": "sell", "price": 50, "quantity": 1, "order": 101},
+      {"actor": 13, "send_ns": "100", "action": "buy", "price": 50, "quantity": 1, "order": 102},
+      {"actor": 25, "send_ns": "100", "action": "buy", "price": 50, "quantity": 1, "order": 103}
+    ]
+  }
+}
