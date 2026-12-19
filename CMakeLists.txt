@@ -564,3 +564,8 @@ add_executable(basalt_economy_tests tests/test_economy.cpp tests/test_equilibriu
 target_link_libraries(basalt_economy_tests PRIVATE basalt_economy nlohmann_json::nlohmann_json GTest::gtest_main)
 gtest_discover_tests(basalt_economy_tests)
 basalt_enable_sanitizers(basalt_economy_tests)
+
+# The full receipt-ceiling regression is deliberately invoked separately.
+add_executable(basalt_chronos_capacity EXCLUDE_FROM_ALL tests/chronos_capacity.cpp)
+target_link_libraries(basalt_chronos_capacity PRIVATE basalt_economy)
+basalt_enable_sanitizers(basalt_chronos_capacity)
