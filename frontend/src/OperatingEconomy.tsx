@@ -23,7 +23,8 @@ export function OperatingCompanies({ data, companies, currency, revision }: Prop
   return <section className="panel operating-economy" aria-labelledby="operations-title">
     <div className="section-heading sandbox-company-filter">
       <h2 id="operations-title">Operating statements</h2>
-      {report && <label>Reporting period <select value={expired ? "" : selection} onChange={e => select(e.target.value)}>
+      {report && <label>Reporting period <select value={selection} onChange={e => select(e.target.value)}>
+        {expired && <option value={selection} disabled>Period {selection} expired</option>}
         <option value="">Latest close</option>
         {data.history.map(h => <option key={h.period} value={h.period}>{num(h.period)}</option>)}</select></label>}
     </div>
