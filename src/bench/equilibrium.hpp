@@ -89,6 +89,28 @@ struct Sample {
     }
 
     void finish(const RuntimeSnapshot& s, double elapsed) {
+        // One observation per market at the final revision. Do not count
+        // overlapping retained executions again at every sampling point.
+        struct Average {
+            double sum{};
+            std::size_t n{};
+            void add(std::optional<double> value) {
+                if (value) { sum += *value; ++n; }
+            }
+            void print() const {
+                std::cout << ',' << n << ',';
+                if (n) std::cout << sum / static_cast<double>(n);
+            }
+        };
+        Average volatility, sweep, move;
+        const auto observe = [&](const auto& market) {
+            const auto q = market_quality(market.book, market.trades);
+            volatility.add(q.volatility_bps);
+            sweep.add(q.sweep_cost);
+            move.add(q.signed_move);
+        };
+        observe(s);
+        for (const auto& [id, market] : s.additional_markets) observe(market);
         // All orders in this harness are autonomous. Use the complete receipt
         // stream in the caller for activity, independent of the retained tape.
         std::uint64_t sides = 0, dominant = 0;
@@ -111,7 +133,9 @@ struct Sample {
         const auto ratio = [](double a, std::uint64_t n) { return n ? a / static_cast<double>(n) : 0.0; };
         std::cout << "scenario,seed,traders,steps,periods,volume,paired,idle,mean_spread,mean_depth,max_deviation,"
                      "leader_side_share,marked_samples,missing_samples,wealth_hhi,top_share,worst_drawdown,"
-                     "min_pnl,max_pnl,tape_truncated,leader_style,first_mark,last_mark,mean_sales_hhi,elapsed_ms\n";
+                     "min_pnl,max_pnl,tape_truncated,leader_style,first_mark,last_mark,mean_sales_hhi,"
+                     "volatility_markets,mean_volatility_bps,sweep_markets,mean_sweep_cost,"
+                     "move_markets,mean_signed_move,household_cash,failed_firms,elapsed_ms\n";
         std::cout << s.genesis.scenario_name << ',' << s.genesis.seed << ',' << trader_ids.size() << ','
                   << s.revision << ',' << s.operations.periods << ',' << volume << ','
                   << ratio(static_cast<double>(paired), books) << ',' << ratio(static_cast<double>(inactive), books) << ',';
@@ -133,6 +157,14 @@ struct Sample {
         else std::cout << ',';
         std::cout << ',';
         if (sales_samples) std::cout << ratio(sales_hhi, sales_samples);
+        volatility.print();
+        sweep.print();
+        move.print();
+        std::cout << ',' << s.accounts.at(s.genesis.economy.household).cash << ',';
+        if (!s.operations.reports.empty()) {
+            const auto& firms = s.operations.reports.back();
+            std::cout << std::count_if(firms.begin(), firms.end(), [](const auto& r) { return r.failed; });
+        }
         std::cout << ',' << elapsed << '\n';
     }
 };
