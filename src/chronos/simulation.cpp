@@ -149,34 +149,33 @@ void Simulation::settle(Trace& trace, Transition& t, Next& next) {
     const auto& c = m.command;
     const auto at = e.key.time;
     t.service.complete(m.slot, at);
-    t.exchange = std::make_unique<economy::ExchangeWorld>(exchange_);
-    auto& exchange = *t.exchange;
-    std::map<ActorId,std::vector<Update>> changes{{e.entity, {}}};
+    auto result = c.cancel ? exchange_.preview_cancel(c.actor, c.order) :
+        exchange_.preview_limit(t.actor.policy.instrument_id, c.actor, c.order, c.side, c.price,
+            c.quantity, static_cast<TimestampNs>(at.count()), queue_.revision().value + 1,
+            m.decision.value != 0);
+    if (!result) {
+        trace.outcome = c.cancel ? "NOT_WORKING" : result.error().code + " " + result.error().message;
+        ++t.stats.rejected;
+        notify(next, at, c.actor, m, trace.outcome, exchange_, {{c.actor, {}}});
+        return;
+    }
+    t.exchange = std::move(result.value());
+    std::map<ActorId,std::vector<Update>> changes;
     auto snapshot = [&](OrderId order) {
-        const auto& r = *exchange.receipt(order);
+        const auto& r = *t.exchange->receipt(order);
         changes[r.participant].push_back({order, r.current_status, r.cumulative_filled});
     };
-    if (c.cancel) {
-        const auto result = exchange.cancel(c.actor, c.order);
-        if (!result) trace.outcome = "NOT_WORKING";
-        else ++t.stats.cancelled;
-    } else {
-        const auto result = exchange.submit_instrument(t.actor.policy.instrument_id, c.actor, c.order,
-            c.side, c.price, c.quantity, static_cast<TimestampNs>(at.count()), queue_.revision().value + 1,
-            m.decision.value != 0);
-        if (!result) trace.outcome = result.error().code + " " + result.error().message;
-        else {
-            ++t.stats.accepted;
-            trace.trades = result.value().trades.size();
-            t.stats.trades += trace.trades;
-            for (const auto& fill : result.value().trades) snapshot(fill.trade.resting_order_id);
-        }
+    if (c.cancel) ++t.stats.cancelled;
+    else {
+        ++t.stats.accepted;
+        const auto& fills = t.exchange->receipt(c.order)->result.trades;
+        trace.trades = fills.size();
+        t.stats.trades += trace.trades;
+        for (const auto& fill : fills) snapshot(fill.trade.resting_order_id);
     }
-    if (trace.outcome.empty()) {
-        snapshot(c.order);
-        publish_market(trace, t, next, t.actor.policy.instrument_id);
-    } else ++t.stats.rejected;
-    notify(next, at, c.actor, m, trace.outcome, exchange, changes);
+    snapshot(c.order);
+    publish_market(trace, t, next, t.actor.policy.instrument_id);
+    notify(next, at, c.actor, m, {}, *t.exchange, changes);
 }
 
 void Simulation::corporate(Trace& trace, Transition& t, Next& next) {

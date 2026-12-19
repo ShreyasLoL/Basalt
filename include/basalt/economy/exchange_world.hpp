@@ -89,6 +89,13 @@ public:
     [[nodiscard]] common::Result<void> validate_submission(std::uint64_t instrument,
         std::uint64_t participant, OrderId id, Side side, Price limit, Quantity quantity) const;
     [[nodiscard]] common::Result<void> cancel(std::uint64_t participant, OrderId id);
+    // Preview a complete validated result for callers that must also prepare
+    // non-financial state before swapping. No failed preview escapes.
+    using Preview = common::Result<std::unique_ptr<ExchangeWorld>>;
+    [[nodiscard]] Preview preview_limit(std::uint64_t instrument, std::uint64_t participant,
+        OrderId id, Side side, Price limit, Quantity quantity, TimestampNs time,
+        std::uint64_t revision, bool autonomous) const;
+    [[nodiscard]] Preview preview_cancel(std::uint64_t participant, OrderId id) const;
     [[nodiscard]] const World& ownership() const noexcept;
     [[nodiscard]] BookSnapshot book() const;
     [[nodiscard]] BookSnapshot book(std::uint64_t instrument) const;
@@ -129,8 +136,8 @@ public:
     // The live exchange remains unchanged on validation failure.
     [[nodiscard]] common::Result<void> restore_state(const ExchangeState& image);
 private:
-    // Only the runtime can use Cycle on its unpublished step copy. It discards
-    // the entire copy on the first failure, including earlier cancellations.
+    // Cycle is restricted to unpublished copies. Both the runtime and the
+    // preview methods discard the entire candidate on the first failure.
     friend class WorldRuntime;
     enum class Boundary { Single, Cycle };
     [[nodiscard]] common::Result<AdvancedOrderResult> apply_order(Boundary boundary, std::uint64_t instrument,

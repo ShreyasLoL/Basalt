@@ -663,6 +663,23 @@ common::Result<AdvancedOrderResult> ExchangeWorld::apply_order(Boundary boundary
     return Result::success(std::move(result));
 }
 
+ExchangeWorld::Preview ExchangeWorld::preview_limit(std::uint64_t instrument, std::uint64_t participant,
+    OrderId id, Side side, Price limit, Quantity quantity, TimestampNs time,
+    std::uint64_t revision, bool autonomous) const {
+    auto candidate = std::make_unique<ExchangeWorld>(*this);
+    const auto result = candidate->apply_order(Boundary::Cycle, instrument, participant, id,
+        side, limit, quantity, time, revision, autonomous, false);
+    if (!result) return Preview::failure(result.error());
+    return Preview::success(std::move(candidate));
+}
+
+ExchangeWorld::Preview ExchangeWorld::preview_cancel(std::uint64_t participant, OrderId id) const {
+    auto candidate = std::make_unique<ExchangeWorld>(*this);
+    const auto result = candidate->apply_cancel(Boundary::Cycle, participant, id);
+    if (!result) return Preview::failure(result.error());
+    return Preview::success(std::move(candidate));
+}
+
 common::Result<void> ExchangeWorld::cancel(std::uint64_t participant, OrderId id) {
     return apply_cancel(Boundary::Single, participant, id);
 }
