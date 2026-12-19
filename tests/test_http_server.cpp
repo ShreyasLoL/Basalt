@@ -1443,6 +1443,28 @@ TEST_F(HttpServerTest, CreatesWorldWithFullWidthIssuance) {
     EXPECT_EQ(state.at("accounts").at(1).at("assets"), "18446744073709551615");
 }
 
+TEST_F(HttpServerTest, OperatingSnapshotDistinguishesResearcherAndPublishedEarnings) {
+    auto cli = client();
+    const auto result = cli.Post("/api/v1/sandbox/worlds",
+        R"({"storage":"VOLATILE","name":"operations","scenario":"equilibrium","warmup_steps":30})", "application/json");
+    ASSERT_TRUE(result);
+    ASSERT_EQ(result->status, 201) << result->body;
+    const auto listing = cli.Get("/api/v1/sandbox/worlds");
+    ASSERT_TRUE(listing);
+    const auto instance = Json::parse(listing->body).at("instance_id").get<std::string>();
+    const auto reply = cli.Get("/api/v1/sandbox/worlds/v-" + instance + "-operations");
+    ASSERT_TRUE(reply);
+    ASSERT_EQ(reply->status, 200);
+    const auto state = Json::parse(reply->body);
+    const auto& o = state.at("operations");
+    EXPECT_EQ(o.at("step"), 30);
+    EXPECT_EQ(o.at("history").at(0).at("publish_step"), 32);
+    EXPECT_EQ(o.at("history").at(0).at("statements").size(), 12U);
+    EXPECT_EQ(o.at("markets").size(), 12U);
+    for (const auto& p : state.at("participants"))
+        EXPECT_TRUE(p.at("mandate").at("eligible_period").is_null());
+}
+
 TEST_F(HttpServerTest, CreatesAnIndependentScenarioWorldFromPreset) {
     auto cli = client();
     const auto listing = cli.Get("/api/v1/sandbox/worlds");

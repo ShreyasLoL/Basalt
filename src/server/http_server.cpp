@@ -1,5 +1,6 @@
 #include "basalt/server/http_server.hpp"
 #include "basalt/economy/company_observation.hpp"
+#include "operating_snapshot.hpp"
 #include "basalt/economy/bar_aggregation.hpp"
 #include "basalt/economy/history_export.hpp"
 #include "basalt/economy/index_history.hpp"
@@ -2048,6 +2049,14 @@ void HttpServer::register_routes() {
                 {"instrument_id", sandbox_exact_integer(participant.instrument_id == 0 ? snapshot.genesis.instrument_id : participant.instrument_id)},
                 {"interval_steps", participant.interval_steps}, {"phase", participant.phase},
                 {"reference_ticks", participant.reference_ticks}, {"inventory_limit", sandbox_exact_integer(participant.inventory_limit)}});
+            if (snapshot.genesis.version == 7) {
+                const auto& m = participant.mandate;
+                const auto step = static_cast<std::uint64_t>((snapshot.virtual_time_ns - snapshot.genesis.start_time_ns) / 1'000'000'000);
+                const auto signal = economy::earnings_at(snapshot.genesis, snapshot.operations, participant, step);
+                participants.back()["mandate"] = {{"risk_bps", m.risk_bps}, {"horizon", m.horizon},
+                    {"feed_steps", m.feed_steps}, {"decision_steps", m.decision_steps}, {"reports", m.reports},
+                    {"sensitivity", m.sensitivity}, {"eligible_period", signal ? json(signal->period) : json(nullptr)}};
+            }
         }
         json bids = json::array(), asks = json::array(), trades = json::array(), bars = json::array();
         for (const auto& level : snapshot.book.bids) bids.push_back({{"price", level.price}, {"quantity", level.total_volume}});
@@ -2105,7 +2114,7 @@ void HttpServer::register_routes() {
                 {"bars", std::move(market_bars)}, {"bars_truncated", market.bars_truncated},
                 {"working_orders", std::move(orders_by_instrument.at(instrument.instrument_id))}, {"market_totals", encode_totals(market.market_totals)}});
         }
-        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"},
+        json payload{{"schema_version", 1}, {"environment", "SANDBOX"},
             {"world_id", snapshot.genesis.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
             {"virtual_time_ns", sandbox_exact_integer(static_cast<std::uint64_t>(snapshot.virtual_time_ns))}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
             {"lifecycle_state", lifecycle_state(snapshot.running, snapshot.storage_uncertain, snapshot.pacing_error)}, {"reverse_execution_history_supported", sandbox_->reverse_execution_history_supported()},
@@ -2131,7 +2140,9 @@ void HttpServer::register_routes() {
             {"accounts", std::move(accounts)}, {"additional_markets", std::move(additional_markets)}, {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"working_orders", std::move(orders_by_instrument.at(snapshot.genesis.instrument_id))},
             {"trades", std::move(trades)}, {"trades_truncated", snapshot.trades_truncated},
             {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
-            {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"checkpoint_export_supported", sandbox_->checkpoint_export_supported()}, {"automatic_checkpoint_rollover_supported", sandbox_->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", snapshot.storage_uncertain}});
+            {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"checkpoint_export_supported", sandbox_->checkpoint_export_supported()}, {"automatic_checkpoint_rollover_supported", sandbox_->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", snapshot.storage_uncertain}};
+        if (snapshot.genesis.version == 7) payload["operations"] = operating_snapshot(snapshot);
+        send_json(response, payload);
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+))", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
