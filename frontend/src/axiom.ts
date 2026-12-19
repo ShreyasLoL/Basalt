@@ -24,6 +24,9 @@ export function design(scenario: string, seedText: string, populations: string, 
     new Set(traders).size === traders.length, "Enter distinct populations from 12 to 9,987.");
   check(ids.length * traders.length <= 256, "Reduce the sweep to at most 512 runs.");
   check(Math.max(...traders) * +steps <= 30000000, "Reduce steps or population to fit the worker budget.");
+  const positions = (Math.max(...traders) + 13) * 12;
+  check(Math.floor(+steps / 30) <= Math.min(10000, Math.floor(20000000 / positions)),
+    "Reduce the horizon to fit the operating history budget.");
   const plan = { schema: 1, base: { scenario, steps: +steps, sample: 60 },
     sweep: { traders }, cases: [{ name: "control" }, { name: "bonus", bonus_bps: +bonus }] };
   // JavaScript numbers cannot represent every native seed. Splice validated decimal tokens only.

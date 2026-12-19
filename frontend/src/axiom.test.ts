@@ -10,6 +10,7 @@ describe("Axiom interchange", () => {
     for (const input of ["18446744073709551616", "-1", "1,1", "1],", "01", "1e4"]) {
       expect(() => design("steady", input, "24", "600", "2000")).toThrow();
     }
+    expect(() => design("steady", "1", "25", "300030", "2000")).toThrow(/history/);
     expect(() => design("steady", "1", "9987", "1000000", "2000")).toThrow();
   });
 

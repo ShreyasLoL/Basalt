@@ -16,6 +16,16 @@ class Plans(unittest.TestCase):
             with self.assertRaises(ValueError):
                 expand(self.plan | dict(base=override))
 
+    def test_operating_history_and_allocation_admission(self):
+        for settings in (dict(steps=300030,traders=25,sample=600),
+                         dict(maker_weight=0,styles=[2])):
+            with self.assertRaises(ValueError):
+                expand(self.plan | dict(base=settings))
+        custom = dict(version=8,scenario_name='steady',participants=[[]]*12,
+                      economy=dict(period_steps=1),allocations=[[]]*20,additional_instruments=[])
+        with self.assertRaisesRegex(ValueError, 'history budget'):
+            expand(self.plan | dict(genesis=custom,base=dict(steps=10001)))
+
     def test_grid_and_duplicate_identifiers(self):
         self.plan['sweep'] = dict(rotate=[True,False], bonus_bps=[0,5000])
         self.assertEqual(len(expand(self.plan)), 8)

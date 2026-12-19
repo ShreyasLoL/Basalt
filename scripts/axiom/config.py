@@ -44,7 +44,7 @@ def integer(x, lo, hi):
     return type(x) is int and lo <= x <= hi
 
 
-def validate(c):
+def validate(c, custom=None):
     for key, value in c.items():
         if key in BOUNDS:
             require(integer(value, *BOUNDS[key]), 'outside supported range: ' + key)
@@ -59,6 +59,20 @@ def validate(c):
             raise ValueError('unknown setting: ' + key)
     require(c['restart'] < c['steps'], 'restart must precede end')
     require(c['traders'] < 9987 or not c.get('fees'), 'no space for fee recipient')
+    if custom is None:
+        periods = c.get('period_steps',30)
+        positions = (c['traders'] + 13 + bool(c.get('fees'))) * 12
+        if c.get('maker_weight',1)==0 and 'styles' in c:
+            styles = c['styles']
+            require(any(styles[(i//12+i%12)%len(styles)] != 2 for i in range(c['traders'])),
+                    'no eligible trader cash recipient')
+    else:
+        periods = custom.get('economy',{}).get('period_steps') if type(custom.get('economy')) is dict else None
+        require(integer(periods,1,3600) and type(custom.get('allocations')) is list and
+                type(custom.get('additional_instruments')) is list, 'expected full operating Genesis')
+        positions = len(custom['allocations'])*(1+len(custom['additional_instruments']))
+    require(positions and c['steps']//periods <= min(10000,20000000//positions),
+            'operating history budget exceeded')
     require(c['steps'] * c['traders'] <= 30000000, 'work budget exceeded')
     require((1 + (c['steps'] - 1) // c['sample']) * c['traders'] <= 800000, 'sample budget exceeded')
     require(not ('cadence' in c and 'maker_cadence' in c), 'overlapping cadence settings')
@@ -112,7 +126,7 @@ def expand(plan):
                 settings['traders'] = len(custom['participants'])
                 settings['scenario'] = custom['scenario_name']
             c = DEFAULTS | settings
-            validate(c)
+            validate(c, custom)
             for seed in seeds:
                 jobs.append(dict(case=case['name'], point=index, seed=seed, config=c))
     return jobs
