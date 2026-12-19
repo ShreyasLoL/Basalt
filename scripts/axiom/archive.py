@@ -67,19 +67,40 @@ def rows(path):
             yield json.loads(line)
 
 
-def verify(attempt, identity):
+def genesis_digest(g):
+    # Native canonical Genesis uses literal UTF-8. Artifact JSON uses ASCII escapes.
+    raw = json.dumps(g, sort_keys=True, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    return digest(raw.encode())
+
+
+def verify(attempt, expected, job):
     directory(attempt)
     m = read(attempt/'run.json')
-    require(m['schema'] == 1 and m['identity'] == identity, 'incompatible run identity')
+    require(type(m) is dict and type(m['schema']) is int and m['schema'] == 1 and
+            m['identity'] == expected and canonical(m['job']) == canonical(job),
+            'incompatible run identity')
+    require(isinstance(m['source']['revision'], str) and type(m['source']['dirty']) is bool and
+            type(m['wall_ms']) in (int,float) and m['wall_ms'] >= 0, 'invalid provenance')
     require(m['status'] in ('complete','failed'), 'unexpected status')
     if m['status'] == 'complete':
         for file in ('genesis.json', 'trace.gz'):
             path = regular(attempt/file, MAX_TRACE + 1024**2)
             require(file_hash(path) == m['hashes'][file], 'digest mismatch: ' + file)
+        g = read(attempt/'genesis.json')
+        require(m['exit_code'] == 0 and g['seed'] == job['seed'] and
+                m['worker']['genesis_sha256'] == genesis_digest(g) and
+                m['worker']['steps'] == m['result']['step'] == job['config']['steps'] and
+                m['worker']['sample'] == job['config']['sample'] and
+                m['compressed_bytes'] == (attempt/'trace.gz').stat().st_size,
+                'inconsistent run metadata')
+    else:
+        require('result' not in m and 'hashes' not in m and isinstance(m['error'], str)
+                and 0 < len(m['error']) <= 640, 'inconsistent failure marker')
     return m
 
 
-def inspect(root, identity, index):
+def inspect(root, collection, index, job):
+    expected = identity(collection, index, job)
     folder = root/f'{index:04d}'
     if not folder.exists() and not folder.is_symlink():
         return None, 'pending', 0
@@ -90,8 +111,9 @@ def inspect(root, identity, index):
         if not attempt.exists() and not attempt.is_symlink():
             return None, state, i
         directory(attempt)
-        if (attempt/'run.json').exists():
-            m = verify(attempt, identity)
+        marker = attempt/'run.json'
+        if marker.exists() or marker.is_symlink():
+            m = verify(attempt, expected, job)
             state = m['status']
             if state == 'complete':
                 return attempt, state, i

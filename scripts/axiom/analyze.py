@@ -1,12 +1,10 @@
 """Verify a collection and export bounded, offline research reports."""
 import argparse
 from collections import defaultdict
-import json
-import math
 import sys
 from pathlib import Path
 
-from .archive import canonical, digest, directory, identity, inspect, publish, read, rows
+from .archive import canonical, digest, directory, inspect, publish, read, rows
 from .config import expand, require
 from .corporate import Accounts
 from .portfolio import Portfolios
@@ -152,17 +150,16 @@ def report(root, selected=0, multiple=12):
     for i,job in enumerate(jobs):
         run = dict(index=i,case=job['case'],point=job['point'],seed=str(job['seed']),config=job['config'])
         try:
-            p,status,number = inspect(root,identity(coll,i,job),i)
+            p,status,number = inspect(root,coll,i,job)
             run.update(status=status,attempt=number)
             if p:
-                require(read(p/'run.json')['job']==job, 'changed job metadata')
                 info = summarize(p,multiple,i==selected)
                 if i==selected:
                     detail = info.pop('detail')
                 run.update(info)
             elif status=='failed':
                 run['error'] = read(root/f'{i:04d}'/str(number-1)/'run.json')['error']
-        except (OSError, KeyError, ValueError, TypeError, IndexError, ArithmeticError, EOFError) as exc:
+        except (OSError, KeyError, ValueError, TypeError, IndexError, ArithmeticError, EOFError, RecursionError) as exc:
             run.update(status='invalid',error=str(exc)[:200])
         output.append(run)
     return dict(schema=1,kind='axiom',collection=digest(canonical(coll)),worker=coll['binary_sha256'],

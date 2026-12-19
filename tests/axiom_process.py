@@ -54,6 +54,21 @@ with tempfile.TemporaryDirectory() as tmp:
     assert read(right/'0001/1/run.json')['result']['state_sha256'] == hashes[1]
     complete = snapshot(right, 0)
     assert complete['detail'] and complete['currency'] == read(right/'0001/1/genesis.json')['currency']
+    marker = right/'0001/1/run.json'
+    original = marker.read_bytes()
+    for change in ('identity', 'job', 'digest', 'status'):
+        item = read(marker)
+        if change == 'identity':
+            item['identity'] = '0' * 64
+        if change == 'job':
+            item['job']['config']['steps'] += 1
+        if change == 'digest':
+            item['worker']['genesis_sha256'] = '0' * 64
+        if change == 'status':
+            item['status'] = 'failed'
+        marker.write_bytes(json.dumps(item,sort_keys=True,separators=(',',':')).encode())
+        run(right, expected=2)
+        marker.write_bytes(original)
     trace = left/'0000/0/trace.gz'
     trace.write_bytes(trace.read_bytes()[:-5])
     run(left,expected=2)

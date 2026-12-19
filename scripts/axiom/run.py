@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .archive import canonical, digest, directory, file_hash, identity, inspect, publish, read, regular, rows
+from .archive import canonical, digest, directory, file_hash, genesis_digest, identity, inspect, publish, read, regular, rows
 from .config import decode, expand, genesis, require
 
 
@@ -33,7 +33,7 @@ def compress(raw, target):
 
 def execute(exe, root, collection, index, job, timeout, retry, provenance):
     rid = identity(collection, index, job)
-    attempt, state, number = inspect(root, rid, index)
+    attempt, state, number = inspect(root, collection, index, job)
     if attempt:
         return 'verified'
     if state == 'failed' and not retry:
@@ -62,7 +62,7 @@ def execute(exe, root, collection, index, job, timeout, retry, provenance):
         it = rows(attempt/'trace.gz')
         first = next(it)
         require(first['kind']=='start' and first['schema']==1 and first['steps']==c['steps']
-                and first['sample']==c['sample'], 'worker protocol mismatch')
+                and first['sample']==c['sample'] and first['genesis_sha256']==genesis_digest(g), 'worker protocol mismatch')
         previous, samples, closes, orders, final = 0, 0, 0, 0, None
         for row in it:
             require(final is None and previous <= row['step'] <= c['steps'], 'invalid trace ordering')
