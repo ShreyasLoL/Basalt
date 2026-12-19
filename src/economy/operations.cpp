@@ -1,0 +1,117 @@
+#include "basalt/economy/operations.hpp"
+#include <algorithm>
+
+namespace basalt::economy {
+namespace {
+using Amount = std::int64_t;
+using Id = std::uint64_t;
+
+Amount balance(const World& world, Id id) {
+    return world.accounts().at(id).available_cash();
+}
+
+bool pay(World& world, Id from, Id to, Amount amount) {
+    return amount == 0 || static_cast<bool>(world.transfer_cash(from, to, amount));
+}
+
+bool payroll(World& world, const FirmPolicy& f, Statement& row) {
+    const auto amount = std::min(row.payable, balance(world, f.treasury));
+    row.payable -= amount;
+    return pay(world, f.treasury, world.genesis().economy.household, amount);
+}
+
+// Both seller and supplier must pre-fund production. Service units are consumed
+// immediately, so there is no goods inventory to mark or carry across periods.
+bool produce(World& world, std::vector<Statement>& rows, std::size_t i) {
+    const auto& p = world.genesis().economy;
+    const auto& f = p.firms[i];
+    auto& r = rows[i];
+    if (r.failed || r.payable) return true;
+    Amount units = std::min({r.demand, r.capacity - r.produced, balance(world, p.household) / f.price});
+    Amount cost = f.unit_wage;
+    const auto source = std::find_if(p.firms.begin(), p.firms.end(),
+        [&](const auto& supplier) { return supplier.company_id == f.supplier; });
+    if (source != p.firms.end()) {
+        const auto& s = rows[static_cast<std::size_t>(source - p.firms.begin())];
+        if (s.failed || s.payable) return true;
+        units = std::min(units, s.capacity - s.produced);
+        if (source->unit_wage) units = std::min(units, balance(world, source->treasury) / source->unit_wage);
+        cost += source->price;
+    }
+    if (cost) units = std::min(units, balance(world, f.treasury) / cost);
+    if (!units) return true;
+    if (source != p.firms.end()) {
+        auto& s = rows[static_cast<std::size_t>(source - p.firms.begin())];
+        const Amount labour = units * source->unit_wage;
+        const Amount bill = units * source->price;
+        if (!pay(world, source->treasury, p.household, labour) ||
+            !pay(world, f.treasury, source->treasury, bill)) return false;
+        s.produced += units;
+        s.input_sales += bill;
+        s.wages += labour;
+        r.costs += bill;
+    }
+    r.final_units = units;
+    r.produced += units;
+    r.sales = units * f.price;
+    r.wages += units * f.unit_wage;
+    return pay(world, f.treasury, p.household, units * f.unit_wage) && pay(world, p.household, f.treasury, r.sales);
+}
+
+bool operate(World& world, Operations& history) {
+    const auto& p = world.genesis().economy;
+    std::vector<Statement> rows(p.firms.size());
+    std::vector<Amount> opening(rows.size());
+    // Genesis caps each quantity and unit price at 10,000, overhead at 1M
+    // and arrears at 120 cycles. Period products fit comfortably in int64.
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto& f = p.firms[i];
+        auto& r = rows[i];
+        r.period = history.periods + 1;
+        r.company_id = f.company_id;
+        if (!history.reports.empty()) {
+            const auto& prior = history.reports.back()[i];
+            r.payable = prior.payable;
+            r.failed = prior.failed;
+            r.missed = prior.missed;
+        }
+        opening[i] = balance(world, f.treasury) - r.payable;
+        if (r.failed) continue;
+        r.capacity = f.capacity;
+        r.demand = f.demand;
+        r.overhead = f.overhead;
+        r.payable += r.overhead;
+        if (!payroll(world, f, r)) return false;
+    }
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        if (!produce(world, rows, i)) return false;
+
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto& f = p.firms[i];
+        auto& r = rows[i];
+        r.profit = r.sales + r.input_sales - r.costs - r.wages - r.overhead;
+        if (!payroll(world, f, r)) return false;
+        r.cash = balance(world, f.treasury);
+        if (r.equity() != opening[i] + r.profit + r.writeoff - r.dividends) return false;
+    }
+    ++history.periods;
+    history.reports.push_back(std::move(rows));
+    if (history.reports.size() > 8) history.reports.pop_front();
+    return true;
+}
+} // namespace
+
+common::Result<void> close_period(World& ledger, Operations& history) {
+    using Result = common::Result<void>;
+    if (ledger.genesis().version != 7 || (history.periods == 0) != history.reports.empty() ||
+        (!history.reports.empty() && history.reports.back().size() != ledger.genesis().economy.firms.size()))
+        return Result::failure({"INVALID_PERIOD", "Operating state does not match the world"});
+    auto candidate = ledger;
+    auto reports = history;
+    if (!operate(candidate, reports) || !candidate.verify_invariants())
+        return Result::failure({"CLOSE_FAILED", "Operating payments did not reconcile"});
+    ledger = std::move(candidate);
+    history = std::move(reports);
+    return Result::success();
+}
+} // namespace basalt::economy

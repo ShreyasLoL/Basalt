@@ -1,4 +1,5 @@
 #include "basalt/economy/world.hpp"
+#include "basalt/economy/operations.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include <nlohmann/json.hpp>
 #include <gtest/gtest.h>
@@ -15,6 +16,25 @@ GenesisConfig village() {
     g.participants = {{1, 100, 99, 50, 10, ParticipantStrategy::Value}};
     g.economy = {3, 10, 3, 2, {{1, 4, 0, 8, 2, 5, 2, 4, 0}, {2, 5, 1, 10, 8, 10, 1, 3, 0}}};
     return g;
+}
+
+TEST(Equilibrium, FundsLabourAndInputsOnlyForDeliveredUnits) {
+    auto w = World::create(village());
+    ASSERT_TRUE(w);
+    Operations history;
+    ASSERT_TRUE(close_period(w.value(), history));
+    const auto& rows = history.reports.back();
+    EXPECT_EQ(rows[0].produced, 8);
+    EXPECT_EQ(rows[0].final_units, 2);
+    EXPECT_EQ(rows[0].input_sales, 30);
+    EXPECT_EQ(rows[1].costs, 30);
+    EXPECT_EQ(rows[1].final_units, 6);
+    EXPECT_EQ(rows[0].profit, 20);
+    EXPECT_EQ(rows[1].profit, 21);
+    EXPECT_EQ(w.value().accounts().at(3).cash, 559);
+    EXPECT_EQ(w.value().accounts().at(4).cash, 120);
+    EXPECT_EQ(w.value().accounts().at(5).cash, 121);
+    EXPECT_TRUE(w.value().verify_invariants());
 }
 
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {

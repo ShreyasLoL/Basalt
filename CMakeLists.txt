@@ -524,6 +524,7 @@ endif()
 
 
 add_library(basalt_economy STATIC src/economy/world.cpp src/economy/exchange_world.cpp src/economy/checkpoint.cpp src/economy/durable_world.cpp src/economy/private_storage.cpp src/economy/paced_world.cpp)
+target_sources(basalt_economy PRIVATE src/economy/operations.cpp)
 target_link_libraries(basalt_economy PUBLIC basalt_common basalt_core basalt_persistence PRIVATE nlohmann_json::nlohmann_json)
 add_executable(basalt_world_bench src/bench/world_bench.cpp)
 target_link_libraries(basalt_world_bench PRIVATE basalt_economy)
