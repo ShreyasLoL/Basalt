@@ -25,8 +25,9 @@ struct Sample {
     std::map<std::uint64_t, std::uint64_t> last_volume;
     std::map<ParticipantStrategy, std::uint64_t> activity;
     std::set<std::uint64_t> trader_ids;
-    std::uint64_t samples{}, books{}, paired{}, inactive{}, volume{}, stale{}, complete{};
-    double spreads{}, depth{}, largest_return{}, hhi{}, top_share{};
+    std::uint64_t books{}, paired{}, inactive{}, volume{}, stale{}, complete{}, first_mark{}, last_mark{};
+    double spreads{}, depth{}, largest_return{}, hhi{}, top_share{}, sales_hhi{};
+    std::uint64_t sales_samples{};
     bool truncated{};
 
     explicit Sample(const GenesisConfig& g) {
@@ -34,7 +35,18 @@ struct Sample {
     }
 
     void record(const RuntimeSnapshot& s) {
-        ++samples;
+        if (!s.operations.reports.empty() && s.revision % s.genesis.economy.period_steps == 0) {
+            double sales = 0, squares = 0;
+            for (const auto& firm : s.operations.reports.back()) {
+                const auto v = static_cast<double>(firm.sales);
+                sales += v;
+                squares += v * v;
+            }
+            if (sales > 0) {
+                sales_hhi += squares / (sales * sales);
+                ++sales_samples;
+            }
+        }
         const auto observe = [&](std::uint64_t id, const auto& market) {
             const auto q = market_quality(market.book, market.trades);
             ++books;
@@ -61,6 +73,8 @@ struct Sample {
                 return; // Only compare the whole population at a common, fully marked step.
             }
         }
+        if (!complete) first_mark = s.revision;
+        last_mark = s.revision;
         ++complete;
         double total = 0, squares = 0, largest = 0;
         for (const auto& item : holdings) {
@@ -78,9 +92,13 @@ struct Sample {
         // All orders in this harness are autonomous. Use the complete receipt
         // stream in the caller for activity, independent of the retained tape.
         std::uint64_t sides = 0, dominant = 0;
+        std::optional<ParticipantStrategy> leader;
         for (const auto& [style, quantity] : activity) {
             sides += quantity;
-            dominant = std::max(dominant, quantity);
+            if (quantity > dominant) {
+                dominant = quantity;
+                leader = style;
+            }
         }
         double worst = 0;
         std::int64_t max_gain = INT64_MIN, min_gain = INT64_MAX;
@@ -93,7 +111,7 @@ struct Sample {
         const auto ratio = [](double a, std::uint64_t n) { return n ? a / static_cast<double>(n) : 0.0; };
         std::cout << "scenario,seed,traders,steps,periods,volume,paired,idle,mean_spread,mean_depth,max_deviation,"
                      "leader_side_share,marked_samples,missing_samples,wealth_hhi,top_share,worst_drawdown,"
-                     "min_pnl,max_pnl,tape_truncated,elapsed_ms\n";
+                     "min_pnl,max_pnl,tape_truncated,leader_style,first_mark,last_mark,mean_sales_hhi,elapsed_ms\n";
         std::cout << s.genesis.scenario_name << ',' << s.genesis.seed << ',' << trader_ids.size() << ','
                   << s.revision << ',' << s.operations.periods << ',' << volume << ','
                   << ratio(static_cast<double>(paired), books) << ',' << ratio(static_cast<double>(inactive), books) << ',';
@@ -108,7 +126,14 @@ struct Sample {
         std::cout << ',';
         if (complete > 1) std::cout << worst << ',' << min_gain << ',' << max_gain;
         else std::cout << ",,";
-        std::cout << ',' << truncated << ',' << elapsed << '\n';
+        std::cout << ',' << truncated << ',';
+        if (leader) std::cout << static_cast<unsigned>(*leader);
+        std::cout << ',';
+        if (complete) std::cout << first_mark << ',' << last_mark;
+        else std::cout << ',';
+        std::cout << ',';
+        if (sales_samples) std::cout << ratio(sales_hhi, sales_samples);
+        std::cout << ',' << elapsed << '\n';
     }
 };
 
