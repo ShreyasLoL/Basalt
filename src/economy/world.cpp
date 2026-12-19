@@ -334,17 +334,23 @@ common::Result<void> World::verify_invariants() const {
             return invalid("Reservation total overflow");
         cash_total = sum.value(); asset_total += reservation.assets;
     }
+    // Missing reservations are zero. Inserting them for every holding
+    // turns a sparse consistency check into a dense temporary ledger.
+    const auto held = [&](std::uint64_t account, std::uint64_t instrument) -> std::uint64_t {
+        const auto entry = reserved_assets.find({account, instrument});
+        return entry == reserved_assets.end() ? 0 : entry->second;
+    };
     for (const auto& [id, account] : accounts_) {
         const auto sum = common::checked_add(cash, account.cash);
+        const auto entry = reserved_cash.find(id);
         if (id != account.participant_id || account.cash < 0 || account.reserved_cash < 0 ||
             account.reserved_cash > account.cash || account.reserved_assets > account.asset_quantity ||
-            account.reserved_cash != reserved_cash[id] ||
-            account.reserved_assets != reserved_assets[{id, genesis().instrument_id}] || !sum ||
+            account.reserved_cash != (entry == reserved_cash.end() ? 0 : entry->second) || !sum ||
             account.additional_assets.size() != genesis().additional_instruments.size()) return invalid("Invalid account state");
         cash = sum.value();
         auto accumulate = [&](std::uint64_t instrument, std::uint64_t quantity, std::uint64_t reserved) {
             auto total = issued_assets.find(instrument);
-            if (total == issued_assets.end() || reserved > quantity || reserved != reserved_assets[{id, instrument}] ||
+            if (total == issued_assets.end() || reserved > quantity || reserved != held(id, instrument) ||
                 quantity > std::numeric_limits<std::uint64_t>::max() - total->second) return false;
             total->second += quantity;
             return true;
