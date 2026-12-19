@@ -357,4 +357,66 @@ TEST(Chronos, OverflowDuringSendLeavesSealedCommandPending) {
     EXPECT_EQ(s.calendar().now(), Instant(1));
     EXPECT_EQ(s.statistics().sent, 0U);
 }
+TEST(Chronos, CorporateTruthPrecedesPublicationAndStaggeredDelivery) {
+    auto c = manual();
+    fixed(c.profiles[13], Path::Public, 40);
+    Simulation s(c);
+    constexpr auto close = 30000000001LL;
+    constexpr auto release = close + 2000000000LL;
+    through(s, close);
+    ASSERT_EQ(s.exchange().operations().periods, 1U);
+    EXPECT_FALSE(s.local(1).earnings);
+    through(s, release);
+    ASSERT_TRUE(s.local(1).earnings);
+    EXPECT_FALSE(s.local(13).earnings);
+    EXPECT_EQ(s.local(1).earnings->closed, Instant(close));
+    EXPECT_EQ(s.local(1).earnings->published, Instant(release));
+    EXPECT_EQ(s.local(1).earnings->statement, s.exchange().operations().reports.back().at(0));
+    through(s, release+40);
+    EXPECT_EQ(s.local(1).earnings, s.local(13).earnings);
+    EXPECT_EQ(s.local(13).news_received, Instant(release+40));
+    through(s, 182000000041LL);
+    EXPECT_EQ(s.local(1).earnings->profits.size(), 5U);
+    EXPECT_EQ(s.local(1).earnings->statement.period, 6U);
+    EXPECT_TRUE(s.exchange().verify_invariants());
+}
+
+TEST(Chronos, ComputationFreezesQuotesAndBusyWakesDoNotOverlap) {
+    auto c = manual();
+    c.autonomous = true;
+    c.cadence_unit = Delay(10);
+    fixed(c.profiles[1], Path::Observe, 2);
+    fixed(c.profiles[1], Path::Compute, 85);
+    fixed(c.profiles[1], Path::Report, 55);
+    c.commands = {{Instant(64), 13, 12, false, Side::Sell, 85, 1}};
+    Simulation s(c);
+    through(s, 62);
+    EXPECT_TRUE(s.busy(1));
+    through(s, 147);
+    ASSERT_TRUE(s.local(1).quote->ask);
+    const auto trace = s.step();
+    EXPECT_EQ(trace.event.key.phase, Phase::Decide);
+    EXPECT_EQ(trace.event.entity, 1U);
+    auto frame = std::get<Snapshot<Observation>>(trace.event.data);
+    EXPECT_EQ(frame->started, Instant(63));
+    EXPECT_FALSE(frame->view.quote->ask);
+    EXPECT_EQ(frame->slot, 1U);
+    through(s, 180);
+    EXPECT_TRUE(s.busy(1));
+    EXPECT_GT(s.statistics().skipped, 0U);
+    through(s, 205);
+    EXPECT_FALSE(s.busy(1));
+}
+
+TEST(Chronos, AutonomousEconomyTradesAndReconcilesAfterManyIndependentCadences) {
+    Config c;
+    for (auto& d : c.defaults.paths) d = {Delay(1), Delay(50000000)};
+    Simulation s(c);
+    through(s, 240000000001LL);
+    EXPECT_EQ(s.exchange().operations().periods, 8U);
+    EXPECT_GT(s.statistics().decisions, 1000U);
+    EXPECT_GT(s.statistics().trades, 0U);
+    EXPECT_GT(s.statistics().cancelled, 0U);
+    EXPECT_TRUE(s.exchange().verify_invariants());
+}
 } // namespace basalt::chronos
