@@ -1,6 +1,7 @@
 #include "basalt/economy/default_genesis.hpp"
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/runtime.hpp"
+#include "equilibrium.hpp"
 #include "basalt/core/multi_instrument_engine.hpp"
 #include <charconv>
 #include <chrono>
@@ -131,6 +132,15 @@ struct TemporaryCheckpoint {
 }
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string_view(argv[1]) == "--economy") {
+        std::uint64_t seed{}, count{}, steps{};
+        if (argc != 6 || (std::string_view(argv[3]) != "0" && !parse_count(argv[3], UINT64_MAX, seed)) ||
+            !parse_count(argv[4], 2000, count) || count < 12 || !parse_count(argv[5], 100000, steps)) {
+            std::cerr << "Usage: basalt_world_bench --economy equilibrium|steady SEED TRADERS STEPS\n";
+            return 2;
+        }
+        return basalt::economy::experiment::run(argv[2], seed, static_cast<std::uint32_t>(count), steps);
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--scheduler") {
         std::uint64_t steps = 2000;
         if (argc > 3 || (argc == 3 && !parse_count(argv[2], 10000, steps))) {
