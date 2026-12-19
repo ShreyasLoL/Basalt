@@ -81,6 +81,7 @@ struct RuntimeSnapshot {
     MarketTotals market_totals{};
     std::uint64_t pacing_generation{};
     bool storage_uncertain{};
+    Operations operations{};
 };
 
 struct RuntimeStatus {
@@ -325,6 +326,12 @@ public:
             // Earlier participants may fill them; recheck liveness before use.
             std::map<std::uint64_t, std::vector<OrderId>> initial_orders;
             const std::vector<OrderId> empty_orders;
+            if (genesis.version == 7 && step_number % genesis.economy.period_steps == 0) {
+                initial_orders = exchange_.working_order_ids_by_participant();
+                staged_cycle.emplace(exchange_);
+                auto result = staged_cycle->close_operations();
+                if (!result) return result;
+            }
             for (const auto& participant : genesis.participants) {
                 if (step_number % participant.interval_steps != participant.phase) continue;
                 if (!staged_cycle) {
@@ -492,6 +499,7 @@ public:
                 exchange_.recent_trades(instrument.instrument_id), exchange_.trades_truncated(instrument.instrument_id),
                 exchange_.bars(instrument.instrument_id), exchange_.bars_truncated(instrument.instrument_id), exchange_.market_totals(instrument.instrument_id)});
         result.market_totals = exchange_.market_totals(result.genesis.instrument_id);
+        result.operations = exchange_.operations();
         return result;
     }
     [[nodiscard]] RuntimeIntegrity integrity() const override {
@@ -586,6 +594,9 @@ public:
         const auto elapsed = image.virtual_time_ns - start;
         const auto steps = static_cast<std::uint64_t>(elapsed / 1'000'000'000LL);
         if (elapsed % 1'000'000'000LL != 0 || steps > image.revision) return invalid();
+        const auto& config = image.exchange.ownership.genesis;
+        if (config.version == 7 && (config.economy.period_steps == 0 ||
+            image.exchange.completed_periods != steps / config.economy.period_steps)) return invalid();
         if (image.revision == 0 && (!image.exchange.receipts.empty() || image.exchange.engine.next_sequence != 0 ||
             image.exchange.engine.next_trade_id != 0 || image.exchange.engine.logical_time != 0 || !image.exchange.engine.instruments.empty())) return invalid();
         std::set<std::uint64_t> manual_revisions, autonomous_revisions;

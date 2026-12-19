@@ -100,6 +100,28 @@ TEST(Equilibrium, ImageRebuildInterleavesOperatingCashAndExecutedTransfers) {
     EXPECT_EQ(exchange.ownership().accounts().at(1).cash, 164);
 }
 
+TEST(Equilibrium, ClosesOnQuietStepsAndRestoresExactClockBoundary) {
+    auto w = World::create(village());
+    ASSERT_TRUE(w);
+    WorldRuntime runtime(std::move(w.value()));
+    for (int i = 0; i < 9; ++i) ASSERT_TRUE(runtime.step());
+    EXPECT_TRUE(runtime.snapshot().operations.reports.empty());
+    ASSERT_TRUE(runtime.step());
+    const auto s = runtime.snapshot();
+    ASSERT_EQ(s.operations.periods, 1);
+    EXPECT_EQ(s.accounts.at(4).cash, 120);
+    EXPECT_TRUE(s.trades.empty());
+    auto image = runtime.capture_state_image();
+    auto bytes = serialize_runtime_state_json(image);
+    ASSERT_TRUE(bytes);
+    ASSERT_TRUE(parse_runtime_state_json(bytes.value()));
+    auto replay = WorldRuntime::replay(runtime.journal());
+    ASSERT_TRUE(replay);
+    EXPECT_EQ(replay.value()->snapshot().operations, s.operations);
+    image.exchange.completed_periods = 0;
+    EXPECT_FALSE(WorldRuntime::restore_state_image(image));
+}
+
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
     const auto json = serialize_genesis_json(village());
     const auto parsed = parse_genesis_json(json);
