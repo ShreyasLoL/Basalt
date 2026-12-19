@@ -99,6 +99,19 @@ struct ScenarioEvent {
     friend bool operator==(const ScenarioEvent&, const ScenarioEvent&) = default;
 };
 
+struct FirmPolicy {
+    std::uint64_t company_id{}, treasury{}, supplier{}; // Zero supplier denotes a primary service.
+    std::uint32_t capacity{}, demand{}, price{}, unit_wage{}, overhead{}, dividend_bps{};
+    friend bool operator==(const FirmPolicy&, const FirmPolicy&) = default;
+};
+
+struct EconomyPolicy {
+    std::uint64_t household{};
+    std::uint32_t period_steps{}, failure_periods{}, publication_steps{};
+    std::vector<FirmPolicy> firms{};
+    friend bool operator==(const EconomyPolicy&, const EconomyPolicy&) = default;
+};
+
 struct GenesisConfig {
     std::uint32_t version{1};
     std::string world_id;
@@ -125,6 +138,7 @@ struct GenesisConfig {
     // Version 6: buyer fee in basis points, rounded up per execution; zero disables fees.
     std::uint32_t buyer_fee_bps{};
     std::uint64_t fee_recipient_participant_id{};
+    EconomyPolicy economy{};
     friend bool operator==(const GenesisConfig&, const GenesisConfig&) = default;
 };
 

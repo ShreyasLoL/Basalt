@@ -7,14 +7,53 @@
 
 namespace basalt::economy {
 
+namespace {
+bool operating_account(const EconomyPolicy& policy, std::uint64_t id) {
+    return policy.household != 0 && (policy.household == id ||
+        std::any_of(policy.firms.begin(), policy.firms.end(), [id](const auto& f) { return f.treasury == id; }));
+}
+
+bool valid_economy(const GenesisConfig& g, const std::map<std::uint64_t, Account>& accounts) {
+    const auto& policy = g.economy;
+    if (g.version < 7) return policy == EconomyPolicy{} && g.participant_model_version <= 10;
+    if (g.participant_model_version != 11 || !g.autonomous_demo || !g.events.empty() ||
+        policy.firms.empty() || policy.firms.size() > 64 || policy.firms.size() != g.companies.size() ||
+        policy.period_steps == 0 || policy.period_steps > 3600 || policy.failure_periods == 0 ||
+        policy.failure_periods > 120 || policy.publication_steps > policy.period_steps ||
+        g.issued_cash > 1'000'000'000'000LL || accounts.size() > 10000) return false;
+    std::set<std::uint64_t> restricted{policy.household};
+    std::set<std::uint64_t> primary;
+    for (std::size_t i = 0; i < policy.firms.size(); ++i) {
+        const auto& f = policy.firms[i];
+        if (g.companies[i].company_id != f.company_id || !restricted.insert(f.treasury).second ||
+            f.capacity == 0 || f.capacity > 10000 || f.demand > 10000 || f.price == 0 ||
+            f.price > 10000 || f.unit_wage > 10000 || f.overhead > 1000000 || f.dividend_bps > 10000)
+            return false;
+        if (!f.supplier) primary.insert(f.company_id);
+    }
+    for (const auto& f : policy.firms)
+        if (f.supplier && !primary.contains(f.supplier)) return false;
+    for (const auto id : restricted) {
+        if (!accounts.contains(id) || id == g.fee_recipient_participant_id) return false;
+        const auto& account = accounts.at(id);
+        if (account.asset_quantity) return false;
+        for (const auto& [instrument, position] : account.additional_assets)
+            if (position.quantity) return false;
+    }
+    for (const auto& p : g.participants)
+        if (restricted.contains(p.participant_id)) return false;
+    return true;
+}
+}
+
 common::Result<World> World::create(GenesisConfig config) {
     const auto fail = [](const char* message) {
         return common::Result<World>::failure({"INVALID_GENESIS", message});
     };
-    if ((config.version != 1 && config.version != 2 && config.version != 3 && config.version != 4 && config.version != 5 && config.version != 6) || config.world_id.empty() || config.start_time_ns < 0 ||
+    if (config.version < 1 || config.version > 7 || config.world_id.empty() || config.start_time_ns < 0 ||
         config.currency.empty() || config.currency_decimals > 9 || config.issued_cash < 0 ||
         config.instrument_id == 0 || config.asset_symbol.empty() || config.tick_size <= 0 ||
-        config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 10)
+        config.allocations.empty() || config.participant_model_version < 1 || config.participant_model_version > 11)
         return fail("Invalid genesis metadata");
     World world;
     std::int64_t cash = 0;
@@ -126,6 +165,7 @@ common::Result<World> World::create(GenesisConfig config) {
     }
     if (cash != config.issued_cash || assets != config.issued_assets)
         return fail("Allocations must equal issued supply");
+    if (!valid_economy(config, world.accounts_)) return fail("Invalid operating economy");
     world.genesis_ = std::make_shared<const GenesisConfig>(std::move(config));
     return common::Result<World>::success(std::move(world));
 }
@@ -195,6 +235,8 @@ common::Result<void> World::transfer_assets(std::uint64_t instrument, std::uint6
 }
 
 common::Result<void> World::validate_reservation(std::uint64_t id, Reservation reservation) const {
+    if (operating_account(genesis().economy, reservation.participant_id))
+        return invalid("Operating accounts cannot place exchange orders");
     auto account = accounts_.find(reservation.participant_id);
     if (reservation.instrument_id == 0) reservation.instrument_id = genesis().instrument_id;
     if (id == 0 || account == accounts_.end() || reservation.cash < 0 ||
@@ -269,7 +311,8 @@ common::Result<void> World::verify_invariants() const {
     issued_assets.emplace(genesis().instrument_id, 0);
     for (const auto& instrument : genesis().additional_instruments) issued_assets.emplace(instrument.instrument_id, 0);
     for (const auto& [id, reservation] : reservations_) {
-        if (id == 0 || !accounts_.contains(reservation.participant_id) || !issued_assets.contains(reservation.instrument_id) ||
+        if (id == 0 || operating_account(genesis().economy, reservation.participant_id) ||
+            !accounts_.contains(reservation.participant_id) || !issued_assets.contains(reservation.instrument_id) ||
             reservation.cash < 0 || (reservation.cash == 0 && reservation.assets == 0)) return invalid("Invalid reservation state");
         auto& cash_total = reserved_cash[reservation.participant_id];
         auto& asset_total = reserved_assets[{reservation.participant_id, reservation.instrument_id}];

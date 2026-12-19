@@ -1,0 +1,37 @@
+#include "basalt/economy/world.hpp"
+#include <gtest/gtest.h>
+
+namespace basalt::economy {
+namespace {
+GenesisConfig village() {
+    GenesisConfig g{7, "village", 42, 1, "BSC", 2, 1000, 1, "FARM", 1, 10,
+        {{1, 100, 4}, {2, 100, 6}, {3, 600, 0}, {4, 100, 0}, {5, 100, 0}}};
+    g.additional_instruments = {{2, "SHOP", 1, 10, {{2, 10}}}};
+    g.companies = {{1, "Farm", "Food", 1, 50}, {2, "Shop", "Retail", 2, 50}};
+    g.autonomous_demo = true;
+    g.participant_model_version = 11;
+    g.participants = {{1, 100, 99, 50, 10, ParticipantStrategy::Value}};
+    g.economy = {3, 10, 3, 2, {{1, 4, 0, 8, 2, 5, 2, 4, 0}, {2, 5, 1, 10, 8, 10, 1, 3, 0}}};
+    return g;
+}
+
+TEST(Equilibrium, RequiresSeparateFundedNonTradingAccounts) {
+    auto w = World::create(village());
+    ASSERT_TRUE(w);
+    for (const auto id : {3U, 4U, 5U}) EXPECT_FALSE(w.value().reserve(1, {id, 1, 0}));
+    EXPECT_TRUE(w.value().reserve(1, {1, 1, 0}));
+    for (const auto bad : {1U, 3U, 4U, 42U}) {
+        auto g = village();
+        g.economy.firms[1].treasury = bad;
+        EXPECT_FALSE(World::create(g));
+    }
+    auto g = village();
+    g.economy.firms[0].supplier = 2;
+    EXPECT_FALSE(World::create(g));
+    g = village();
+    g.version = 6;
+    g.participant_model_version = 10;
+    EXPECT_FALSE(World::create(g));
+}
+}
+} // namespace basalt::economy
