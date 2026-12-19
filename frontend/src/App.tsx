@@ -1,9 +1,8 @@
-import { AxiomLab } from "./AxiomLab";
 import { SandboxResearchLab } from "./SandboxResearchLab";
 import { MetricReference } from "./MetricReference";
 import { EmptyState, Metric, MetricBand, PageHeader } from "./WorkspaceUI";
 import { formatEventTime, formatMeasurement, formatNumber, formatPrice, formatMoney } from "./format";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { InstrumentDetails } from "./InstrumentDetails";
 import { RunResults } from "./RunResults";
 import { Benchmarks } from "./Benchmarks";
@@ -40,6 +39,9 @@ const SANDBOX_VIEWS = {
   "Sandbox Events": "events",
 } as const;
 const SANDBOX_NAV = Object.keys(SANDBOX_VIEWS) as (keyof typeof SANDBOX_VIEWS)[];
+
+const AxiomLab = lazy(() => import("./AxiomLab").then(module => ({ default: module.AxiomLab }))
+  .catch(() => ({ default: () => <p role="alert">Research files unavailable. Reconnect to the local server and reload.</p> })));
 
 const NAV = [
   { group: "ECONOMY", items: SANDBOX_NAV },
@@ -1376,7 +1378,7 @@ function AppContent() {
       case "Market Replay":
         return <Replay />;
       case "Economic Research":
-        return <AxiomLab />;
+        return <Suspense fallback={<p role="status">Loading local research tools…</p>}><AxiomLab /></Suspense>;
       case "Benchmarks":
         return <><PageHeader title="Benchmarks" subtitle="Measure matching-engine workloads on the local gateway." /><Benchmarks connected={connected} /></>;
       case "Analytics":
