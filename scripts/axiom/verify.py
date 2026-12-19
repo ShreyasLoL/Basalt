@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .archive import canonical, digest, directory, inspect, read
 from .config import expand, require
-from .studies import ROOT, study_plan
+from .studies import ROOT, expected_failure, study_plan
 
 
 def check(root, name, reference):
@@ -17,9 +17,9 @@ def check(root, name, reference):
     states = []
     for index,job in enumerate(jobs):
         attempt, status, number = inspect(root,collection,index,job)
-        if status=='failed' and name=='capacity':
+        if status=='failed':
             reason = read(root/f'{index:04d}'/str(number-1)/'run.json')['error']
-            require('ORDER_CAPACITY' in reason and '20108' in reason, 'different capacity failure')
+            require(expected_failure(name, reason), f'unexpected failure in job {index}')
             states.append(None)
             continue
         require(attempt is not None, f'job {index} is {status}')

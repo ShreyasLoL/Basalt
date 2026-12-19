@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .archive import canonical, digest, read
 from .config import expand, require
-from .studies import STUDIES, study_plan
+from .studies import STUDIES, expected_failure, study_plan
 
 FIELDS = ('failures consumption labour household inputs dividends writeoff mean_sales_hhi constrained lost_units '
           'orders units fills cancellations maker_arrivals maker_share maker_passive maker_pnl maker_wealth '
@@ -36,8 +36,8 @@ def collect(root):
         for r, job in zip(runs,jobs,strict=True):
             require((r['case'],r['point'],r['seed'],r['config']) ==
                     (job['case'],job['point'],str(job['seed']),job['config']), 'job drift')
-            require(r['status']=='complete' or (name=='capacity' and r['status']=='failed'
-                    and 'ORDER_CAPACITY' in r['error']), 'incomplete '+name)
+            require(r['status']=='complete' or (r['status']=='failed'
+                    and expected_failure(name, r['error'])), 'incomplete '+name)
             if name in ('million','scale_before','scale_after'):
                 scale.append(dict(study=name,case=r['case'],traders=r['config']['traders'],
                     steps=r['config']['steps'],orders=r['metrics']['orders'],fills=r['metrics']['fills'],
