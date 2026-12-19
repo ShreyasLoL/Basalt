@@ -36,10 +36,24 @@ with tempfile.TemporaryDirectory() as tmp:
     # Simulate loss of the process after files are written but before the commit marker.
     marker = right/'0001/0/run.json'
     marker.rename(marker.with_suffix('.interrupted'))
+    def snapshot(folder, expected):
+        path = base/f'snapshot-{expected}.json'
+        res = subprocess.run([sys.executable, '-B', '-m', 'scripts.axiom.analyze', str(folder),
+                              str(path), '--select', '1'], cwd=root, capture_output=True, timeout=60)
+        assert res.returncode == expected, res.stderr
+        report = read(path)
+        assert json.loads(report['plan']) == read(plan)
+        assert report['runs'][1]['seed'] == '42'
+        return report
+
+    partial = snapshot(right, 3)
+    assert partial['detail'] is None and partial['runs'][1]['status'] == 'interrupted'
     saved = (right/'0000/0/run.json').read_bytes()
     run(right)
     assert saved == (right/'0000/0/run.json').read_bytes()
     assert read(right/'0001/1/run.json')['result']['state_sha256'] == hashes[1]
+    complete = snapshot(right, 0)
+    assert complete['detail'] and complete['currency'] == read(right/'0001/1/genesis.json')['currency']
     trace = left/'0000/0/trace.gz'
     trace.write_bytes(trace.read_bytes()[:-5])
     run(left,expected=2)

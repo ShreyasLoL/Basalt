@@ -98,6 +98,7 @@ def campaign(exe, plan, root, workers=1, timeout=180, retry=False):
     exe = exe.resolve(strict=True)
     collection = dict(schema=1, plan=plan, binary_sha256=file_hash(exe), jobs=len(jobs))
     provenance = source()
+    require(not root.is_symlink(), 'refusing redirected collection root')
     if not root.exists():
         root.mkdir(parents=True)
     directory(root)

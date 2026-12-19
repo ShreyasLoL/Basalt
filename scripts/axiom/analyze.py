@@ -166,6 +166,7 @@ def report(root, selected=0, multiple=12):
             run.update(status='invalid',error=str(exc)[:200])
         output.append(run)
     return dict(schema=1,kind='axiom',collection=digest(canonical(coll)),worker=coll['binary_sha256'],
+                plan=canonical(coll['plan']).decode(),currency=coll['plan'].get('genesis',{}).get('currency','BSC'),
                 multiple=multiple,selected=selected,runs=output,groups=aggregate(output),detail=detail)
 
 

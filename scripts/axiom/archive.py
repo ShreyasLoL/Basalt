@@ -81,13 +81,13 @@ def verify(attempt, identity):
 
 def inspect(root, identity, index):
     folder = root/f'{index:04d}'
-    if not folder.exists():
+    if not folder.exists() and not folder.is_symlink():
         return None, 'pending', 0
     directory(folder)
     state = 'interrupted'
     for i in range(32):
         attempt = folder/str(i)
-        if not attempt.exists():
+        if not attempt.exists() and not attempt.is_symlink():
             return None, state, i
         directory(attempt)
         if (attempt/'run.json').exists():
