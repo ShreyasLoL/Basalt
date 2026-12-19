@@ -544,6 +544,14 @@ else()
     target_compile_options(basalt_axiom PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 basalt_enable_sanitizers(basalt_axiom)
+if(BASALT_ENABLE_PROCESS_TESTS)
+    add_test(NAME AxiomProcess.Collection
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/axiom_process.py" "$<TARGET_FILE:basalt_axiom>")
+    add_test(NAME AxiomResearch.Analysis
+        COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover -s tests -p "test_axiom*.py")
+    set_tests_properties(AxiomProcess.Collection AxiomResearch.Analysis PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" LABELS "integration;research" TIMEOUT 480)
+endif()
 target_link_libraries(basalt_http PUBLIC basalt_economy PRIVATE basalt_backtest)
 target_link_libraries(basalt_backtest_tests PRIVATE basalt_economy)
 if(WIN32)
