@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { Diagnostics } from "./AxiomDiagnostics";
 import { PageHeader } from "./WorkspaceUI";
-import { design, reportLimit, snapshot, type Snapshot } from "./axiom";
+import { fmt, design, reportLimit, snapshot, type Snapshot } from "./axiom";
 import "./axiom.css";
 
 function save(name: string, text: string) {
@@ -48,8 +49,7 @@ const fields = new Map([
   ["mean_sales_hhi", "Sales concentration (HHI)"],
 ]);
 
-const formatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
-export const fmt = (n?: number | null, scale = 1) => n == null ? "—" : formatter.format(n * scale);
+
 
 function Comparison({ data }: { data: Snapshot }) {
   const [field, select] = useState("failures");
@@ -107,6 +107,7 @@ function Study({ data }: { data: Snapshot }) {
       </details>
     </section>
     <Comparison data={data} />
+    <Diagnostics key={data.collection + data.selected} data={data} />
   </>;
 }
 

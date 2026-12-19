@@ -1,4 +1,6 @@
 export const reportLimit = 16 * 1024 ** 2;
+const formatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
+export const fmt = (n?: number | null, scale = 1) => n == null ? "—" : formatter.format(n * scale);
 
 function check(ok: unknown, reason = "Invalid or unsupported Axiom snapshot."): asserts ok {
   if (!ok) throw new Error(reason);
