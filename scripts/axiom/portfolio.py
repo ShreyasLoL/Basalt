@@ -132,7 +132,9 @@ class Portfolios:
 
     def sample(self, data, prices, asks):
         t = data['step']
-        require(len(data['accounts']) == len(self.people), 'missing participant')
+        observed = [row[0] for row in data['accounts']]
+        require(len(observed)==len(self.people) and set(observed)==self.people.keys(),
+                'incomplete participant census')
         for i,cash,reserve in data['accounts']:
             p = self.params[i]
             market = p[6] or self.g['instrument_id']

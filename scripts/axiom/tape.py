@@ -1,6 +1,5 @@
 """Join orders by receipt ID. Price metrics remain per instrument in minor units."""
 from bisect import bisect_left
-from collections import defaultdict
 from .stats import describe, ratio, serial
 from .config import require
 
@@ -20,7 +19,6 @@ class Market:
         self.ever = self.partial = self.full = 0
         self.large = []
         self.last_price = self.last_time = None
-        self.follow = []
         self.slip = []
 
     def fill(self, t, sign, bid, ask, price, qty):
@@ -151,6 +149,9 @@ class Tape:
 
     def sample(self, data):
         prices,asks = {},{}
+        observed = [row[0] for row in data['markets']]
+        require(len(observed) == len(self.markets) and set(observed) == self.markets.keys(),
+                'incomplete market census')
         for instrument,*values in data['markets']:
             s = self.markets[instrument].sample(data['step'], *values)
             if s['mark']:

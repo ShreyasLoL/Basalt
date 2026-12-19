@@ -26,7 +26,7 @@ class Accounts:
 
     def close(self, data):
         rows = {row[0]: dict(zip(FIELDS, row, strict=True)) for row in data['firms']}
-        if list(rows) != list(self.policy):
+        if len(rows) != len(data['firms']) or list(rows) != list(self.policy):
             raise ValueError('unexpected issuer sequence')
         for key in self.totals:
             self.totals[key] += data[key]

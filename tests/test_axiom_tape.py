@@ -1,8 +1,17 @@
 import unittest
-from scripts.axiom.tape import Market
+from scripts.axiom.tape import Market, Tape
+from scripts.axiom.portfolio import Portfolios
+from types import SimpleNamespace
 
 
 class Quotes(unittest.TestCase):
+    def test_duplicate_identifiers_cannot_mask_missing_observations(self):
+        p = SimpleNamespace(anchors={1:10,2:10},people={1:None,2:None})
+        with self.assertRaisesRegex(ValueError, 'market census'):
+            Tape(p).sample(dict(markets=[[1],[1]]))
+        with self.assertRaisesRegex(ValueError, 'participant census'):
+            Portfolios.sample(p, dict(step=1,accounts=[[2],[2]]), {}, {})
+
     def test_realized_spread_decomposition(self):
         m = Market(100)
         m.fill(1,1,98,102,103,2)
