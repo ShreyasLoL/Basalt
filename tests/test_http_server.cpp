@@ -1566,6 +1566,9 @@ TEST_F(HttpServerTest, WarmupReservesCapacityWithoutBlockingOtherWorlds) {
     std::atomic_int result_status{0};
     std::jthread creator([&] {
         auto other = client();
+        // Instrumented 200-step creation can exceed the ordinary 30 s read
+        // timeout. Keep the separate pending/status deadlines unchanged.
+        other.set_read_timeout(120);
         const auto result = other.Post("/api/v1/sandbox/worlds", body, "application/json");
         result_status.store(result ? result->status : -1);
         finished.store(true);
