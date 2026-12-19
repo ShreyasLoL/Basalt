@@ -4,6 +4,9 @@
 #include "basalt/economy/disclosure.hpp"
 #include "basalt/economy/operations.hpp"
 #include "basalt/economy/checkpoint.hpp"
+#include "basalt/economy/durable_world.hpp"
+#include "../src/persistence/storage_io.hpp"
+#include <chrono>
 #include <nlohmann/json.hpp>
 #include <gtest/gtest.h>
 
@@ -235,6 +238,70 @@ TEST(Equilibrium, QualityMeasuresExecutedSweepAndLeavesMissingSpreadUnknown) {
     EXPECT_EQ(q.signed_move, 3);
     EXPECT_FALSE(q.spread);
     EXPECT_FALSE(q.volatility_bps);
+}
+
+TEST(Equilibrium, DurableCloseRollsBackOnWriteFailureAndContinuesAfterCompaction) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-period-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const auto path = dir / "operating.bcp";
+    auto scenario = operating_genesis("equilibrium");
+    ASSERT_TRUE(scenario);
+    auto durable = DurableWorld::create_new(path, *scenario, 59);
+    ASSERT_TRUE(durable);
+    const auto before = durable.value()->snapshot();
+    {
+        persistence::detail::ScopedStorageFailure injection(persistence::detail::StorageFailurePoint::Rename);
+        EXPECT_FALSE(durable.value()->step());
+    }
+    const auto unchanged = durable.value()->snapshot();
+    EXPECT_EQ(before.operations, unchanged.operations);
+    EXPECT_EQ(before.revision, unchanged.revision);
+    EXPECT_EQ(before.accounts.at(10001).cash, unchanged.accounts.at(10001).cash);
+    auto original = load_checkpoint(path);
+    ASSERT_TRUE(original);
+    ASSERT_TRUE(durable.value()->step());
+    ASSERT_TRUE(durable.value()->compact_checkpoint());
+    ASSERT_TRUE(durable.value()->step());
+    durable.value().reset();
+    auto reopened = DurableWorld::open_existing(path, scenario->world_id);
+    ASSERT_TRUE(reopened);
+    for (unsigned i = 0; i < 2; ++i) ASSERT_TRUE(original.value()->step());
+    for (unsigned i = 0; i < 31; ++i) {
+        ASSERT_TRUE(original.value()->step());
+        ASSERT_TRUE(reopened.value()->step());
+    }
+    auto restored = load_checkpoint(path);
+    ASSERT_TRUE(restored);
+    auto a = serialize_runtime_state_json(original.value()->capture_state_image());
+    auto b = serialize_runtime_state_json(restored.value()->capture_state_image());
+    ASSERT_TRUE(a);
+    ASSERT_TRUE(b);
+    EXPECT_EQ(a.value(), b.value());
+    reopened.value().reset();
+    std::filesystem::remove_all(dir);
+}
+
+TEST(Equilibrium, GeneratedOperatingPoliciesConserveCashAndReconcileEquity) {
+    for (unsigned seed = 0; seed < 64; ++seed) {
+        auto g = village();
+        g.seed = seed;
+        g.economy.firms[0].capacity = 1 + seed % 11;
+        g.economy.firms[1].dividend_bps = (seed * 1237) % 10001;
+        g.economy.firms[0].overhead = seed % 23;
+        auto w = World::create(g);
+        ASSERT_TRUE(w);
+        Operations history;
+        for (int period = 0; period < 35; ++period) {
+            ASSERT_TRUE(close_period(w.value(), history));
+            const auto& rows = history.reports.back();
+            EXPECT_EQ(rows[0].input_sales, rows[1].costs);
+            EXPECT_LE(rows[0].produced, rows[0].capacity);
+            EXPECT_LE(rows[1].produced, rows[1].demand);
+            EXPECT_TRUE(w.value().verify_invariants());
+        }
+        EXPECT_EQ(history.reports.size(), 8);
+    }
 }
 
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
