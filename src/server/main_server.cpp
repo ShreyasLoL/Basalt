@@ -156,7 +156,7 @@ int main(int argc, char** argv) {
     }
     auto selected_genesis = basalt::economy::scenario_genesis(scenario.value_or("normal"));
     if (!selected_genesis) {
-        std::cerr << "Unknown scenario. Choose normal, positive-sentiment, sector-shock, liquidity-contraction or high-volatility\n";
+        std::cerr << "Unknown scenario. Choose normal, positive-sentiment, sector-shock, liquidity-contraction, high-volatility, equilibrium or steady\n";
         return 2;
     }
     auto genesis = std::move(*selected_genesis);

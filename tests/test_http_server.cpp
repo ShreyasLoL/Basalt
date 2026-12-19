@@ -1448,7 +1448,9 @@ TEST_F(HttpServerTest, CreatesAnIndependentScenarioWorldFromPreset) {
     const auto listing = cli.Get("/api/v1/sandbox/worlds");
     ASSERT_TRUE(listing); ASSERT_EQ(listing->status, 200);
     const auto registry = Json::parse(listing->body);
-    ASSERT_EQ(registry.at("scenario_presets").size(), 5U);
+    ASSERT_EQ(registry.at("scenario_presets").size(), 7U);
+    EXPECT_EQ(registry.at("scenario_presets").at(5), "equilibrium");
+    EXPECT_EQ(registry.at("scenario_presets").at(6), "steady");
     const auto instance = registry.at("instance_id").get<std::string>();
     const auto bad = cli.Post("/api/v1/sandbox/worlds", R"({"storage":"VOLATILE","name":"experiment","scenario":"unknown"})", "application/json");
     ASSERT_TRUE(bad); EXPECT_EQ(bad->status, 400);

@@ -745,7 +745,7 @@ void HttpServer::register_routes() {
             {"durable_world_creation_supported", durable_creation}, {"genesis_import_supported", true},
             {"genesis_chunk_import_supported", true},
             {"genesis_transfer_id_supported", true},
-            {"scenario_presets", json::array({"normal", "positive-sentiment", "sector-shock", "liquidity-contraction", "high-volatility"})},
+            {"scenario_presets", json::array({"normal", "positive-sentiment", "sector-shock", "liquidity-contraction", "high-volatility", "equilibrium", "steady"})},
             {"scenario_seed_supported", true},
             {"scenario_warmup_supported", true},
             {"archived_checkpoint_export_supported", true},
