@@ -49,4 +49,4 @@ python -B scripts/axiom_freeze.py --bench build-genesis-verify/basalt_world_benc
 
 ## Progress
 
-* Discovery complete. Original experiment replay underway. The subsequent work starts with the flow of operating cash.
+* Discovery complete. All 20 frozen rows reproduced. Added per-close circulation checks, isolated worker and issuer diagnostics. Reconstructed all eleven failures in the two long runs. [Accounting audit](ACCOUNTING.md) and [prospective calibration protocol](DESIGN.md) precede the model trials.
