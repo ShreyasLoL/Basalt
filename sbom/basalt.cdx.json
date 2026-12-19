@@ -5566,13 +5566,13 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/vite/-/vite-7.3.7.tgz"
+          "url": "https://registry.npmjs.org/vite/-/vite-7.3.8.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "AHEzTORMbi7/7aXp7w7KZ5+DCUdSeLsJz0grY8xHpc9DHdYb0vQu6DqJfm2tOw3gDExNgPgnJTXxM6syYFHaCA=="
+          "content": "3tTi78MAKhVk9h+YZVXMQ8POmneJuE97QUPAWtJghHzhH7BAyiqQOC2KZh1DWOsu/USB2cRXhznPByaabvYXfw=="
         }
       ],
       "name": "vite",
@@ -5582,9 +5582,9 @@
           "value": "node_modules/vite"
         }
       ],
-      "purl": "pkg:npm/vite@7.3.7",
+      "purl": "pkg:npm/vite@7.3.8",
       "type": "library",
-      "version": "7.3.7"
+      "version": "7.3.8"
     },
     {
       "bom-ref": "urn:basalt:npm:node_modules%2Fvitest",
@@ -7276,7 +7276,7 @@
       "version": "1.0.0"
     }
   },
-  "serialNumber": "urn:uuid:a9e10aea-4f99-5836-a950-667a5260a6ac",
+  "serialNumber": "urn:uuid:dc7e514c-c628-5c3a-b81f-896255ad4325",
   "specVersion": "1.5",
   "version": 1
 }
