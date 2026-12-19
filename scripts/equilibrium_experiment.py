@@ -12,13 +12,19 @@ def warnings(row):
     tests = [
         ("idle", float, lambda x: x >= 0.5, "stagnation"),
         ("paired", float, lambda x: x < 0.25, "one-sided"),
-        ("max_deviation", float, lambda x: x >= 1, "price-excursion"),
+        # An absolute drop from a positive reference can never reach 100%
+        # while prices remain positive. Also screen near-total losses.
+        ("max_deviation", float, lambda x: x >= 0.9, "price-excursion"),
         ("top_share", float, lambda x: x > 5 / int(row["traders"]), "wealth-tail"),
         ("leader_side_share", float, lambda x: x > 0.5, "style-dominance"),
     ]
     flags = [name for field, parse, test, name in tests if row[field] and test(parse(row[field]))]
     if int(row["marked_samples"]) < 2:
         flags.append("insufficient-marks")
+    elif int(row["last_mark"]) < int(row["steps"]) - 300:
+        flags.append("stale-valuation-window")
+    if row.get("failed_firms") and int(row["failed_firms"]):
+        flags.append("corporate-failure")
     return "|".join(flags)
 
 
