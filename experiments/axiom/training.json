@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "seeds": [0, 42, 1, 3, 8, 19],
+  "base": {"steps": 6000, "sample": 600, "quiet": true},
+  "cases": [
+    {"name": "control"},
+    {"name": "rotation", "rotate": true},
+    {"name": "quarter", "bonus_bps": 2500},
+    {"name": "quarter_rotation", "bonus_bps": 2500, "rotate": true},
+    {"name": "half", "bonus_bps": 5000},
+    {"name": "half_rotation", "bonus_bps": 5000, "rotate": true},
+    {"name": "neutral8", "rotate": false}
+  ],
+  "sweep": {"scenario": ["steady", "equilibrium"]}
+}
