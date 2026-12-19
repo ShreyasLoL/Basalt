@@ -1,4 +1,5 @@
 """Exercise a saved Sandbox run across actual server processes in isolated storage."""
+import argparse
 import hashlib
 import json
 import os
@@ -10,7 +11,9 @@ import time
 import urllib.error
 import urllib.request
 
-exe = pathlib.Path('build-genesis/basalt_server.exe').resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--server', type=pathlib.Path, default=pathlib.Path('build-genesis/basalt_server.exe'))
+exe = parser.parse_args().server.resolve(strict=True)
 with tempfile.TemporaryDirectory(prefix='basalt-research-startup-') as temporary:
     root = pathlib.Path(temporary)
     genesis = {"version": 1, "world_id": "research-test", "seed": 7, "start_time_ns": 1,
