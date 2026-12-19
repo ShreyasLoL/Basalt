@@ -1,5 +1,6 @@
 #include "basalt/chronos/calendar.hpp"
 #include "basalt/chronos/latency.hpp"
+#include "basalt/chronos/service.hpp"
 #include "basalt/chronos/time.hpp"
 #include <gtest/gtest.h>
 #include <type_traits>
@@ -107,5 +108,28 @@ TEST(Chronos, IndependentBoundedLatencySamples) {
     p.paths[1].maximum = Delay();
     p.paths[1].empirical.resize(257);
     EXPECT_THROW(p.validate(), std::invalid_argument);
+}
+TEST(Chronos, BusyServiceRejectsWithoutChangingReservations) {
+    Service s(2);
+    auto a = s.admit(Instant(5), Delay(7)).value();
+    auto b = s.admit(Instant(6), Delay()).value();
+    EXPECT_EQ(elapsed(b.arrival, b.start), Delay(6));
+    EXPECT_FALSE(s.admit(Instant(12), Delay(3)));
+    EXPECT_THROW(s.complete(b, b.finish), std::logic_error);
+    EXPECT_EQ(s.busy(), 2U);
+    s.complete(a, Instant(12));
+    s.complete(b, Instant(12));
+    EXPECT_THROW((void)s.admit(Instant(INT64_MAX), Delay(1)), std::overflow_error);
+    EXPECT_EQ(s.busy(), 0U);
+    EXPECT_EQ(s.tail(), Instant(12));
+    EXPECT_EQ(s.admit(Instant(17), Delay(3))->finish, Instant(20));
+}
+
+TEST(Chronos, BothParticipantsWinEqualTimeLottery) {
+    unsigned first = 0;
+    for (unsigned seed=0; seed<4096; ++seed)
+        first += arrival_rank(seed, Instant(42), 1, 1) < arrival_rank(seed, Instant(42), 2, 1);
+    EXPECT_GT(first, 1850U);
+    EXPECT_LT(first, 2246U);
 }
 } // namespace basalt::chronos
