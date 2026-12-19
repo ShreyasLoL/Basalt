@@ -122,6 +122,28 @@ TEST(Equilibrium, ClosesOnQuietStepsAndRestoresExactClockBoundary) {
     EXPECT_FALSE(WorldRuntime::restore_state_image(image));
 }
 
+TEST(Equilibrium, SupplyOutagePropagatesAndEndsWithoutDirectPriceWrites) {
+    auto g = village();
+    g.seed = 1;
+    auto w = World::create(g);
+    ASSERT_TRUE(w);
+    ExchangeWorld exchange(std::move(w.value()));
+    bool disrupted = false;
+    for (unsigned i = 1; i <= 6; ++i) {
+        ASSERT_TRUE(exchange.close_operations());
+        const auto& report = exchange.operations().reports.back();
+        if (report[0].capacity == 2) {
+            disrupted = true;
+            EXPECT_EQ(report[1].final_units, 0);
+        }
+        EXPECT_TRUE(exchange.recent_trades().empty());
+        EXPECT_TRUE(exchange.bars().empty());
+    }
+    EXPECT_TRUE(disrupted);
+    EXPECT_EQ(exchange.operations().reports.back()[0].capacity, 8);
+    EXPECT_EQ(exchange.operations().reports.back()[1].final_units, 6);
+}
+
 TEST(Equilibrium, PolicyIsVersionedAndStrictlyParsed) {
     const auto json = serialize_genesis_json(village());
     const auto parsed = parse_genesis_json(json);

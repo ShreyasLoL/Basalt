@@ -1,4 +1,5 @@
 #include "basalt/economy/operations.hpp"
+#include "basalt/economy/conditions.hpp"
 #include <algorithm>
 
 namespace basalt::economy {
@@ -84,6 +85,7 @@ bool operate(World& world, Operations& history) {
     const auto& p = world.genesis().economy;
     std::vector<Statement> rows(p.firms.size());
     std::vector<Amount> opening(rows.size());
+    const auto event = conditions(world.genesis(), history.periods + 1);
     // Genesis caps each quantity and unit price at 10,000, overhead at 1M
     // and arrears at 120 cycles. Period products fit comfortably in int64.
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -101,6 +103,14 @@ bool operate(World& world, Operations& history) {
         if (r.failed) continue;
         r.capacity = f.capacity;
         r.demand = f.demand;
+        if (event.cause == Cause::DemandSlump) r.demand /= 2;
+        if (event.company_id == f.company_id) {
+            if (event.cause == Cause::InputOutage) r.capacity /= 4;
+            if (event.cause == Cause::Expansion) {
+                r.capacity += r.capacity / 2;
+                r.demand += r.demand / 2;
+            }
+        }
         r.overhead = f.overhead;
         r.payable += r.overhead;
         if (!payroll(world, f, r)) return false;
