@@ -482,6 +482,9 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
         # Keep only runtime paths so provider credentials and BASALT overrides
         # cannot affect the default startup assertion.
         test_env = {key: os.environ[key] for key in ('SystemRoot', 'TMPDIR', 'TEMP', 'TMP') if key in os.environ}
+        # On Windows, the server needs PATH to load runtime dependencies before main().
+        if os.name == 'nt':
+            test_env['PATH'] = os.environ['PATH']
         test_env['LOCALAPPDATA' if os.name == 'nt' else 'HOME'] = str(private_parent)
         def run_default():
             process = subprocess.Popen([str(exe), '--port', str(port)], env=test_env, stdout=subprocess.DEVNULL,
