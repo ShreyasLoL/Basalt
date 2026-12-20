@@ -573,6 +573,7 @@ basalt_enable_sanitizers(basalt_chronos_capacity)
 add_library(basalt_chronos STATIC src/chronos/simulation.cpp src/chronos/protocol.cpp
     src/chronos/trace.cpp src/chronos/replay.cpp)
 target_link_libraries(basalt_chronos PUBLIC basalt_economy nlohmann_json::nlohmann_json)
+target_link_libraries(basalt_http PRIVATE basalt_chronos)
 if(MSVC)
     target_compile_options(basalt_chronos PRIVATE /W4 /WX)
 else()
