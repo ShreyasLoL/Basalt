@@ -34,7 +34,7 @@ function Controls({ control }: { control: Controller }) {
     <div role="status">{pending || control.notice}</div>
     {checkpoint && <div className="ch-row ch-hint">
       <span>{exhausted ? "Desktop event limit reached. Start a new simulation." :
-        "Step and Resume use the last checkpoint. Run from start applies edited settings."}</span>
+        "Step advances to the next event. Resume uses the checkpoint. Run from start applies edited settings."}</span>
       {!exhausted && next && <button className="text-button" disabled={!!pending}
         onClick={() => change({ until: next })}>Set horizon to next event · {next} ns</button>}
     </div>}

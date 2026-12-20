@@ -64,6 +64,19 @@ it("steps from genesis, resumes a sealed prefix and retains the last good result
   expect(screen.getByText("Event budget reached")).toBeVisible();
 });
 
+it("steps past a completed horizon using the actual next event time", async () => {
+  const send = vi.fn().mockResolvedValueOnce(response(sample))
+    .mockResolvedValueOnce(response({ ...sample, checkpoint: { ...checkpoint, time_ns: "30000000001", events: 29 } }));
+  vi.stubGlobal("fetch", send);
+  render(<ChronosLab />);
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  click("Step once");
+  await screen.findByText("Committed 29 events.");
+  expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({ max_events: 1, until_ns: "30000000001", resume: checkpoint });
+  expect(screen.getByLabelText("Horizon (ns)")).toHaveValue("30000000001");
+});
+
 it("stops an in-flight request and suppresses its late response", async () => {
   let finish!: (r: Response) => void;
   const send = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));

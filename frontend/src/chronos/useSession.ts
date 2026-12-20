@@ -60,11 +60,16 @@ export function useSession() {
     return work(resume ? "Replaying checkpoint and advancing…" : "Running native simulation…", async signal => {
       const checkpoint = resume ? session?.result.checkpoint : undefined;
       const request: Request = checkpoint ? { ...controls(draft), resume: checkpoint } : buildPlan(draft);
-      if (step) request.max_events = 1;
+      const next = checkpoint && session?.result.inspection.next_ns;
+      if (step) {
+        request.max_events = 1;
+        if (next && BigInt(request.until_ns) < BigInt(next)) request.until_ns = next;
+      }
       if (checkpoint && BigInt(request.until_ns) < BigInt(checkpoint.time_ns))
         throw new Error("Choose a horizon at or after the checkpoint time.");
       const result = await execute(request, signal);
       return () => {
+        if (step && request.until_ns !== draft.until) change({ until: request.until_ns });
         setSession({ result, offset: checkpoint?.events ?? 0, until: request.until_ns });
         if (checkpoint && checkpoint.events === result.checkpoint.events)
           inform("No event was due. Extend the horizon to the next event.");
