@@ -1,0 +1,72 @@
+import { fetchOptional } from "../api";
+
+export const pathLabels = {
+  public: "Public news", market: "Market data", observe: "Observation", compute: "Computation",
+  order: "Order transit", service: "Exchange service", cancel: "Cancel transit", report: "Private report", ack: "Acknowledgement",
+};
+export type Path = keyof typeof pathLabels;
+export type Delays = Partial<Record<Path, string | { min: string; max: string } | string[]>>;
+export interface Command {
+  actor: number; send_ns: string; order: number; action: "buy" | "sell" | "cancel"; price?: number; quantity?: number;
+}
+export interface Config {
+  version: number; population?: number; autonomous?: boolean; scenario?: string;
+  defaults?: Delays; profiles?: { actor: number; paths: Delays }[]; commands?: Command[];
+  tie_seed?: number; economy_seed?: number; latency_seed?: number; strategy_seed?: number;
+  capacity?: number; cascade?: number; service_limit?: number; cadence_ns?: string;
+}
+export interface Plan {
+  schema: number; until_ns: string; trace_limit?: number; max_events?: number; config: Config;
+}
+export interface Checkpoint {
+  config: Config; events: number; sha256: string; time_ns: string; history_sha256: string;
+  exchange_sha256: string; queue_sha256: string; local_sha256: string; busy: number; tail_ns: string;
+}
+export interface Trace {
+  event: number; parent: number; entity: number; phase: string; time_ns: string; created_ns: string;
+  round: number; trades: number; outcome: string; wait_ns: string;
+  instruction?: { actor: number; action: string; order: string; price: number; quantity: number; send_ns: string };
+  slot?: { arrival_ns: string; start_ns: string; finish_ns: string; ticket: number };
+  response?: { order: string; error: string };
+  quote?: { market: number; seq: number };
+  changes?: { order: string; status: string; cumulative: number }[];
+}
+interface Balances { cash: number; assets: number; reserved_assets: number; reserved_cash: number }
+export interface Actor extends Balances {
+  id: number; market: number; busy: boolean;
+  local: {
+    balance: Balances & { as_of_ns: string; revision: number };
+    quote: { bid: number | null; ask: number | null; seq: number; last: number | null; published_ns: string };
+    news: { period: number; profit: number; dividends: number; failed: boolean } | null;
+    gaps: number; stale: number; market_received_ns: string; account_received_ns: string; news_received_ns: string;
+  };
+}
+interface Interval { count: number; min_ns?: string; max_ns?: string; sum_ns?: string | null }
+export interface Result {
+  schema: 1; status: "horizon" | "event_limit"; checkpoint: Checkpoint; summary: Record<string, number>;
+  observed: Record<Path | "waiting" | "sent_to_completion" | "quote_age" | "news_age", Interval> &
+    { rejection_reasons: Record<string, number> };
+  trace: Trace[];
+  inspection: {
+    markets: { id: number; name: string; bid: number | null; ask: number | null; last: number | null; trades: number; volume: number }[];
+    actors: Actor[]; next_ns: string | null; working: number;
+    orders: { id: string; actor: number; market: number; price: number; remaining: number; side: string }[];
+    fills: { id: number; market: number; price: number; quantity: number; buyer: number; seller: number; time_ns: string; buy: string; sell: string }[];
+  };
+}
+export type Request = Omit<Plan, "config"> & ({ config: Config } | { resume: Checkpoint }) & { trace_skip?: number };
+
+export async function execute(request: Request, signal: AbortSignal) {
+  const result = await fetchOptional<Result>("/api/v1/research/chronos/run", {
+    method: "POST", body: JSON.stringify(request), signal, cache: "no-store",
+  });
+  if (result.schema !== 1 || !["horizon", "event_limit"].includes(result.status) ||
+      !result.checkpoint?.config || !/^[0-9a-f]{64}$/.test(result.checkpoint.sha256) ||
+      !result.observed?.waiting || !result.summary || !Array.isArray(result.trace) ||
+      !Array.isArray(result.inspection?.actors) || !result.inspection.actors.length ||
+      !Array.isArray(result.inspection?.markets) || !Array.isArray(result.inspection?.fills) ||
+      !Array.isArray(result.inspection?.orders)) {
+    throw new Error("Incomplete Chronos response. Reconnect to a current BASALT server and try again.");
+  }
+  return result;
+}
