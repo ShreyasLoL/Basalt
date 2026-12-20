@@ -222,7 +222,9 @@ wakeups, fill levels and drop rates.
 
 ### Reproduction
 
-Build both versions from the same checkout, changing only the queue header.
+The cached ring was removed from this draft. To reproduce the historical comparison,
+use experiment commit 6c26628985df22be5e9cff137a18f2f56fc8fa53 for both builds,
+changing only the queue header.
 From the repository root on Linux:
 
 ```sh
@@ -247,7 +249,7 @@ Caching peer positions increases raw ring throughput, but in this bus the satura
 P99.9 worsened on both runners. The bus also takes mutexes and notifies condition
 variables, and its canonical trade payload is larger than the ring benchmark message.
 
-Build the Release target `basalt_market_bus_benchmark` and run it without arguments
+For the historical cached-ring comparison use 6c26628985df22be5e9cff137a18f2f56fc8fa53. Build the Release target `basalt_market_bus_benchmark` and run it without arguments
 for CSV. The benchmark uses the real durable publish/pop path with synthetic events,
 not an exchange feed, quote coalescer, strategy, or disk sink. Each trial attempts
 65,536 trades across 50 instruments. Accepted sequence IDs must match delivered IDs
@@ -330,3 +332,70 @@ saturation throughput from 2.50 to 2.39 million/s, yet reduced median P99.9
 from 410 to 55 µs. Actual placement was not guaranteed. Queue buildup can
 confound any apparent coherence benefit. Keep the current alignment and
 measure hardware cache-to-cache transfers on a supported physical host.
+
+## Opt-in consumer batching
+
+The final draft keeps the original ring and single-event method. The new
+`pop_durable_batch(output, maximum_wait)` accepts a caller-owned span, waits
+only for the first event, and drains available events up to the span size.
+It releases the mutex during the drain and notifies the single producer once
+after a nonempty drain. Only process the returned prefix. A zero-length span
+returns zero without touching the queue. The same consumer must own both APIs.
+This does not switch existing applications to batching.
+
+Run the Release executable `basalt_market_bus_benchmark 4` for a limit of four.
+Omit the argument for the ordinary single-event API. The final CSV columns
+are the limit and number of nonempty calls. Latency is sampled per event
+when the consumer processes it, including any earlier work in that batch.
+Queue depth excludes events already moved into the consumer buffer. The
+slow consumer still pauses every 128 events regardless of batch size.
+
+### Comparison against main
+
+[Reproduction workflow](https://github.com/ShreyasLoL/Basalt/blob/3a356348b277076e9c6ee1178dc1f2caa11e6dce/.github/workflows/spsc-experiment.yml)
+with [Linux](https://github.com/ShreyasLoL/Basalt/actions/runs/50656761533/job/156310313701)
+and [Windows](https://github.com/ShreyasLoL/Basalt/actions/runs/50656761533/job/156310313366)
+raw output. The control uses the bus source, declaration and ring from
+d9b09f0c2f43bca1f584b254fe5deb0d82139790. Each host ran a shuffled order
+(seed 2026) of six configurations per round: main, the draft single-event
+control, and limits 4, 8, 16 and 64. Discard one warm-up round, then compare
+12 rounds using the workloads above. Each variant attempted 786,432 events
+per workload and capacity. Rates and latencies are medians of per-run
+statistics. Rejection rates pool all attempts. Rows below compare main to
+limit four at 1,024 slots; no peer-position cache in either.
+
+| Host / workload | Delivered thousands/s | P99.9 µs | Rejected % | Lower P99.9 rounds |
+|---|---:|---:|---:|---:|
+| Windows / steady | 250 → 250 | 40.9 → 39.2 | 0 → 0 | 5/12 |
+| Windows / burst | 251 → 251 | 165.6 → 64 | 0 → 0 | 12/12 |
+| Windows / saturation | 1252 → 1284 | 278.6 → 59.7 | 0.393 → 0 | 12/12 |
+| Windows / slow | 373 → 438 | 2894.4 → 2391.1 | 89.005 → 88.962 | 12/12 |
+| Windows / slow_wait | 390 → 441 | 2954.3 → 2577.6 | 0 → 0 | 12/12 |
+| Linux / steady | 250 → 250 | 17.4 → 18.2 | 0 → 0 | 6/12 |
+| Linux / burst | 252 → 252 | 83.5 → 34.9 | 0 → 0 | 12/12 |
+| Linux / saturation | 1544 → 1889 | 687.3 → 28.6 | 0 → 0 | 12/12 |
+| Linux / slow | 403 → 438 | 2609.2 → 2416.5 | 2.937 → 2.804 | 10/12 |
+| Linux / slow_wait | 402 → 442 | 2817.5 → 2578.2 | 0 → 0 | 12/12 |
+
+### Interpretation
+
+- Bursts: four gave consistent improvement with modest buffer space. Eight
+  was slightly faster at Linux P99.9 (32.7 vs 34.9 µs), while 64 was slower
+  (55.2 µs). Four is a candidate, not a universal optimum.
+- Saturation: in the final tenth of Linux producer runtime, median sampled
+  depth fell from about 998 to 13 events. A shorter backlog is consistent
+  with the drop in delivery latency. Linux publish P99 rose from 2.05 to
+  3.49 µs. Host scheduling and executable layout can affect the control:
+  Windows single-event rejections were 0.393% on main and 2.844% on the
+  draft, despite unchanged single-event source. No causal diagnosis yet.
+- Steady traffic showed no consistent tail benefit. With long consumer
+  pauses and zero wait, Windows still rejected nearly 89% of attempts.
+  The 1 ms profile avoided observed rejections here by blocking the
+  synthetic producer. That guarantee does not extend to external feeds.
+- Do not reduce capacity based on latency alone. In Windows bursts with 64
+  slots even limit four rejected 2.252% of attempts.
+- Earlier [factorial trials](https://github.com/ShreyasLoL/Basalt/actions/runs/50655926140)
+  combined batching and caching. The [follow-up](https://github.com/ShreyasLoL/Basalt/actions/runs/50656317364)
+  revealed sensitivity to the single-event refactor. Both experimental changes
+  were removed before the final comparison. Validate on target hardware with
+  realistic per-event processing before changing any consumers.
