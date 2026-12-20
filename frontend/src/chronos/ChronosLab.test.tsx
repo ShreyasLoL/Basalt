@@ -1,0 +1,99 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import ChronosLab from "./ChronosLab";
+import { buildPlan, preset } from "./plan";
+import { mean } from "./Timing";
+
+const plan = buildPlan(preset("race"));
+const checkpoint = { config: plan.config, sha256: "a".repeat(64), time_ns: "188", events: 28 };
+const sample = {
+  schema: 1, status: "horizon", checkpoint, trace: [],
+  summary: { trades: 1, pending: 1, sent: 3, admitted: 3, accepted: 3, cancelled: 0, rejected: 0,
+    overloaded: 0, reports: 4, acks: 3, decisions: 0, skipped: 0, deliveries: 9, quotes: 3, peak_pending: 11, periods: 0 },
+  observed: { waiting: { count: 3, sum_ns: "20" }, sent_to_completion: { count: 3, sum_ns: "110" }, rejection_reasons: {} },
+  inspection: { actors: [{ id: 1 }], markets: [], fills: [{ id: 1, buyer: 13, seller: 1, market: 9001, price: 50, quantity: 1, time_ns: "130" }],
+    orders: [], working: 1, next_ns: "30000000001" },
+};
+function response(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+function click(name: string) { fireEvent.click(screen.getByRole("button", { name })); }
+function fill(label: string, value: string) { fireEvent.change(screen.getByLabelText(label), { target: { value } }); }
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it("posts a real plan, pins a reference and compares the second race", async () => {
+  const send = vi.fn().mockResolvedValueOnce(response(sample)).mockResolvedValueOnce(response({
+    ...sample, checkpoint: { ...checkpoint, sha256: "b".repeat(64) },
+    inspection: { ...sample.inspection, fills: [{ ...sample.inspection.fills[0], buyer: 25 }] },
+  }));
+  vi.stubGlobal("fetch", send);
+  render(<ChronosLab />);
+  click("Run from start");
+  expect(await screen.findByText("Committed 28 events.")).toBeVisible();
+  const [path, init] = send.mock.calls[0];
+  expect(path).toBe("/api/v1/research/chronos/run");
+  expect(init.headers.get("Content-Type")).toBe("application/json");
+  expect(JSON.parse(init.body)).toEqual(plan);
+  click("Pin baseline");
+  click("Latency");
+  click("Add participant override");
+  fill("Override actor","25");
+  fireEvent.change(screen.getAllByLabelText("Order transit")[1], { target: { value: "9" } });
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  expect(JSON.parse(send.mock.calls[1][1].body).config.profiles).toEqual([{ actor: 25, paths: { order: "9" } }]);
+  click("Compare");
+  expect(screen.getByText(/Actor 13 → Actor 25/)).toBeVisible();
+});
+
+it("steps from genesis, resumes a sealed prefix and retains the last good result on failure", async () => {
+  const cut = { ...checkpoint, events: 1, time_ns: "1" };
+  const send = vi.fn().mockResolvedValueOnce(response({ ...sample, status: "event_limit", checkpoint: cut }))
+    .mockResolvedValueOnce(response({ message: "Another run is active" }, 409));
+  vi.stubGlobal("fetch", send);
+  render(<ChronosLab />);
+  click("Step once");
+  await screen.findByText("Event budget reached");
+  expect(JSON.parse(send.mock.calls[0][1].body).max_events).toBe(1);
+  fill("Traders", "72");
+  click("Resume");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Another run is active");
+  const next = JSON.parse(send.mock.calls[1][1].body);
+  expect(next.resume).toEqual(cut);
+  expect(next.config).toBeUndefined();
+  expect(screen.getByText("Event budget reached")).toBeVisible();
+});
+
+it("stops an in-flight request and suppresses its late response", async () => {
+  let finish!: (r: Response) => void;
+  const send = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+  vi.stubGlobal("fetch", send);
+  render(<ChronosLab />);
+  click("Run from start");
+  click("Stop");
+  finish(response(sample));
+  await waitFor(() => expect(screen.getByText(/Stopped/)).toBeVisible());
+  expect(screen.queryByText("Run results")).toBeNull();
+});
+
+it("checks order ownership fields and cancellation payloads before sending", async () => {
+  const send = vi.fn().mockResolvedValueOnce(response(sample));
+  vi.stubGlobal("fetch", send);
+  render(<ChronosLab />);
+  click("Orders");
+  fireEvent.click(screen.getAllByRole("button", { name: "Schedule cancel" })[0]);
+  fill("Target order ID", "0");
+  click("Run from start");
+  expect(await screen.findByRole("alert")).toHaveTextContent("order ID");
+  expect(send).not.toHaveBeenCalled();
+  fill("Target order ID", "101");
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  expect(JSON.parse(send.mock.calls[0][1].body).config.commands[3]).toEqual({ actor: 1, action: "cancel", send_ns: "1", order: 101 });
+});
+
+it("computes means beyond the integer precision of JS numbers", () => {
+  expect(mean({ count: 3, sum_ns: "20" })).toBe("6.7");
+  expect(mean({ count: 2, sum_ns: "18014398509481985" })).toBe("9007199254740992.5");
+  expect(mean({ count: 3, sum_ns: null })).toBe("—");
+});
