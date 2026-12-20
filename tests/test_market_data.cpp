@@ -237,7 +237,7 @@ TEST(SpscRingBufferTest, CoversEmptyFullAndRepeatedWraparound) {
     EXPECT_TRUE(ring.empty());
 }
 
-TEST(SpscRingBufferTest, CachedPositionsRefreshAcrossPartialDrains) {
+TEST(SpscRingBufferTest, PreservesPendingValueAcrossPartialDrains) {
     common::SpscRingBuffer<std::string> ring(3);
     const std::string first = "first";
     ASSERT_TRUE(ring.try_push(first));

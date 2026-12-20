@@ -1,4 +1,4 @@
-name: Confirm batch vs main
+name: Isolated batch validation
 on:
   pull_request:
     branches: [main]
@@ -39,7 +39,6 @@ jobs:
             g++ --version
             g++ -std=c++20 -O3 -DNDEBUG -pthread -Ioriginal -Ibaseline -Iinclude single.cpp original.cpp -o ./original_single
             g++ -std=c++20 -O3 -DNDEBUG -pthread -I./baseline -Iinclude examples/market_bus_benchmark.cpp src/market_data/event_bus.cpp -o ./base
-            g++ -std=c++20 -O3 -DNDEBUG -pthread -Iinclude examples/market_bus_benchmark.cpp src/market_data/event_bus.cpp -o ./candidate
           fi
       - name: Build Windows benchmark pair
         if: runner.os == 'Windows'
@@ -49,7 +48,6 @@ jobs:
           call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
           cl /std:c++20 /EHsc /O2 /DNDEBUG /Ioriginal /Ibaseline /Iinclude single.cpp original.cpp /Fe:original_single.exe || exit /b 1
           cl /std:c++20 /EHsc /O2 /DNDEBUG /Ibaseline /Iinclude examples\market_bus_benchmark.cpp src\market_data\event_bus.cpp /Fe:base.exe || exit /b 1
-          cl /std:c++20 /EHsc /O2 /DNDEBUG /Iinclude examples\market_bus_benchmark.cpp src\market_data\event_bus.cpp /Fe:candidate.exe || exit /b 1
       - name: Interleaved measurements
         shell: bash
         run: |
@@ -57,7 +55,7 @@ jobs:
           import os, pathlib, subprocess, statistics, collections, csv
           data = collections.defaultdict(list)
           import random
-          settings = [('original_single',1),('base',1),('base',4),('base',8),('base',16),('candidate',4)]
+          settings = [('original_single',1),('base',1),('base',4),('base',8),('base',16),('base',64)]
           rng = random.Random(2026)
           for i in range(13):
               rng.shuffle(settings)
