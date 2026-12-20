@@ -9,6 +9,7 @@
 #include <deque>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -37,12 +38,19 @@ public:
         CanonicalMarketEvent event, std::chrono::milliseconds maximum_wait);
     [[nodiscard]] std::optional<CanonicalMarketEvent> pop_durable(
         std::chrono::milliseconds maximum_wait);
+    // Wait only for the first event, then drain available events in FIFO order.
+    // Returns the initialized prefix length. An empty span consumes nothing.
+    [[nodiscard]] std::size_t pop_durable_batch(
+        std::span<CanonicalMarketEvent> output, std::chrono::milliseconds maximum_wait);
     [[nodiscard]] bool publish_quote(CanonicalMarketEvent event);
     [[nodiscard]] std::vector<CanonicalMarketEvent> drain_quotes();
     void close() noexcept;
     [[nodiscard]] EventBusStats stats() const;
 
 private:
+    [[nodiscard]] std::optional<CanonicalMarketEvent> pop_first(
+        std::chrono::milliseconds maximum_wait);
+    void notify_space();
     const std::size_t durable_capacity_;
     const std::size_t quote_capacity_;
     mutable std::mutex mutex_{};

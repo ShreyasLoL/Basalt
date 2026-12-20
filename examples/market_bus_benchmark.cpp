@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <charconv>
+#include <string_view>
 #include <cstdint>
 #include <iostream>
 #include <latch>
@@ -30,7 +32,7 @@ struct Profile {
     bool slow;
 };
 
-void run(const Profile& profile, std::size_t capacity) {
+void run(const Profile& profile, std::size_t capacity, std::size_t limit) {
     using namespace basalt::market_data;
     BoundedMarketEventBus bus(capacity, 1);
     std::vector<Sequence> sent, received;
@@ -42,15 +44,28 @@ void run(const Profile& profile, std::size_t capacity) {
     struct Sample { Ns at; std::size_t depth; };
     std::vector<Sample> samples;
     samples.reserve(count / 32);
+    std::size_t batches = 0;
     std::latch ready(1);
     std::jthread consumer([&] {
-        ready.count_down();
-        while (auto event = bus.pop_durable(5s)) {
-            latency.push_back(now() - event->receive_time_mono_ns);
-            received.push_back(event->provider_sequence.value());
+        std::vector<CanonicalMarketEvent> buffer(limit);
+        const auto process = [&](const CanonicalMarketEvent& item) {
+            latency.push_back(now() - item.receive_time_mono_ns);
+            received.push_back(item.provider_sequence.value());
             if (profile.slow && received.size() % 128 == 0) {
                 const auto resume = Clock::now() + 250us;
                 while (Clock::now() < resume) std::this_thread::yield();
+            }
+        };
+        ready.count_down();
+        if (limit == 1) {
+            while (auto event = bus.pop_durable(5s)) {
+                ++batches;
+                process(*event);
+            }
+        } else {
+            while (const auto n = bus.pop_durable_batch(buffer, 5s)) {
+                ++batches;
+                for (std::size_t k = 0; k < n; ++k) process(buffer[k]);
             }
         }
     });
@@ -108,17 +123,28 @@ void run(const Profile& profile, std::size_t capacity) {
         const double mean = observations[i] ? static_cast<double>(depths[i]) / static_cast<double>(observations[i]) : -1.0;
         std::cout << ',' << mean;
     }
-    std::cout << '\n';
+    std::cout << ',' << limit << ',' << batches << '\n';
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    std::size_t limit = 1;
+    if (argc > 2) return 1;
+    if (argc == 2) {
+        const std::string_view arg(argv[1]);
+        const auto end = arg.data() + arg.size();
+        const auto parsed = std::from_chars(arg.data(), end, limit);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || !limit || limit > 1024) {
+            std::cerr << "Expected batch limit from 1 to 1024\n";
+            return 1;
+        }
+    }
     std::cout << "profile,capacity,delivered,timeouts,delivered_per_s,p50_us,p999_us,publish_p99_us,"
-                 "publish_ge_10us,full_sample_pct,d0,d1,d2,d3,d4,d5,d6,d7,d8,d9\n";
+                 "publish_ge_10us,full_sample_pct,d0,d1,d2,d3,d4,d5,d6,d7,d8,d9,batch_limit,batches\n";
     for (const auto capacity : {64U, 1024U}) {
         for (const Profile profile : {Profile{"steady", 1, 0ms, false}, {"burst", 512, 0ms, false},
                                       {"saturation", 0, 0ms, false}, {"slow", 0, 0ms, true},
                                       {"slow_wait", 0, 1ms, true}})
-            run(profile, capacity);
+            run(profile, capacity, limit);
     }
 }

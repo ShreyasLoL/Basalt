@@ -1,0 +1,64 @@
+name: Bus batch comparison
+on:
+  pull_request:
+    branches: [main]
+    paths: ['examples/market_bus_benchmark.cpp', 'include/basalt/common/spsc_ring_buffer.hpp', '.github/workflows/spsc-experiment.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Compare identical workloads against the base header
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p ./baseline/basalt/common
+          git show "$BASE_SHA:include/basalt/common/spsc_ring_buffer.hpp" > ./baseline/basalt/common/spsc_ring_buffer.hpp
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            lscpu -e=CPU,CORE,SOCKET
+            g++ --version
+            g++ -std=c++20 -O3 -DNDEBUG -pthread -I./baseline -Iinclude examples/market_bus_benchmark.cpp src/market_data/event_bus.cpp -o ./base
+            g++ -std=c++20 -O3 -DNDEBUG -pthread -Iinclude examples/market_bus_benchmark.cpp src/market_data/event_bus.cpp -o ./candidate
+          fi
+          fi
+      - name: Build Windows benchmark pair
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%i"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
+          cl /std:c++20 /EHsc /O2 /DNDEBUG /Ibaseline /Iinclude examples\market_bus_benchmark.cpp src\market_data\event_bus.cpp /Fe:base.exe || exit /b 1
+          cl /std:c++20 /EHsc /O2 /DNDEBUG /Iinclude examples\market_bus_benchmark.cpp src\market_data\event_bus.cpp /Fe:candidate.exe || exit /b 1
+      - name: Interleaved measurements
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, pathlib, subprocess, statistics, collections, csv
+          data = collections.defaultdict(list)
+          import random
+          settings = [(v,n) for v in ['base','candidate'] for n in [1,4,16,64]]
+          rng = random.Random(2026)
+          for i in range(9):
+              rng.shuffle(settings)
+              for v,n in settings:
+                  cmd = str(pathlib.Path(v+('.exe' if os.name=='nt' else '')).resolve())
+                  lines = subprocess.check_output([cmd,str(n)], text=True, timeout=40).splitlines()
+                  assert len(lines)==11
+                  for profile,capacity,*row in list(csv.reader(lines))[1:]:
+                      assert int(row[-2])==n
+                      if i:
+                          data[capacity,profile,v,n].append(list(map(float,row)))
+                          print('RAW',i,capacity,profile,v,n,','.join(row))
+          for key,rows in sorted(data.items()):
+              print('MED',*key,*[round(statistics.median(col),3) for col in zip(*rows)])
+          PY

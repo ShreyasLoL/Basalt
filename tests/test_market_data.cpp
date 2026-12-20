@@ -280,6 +280,48 @@ TEST(SpscRingBufferTest, TransfersEverySequenceAcrossConcurrentWraparound) {
     EXPECT_TRUE(ring.empty());
 }
 
+TEST(BoundedMarketEventBusTest, BatchHonorsLimitAndDrainsAfterClose) {
+    BoundedMarketEventBus bus(3, 1);
+    const auto no_wait = std::chrono::milliseconds(0);
+    std::array<CanonicalMarketEvent, 2> buffer{};
+    EXPECT_EQ(bus.pop_durable_batch(buffer, no_wait), 0U);
+    for (std::uint64_t i = 1; i <= 3; ++i) {
+        CanonicalMarketEvent event{};
+        event.provider_sequence = i;
+        ASSERT_TRUE(bus.publish_durable(std::move(event), no_wait));
+    }
+    EXPECT_EQ(bus.pop_durable_batch({}, no_wait), 0U);
+    ASSERT_EQ(bus.pop_durable_batch(buffer, no_wait), 2U);
+    EXPECT_EQ(buffer[0].provider_sequence, 1U);
+    EXPECT_EQ(buffer[1].provider_sequence, 2U);
+    bus.close();
+    ASSERT_EQ(bus.pop_durable_batch(buffer, no_wait), 1U);
+    EXPECT_EQ(buffer[0].provider_sequence, 3U);
+    EXPECT_EQ(bus.pop_durable_batch(buffer, no_wait), 0U);
+}
+
+TEST(BoundedMarketEventBusTest, BatchPreservesOrderAcrossConcurrentWraps) {
+    BoundedMarketEventBus bus(7, 1);
+    constexpr std::uint64_t total = 20000;
+    std::jthread producer([&] {
+        for (std::uint64_t i = 0; i < total; ++i) {
+            CanonicalMarketEvent event{};
+            event.provider_sequence = i;
+            if (!bus.publish_durable(std::move(event), std::chrono::seconds(5))) break;
+        }
+        bus.close();
+    });
+    std::array<CanonicalMarketEvent, 4> buffer{};
+    std::uint64_t expected = 0;
+    while (const auto n = bus.pop_durable_batch(buffer, std::chrono::seconds(5))) {
+        for (std::size_t i = 0; i < n; ++i) {
+            EXPECT_EQ(buffer[i].provider_sequence, expected);
+            ++expected;
+        }
+    }
+    EXPECT_EQ(expected, total);
+}
+
 TEST(BoundedMarketEventBusTest, TransfersDurableEventsBetweenOnePublisherAndConsumer) {
     constexpr std::uint64_t count = 20'000;
     BoundedMarketEventBus bus(32, 1);

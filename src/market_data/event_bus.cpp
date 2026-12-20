@@ -47,7 +47,7 @@ bool BoundedMarketEventBus::publish_durable(CanonicalMarketEvent event,
     }
 }
 
-std::optional<CanonicalMarketEvent> BoundedMarketEventBus::pop_durable(
+std::optional<CanonicalMarketEvent> BoundedMarketEventBus::pop_first(
     const std::chrono::milliseconds maximum_wait) {
     const auto deadline = std::chrono::steady_clock::now() + maximum_wait;
     {
@@ -59,17 +59,41 @@ std::optional<CanonicalMarketEvent> BoundedMarketEventBus::pop_durable(
     }
     while (true) {
         auto event = durable_.try_pop();
-        if (event) {
-            std::lock_guard lock(mutex_);
-            not_full_.notify_one();
-            return event;
-        }
+        if (event) return event;
         std::unique_lock lock(mutex_);
         const bool ready = not_empty_.wait_until(lock, deadline,
             [this] { return !durable_.empty() || (closed_ && publishers_in_flight_ == 0); });
         if (!ready || (closed_ && publishers_in_flight_ == 0 && durable_.empty()))
             return std::nullopt;
     }
+}
+
+void BoundedMarketEventBus::notify_space() {
+    std::lock_guard lock(mutex_);
+    not_full_.notify_one();
+}
+
+std::optional<CanonicalMarketEvent> BoundedMarketEventBus::pop_durable(
+    const std::chrono::milliseconds maximum_wait) {
+    auto event = pop_first(maximum_wait);
+    if (event) notify_space();
+    return event;
+}
+
+std::size_t BoundedMarketEventBus::pop_durable_batch(
+    std::span<CanonicalMarketEvent> output, const std::chrono::milliseconds maximum_wait) {
+    if (output.empty()) return 0;
+    auto first = pop_first(maximum_wait);
+    if (!first) return 0;
+    output[0] = std::move(*first);
+    std::size_t used = 1;
+    while (used < output.size()) {
+        auto next = durable_.try_pop();
+        if (!next) break;
+        output[used++] = std::move(*next);
+    }
+    notify_space();
+    return used;
 }
 
 bool BoundedMarketEventBus::publish_quote(CanonicalMarketEvent event) {
