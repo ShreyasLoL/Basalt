@@ -69,6 +69,17 @@ describe("BASALT workstation", () => {
     vi.unstubAllGlobals();
   });
 
+  it("opens Chronos as independent research without submitting a run on navigation", async () => {
+    window.history.replaceState(null, "", "/?workspace=chronos");
+    const fetcher = v1ApiFetch();
+    vi.stubGlobal("fetch", fetcher);
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Chronos" }, { timeout: 5000 })).toBeVisible();
+    expect(screen.getByLabelText("Operating environment")).toHaveValue("Research Laboratory");
+    expect(screen.getByRole("button", { name: "Run from start" })).toBeEnabled();
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes("/research/chronos/"))).toBe(false);
+  });
+
   it("switches environments without rendering paper data as Sandbox state", async () => {
     window.history.replaceState(null, "", "/");
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {

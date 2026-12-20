@@ -1466,7 +1466,7 @@ function AppContent() {
 
         {environment === "Economy Sandbox" && isSystemWorkspace(workspace) && <p className="environment-note">{workspace === "System Monitor" ? "Gateway telemetry below describes the local service." : "System diagnostics describe the local gateway, separate from the active Sandbox world."}</p>}
         {environment === "Real Markets" && <p className="environment-note">Legacy and paper-market interfaces; external provider availability is shown in Data Sources.</p>}
-        {environment === "Research Laboratory" && <p className="environment-note">Sandbox research uses explicitly selected synthetic world data. Other research gateway capabilities may be unavailable.</p>}
+        {environment === "Research Laboratory" && workspace !== "Chronos" && <p className="environment-note">Sandbox research uses explicitly selected synthetic world data. Other research gateway capabilities may be unavailable.</p>}
 
         {isSandboxWorkspace(workspace) ? null : error ? (
           <div className="connection-banner" role="alert">
