@@ -72,6 +72,35 @@ std::optional<CanonicalMarketEvent> BoundedMarketEventBus::pop_durable(
     }
 }
 
+std::size_t BoundedMarketEventBus::pop_durable_batch(
+    std::span<CanonicalMarketEvent> output, const std::chrono::milliseconds maximum_wait) {
+    if (output.empty()) return 0;
+    const auto deadline = std::chrono::steady_clock::now() + maximum_wait;
+    std::unique_lock lock(mutex_);
+    const auto thread = std::this_thread::get_id();
+    if (durable_consumer_thread_ == std::thread::id{}) durable_consumer_thread_ = thread;
+    else if (durable_consumer_thread_ != thread)
+        throw std::logic_error("Durable event lane requires exactly one consumer thread");
+
+    // Only this consumer can remove events. Once nonempty, drain without
+    // holding the bus mutex, stopping at the first gap or the caller's limit.
+    if (!not_empty_.wait_until(lock, deadline, [this] {
+            return !durable_.empty() || (closed_ && publishers_in_flight_ == 0);
+        })) return 0;
+    lock.unlock();
+    std::size_t used = 0;
+    while (used < output.size()) {
+        auto event = durable_.try_pop();
+        if (!event) break;
+        output[used++] = std::move(*event);
+    }
+    if (used) {
+        lock.lock();
+        not_full_.notify_one();
+    }
+    return used;
+}
+
 bool BoundedMarketEventBus::publish_quote(CanonicalMarketEvent event) {
     if (event.kind != MarketEventKind::Quote || event.instrument_id == 0) return false;
     std::lock_guard lock(mutex_);
