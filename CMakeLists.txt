@@ -435,7 +435,7 @@ if(BASALT_ENABLE_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         if(BASALT_GDB)
             add_test(NAME Trace.${probe} COMMAND "${BASALT_GDB}" -nx -batch --return-child-result
                 -ex "set disable-randomization off" -ex "set debuginfod enabled off"
-                -ex "set print frame-arguments none" -ex "run" -ex "bt 32"
+                -ex "set print frame-arguments none" -ex "run" -ex "thread apply all bt 32"
                 --args $<TARGET_FILE:basalt_http_tests> "--gtest_filter=${probe}")
         else()
             add_test(NAME Trace.${probe} COMMAND ${CMAKE_COMMAND} -E env

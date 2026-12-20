@@ -88,7 +88,7 @@ jobs:
       - name: Install Clang
         run: sudo apt-get update && sudo apt-get install -y clang gdb
       - name: Configure
-        run: cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBASALT_ENABLE_TSAN=ON
+        run: cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBASALT_ENABLE_TSAN=ON -DHTTPLIB_USE_NON_BLOCKING_GETADDRINFO=OFF
       - name: Build
         run: cmake --build build-tsan --parallel
       - name: CTest
