@@ -21,10 +21,9 @@ jobs:
           if [[ "$RUNNER_OS" == "Linux" ]]; then
             lscpu -e=CPU,CORE,SOCKET
             g++ --version
-            g++ -std=c++20 -O3 -DNDEBUG -pthread -Ioriginal -Ibaseline -Iinclude single.cpp original.cpp -o ./original_single
             g++ -std=c++20 -O3 -DNDEBUG -pthread -Iinclude examples/market_bus_benchmark.cpp src/market_data/event_bus.cpp -o ./base
           fi
-      - name: Build Windows benchmark pair
+      - name: Build Windows benchmark
         if: runner.os == 'Windows'
         shell: cmd
         run: |
