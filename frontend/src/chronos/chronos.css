@@ -35,6 +35,14 @@
 .ch-totals { display: grid; grid-template-columns: 1.5fr repeat(3, 1fr); gap: 12px; }
 .ch-totals strong { display: block; font-size: 18px; font-weight: 550; }
 .chronos details { border-top: 1px solid var(--line-soft); }
+.chronos .ch-files { margin-top: 10px; }
+.chronos .ch-files input { width: 100%; }
+.chronos input::file-selector-button { color: var(--amber); cursor: pointer; margin-right: 8px; }
+.chronos .ch-controls progress { accent-color: var(--amber); }
+.chronos p.negative { color: var(--red); }
+.chronos p.warning { color: var(--amber); }
+.chronos .ch-lane small.positive { color: var(--green); }
+.chronos .ch-lane small.negative { color: var(--red); }
 .chronos summary { color: var(--amber); padding: 10px 0; }
 .chronos details .ch-row { margin-block: 5px; }
 .chronos pre { font: 12px/1.5 ui-monospace, monospace; background: var(--surface-inset); padding: 12px; overflow: auto; max-height: 310px; }

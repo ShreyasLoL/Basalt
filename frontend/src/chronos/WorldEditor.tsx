@@ -12,7 +12,7 @@ export function WorldEditor({ draft, change }: EditorProps) {
   return <div className="ch-stack">
     <div className="ch-grid">
       <label>Economy<select value={w.scenario ?? "equilibrium"} onChange={e => patch({ scenario: e.target.value })}>
-        <option value="equilibrium">Equilibrium · shocks</option><option value="steady">Steady</option>
+        <option value="equilibrium">Equilibrium</option><option value="steady">Steady</option>
       </select></label>
       <NumberField label="Traders" min={12} max={256} value={w.population ?? 96} onChange={population => patch({ population })} />
     </div>
@@ -24,7 +24,7 @@ export function WorldEditor({ draft, change }: EditorProps) {
       onChange={cadence_ns => patch({ cadence_ns })} />}
     <h3>Random seeds</h3>
     <div className="ch-grid">{seeds.map(seed =>
-      <NumberField key={seed} label={({ tie_seed: "Arrival ties", economy_seed: "Economy", strategy_seed: "Strategy", latency_seed: "Latency" })[seed]}
+      <NumberField key={seed} label={({ tie_seed: "Tie seed", economy_seed: "Economy seed", strategy_seed: "Strategy seed", latency_seed: "Latency seed" })[seed]}
         value={w[seed] ?? 42} onChange={value => patch({ [seed]: value })} />)}</div>
     <details><summary>Queue limits</summary>
       <div className="ch-grid">
