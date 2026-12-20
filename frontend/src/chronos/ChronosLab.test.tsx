@@ -37,12 +37,14 @@ it("posts a real plan, pins a reference and compares the second race", async () 
   click("Pin baseline");
   click("Latency");
   click("Add participant override");
+  expect(screen.getByText(/Unapplied experiment edits/)).toBeVisible();
   fill("Override actor","25");
   fireEvent.change(screen.getAllByLabelText("Order transit")[1], { target: { value: "9" } });
   click("Run from start");
   await screen.findByText("Committed 28 events.");
   expect(JSON.parse(send.mock.calls[1][1].body).config.profiles).toEqual([{ actor: 25, paths: { order: "9" } }]);
   click("Compare");
+  expect(screen.queryByText(/Unapplied experiment edits/)).toBeNull();
   expect(screen.getByText(/Actor 13 → Actor 25/)).toBeVisible();
 });
 
@@ -62,6 +64,12 @@ it("steps from genesis, resumes a sealed prefix and retains the last good result
   expect(next.resume).toEqual(cut);
   expect(next.config).toBeUndefined();
   expect(screen.getByText("Event budget reached")).toBeVisible();
+  fill("Event budget", "45");
+  click("Restore checkpoint settings");
+  expect(screen.getByLabelText("Traders")).toHaveValue(36);
+  expect(screen.getByLabelText("Event budget")).toHaveValue(45);
+  expect(screen.queryByText(/Unapplied experiment edits/)).toBeNull();
+  expect(send).toHaveBeenCalledTimes(2);
 });
 
 it("steps past a completed horizon using the actual next event time", async () => {

@@ -33,6 +33,10 @@ function Controls({ control }: { control: Controller }) {
     {pending && <div className="ch-row"><progress aria-label="Chronos running" /><button className="text-button" onClick={stop}>Stop</button></div>}
     {control.error && <p role="alert">{control.error}</p>}
     <div role="status">{pending || control.notice}</div>
+    {control.edited && <div className="ch-row">
+      <span className="warning">Unapplied experiment edits. Step and Resume keep the previous settings.</span>
+      <button className="subtle-button" disabled={!!pending} onClick={control.restoreSettings}>Restore checkpoint settings</button>
+    </div>}
     {checkpoint && <div className="ch-row ch-hint">
       <span>{exhausted ? "Desktop event limit reached. Start a new simulation." :
         "Step advances to the next event. Resume uses the checkpoint. Run from start applies edited settings."}</span>

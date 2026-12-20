@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api";
 import { execute, type Result, type Request } from "./model";
-import { buildPlan, controls, preset, type Draft } from "./plan";
+import { buildPlan, controls, edit, preset, type Draft } from "./plan";
 
 export interface Session {
   result: Result;
@@ -12,6 +12,7 @@ export interface Session {
 export function useSession() {
   const [draft, setDraft] = useState<Draft>(() => preset("race"));
   const [session, setSession] = useState<Session>();
+  const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState("");
   const [error, warn] = useState("");
   const [notice, inform] = useState("");
@@ -20,9 +21,28 @@ export function useSession() {
   useEffect(() => () => { current.current?.abort(); current.current = null; }, []);
 
   function change(patch: Partial<Draft>) {
+    if (session && ("world" in patch || "defaults" in patch || "profiles" in patch || "commands" in patch))
+      setEdited(true);
     setDraft(old => ({ ...old, ...patch }));
     warn("");
     inform("");
+  }
+
+  function restoreSettings() {
+    if (!session) return;
+    const { world, defaults, profiles, commands } = edit({
+      schema: 1, config: session.result.checkpoint.config, until_ns: session.until,
+    });
+    setDraft(old => ({ ...old, world, defaults, profiles, commands }));
+    setEdited(false);
+    warn("");
+    inform("Restored the experiment settings. Horizon, budget and trace controls are unchanged.");
+  }
+
+  function openCheckpoint(next: Draft, verified: Session) {
+    setDraft(next);
+    setEdited(false);
+    setSession(verified);
   }
 
   function stop() {
@@ -70,6 +90,7 @@ export function useSession() {
       const result = await execute(request, signal);
       return () => {
         if (step && request.until_ns !== draft.until) change({ until: request.until_ns });
+        if (!checkpoint) setEdited(false);
         setSession({ result, offset: checkpoint?.events ?? 0, until: request.until_ns });
         if (checkpoint && checkpoint.events === result.checkpoint.events)
           inform("No event was due. Extend the horizon to the next event.");
@@ -89,7 +110,8 @@ export function useSession() {
     });
   }
 
-  return { draft, change, session, setSession, pending, error, notice, work, warn, inform, stop, run, windowAt };
+  return { draft, change, session, openCheckpoint, edited, restoreSettings,
+    pending, error, notice, work, warn, inform, stop, run, windowAt };
 }
 
 export type Controller = ReturnType<typeof useSession>;

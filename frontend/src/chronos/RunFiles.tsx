@@ -6,7 +6,7 @@ import type { Controller } from "./useSession";
 export interface FileProps { control: Controller }
 
 export function RunFiles({ control }: FileProps) {
-  const { draft, change, session, setSession, pending, work, warn, inform } = control;
+  const { draft, change, session, openCheckpoint, pending, work, warn, inform } = control;
   function savePlan() {
     try {
       download("plan", buildPlan(draft));
@@ -35,8 +35,7 @@ export function RunFiles({ control }: FileProps) {
       if (cp.sha256 !== result.checkpoint.sha256) throw new Error("Checkpoint verification failed.");
       const next = edit({ schema: 1, config: result.checkpoint.config, until_ns: result.inspection.next_ns ?? cp.time_ns });
       return () => {
-        change(next);
-        setSession({ result, offset: 0, until: cp.time_ns });
+        openCheckpoint(next, { result, offset: 0, until: cp.time_ns });
         inform("Checkpoint verified. Set the horizon and resume, or open Events to load its trace.");
       };
     });
