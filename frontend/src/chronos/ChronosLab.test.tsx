@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import ChronosLab from "./ChronosLab";
 import { buildPlan, preset } from "./plan";
 import { mean } from "./Timing";
+import * as files from "./files";
 
 const plan = buildPlan(preset("race"));
 const checkpoint = { config: plan.config, sha256: "a".repeat(64), time_ns: "188", events: 28 };
@@ -19,7 +20,48 @@ function response(body: unknown, status = 200) {
 }
 function click(name: string) { fireEvent.click(screen.getByRole("button", { name })); }
 function fill(label: string, value: string) { fireEvent.change(screen.getByLabelText(label), { target: { value } }); }
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it("exports completed seed pairs including both native checkpoint identities", async () => {
+  const save = vi.spyOn(files, "download").mockImplementation(() => {});
+  const treatment = { ...sample, checkpoint: { ...checkpoint, sha256: "b".repeat(64) } };
+  const send = vi.fn().mockResolvedValueOnce(response(sample)).mockResolvedValueOnce(response(treatment))
+    .mockResolvedValueOnce(response(sample)).mockResolvedValueOnce(response(treatment));
+  vi.stubGlobal("fetch", send);
+  render(<ChronosLab />);
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  click("Pin baseline");
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  click("Compare");
+  fill("Pairs", "1");
+  fill("First seed", "7");
+  fireEvent.change(screen.getByRole("combobox", { name: "Streams" }), { target: { value: "all" } });
+  click("Run pairs");
+  await screen.findByText(/Last completed study/);
+  click("Export paired study");
+  expect(save).toHaveBeenCalledWith("study", expect.objectContaining({
+    mode: "all", rows: [{ seed: 7, baseline: expect.objectContaining({ digest: checkpoint.sha256 }),
+      current: expect.objectContaining({ digest: treatment.checkpoint.sha256 }) }],
+  }));
+});
+
+it("keeps the visible event when a trace page fails replay verification", async () => {
+  const trace = [{ event: 1, phase: "send", time_ns: "1", entity: 1, round: 0 }];
+  const send = vi.fn().mockResolvedValueOnce(response({ ...sample, trace }))
+    .mockResolvedValueOnce(response({ ...sample, checkpoint: { ...checkpoint, sha256: "b".repeat(64) } }));
+  vi.stubGlobal("fetch", send);
+  render(<ChronosLab />);
+  fill("Trace rows", "1");
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  click("Events");
+  click("Next");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Trace replay diverged");
+  expect(screen.getByText("1–1 of 28")).toBeVisible();
+  expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({ trace_skip: 1, trace_limit: 1, max_events: 28 });
+});
 
 it("posts a real plan, pins a reference and compares the second race", async () => {
   const send = vi.fn().mockResolvedValueOnce(response(sample)).mockResolvedValueOnce(response({
