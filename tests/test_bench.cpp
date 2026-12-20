@@ -133,8 +133,9 @@ void assert_randomized_book_parity(const WorkloadProfile profile, const std::uin
             }
             previous_trade_price = trade.price;
             const auto prior_fifo = previous_fifo_sequence.find(trade.price);
-            if (prior_fifo != previous_fifo_sequence.end())
+            if (prior_fifo != previous_fifo_sequence.end()) {
                 EXPECT_LT(prior_fifo->second, resting->second.sequence);
+            }
             previous_fifo_sequence[trade.price] = resting->second.sequence;
             traded_quantity[trade.buy_order_id] += trade.quantity;
             traded_quantity[trade.sell_order_id] += trade.quantity;

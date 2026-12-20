@@ -2742,7 +2742,8 @@ TEST(SandboxHttpEpoch, ReportsAndAdvancesRenewedTransitionWindow) {
     server.wait_until_ready();
     httplib::Client cli("127.0.0.1", server.port());
     const auto step = cli.Post("/api/v1/sandbox/worlds/epoch-world/step", "{}", "application/json");
-    EXPECT_TRUE(step); if (step) EXPECT_EQ(step->status, 200);
+    EXPECT_TRUE(step);
+    if (step) { EXPECT_EQ(step->status, 200); }
     for (const auto& path : {"/api/v1/sandbox/worlds/epoch-world", "/api/v1/sandbox/worlds/epoch-world/status"}) {
         const auto response = cli.Get(path);
         EXPECT_TRUE(response);
@@ -2779,10 +2780,11 @@ TEST(SandboxHttpEpoch, DurableOrderRollsOverAndRecoversThroughHttp) {
         httplib::Client cli("127.0.0.1", server.port());
         const auto order = cli.Post("/api/v1/sandbox/worlds/epoch-world/orders",
             R"({"participant_id":1,"id":2,"side":"BUY","type":"LIMIT","price":50,"quantity":1})", "application/json");
-        EXPECT_TRUE(order); if (order) EXPECT_EQ(order->status, 200);
+        EXPECT_TRUE(order);
+        if (order) { EXPECT_EQ(order->status, 200); }
         const auto snapshot = cli.Get("/api/v1/sandbox/worlds/epoch-world");
         EXPECT_TRUE(snapshot);
-        if (snapshot) EXPECT_EQ(snapshot->status, 200);
+        if (snapshot) { EXPECT_EQ(snapshot->status, 200); }
         if (snapshot && snapshot->status == 200) {
             const auto body = Json::parse(snapshot->body);
             EXPECT_EQ(body.at("revision"), 100001);
@@ -2820,8 +2822,10 @@ TEST(SandboxHttpPrecision, FullWidthParticipantsTradeAndRemainIdentifiable) {
     const std::string base = "/api/v1/sandbox/worlds/large-participants/orders";
     const auto sell = cli.Post(base, R"({"participant_id":"18446744073709551615","id":1,"side":"SELL","type":"LIMIT","price":50,"quantity":2})", "application/json");
     const auto buy = cli.Post(base, R"({"participant_id":"18446744073709551614","id":2,"side":"BUY","type":"LIMIT","price":50,"quantity":1})", "application/json");
-    EXPECT_TRUE(sell); if (sell) EXPECT_EQ(sell->status, 200);
-    EXPECT_TRUE(buy); if (buy) EXPECT_EQ(buy->status, 200);
+    EXPECT_TRUE(sell);
+    if (sell) { EXPECT_EQ(sell->status, 200); }
+    EXPECT_TRUE(buy);
+    if (buy) { EXPECT_EQ(buy->status, 200); }
     const auto snapshot = cli.Get("/api/v1/sandbox/worlds/large-participants");
     EXPECT_TRUE(snapshot);
     if (snapshot && snapshot->status == 200) {
@@ -2848,12 +2852,14 @@ TEST(SandboxHttpPrecision, FullWidthParticipantsTradeAndRemainIdentifiable) {
                 EXPECT_EQ(body.at("executions").at(0).at("role"), role);
                 EXPECT_EQ(body.at("executions").at(0).at("order_id"), order);
             }
-        } else if (history) EXPECT_EQ(history->status, 200);
+        } else if (history) { EXPECT_EQ(history->status, 200); }
     }
     const auto cancelled = cli.Post(base + "/1/cancel", R"({"participant_id":"18446744073709551615"})", "application/json");
-    EXPECT_TRUE(cancelled); if (cancelled) EXPECT_EQ(cancelled->status, 200);
+    EXPECT_TRUE(cancelled);
+    if (cancelled) { EXPECT_EQ(cancelled->status, 200); }
     const auto invalid = cli.Post(base, R"({"participant_id":"018446744073709551615","id":3,"side":"BUY","type":"LIMIT","price":50,"quantity":1})", "application/json");
-    EXPECT_TRUE(invalid); if (invalid) EXPECT_EQ(invalid->status, 400);
+    EXPECT_TRUE(invalid);
+    if (invalid) { EXPECT_EQ(invalid->status, 400); }
     EXPECT_TRUE(runtime.integrity().ledger_ok);
     EXPECT_TRUE(runtime.integrity().exchange_ok);
     server.stop(); worker.join();
@@ -2879,8 +2885,8 @@ TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
         const auto sell = cli.Post(base, R"({"participant_id":2,"id":1,"side":"SELL","type":"LIMIT","price":50,"quantity":4})", "application/json");
         const auto buy = cli.Post(base, R"({"participant_id":1,"id":2,"side":"BUY","type":"LIMIT","price":60,"quantity":4})", "application/json");
         EXPECT_TRUE(sell); EXPECT_TRUE(buy);
-        if (sell) EXPECT_EQ(sell->status, 200);
-        if (buy) EXPECT_EQ(buy->status, 200);
+        if (sell) { EXPECT_EQ(sell->status, 200); }
+        if (buy) { EXPECT_EQ(buy->status, 200); }
         const auto export_path = "/api/v1/sandbox/worlds/durable-test/checkpoint.bcp";
         const auto active = cli.Get("/api/v1/sandbox/active/status");
         EXPECT_TRUE(active);
@@ -2889,13 +2895,17 @@ TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
             EXPECT_TRUE(status.at("checkpoint_export_supported").get<bool>());
             const auto instance = status.at("instance_id").get<std::string>();
             const auto stale = cli.Get(std::string(export_path) + "?instance_id=" + std::string(32, '0'));
-            EXPECT_TRUE(stale); if (stale) EXPECT_EQ(stale->status, 409);
+            EXPECT_TRUE(stale);
+            if (stale) { EXPECT_EQ(stale->status, 409); }
             const auto stale_head = cli.Head(std::string(export_path) + "?instance_id=" + std::string(32, '0'));
-            EXPECT_TRUE(stale_head); if (stale_head) EXPECT_EQ(stale_head->status, 409);
+            EXPECT_TRUE(stale_head);
+            if (stale_head) { EXPECT_EQ(stale_head->status, 409); }
             const auto duplicate = cli.Get(std::string(export_path) + "?instance_id=" + instance + "&instance_id=" + instance);
-            EXPECT_TRUE(duplicate); if (duplicate) EXPECT_EQ(duplicate->status, 400);
+            EXPECT_TRUE(duplicate);
+            if (duplicate) { EXPECT_EQ(duplicate->status, 400); }
             const auto encoded_duplicate = cli.Get(std::string(export_path) + "?instance_id=" + instance + "&instance%5fid=" + instance);
-            EXPECT_TRUE(encoded_duplicate); if (encoded_duplicate) EXPECT_EQ(encoded_duplicate->status, 400);
+            EXPECT_TRUE(encoded_duplicate);
+            if (encoded_duplicate) { EXPECT_EQ(encoded_duplicate->status, 400); }
             const auto exported = cli.Get(std::string(export_path) + "?instance_id=" + instance);
             EXPECT_TRUE(exported);
             if (exported && exported->status == 200) {
@@ -2912,7 +2922,7 @@ TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
                     EXPECT_TRUE(downloaded.value()->integrity().ledger_ok);
                 }
                 EXPECT_TRUE(std::filesystem::remove(copy));
-            } else if (exported) EXPECT_EQ(exported->status, 200);
+            } else if (exported) { EXPECT_EQ(exported->status, 200); }
         }
         auto temp_path = path; temp_path += ".tmp";
         EXPECT_TRUE(std::filesystem::create_directory(temp_path));
@@ -2926,13 +2936,18 @@ TEST(DurableSandboxHttp, TradeSurvivesServerAndWorldReopen) {
         EXPECT_TRUE(std::filesystem::remove(temp_path));
         const std::string compact_path = "/api/v1/sandbox/worlds/durable-test/checkpoint/compact";
         const auto invalid = cli.Post(compact_path, R"({"extra":true})", "application/json");
-        EXPECT_TRUE(invalid); if (invalid) EXPECT_EQ(invalid->status, 400);
+        EXPECT_TRUE(invalid);
+        if (invalid) { EXPECT_EQ(invalid->status, 400); }
         const httplib::Headers origin{{"Origin", "http://example.com"}};
         const auto forbidden = cli.Post(compact_path, origin, "{}", "application/json");
-        EXPECT_TRUE(forbidden); if (forbidden) EXPECT_EQ(forbidden->status, 403);
+        EXPECT_TRUE(forbidden);
+        if (forbidden) { EXPECT_EQ(forbidden->status, 403); }
         const auto compacted = cli.Post(compact_path, "{}", "application/json");
         EXPECT_TRUE(compacted);
-        if (compacted) { EXPECT_EQ(compacted->status, 200); if (compacted->status == 200) EXPECT_TRUE(Json::parse(compacted->body).at("compacted").get<bool>()); }
+        if (compacted) {
+            EXPECT_EQ(compacted->status, 200);
+            if (compacted->status == 200) { EXPECT_TRUE(Json::parse(compacted->body).at("compacted").get<bool>()); }
+        }
         auto checkpoint = basalt::economy::load_checkpoint(path);
         EXPECT_TRUE(checkpoint);
         if (checkpoint) { EXPECT_TRUE(checkpoint.value()->journal().base); EXPECT_EQ(checkpoint.value()->snapshot().revision, 2U); }
@@ -2980,7 +2995,8 @@ TEST(DurableSandboxHttp, UncertainReplacementBlocksFurtherCommandsAndReportsStat
         httplib::Client cli("127.0.0.1", server.port());
         const std::string base = "/api/v1/sandbox/worlds/uncertain";
         const auto started = cli.Post(base + "/play", R"({"speed":1})", "application/json");
-        EXPECT_TRUE(started); if (started) EXPECT_EQ(started->status, 200);
+        EXPECT_TRUE(started);
+        if (started) { EXPECT_EQ(started->status, 200); }
         {
             basalt::persistence::detail::ScopedStorageFailure failure(basalt::persistence::detail::StorageFailurePoint::DirectorySync);
             const auto response = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"side":"SELL","type":"LIMIT","price":40,"quantity":2})", "application/json");
@@ -3001,7 +3017,7 @@ TEST(DurableSandboxHttp, UncertainReplacementBlocksFurtherCommandsAndReportsStat
         if (snapshot) { EXPECT_TRUE(Json::parse(snapshot->body).at("storage_uncertain").get<bool>()); EXPECT_EQ(Json::parse(snapshot->body).at("lifecycle_state"), "RECOVERY_REQUIRED"); }
         const auto receipt = cli.Get(base + "/orders/1?participant_id=2");
         EXPECT_TRUE(receipt);
-        if (receipt) EXPECT_TRUE(Json::parse(receipt->body).at("storage_uncertain").get<bool>());
+        if (receipt) { EXPECT_TRUE(Json::parse(receipt->body).at("storage_uncertain").get<bool>()); }
         const auto export_attempt = cli.Get(base + "/checkpoint.bcp");
         EXPECT_TRUE(export_attempt);
         if (export_attempt) { EXPECT_EQ(export_attempt->status, 409); EXPECT_EQ(Json::parse(export_attempt->body).at("code"), "SANDBOX_STORAGE_UNCERTAIN"); }
@@ -3014,7 +3030,8 @@ TEST(DurableSandboxHttp, UncertainReplacementBlocksFurtherCommandsAndReportsStat
         EXPECT_TRUE(play);
         if (play) { EXPECT_EQ(play->status, 503); EXPECT_EQ(Json::parse(play->body).at("code"), "SANDBOX_STORAGE_UNCERTAIN"); }
         const auto retry = cli.Post(base + "/orders", R"({"participant_id":2,"id":1,"side":"SELL","type":"LIMIT","price":40,"quantity":2})", "application/json");
-        EXPECT_TRUE(retry); if (retry) EXPECT_EQ(retry->status, 503);
+        EXPECT_TRUE(retry);
+        if (retry) { EXPECT_EQ(retry->status, 503); }
         server.stop(); worker.join();
     }
     auto reopened = basalt::economy::DurableWorld::open(path, genesis);
@@ -3059,7 +3076,8 @@ TEST(DurableSandboxHttp, UncertainResearchAndHistoryCarrySourceDurability) {
         {
             basalt::persistence::detail::ScopedStorageFailure failure(basalt::persistence::detail::StorageFailurePoint::DirectorySync);
             const auto order = cli.Post(base + "/orders", R"({"participant_id":2,"id":11,"side":"SELL","type":"LIMIT","price":50,"quantity":1})", "application/json");
-            EXPECT_TRUE(order); if (order) EXPECT_EQ(order->status, 503);
+            EXPECT_TRUE(order);
+            if (order) { EXPECT_EQ(order->status, 503); }
         }
         const auto csv = cli.Get(base + "/markets/1/history.csv");
         EXPECT_TRUE(csv);
@@ -3084,10 +3102,16 @@ TEST(DurableSandboxHttp, UncertainResearchAndHistoryCarrySourceDurability) {
                 EXPECT_TRUE(result.at("storage_uncertain").get<bool>()); EXPECT_TRUE(result.at("world_durable").get<bool>());
                 const auto saved = cli.Get(base + "/research/runs/" + result.at("saved_run_id").get<std::string>());
                 EXPECT_TRUE(saved);
-                if (saved) { EXPECT_EQ(saved->status, 200); if (saved->status == 200) EXPECT_TRUE(Json::parse(saved->body).at("storage_uncertain").get<bool>()); }
+                if (saved) {
+                    EXPECT_EQ(saved->status, 200);
+                    if (saved->status == 200) { EXPECT_TRUE(Json::parse(saved->body).at("storage_uncertain").get<bool>()); }
+                }
                 const auto replay = cli.Post(base + "/research/runs/" + result.at("saved_run_id").get<std::string>() + "/replay", "{}", "application/json");
                 EXPECT_TRUE(replay);
-                if (replay) { EXPECT_EQ(replay->status, 200); if (replay->status == 200) EXPECT_TRUE(Json::parse(replay->body).at("displayed_results_match").get<bool>()); }
+                if (replay) {
+                    EXPECT_EQ(replay->status, 200);
+                    if (replay->status == 200) { EXPECT_TRUE(Json::parse(replay->body).at("displayed_results_match").get<bool>()); }
+                }
             }
         }
         server.stop(); worker.join();
@@ -3114,7 +3138,8 @@ TEST(PacedSandboxHttp, PlayAndPauseControlActualWorldTime) {
     httplib::Client cli("127.0.0.1", server.port());
     const auto base = std::string("/api/v1/sandbox/worlds/paced/");
     auto play = cli.Post(base + "play", R"({"speed":100})", "application/json");
-    EXPECT_TRUE(play); if (play) EXPECT_EQ(play->status, 200);
+    EXPECT_TRUE(play);
+    if (play) { EXPECT_EQ(play->status, 200); }
     auto running_status = cli.Get(base + "status");
     EXPECT_TRUE(running_status);
     if (running_status) {
@@ -3128,7 +3153,8 @@ TEST(PacedSandboxHttp, PlayAndPauseControlActualWorldTime) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     EXPECT_GT(world.snapshot().revision, 0U);
     auto pause = cli.Post(base + "pause", "{}", "application/json");
-    EXPECT_TRUE(pause); if (pause) EXPECT_EQ(pause->status, 200);
+    EXPECT_TRUE(pause);
+    if (pause) { EXPECT_EQ(pause->status, 200); }
     const auto revision = world.snapshot().revision;
     std::this_thread::sleep_for(std::chrono::milliseconds(40));
     EXPECT_EQ(world.snapshot().revision, revision);
