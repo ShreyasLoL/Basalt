@@ -1,0 +1,71 @@
+name: Market bus experiment
+on:
+  pull_request:
+    branches: [main]
+    paths: ['examples/market_bus_benchmark.cpp', 'include/basalt/common/spsc_ring_buffer.hpp', '.github/workflows/spsc-experiment.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Compare identical workloads against the base header
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p ./baseline/basalt/common
+          git show "$BASE_SHA:include/basalt/common/spsc_ring_buffer.hpp" > ./baseline/basalt/common/spsc_ring_buffer.hpp
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            lscpu -e=CPU,CORE,SOCKET
+            g++ --version
+            g++ -std=c++20 -O3 -DNDEBUG -pthread -I./baseline -Iinclude examples/market_bus_benchmark.cpp src/market_data/event_bus.cpp -o ./base
+            g++ -std=c++20 -O3 -DNDEBUG -pthread -Iinclude examples/market_bus_benchmark.cpp src/market_data/event_bus.cpp -o ./candidate
+            sed '/const bool ready = not_full_/i\        if (maximum_wait.count() == 0) { ++durable_timeouts_; return false; }' src/market_data/event_bus.cpp > immediate.cpp
+            g++ -std=c++20 -O3 -DNDEBUG -pthread -Iinclude examples/market_bus_benchmark.cpp immediate.cpp -o immediate
+            sed 's/alignas(64)/alignas(8)/' include/basalt/common/spsc_ring_buffer.hpp > shared.hpp
+            mkdir -p shared/basalt/common
+            cp shared.hpp shared/basalt/common/spsc_ring_buffer.hpp
+            g++ -std=c++20 -O3 -DNDEBUG -pthread -Ishared -Iinclude examples/market_bus_benchmark.cpp src/market_data/event_bus.cpp -o shared_line
+            cat /proc/sys/kernel/perf_event_paranoid
+            if command -v perf; then
+              perf stat -e cache-references,cache-misses ./base >/dev/null || echo 'perf baseline unavailable'
+              perf stat -e cache-references,cache-misses ./candidate >/dev/null || echo 'perf candidate unavailable'
+            fi
+          fi
+      - name: Build Windows benchmark pair
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%i"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
+          cl /std:c++20 /EHsc /O2 /DNDEBUG /Ibaseline /Iinclude examples\market_bus_benchmark.cpp src\market_data\event_bus.cpp /Fe:base.exe || exit /b 1
+          cl /std:c++20 /EHsc /O2 /DNDEBUG /Iinclude examples\market_bus_benchmark.cpp src\market_data\event_bus.cpp /Fe:candidate.exe || exit /b 1
+      - name: Interleaved measurements
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, pathlib, subprocess, statistics, collections, csv
+          data = collections.defaultdict(list)
+          variants = ['base','candidate']
+          if os.name != 'nt': variants += ['shared_line','immediate']
+          for i in range(9):
+              for v in (variants if i%2 else variants[::-1]):
+                  cmd = str(pathlib.Path(v+('.exe' if os.name=='nt' else '')).resolve())
+                  lines = subprocess.check_output([cmd], text=True, timeout=40).splitlines()
+                  assert len(lines)==11
+                  for profile,capacity,*row in list(csv.reader(lines))[1:]:
+                      if i:
+                          data[capacity,profile,v].append(list(map(float,row)))
+                          print('RAW',i,capacity,profile,v,','.join(row))
+          for key,rows in sorted(data.items()):
+              print('MED',*key,*[round(statistics.median(col),3) for col in zip(*rows)])
+          PY
