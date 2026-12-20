@@ -112,15 +112,17 @@ Json run(const Json& request, const RunLimits& limits) {
     for (std::uint64_t i=0; i<max_events && due() && s.calendar().revision().value<ceiling; ++i) {
         check(i);
         auto row = step(s, history, metrics);
-        if (trace.size() < trace_limit && trace_bytes < 8*1024*1024) {
+        if (i >= limits.trace_skip && trace.size() < trace_limit && trace_bytes < 8*1024*1024) {
             trace_bytes += row.dump().size();
             trace.push_back(std::move(row));
         }
     }
     check(0);
-    return {{"schema",1},{"status",due() ? "event_limit" : "horizon"},
+    Json result{{"schema",1},{"status",due() ? "event_limit" : "horizon"},
         {"checkpoint",checkpoint(s,config,history)},{"summary",summary(s)},
         {"observed",measured(metrics)},{"trace",std::move(trace)}};
+    if (limits.inspect) result["inspection"] = limits.inspect(s);
+    return result;
 }
 
 } // namespace basalt::chronos::protocol

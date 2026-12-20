@@ -80,4 +80,16 @@ TEST(ChronosProtocol, HostBudgetsIncludeReplayAndCannotChangeACompletedWorld) {
     EXPECT_EQ(run(spec, {100000, [] {}}), direct);
 }
 
+TEST(ChronosProtocol, InspectionAndTraceWindowsLeaveWorkerIdentityIntact) {
+    const auto spec = decode(R"({"schema":1,"config":{"version":1,"population":24},"trace_limit":10,"until_ns":"20000000000"})");
+    const auto direct = run(spec);
+    const auto window = run(spec, {100000, {}, [](const Simulation& s) {
+        return Json(s.calendar().revision().value);
+    }, 5});
+    EXPECT_EQ(window.at("checkpoint"), direct.at("checkpoint"));
+    EXPECT_EQ(window.at("inspection"), direct.at("checkpoint").at("events"));
+    EXPECT_EQ(window.at("trace").at(0), direct.at("trace").at(5));
+    EXPECT_FALSE(direct.contains("inspection"));
+}
+
 } // namespace basalt::chronos::protocol

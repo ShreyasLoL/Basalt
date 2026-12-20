@@ -18,6 +18,8 @@ void fields(const Json& object, std::initializer_list<std::string_view> allowed)
 struct RunLimits {
     std::uint64_t events{2000000};
     std::function<void()> check{};
+    std::function<Json(const Simulation&)> inspect{};
+    std::uint64_t trace_skip{};
 };
 [[nodiscard]] Json run(const Json& request, const RunLimits& limits = {});
 
