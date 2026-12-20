@@ -105,6 +105,25 @@ it("checks order ownership fields and cancellation payloads before sending", asy
   expect(JSON.parse(send.mock.calls[0][1].body).config.commands[3]).toEqual({ actor: 1, action: "cancel", send_ns: "1", order: 101 });
 });
 
+it("validates a checkpoint with the server before replacing the editable world", async () => {
+  const cp = { ...checkpoint, schema: 1, config: { ...checkpoint.config, population: 72 } };
+  const send = vi.fn().mockResolvedValueOnce(response({ message: "Invalid checksum" }, 422))
+    .mockResolvedValueOnce(response({ ...sample, checkpoint: cp }));
+  vi.stubGlobal("fetch", send);
+  render(<ChronosLab />);
+  fireEvent.click(screen.getByText("Plans, checkpoints and exports"));
+  const open = () => fireEvent.change(screen.getByLabelText("Open plan or checkpoint"),
+    { target: { files: [{ size: 1500, text: async () => JSON.stringify(cp) }] } });
+  open();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Invalid checksum");
+  expect(screen.getByLabelText("Traders")).toHaveValue(36);
+  open();
+  await screen.findByText(/Checkpoint verified/);
+  expect(JSON.parse(send.mock.calls[1][1].body)).toEqual({ schema: 1, resume: cp, max_events: 0, until_ns: "188" });
+  expect(screen.getByLabelText("Traders")).toHaveValue(72);
+  expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
+});
+
 it("computes means beyond the integer precision of JS numbers", () => {
   expect(mean({ count: 3, sum_ns: "20" })).toBe("6.7");
   expect(mean({ count: 2, sum_ns: "18014398509481985" })).toBe("9007199254740992.5");
