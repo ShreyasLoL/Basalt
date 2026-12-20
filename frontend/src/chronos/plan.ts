@@ -12,12 +12,17 @@ export interface Draft {
 }
 
 export const presets = {
-  race: "Liquidity race", operating: "Autonomous economy", cancel: "Cancel vs fill", blank: "Custom session",
+  race: "Liquidity race", operating: "Autonomous economy", slow: "Delayed reports", cancel: "Cancel vs fill", blank: "Custom session",
 };
 export type Preset = keyof typeof presets;
 
 export function preset(key: Preset): Draft {
   if (key === "operating") return edit({ ...operating, trace_limit: 256 });
+  if (key === "slow") {
+    const draft = preset("operating");
+    draft.defaults.report = "15000000000";
+    return draft;
+  }
   if (key === "blank") return edit({ schema: 1, until_ns: "1000", config: { version: 1, autonomous: false, population: 24 } });
   const plan = structuredClone(race) as Plan;
   if (key === "cancel") {

@@ -9,6 +9,15 @@ describe("Chronos plans", () => {
     expect(buildPlan(preset("operating")).config).toEqual(operating.config);
     expect(buildPlan(preset("cancel")).config.commands?.[2]).toEqual({ actor: 1, order: 101, send_ns: "100", action: "cancel" });
   });
+  it("isolates the 15-second private report treatment from all other settings", () => {
+    const slow = buildPlan(preset("slow"));
+    const ordinary = buildPlan(preset("operating"));
+    expect(slow.config.defaults?.report).toBe("15000000000");
+    expect(ordinary.config.defaults?.report).toBe("70000");
+    slow.config.defaults!.report = ordinary.config.defaults!.report;
+    expect(slow).toEqual(ordinary);
+  });
+
   it("keeps large decimal times and per-actor inheritance exact", () => {
     const draft = preset("race");
     draft.until = "9223372036854775807";
