@@ -3647,6 +3647,59 @@ TEST_F(HttpServerTest, BenchmarkSchemaRejectsUnknownFieldsAndBadValuesBeforeAdmi
     EXPECT_EQ(valid->status, 200) << valid->body;
 }
 
+TEST_F(HttpServerTest, ChronosExecutesAndResumesWithoutTouchingSandbox) {
+    auto cli = client();
+    const auto initial = sandbox->status().revision;
+    const auto path = "/api/v1/research/chronos/run";
+    auto spec = Json::parse(R"({"schema":1,"until_ns":"20","trace_limit":20,
+        "config":{"version":1,"population":24,"autonomous":false,"defaults":{"report":"5"},
+        "commands":[{"actor":1,"order":1,"action":"sell","price":50,"quantity":2,"send_ns":"2"},
+                    {"actor":13,"order":2,"action":"buy","price":51,"quantity":1,"send_ns":"3"}]}})");
+    const auto full = cli.Post(path, spec.dump(), "application/json");
+    ASSERT_TRUE(full);
+    ASSERT_EQ(full->status, 200) << full->body;
+    EXPECT_EQ(full->get_header_value("Cache-Control"), "no-store");
+    const auto result = Json::parse(full->body);
+    const auto& inspection = result.at("inspection");
+    EXPECT_EQ(inspection.at("markets").size(), 12U);
+    EXPECT_EQ(inspection.at("actors").size(), 24U);
+    EXPECT_EQ(inspection.at("fills").at(0).at("buyer"), 13);
+    EXPECT_EQ(inspection.at("orders").at(0).at("remaining"), 1);
+    spec["until_ns"] = "3";
+    const auto cut = cli.Post(path, spec.dump(), "application/json");
+    ASSERT_TRUE(cut);
+    const auto prefix = Json::parse(cut->body);
+    const auto& seller = prefix.at("inspection").at("actors").at(0);
+    EXPECT_EQ(seller.at("reserved_assets"), 1);
+    EXPECT_EQ(seller.at("local").at("balance").at("reserved_assets"), 0);
+    Json resume{{"schema",1},{"until_ns","20"},{"resume",prefix.at("checkpoint")}};
+    const auto end = cli.Post(path, resume.dump(), "application/json");
+    ASSERT_TRUE(end);
+    EXPECT_EQ(Json::parse(end->body).at("checkpoint"), result.at("checkpoint"));
+    EXPECT_EQ(sandbox->status().revision, initial);
+}
+
+TEST_F(HttpServerTest, ChronosRejectsForeignOriginsUnsafeNumbersAndOversizedInputs) {
+    auto cli = client();
+    const auto path = "/api/v1/research/chronos/run";
+    const std::string valid = R"({"schema":1,"until_ns":"10","config":{"version":1}})";
+    const auto foreign = cli.Post(path, {{"Origin","https://example.invalid"}}, valid, "application/json");
+    ASSERT_TRUE(foreign);
+    EXPECT_EQ(foreign->status, 403);
+    const auto plain = cli.Post(path, valid, "text/plain");
+    ASSERT_TRUE(plain);
+    EXPECT_EQ(plain->status, 415);
+    for (const auto* body : {R"({"schema":1,"until_ns":"10","config":{"version":1,"population":257}})",
+                             R"({"schema":1,"until_ns":"10","config":{"version":1,"tie_seed":9007199254740992}})",
+                             R"({"schema":1,"until_ns":"10","config":{"version":1},"trace_limit":1025})",
+                             R"({"schema":1,"schema":1,"until_ns":"10","config":{"version":1}})"}) {
+        const auto bad = cli.Post(path, std::string(body), "application/json");
+        ASSERT_TRUE(bad);
+        EXPECT_EQ(bad->status, 422) << bad->body;
+        EXPECT_FALSE(Json::parse(bad->body).contains("checkpoint"));
+    }
+}
+
 TEST_F(HttpServerTest, BenchmarkRequestsAreRateLimitedAfterInputValidation) {
     EXPECT_EQ(CPPHTTPLIB_REQUEST_URI_MAX_LENGTH, 4096);
     EXPECT_EQ(CPPHTTPLIB_HEADER_MAX_LENGTH, 4096);
