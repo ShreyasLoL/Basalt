@@ -173,4 +173,69 @@ Workload                       Implementation                        Ops/s    Av
 | SPSC ring | 17.44–18.64 million msg/s | 45.5–52.5 µs | 57.2–63.2 µs | 61.3–467.8 µs | 777.4–1,404.9 µs |
 | Mutex deque | 8.24–8.62 million msg/s | 57.3–78.2 µs | 146.1–155.0 µs | 179.8–235.6 µs | 230.6–324.4 µs |
 
-The ring had roughly twice the throughput and lower p50/p95 in these samples. Its p99 varied widely, and its p99.9 was worse in all three runs than the mutex samples. These are single-host microbenchmark observations, not production guarantees. The benchmark includes thread startup in throughput timing and does not model the bus's condition-variable wake path or event payload allocation; use the production event-bus benchmark and target-host measurements before making a latency claim.
+The ring had roughly twice the throughput and lower p50/p95 in these samples. Its p99 varied widely, and its p99.9 was worse in all three runs than the mutex samples. These are single-host microbenchmark observations, not production guarantees. The original benchmark included thread startup in throughput timing and did not model the bus's condition-variable wake path or event payload allocation; use the production event-bus benchmark and target-host measurements before making a latency claim.
+
+## SPSC peer-position experiment
+
+The producer publishes a new head with a release store after writing a slot.
+The consumer acquires that head and can read all slots up to that boundary.
+It only needs another acquire when it reaches the cached head. The producer
+uses the same rule in reverse for the released tail. A stale position can
+make the queue look empty or full early. Each endpoint refreshes before
+returning failure. Only the owning thread ever touches its plain cached
+position. This relies on exactly one producer and one consumer.
+
+The counters were already separated by 64-byte alignment. The experiment
+reduces reads of the opposite counter without relaxing publication or
+changing queue capacity. It does not measure cache misses directly.
+
+### Paired results
+
+[Linux GCC 15.2](https://github.com/ShreyasLoL/Basalt/actions/runs/50649889454/job/156288825129)
+and [Windows MSVC 19.52](https://github.com/ShreyasLoL/Basalt/actions/runs/50649889454/job/156288825445)
+used the same revised harness for both headers. Each cell shows the median
+of 15 per-run values, original → cached. One warm-up pair was discarded.
+Each run transfers 250,000 messages and checks FIFO order. Timing starts
+after the consumer signals readiness. The producer timestamps each message
+before its first push attempt. Waiting for space counts toward latency.
+
+| Host and placement | Slots | Million messages/s | P50 µs | P99.9 µs |
+|---|---:|---:|---:|---:|
+| Linux, default | 1,024 | 13.88 → 17.09 | 5.77 → 59.40 | 80.79 → 76.05 |
+| Linux, separate cores | 1,024 | 13.03 → 16.92 | 71.66 → 60.43 | 92.99 → 78.16 |
+| Linux, default | 256 | 13.13 → 16.74 | 17.00 → 15.01 | 31.67 → 27.63 |
+| Linux, default | 64 | 12.59 → 15.70 | 4.48 → 3.76 | 14.88 → 14.05 |
+| Windows, default | 1,024 | 19.47 → 34.56 | 0.80 → 28.70 | 50.90 → 52.10 |
+| Windows, default | 256 | 18.49 → 27.32 | 9.70 → 9.20 | 28.90 → 28.40 |
+| Windows, default | 64 | 17.23 → 25.56 | 3.10 → 2.30 | 17.30 → 12.70 |
+
+At 1,024 slots on Windows, per-run P99.9 ranged from 8.6–318.6 µs
+originally and 41.5–66.8 µs with caching. A narrower range on one host
+does not establish a lower tail. The historical Windows millisecond spikes
+did not reproduce in this comparison. A producer that gets ahead of its
+consumer can improve throughput while increasing queue residence time.
+This benchmark does not separate that effect from scheduling. Pinning
+did not consistently help. Smaller queues can increase backpressure
+and drop events in workloads with a timeout. Keep deployed capacities
+unchanged until the event bus is measured with realistic payloads,
+wakeups, fill levels and drop rates.
+
+### Reproduction
+
+Build both versions from the same checkout, changing only the queue header.
+From the repository root on Linux:
+
+```sh
+mkdir -p build/original/basalt/common
+git show d9b09f0c2f43bca1f584b254fe5deb0d82139790:include/basalt/common/spsc_ring_buffer.hpp > build/original/basalt/common/spsc_ring_buffer.hpp
+g++ -std=c++20 -O3 -DNDEBUG -pthread -Ibuild/original examples/spsc_ring_benchmark.cpp -o build/base
+g++ -std=c++20 -O3 -DNDEBUG -pthread -Iinclude examples/spsc_ring_benchmark.cpp -o build/candidate
+build/base 1024
+build/candidate 1024
+```
+
+Repeat at 256 and 64. Alternate which binary runs first for each pair.
+On Linux, two optional CPU numbers after the capacity pin the producer and
+consumer respectively. Choose allowed CPUs on distinct physical cores.
+The default is unpinned. The [experiment workflow](https://github.com/ShreyasLoL/Basalt/blob/9d8792082a900013acba1a8f8f93ea6781bf5920/.github/workflows/spsc-experiment.yml)
+records the exact matrix, compilation commands and aggregation.
