@@ -344,8 +344,9 @@ returns zero without touching the queue. The same consumer must own both APIs.
 This does not switch existing applications to batching.
 
 Run the Release executable `basalt_market_bus_benchmark 4` for a limit of four.
-Omit the argument for the ordinary single-event API. The final CSV columns
-are the limit and number of nonempty calls. Latency is sampled per event
+Omit the argument for the ordinary single-event API. The CSV includes
+the limit, nonempty call count, policy and per-phase counts and P99.9
+in microseconds (zero counts and -1 latencies outside the mixed profile). Latency is sampled per event
 when the consumer processes it, including any earlier work in that batch.
 Queue depth excludes events already moved into the consumer buffer. The
 slow consumer still pauses every 128 events regardless of batch size.
@@ -399,3 +400,48 @@ limit four at 1,024 slots; no peer-position cache in either.
   revealed sensitivity to the single-event refactor. Both experimental changes
   were removed before the final comparison. Validate on target hardware with
   realistic per-event processing before changing any consumers.
+
+### Adaptive batching under changing traffic
+
+[Workflow at the measured commit](https://github.com/ShreyasLoL/Basalt/blob/b111ab6ed4a6c0fa8157d46f5d895c05c6a2379b/.github/workflows/spsc-experiment.yml)
+with [Linux](https://github.com/ShreyasLoL/Basalt/actions/runs/50659136738/job/156317762750)
+and [Windows](https://github.com/ShreyasLoL/Basalt/actions/runs/50659136738/job/156317763020)
+raw logs. Repeat the Release benchmark with arguments `1`, `4`, `8`,
+`depth` and `fill`. This separate trial compares policies in one executable
+per host. Each round shuffles the five arguments (seed 2026). Discard the
+first round and take medians across the remaining 12.
+
+- `depth` samples the mutex-protected bus statistics before each call.
+  Below 10% occupancy it pops one event. At 10%, 25%, 50% and 75% the
+  limits increase to 4, 8, 16 and 32.
+- `fill` starts at four, doubles after a full drain and halves after a
+  half-full or smaller drain, bounded between two and 32.
+- `mixed` alternates 4,096 evenly paced submissions and 4,096 in groups
+  of 512, eight cycles at a target of 250,000 attempts/s with zero wait.
+  Phase follows submission sequence. Both policies are benchmark-only.
+
+Median per-run delivery P99.9 in µs at 1,024 slots. Each cell shows
+**overall / steady phase / burst phase**. Overall uses all delivered
+events in a run. Published events passed FIFO and accounting checks.
+No mixed attempts were rejected at this capacity across 7,864,320 attempts.
+
+| Limit or policy | Linux | Windows |
+|---|---:|---:|
+| Single | 60.91 / 21.00 / 63.40 | 59.05 / 35.50 / 62.30 |
+| 4 | 32.61 / 22.01 / 34.10 | 39.85 / 30.20 / 42.15 |
+| 8 | 32.65 / 21.93 / 34.21 | 36.60 / 32.30 / 36.75 |
+| Depth | 69.89 / 21.47 / 72.57 | 56.30 / 31.65 / 57.75 |
+| Fill | 42.20 / 23.08 / 45.03 | 34.90 / 28.90 / 35.40 |
+
+Four beat single-event delivery in 11/12 Linux and 12/12 Windows rounds.
+Depth averaged roughly one event per call on both hosts. Its first
+threshold requires 103 queued events and sampling adds a lock. This trial
+cannot separate those costs. Fill beat four in 1/12 Linux and 9/12 Windows
+rounds. Keep four as a simple starting point for burst-oriented callers.
+Test eight on the deployment host before choosing a limit.
+
+At 64 slots, four rejected 19 mixed attempts on Linux and 2,107 on Windows
+out of 786,432 each. At 1,024 slots with a slow consumer, four rejected
+2.616% and 86.962% respectively with zero wait. A 1 ms budget brought both
+to zero in these runs. Adaptive batching cannot guarantee delivery when
+a consumer falls behind. Hosted runner timing varies across experiments.
