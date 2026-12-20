@@ -1,4 +1,4 @@
-name: Bus batch comparison
+name: Confirm batch vs main
 on:
   pull_request:
     branches: [main]
@@ -24,9 +24,20 @@ jobs:
         run: |
           mkdir -p ./baseline/basalt/common
           git show "$BASE_SHA:include/basalt/common/spsc_ring_buffer.hpp" > ./baseline/basalt/common/spsc_ring_buffer.hpp
+          mkdir -p original/basalt/market_data
+          git show "$BASE_SHA:include/basalt/market_data/event_bus.hpp" > original/basalt/market_data/event_bus.hpp
+          git show "$BASE_SHA:src/market_data/event_bus.cpp" > original.cpp
+          python - <<'PY'
+          from pathlib import Path
+          s=Path('examples/market_bus_benchmark.cpp').read_text()
+          first=s.index('        if (limit == 1) {')
+          second=s.index('        } else {', first)
+          Path('single.cpp').write_text(s[:first]+s[first+len('        if (limit == 1) {'):second]+s[s.index('    });',second):])
+          PY
           if [[ "$RUNNER_OS" == "Linux" ]]; then
             lscpu -e=CPU,CORE,SOCKET
             g++ --version
+            g++ -std=c++20 -O3 -DNDEBUG -pthread -Ioriginal -Ibaseline -Iinclude single.cpp original.cpp -o ./original_single
             g++ -std=c++20 -O3 -DNDEBUG -pthread -I./baseline -Iinclude examples/market_bus_benchmark.cpp src/market_data/event_bus.cpp -o ./base
             g++ -std=c++20 -O3 -DNDEBUG -pthread -Iinclude examples/market_bus_benchmark.cpp src/market_data/event_bus.cpp -o ./candidate
           fi
@@ -36,6 +47,7 @@ jobs:
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%i"
           call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
+          cl /std:c++20 /EHsc /O2 /DNDEBUG /Ioriginal /Ibaseline /Iinclude single.cpp original.cpp /Fe:original_single.exe || exit /b 1
           cl /std:c++20 /EHsc /O2 /DNDEBUG /Ibaseline /Iinclude examples\market_bus_benchmark.cpp src\market_data\event_bus.cpp /Fe:base.exe || exit /b 1
           cl /std:c++20 /EHsc /O2 /DNDEBUG /Iinclude examples\market_bus_benchmark.cpp src\market_data\event_bus.cpp /Fe:candidate.exe || exit /b 1
       - name: Interleaved measurements
@@ -45,9 +57,9 @@ jobs:
           import os, pathlib, subprocess, statistics, collections, csv
           data = collections.defaultdict(list)
           import random
-          settings = [(v,n) for v in ['base','candidate'] for n in [1,4,16,64]]
+          settings = [('original_single',1),('base',1),('base',4),('base',8),('base',16),('candidate',4)]
           rng = random.Random(2026)
-          for i in range(9):
+          for i in range(13):
               rng.shuffle(settings)
               for v,n in settings:
                   cmd = str(pathlib.Path(v+('.exe' if os.name=='nt' else '')).resolve())
