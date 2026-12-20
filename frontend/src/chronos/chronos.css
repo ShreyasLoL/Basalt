@@ -1,0 +1,65 @@
+.chronos { font-variant-numeric: tabular-nums; container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
+.chronos :is(fieldset, section, label, .ch-stack, .ch-grid, .ch-row) { min-width: 0; }
+.chronos fieldset { border: 0; margin: 0; padding: 0; }
+.chronos :is(button, select, input) { font: inherit; min-height: 36px; min-width: 0; max-width: 100%; border-radius: 5px; padding: 6px 10px; }
+.chronos :is(button, summary, select) { cursor: pointer; }
+.chronos :is(input, select) { color: var(--text-strong); background: var(--field); border: 1px solid var(--field-border); }
+.chronos :is(button, select, input):disabled { cursor: not-allowed; opacity: .55; }
+.chronos :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.chronos :is(label, small, p, .ch-hint, .ch-stat span, .ch-totals span) { color: var(--muted); line-height: 1.5; font-size: 12px; }
+.chronos h2 { font-size: 16px; font-weight: 600; color: var(--text-strong); margin-right: auto; }
+.chronos h3 { font-size: 13px; font-weight: 600; }
+.chronos p { margin: 0; }
+.chronos [role=alert] { color: var(--red); margin-top: 10px; }
+.chronos [role=status]:not(:empty) { margin-top: 10px; color: var(--green); }
+.chronos .ch-check { display: flex; gap: 8px; align-items: center; color: var(--text); }
+.chronos .ch-check input { min-height: 22px; width: 18px; accent-color: var(--amber); }
+.chronos label { display: grid; gap: 4px; }
+.ch-layout { display: grid; grid-template-columns: minmax(320px, 32%) minmax(0, 1fr); align-items: start; gap: 14px; margin-top: 14px; }
+.ch-layout .panel + .panel { margin: 0; }
+.ch-stack, .ch-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.ch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ch-row, .ch-switch, .ch-key { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.ch-row:has(label) { align-items: end; }
+.ch-row > label { flex: 1 1 100px; }
+.ch-controls .ch-row > label:first-child { flex-basis: 170px; }
+.ch-hint { justify-content: space-between; }
+.ch-switch { gap: 3px; background: var(--surface-inset); padding: 4px; border-radius: 6px; }
+.ch-switch button { flex: 1 0 auto; color: var(--muted); font-size: 12px; font-weight: 600; }
+.ch-switch button:hover, .ch-switch button[aria-pressed=true], .ch-selected { color: var(--text-strong); background: var(--panel-raised); }
+.ch-switch button[aria-pressed=true] { box-shadow: inset 0 -2px var(--amber); }
+.ch-preview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ch-preview, .ch-stat { padding: 12px; background: var(--surface-inset); border-radius: 5px; }
+.ch-stat { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ch-stat span::first-letter { text-transform: uppercase; }
+.ch-totals { display: grid; grid-template-columns: 1.5fr repeat(3, 1fr); gap: 12px; }
+.ch-totals strong { display: block; font-size: 18px; font-weight: 550; }
+.chronos details { border-top: 1px solid var(--line-soft); }
+.chronos summary { color: var(--amber); padding: 10px 0; }
+.chronos details .ch-row { margin-block: 5px; }
+.chronos pre { font: 12px/1.5 ui-monospace, monospace; background: var(--surface-inset); padding: 12px; overflow: auto; max-height: 310px; }
+.chronos .table-scroll { max-height: 360px; overflow: auto; }
+.chronos table { width: 100%; white-space: nowrap; }
+.chronos :is(th, td) { text-align: right; padding: 8px; }
+.chronos :is(th, td):first-child { text-align: left; }
+.chronos th { position: sticky; top: 0; background: var(--panel-raised); }
+.chronos small { display: block; overflow-wrap: anywhere; }
+.ch-key span { display: flex; gap: 5px; align-items: center; font-size: 12px; color: var(--muted); }
+.ch-key span::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--segment); }
+.ch-transit { --segment: var(--muted); }
+.ch-wait { --segment: var(--amber); }
+.ch-service { --segment: var(--green); }
+.ch-lane { display: grid; grid-template-columns: 20% minmax(0, 1fr) 23%; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.ch-lane > :last-child { text-align: right; }
+.ch-track { position: relative; height: 14px; background: var(--surface-inset); }
+.ch-track i { position: absolute; height: 100%; background: var(--segment); }
+.ch-track b { position: absolute; height: 20px; width: 2px; top: -3px; background: var(--text-strong); }
+@container (width < 850px) {
+  .ch-layout { grid-template-columns: 1fr; }
+  .ch-grid { grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); }
+}
+@container (width < 525px) {
+  .ch-preview, .ch-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chronos :is(input, select, button) { min-height: 44px; }
+  .chronos :is(input, select) { font-size: 16px; }
+}

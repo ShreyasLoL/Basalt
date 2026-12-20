@@ -40,6 +40,9 @@ const SANDBOX_VIEWS = {
 } as const;
 const SANDBOX_NAV = Object.keys(SANDBOX_VIEWS) as (keyof typeof SANDBOX_VIEWS)[];
 
+const ChronosLab = lazy(() => import("./chronos/ChronosLab")
+  .catch(() => ({ default: () => <p role="alert">Chronos files unavailable. Reconnect to the local server and reload.</p> })));
+
 const AxiomLab = lazy(() => import("./AxiomLab").then(module => ({ default: module.AxiomLab }))
   .catch(() => ({ default: () => <p role="alert">Research files unavailable. Reconnect to the local server and reload.</p> })));
 
@@ -47,7 +50,7 @@ const NAV = [
   { group: "ECONOMY", items: SANDBOX_NAV },
   { group: "MARKETS", items: ["Overview", "Market Watch", "Instrument Workstation", "Charts", "Order Book"] },
   { group: "PAPER TRADING", items: [ "Paper Trading", "Orders", "Executions", "Portfolio & Risk"] },
-  { group: "RESEARCH", items: ["Strategy Lab", "Backtesting", "Market Replay", "Analytics", "Benchmarks", "Economic Research"] },
+  { group: "RESEARCH", items: ["Strategy Lab", "Backtesting", "Market Replay", "Analytics", "Benchmarks", "Economic Research", "Chronos"] },
   { group: "SYSTEM", items: ["Data Sources", "System Monitor", "Settings"] },
 ] as const;
 
@@ -1377,6 +1380,8 @@ function AppContent() {
         return <Backtesting onMessage={notify} runs={runs} onQueued={rememberRun} onInspect={id => { setInspectedRun(id); setWorkspace("Analytics"); }} />;
       case "Market Replay":
         return <Replay />;
+      case "Chronos":
+        return <Suspense fallback={<p role="status">Loading Chronos…</p>}><ChronosLab /></Suspense>;
       case "Economic Research":
         return <Suspense fallback={<p role="status">Loading local research tools…</p>}><AxiomLab /></Suspense>;
       case "Benchmarks":

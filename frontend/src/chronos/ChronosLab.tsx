@@ -1,0 +1,98 @@
+import { useState } from "react";
+import { PageHeader } from "../WorkspaceUI";
+import { NumberField, TimeField } from "./Fields";
+import { CommandEditor } from "./CommandEditor";
+import { LatencyEditor } from "./LatencyEditor";
+import { WorldEditor } from "./WorldEditor";
+import { Execution } from "./Execution";
+import { Events } from "./Events";
+import { preset, presets, type Preset } from "./plan";
+import { useSession, type Controller, type Session } from "./useSession";
+import "./chronos.css";
+
+function Controls({ control }: { control: Controller }) {
+  const { draft, change, session, run, pending, stop } = control;
+  const checkpoint = session?.result.checkpoint;
+  const next = session?.result.inspection.next_ns;
+  const exhausted = checkpoint && checkpoint.events >= 100000;
+  return <div className="panel ch-controls">
+    <fieldset disabled={!!pending} className="ch-row">
+      <TimeField label="Horizon (ns)" value={draft.until} onChange={until => change({ until })} />
+      <NumberField label="Event budget" min={1} max={100000} value={draft.budget} onChange={budget => change({ budget })} />
+      <NumberField label="Trace rows" max={1024} value={draft.rows} onChange={rows => change({ rows })} />
+      <button className="primary-button" onClick={() => void run()}>Run from start</button>
+      <button className="subtle-button" disabled={exhausted} onClick={() => void run(!!session, true)}>Step once</button>
+      <button className="subtle-button" disabled={!session || exhausted} onClick={() => void run(true)}>Resume</button>
+    </fieldset>
+    {pending && <div className="ch-row"><progress aria-label="Chronos running" /><button className="text-button" onClick={stop}>Stop</button></div>}
+    {control.error && <p role="alert">{control.error}</p>}
+    <div role="status">{pending || control.notice}</div>
+    {checkpoint && <div className="ch-row ch-hint">
+      <span>{exhausted ? "Desktop event limit reached. Start a new simulation." :
+        "Step and Resume use the last checkpoint. Run from start applies edited settings."}</span>
+      {!exhausted && next && <button className="text-button" disabled={!!pending}
+        onClick={() => change({ until: next })}>Set horizon to next event · {next} ns</button>}
+    </div>}
+  </div>;
+}
+
+function Output({ session, control }: { session: Session; control: Controller }) {
+  const [view, show] = useState("Execution");
+  const { result } = session;
+  const { checkpoint: cp, summary: s } = result;
+  return <section className="panel ch-stack" aria-label="Simulation results">
+    <div className="ch-row"><h2>Run results</h2>
+      <span className={result.status === "horizon" ? "positive" : "warning"}>{result.status === "horizon" ? "Horizon reached" : "Event budget reached"}</span>
+    </div>
+    <div className="ch-totals">{[["Virtual time", cp.time_ns + " ns"], ["Events", cp.events], ["Trades", s.trades], ["Pending", s.pending]].map(([k, v]) =>
+      <div key={k}><span>{k}</span><strong>{v.toLocaleString()}</strong></div>)}</div>
+    <div className="ch-switch" role="group" aria-label="Inspect run">
+      {["Execution", "Events"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
+    </div>
+    {view === "Execution" && <Execution result={result} />}
+    {view === "Events" && <Events key={cp.sha256} control={control} session={session} />}
+    <details><summary>Checkpoint · {cp.sha256.slice(0,12)}</summary><pre tabIndex={0}>{JSON.stringify(cp,null,2)}</pre></details>
+  </section>;
+}
+
+export default function ChronosLab() {
+  const control = useSession();
+  const { draft, change, session, pending } = control;
+  const [section, select] = useState("World");
+  return <div className="chronos">
+    <PageHeader title="Chronos" subtitle="Run isolated market experiments on a virtual clock. Your Sandbox stays unchanged." />
+    <Controls control={control} />
+    <div className="ch-layout">
+      <section className="panel">
+        <fieldset className="ch-stack" disabled={!!pending}>
+          <div className="ch-row"><h2>Experiment</h2>
+            <select aria-label="Load preset" value="" onChange={e => change(preset(e.target.value as Preset))}>
+              <option value="" disabled>Load preset…</option>
+              {Object.entries(presets).map(([k,v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
+          <div className="ch-switch" role="group" aria-label="Edit experiment">
+            {["World","Latency","Orders"].map(v => <button key={v} aria-pressed={section === v} onClick={() => select(v)}>{v}</button>)}
+          </div>
+          {section === "World" && <WorldEditor draft={draft} change={change} />}
+          {section === "Latency" && <LatencyEditor draft={draft} change={change} />}
+          {section === "Orders" && <CommandEditor draft={draft} change={change} />}
+        </fieldset>
+      </section>
+      {session ? <Output session={session} control={control} /> : <section className="panel ch-stack">
+        <div className="ch-row"><h2>Scheduled activity</h2><span>{draft.world.population ?? 96} traders · 12 instruments</span></div>
+        {draft.commands.map((c,i) => <div key={i} className="ch-preview">
+          <strong>{c.send_ns} ns</strong><span>Actor {c.actor || "—"}</span>
+          <span className={c.action === "buy" ? "positive" : "warning"}>{c.action.toUpperCase()} #{c.order || "—"}</span>
+          <span>{c.action !== "cancel" && (c.quantity + " @ " + c.price)}</span>
+        </div>)}
+        <p>{draft.world.autonomous !== false ? "Strategies will generate instructions at their own scheduled intervals." :
+          draft.commands.length ? "Times above are send times. Run the simulation to see arrival priority, service delays and fills." :
+          "Add an instruction under Orders or enable autonomous strategies to start trading."}</p>
+        <details open><summary>Try a latency experiment</summary>
+          <p>Load Liquidity race and run from start. In Latency, add an override for actor 25 and set Order transit to 9 ns. Run again to see who buys the last unit.</p>
+        </details>
+      </section>}
+    </div>
+  </div>;
+}
