@@ -445,3 +445,125 @@ out of 786,432 each. At 1,024 slots with a slow consumer, four rejected
 2.616% and 86.962% respectively with zero wait. A 1 ms budget brought both
 to zero in these runs. Adaptive batching cannot guarantee delivery when
 a consumer falls behind. Hosted runner timing varies across experiments.
+
+### Windows laptop follow-up and adoption decision
+
+Tested the benchmark sources at c689e1982a9e308050ab93a44ae7af227a40f80e
+on a Ryzen 3 3200U (two cores, four logical processors) with Windows and
+MSYS2 UCRT64 GCC 15.2, C++20, `-O3 -DNDEBUG -pthread`. The host was shared
+with other desktop tasks. Compare within an experiment. Local probe results
+below are summaries of separate diagnostic builds. No profiling hooks ship
+in the bus.
+
+#### Validate the candidate on a second workload sample
+
+Run `basalt_market_bus_benchmark` once per setting in shuffled order per
+round. At 1,024 slots, the first sweep (one warm-up, seven measured rounds,
+1/2/4/8/16/32/64/depth/fill) favored 32 on mixed traffic. A separate ten-round
+comparison of 1/4/32 reversed the ranking. Each cell is the median per-run
+delivery P99.9 in µs.
+
+| Profile | Single | 4 | 32 |
+|---|---:|---:|---:|
+| Mixed, first sweep | 492.2 | 340.2 | 236.1 |
+| Mixed, follow-up | 238.8 | 325.6 | 288.1 |
+| Burst, follow-up | 426.7 | 365.6 | 255.0 |
+| Saturation, follow-up | 281.7 | 431.9 | 393.9 |
+| Slow with 1 ms budget, follow-up | 3,695.1 | 2,978.7 | 2,780.0 |
+
+Four beat single in 3/10 mixed rounds and 6/10 burst rounds. No mixed or
+burst attempts were rejected at this capacity in the follow-up. Under
+saturation, 32 increased median delivery rate from 771k to 974k/s while
+increasing tail latency. Under slow zero-wait load, four rejected 6 of
+655,360 attempts, far below the hosted Windows result. A zero budget still
+runs the synchronization and deadline checks. Producer speed, scheduling and
+runtime differ between machines. The timeout fraction depends on the offered
+load. All accepted events passed FIFO and timeout accounting checks.
+
+#### Separate stalls from queue residence
+
+A Windows-only diagnostic sampled `ReadThreadProfilingData` on the
+consumer after each successful retrieval. For each event, measure from
+before publish (before retries on the raw ring) to retrieval. Timestamp
+after successful push to obtain a conservative lower bound on post-push
+delay. A gap is the interval between consecutive successful consumer returns.
+Count a dominant gap when its overlap after push accounts for at least
+half the event's latency. Check whether the consumer context switch count
+increased across that gap.
+
+Twelve shuffled rounds after one warm-up, 1,024 slots, 250,000 sequence IDs
+per raw ring trial and 65,536 mixed attempts per bus trial. Pool events at
+or above the nearest-rank P99.9 position in each trial, taking exactly
+`floor(delivered / 1000) + 1` events. Several events can share one stall.
+
+| Unpinned path | Tail events | ≥half after push | Dominant gap | Dominant gap with switch |
+|---|---:|---:|---:|---:|
+| Raw ring, yield on retry | 3,012 | 2,999 | 1,433 | 1,183 |
+| Bus single | 792 | 790 | 266 | 266 |
+| Bus limit 4 | 792 | 732 | 529 | 511 |
+| Bus limit 32 | 792 | 765 | 765 | 721 |
+
+For four, 296 of 529 dominant gaps spent at least half their wall time
+inside the condition-variable wait including reacquisition, and 57 spent
+at least half in explicit mutex acquisition. These spans include scheduling
+time and can begin before the event arrives. Normal blocking also switches
+threads. The data locate delay in consumer progress and backlog but cannot
+isolate preemption, wake-up delay or lock contention. Sampling adds overhead.
+
+With four and a separate timestamp-only build (12 measured rounds), median
+mixed P99.9 was 1.09 ms under OS scheduling, 11.72 ms on sibling processors
+0/1 and 12.36 ms on separate cores 0/2. Avoid hard-coded affinity. In nine
+raw-ring trials per placement, packing both counters into one cache line
+changed median throughput from 5.44 to 6.62 million/s unpinned and 4.64 to
+4.23 million/s on 0/2. Windows reported zero configured hardware counters.
+These timings cannot identify coherence traffic or cache misses.
+
+#### Check the original ring observation without profiling
+
+In a local variant of `basalt_spsc_ring_benchmark`, shuffle three cases
+within each round at 1,024 slots. Keep the ring and mutex deque algorithms
+unchanged and add a ring case replacing both retry yields with x86 PAUSE.
+After one warm-up, medians across 12 rounds were as follows.
+
+| Case | Million messages/s | P99.9 µs |
+|---|---:|---:|
+| Ring with yield | 5.46 | 2,918.9 |
+| Ring with PAUSE | 6.48 | 3,386.6 |
+| Mutex deque | 4.25 | 1,052.4 |
+
+The deque beat the yielding ring on P99.9 in 10/12 rounds. PAUSE beat
+yield in 6/12. The worst round exceeded 250 ms for both the yielding ring
+and deque. Keep those outliers in the results. A retry change alone did
+not consistently resolve the historical tail problem.
+
+In a separate capacity check, shuffle `basalt_spsc_ring_benchmark 64`,
+`256` and `1024` in each round using the unmodified executable. Discard one
+warm-up and measure 12 rounds. All 250,000 messages per trial were delivered
+in order. The producer retries until accepted.
+
+| Slots | Million messages/s | Median P50 µs | Median P99.9 µs | Lower P99.9 vs 1,024 |
+|---|---:|---:|---:|---:|
+| 64 | 7.64 | 4.95 | 117.6 | 12/12 |
+| 256 | 7.86 | 21.1 | 210.4 | 11/12 |
+| 1,024 | 7.79 | 76.4 | 1,167.8 | Reference |
+
+Capacity is a reproducible lever on this host. A deeper queue can leave
+more events behind a stalled consumer. Capacity also changes working set
+and retry behavior. The raw ring retries on full, whereas the bus can reject
+a publish. The ten-round saturation follow-up at limit four rejected one
+attempt at 64 slots and none at 1,024. Do not shrink a live queue solely
+on the basis of the raw-ring latency.
+
+#### Consumer audit
+
+- [PlatformRunner](../src/platform/platform_runner.cpp) subscribes to one
+  instrument, steps the synthetic provider once and drains before the next
+  cycle. Normally only one event is available. A batch would also remove
+  later events before processing errors can stop the loop. Keep single pops.
+- [Benchmark runner](../src/bench/benchmark_runner.cpp) records elapsed time
+  and queue depth before draining. Batching cleanup would leave its measured
+  workload unchanged. Keep the existing control.
+- The new market bus benchmark exercises both APIs. Keep batching opt-in
+  for concurrent consumers that can handle a retrieved prefix on errors.
+  No production caller, queue capacity, counter layout or memory ordering
+  changes are justified by these measurements.
