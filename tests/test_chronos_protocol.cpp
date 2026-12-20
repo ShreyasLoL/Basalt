@@ -67,4 +67,17 @@ TEST(ChronosProtocol, AutonomousReplayIgnoresTraceSettingsAndRejectsTampering) {
     EXPECT_THROW((void)run(request), std::invalid_argument);
 }
 
+TEST(ChronosProtocol, HostBudgetsIncludeReplayAndCannotChangeACompletedWorld) {
+    auto spec = decode(R"({"schema":1,"config":{"version":1,"population":24},"until_ns":"90000000001"})");
+    const auto direct = run(spec);
+    const auto cut = run(spec, {100, {}});
+    EXPECT_EQ(cut.at("status"), "event_limit");
+    EXPECT_EQ(cut.at("checkpoint").at("events"), 100);
+    spec.erase("config");
+    spec["resume"] = cut.at("checkpoint");
+    EXPECT_THROW((void)run(spec, {99, {}}), std::invalid_argument);
+    EXPECT_THROW((void)run(spec, {100000, [] { throw std::runtime_error("stopped"); }}), std::runtime_error);
+    EXPECT_EQ(run(spec, {100000, [] {}}), direct);
+}
+
 } // namespace basalt::chronos::protocol

@@ -75,7 +75,11 @@ Json step(Simulation& s, Digest& history, Measurements& metrics) {
 }
 } // namespace
 
-Json run(const Json& request) {
+Json run(const Json& request, const RunLimits& limits) {
+    const auto ceiling = std::min(limits.events, event_limit);
+    auto check = [&](std::uint64_t i) {
+        if (limits.check && i % 128 == 0) limits.check();
+    };
     fields(request, {"schema","config","resume","until_ns","max_events","trace_limit"});
     const auto resume = request.contains("resume");
     if (number(request.at("schema")) != 1 || resume == request.contains("config"))
@@ -90,25 +94,30 @@ Json run(const Json& request) {
     Digest history;
     Measurements metrics;
     if (resume) {
-        const auto count = number(source.at("events"), event_limit);
+        const auto count = number(source.at("events"), ceiling);
         Json copy = source;
         copy.erase("sha256");
         if (source.at("sha256") != HistoryStore::sha256(copy.dump()))
             throw std::invalid_argument("invalid checkpoint checksum");
-        for (std::uint64_t i=0; i<count; ++i) step(s, history, metrics);
+        for (std::uint64_t i=0; i<count; ++i) {
+            check(i);
+            step(s, history, metrics);
+        }
         if (checkpoint(s, config, history) != source) throw std::invalid_argument("replay mismatch");
     }
     if (until < s.calendar().now()) throw std::invalid_argument("horizon before committed time");
     auto trace = Json::array();
     std::size_t trace_bytes{};
     const auto due = [&] { return s.calendar().peek() && s.calendar().peek()->key.time <= until; };
-    for (std::uint64_t i=0; i<max_events && due() && s.calendar().revision().value<event_limit; ++i) {
+    for (std::uint64_t i=0; i<max_events && due() && s.calendar().revision().value<ceiling; ++i) {
+        check(i);
         auto row = step(s, history, metrics);
         if (trace.size() < trace_limit && trace_bytes < 8*1024*1024) {
             trace_bytes += row.dump().size();
             trace.push_back(std::move(row));
         }
     }
+    check(0);
     return {{"schema",1},{"status",due() ? "event_limit" : "horizon"},
         {"checkpoint",checkpoint(s,config,history)},{"summary",summary(s)},
         {"observed",measured(metrics)},{"trace",std::move(trace)}};
