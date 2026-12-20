@@ -200,6 +200,36 @@ TEST(MatchingEngine, CancelExistingRestingOrder) {
     expect_invariants(engine);
 }
 
+TEST(MatchingEngine, CancelPartiallyFilledHeadPreservesVolumeAndFIFO) {
+    MatchingEngine engine;
+    (void)submit(engine, 1, Side::Buy, 100, 10000);
+    (void)submit(engine, 2, Side::Buy, 30, 10000);
+    (void)submit(engine, 3, Side::Buy, 20, 10000);
+
+    const auto first = submit(engine, 4, Side::Sell, 40, 10000);
+    ASSERT_EQ(first.trades.size(), 1U);
+    EXPECT_EQ(first.trades[0].resting_order_id, 1U);
+    EXPECT_EQ(first.trades[0].quantity, 40U);
+
+    const auto cancelled = engine.cancel_order(1);
+    ASSERT_TRUE(cancelled.success);
+    EXPECT_EQ(cancelled.cancelled_quantity, 60U);
+    EXPECT_FALSE(engine.book().has_order(1));
+    const auto snapshot = engine.get_snapshot();
+    ASSERT_EQ(snapshot.bids.size(), 1U);
+    EXPECT_EQ(snapshot.bids[0].total_volume, 50U);
+    expect_invariants(engine);
+
+    const auto next = submit(engine, 5, Side::Sell, 50, 10000);
+    ASSERT_EQ(next.trades.size(), 2U);
+    EXPECT_EQ(next.trades[0].resting_order_id, 2U);
+    EXPECT_EQ(next.trades[0].quantity, 30U);
+    EXPECT_EQ(next.trades[1].resting_order_id, 3U);
+    EXPECT_EQ(next.trades[1].quantity, 20U);
+    EXPECT_EQ(engine.book().bid_level_count(), 0U);
+    expect_invariants(engine);
+}
+
 TEST(MatchingEngine, CancelNonExistentOrAlreadyFilledOrder) {
     MatchingEngine engine;
     const auto missing = engine.cancel_order(9999);
