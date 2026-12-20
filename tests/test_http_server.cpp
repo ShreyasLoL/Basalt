@@ -19,6 +19,7 @@
 #include <atomic>
 #include <charconv>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -30,6 +31,7 @@
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -44,6 +46,11 @@
 
 namespace basalt::server {
 struct HttpServerTestAccess {
+    static void set_after_world_reservation(
+        HttpServer& server, std::function<void(const std::string&)> callback) {
+        std::lock_guard lock(server.worlds_mutex_);
+        server.after_world_reservation_for_test_ = std::move(callback);
+    }
     static std::shared_ptr<economy::SandboxRuntime> lease(HttpServer& server, const std::string& id) {
         return server.select_world(id).owner;
     }
@@ -1561,33 +1568,69 @@ TEST_F(HttpServerTest, WarmupReservesCapacityWithoutBlockingOtherWorlds) {
         ASSERT_TRUE(created); ASSERT_EQ(created->status, 201);
     }
     const auto warming_id = "v-" + instance + "-warming";
-    const auto body = std::string(R"({"storage":"VOLATILE","name":"warming","scenario":"normal","warmup_steps":200})");
-    std::atomic_bool finished{false};
-    std::atomic_int result_status{0};
+    const auto body = std::string(R"({"storage":"VOLATILE","name":"warming","scenario":"normal","warmup_steps":1})");
+    struct Gate {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool entered{};
+        bool released{};
+
+        void release() {
+            {
+                std::lock_guard lock(mutex);
+                released = true;
+            }
+            cv.notify_all();
+        }
+    };
+    auto gate = std::make_shared<Gate>();
+    basalt::server::HttpServerTestAccess::set_after_world_reservation(
+        *server, [gate, warming_id](const std::string& id) {
+            if (id != warming_id) return;
+            std::unique_lock lock(gate->mutex);
+            // Only the first request may wait, even if duplicate detection regresses.
+            if (gate->entered) return;
+            gate->entered = true;
+            gate->cv.notify_all();
+            gate->cv.wait(lock, [&] { return gate->released; });
+        });
+
+    int result_status = 0;
     std::jthread creator([&] {
         auto other = client();
-        // Instrumented 200-step creation can exceed the ordinary 30 s read
-        // timeout. Keep the separate pending/status deadlines unchanged.
-        other.set_read_timeout(120);
         const auto result = other.Post("/api/v1/sandbox/worlds", body, "application/json");
-        result_status.store(result ? result->status : -1);
-        finished.store(true);
+        result_status = result ? result->status : -1;
     });
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!basalt::server::HttpServerTestAccess::pending(*server, warming_id) && !finished.load() && std::chrono::steady_clock::now() < deadline)
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    ASSERT_TRUE(basalt::server::HttpServerTestAccess::pending(*server, warming_id));
-    const auto duplicate = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
-    ASSERT_TRUE(duplicate); EXPECT_EQ(duplicate->status, 409);
-    genesis.world_id = "v-" + instance + "-overflow";
-    const auto overflow_body = Json{{"storage", "VOLATILE"}, {"genesis", Json::parse(basalt::economy::serialize_genesis_json(genesis))}}.dump();
-    const auto overflow = cli.Post("/api/v1/sandbox/worlds", overflow_body, "application/json");
-    ASSERT_TRUE(overflow); EXPECT_EQ(overflow->status, 409);
-    const auto status = cli.Get("/api/v1/sandbox/active/status");
-    ASSERT_TRUE(status); EXPECT_EQ(status->status, 200);
-    EXPECT_FALSE(finished.load());
+    {
+        // Release before creator joins, even when a fatal assertion exits the test.
+        struct ReleaseOnExit {
+            Gate& gate;
+            ~ReleaseOnExit() { gate.release(); }
+        } release_on_exit{*gate};
+        {
+            std::unique_lock lock(gate->mutex);
+            ASSERT_TRUE(gate->cv.wait_for(lock, std::chrono::seconds(10),
+                                          [&] { return gate->entered; }));
+        }
+
+        cli.set_read_timeout(5);
+        const auto duplicate = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
+        ASSERT_TRUE(duplicate);
+        ASSERT_EQ(duplicate->status, 409) << duplicate->body;
+        EXPECT_EQ(Json::parse(duplicate->body).at("code"), "WORLD_EXISTS");
+        genesis.world_id = "v-" + instance + "-overflow";
+        const auto overflow_body = Json{{"storage", "VOLATILE"}, {"genesis", Json::parse(basalt::economy::serialize_genesis_json(genesis))}}.dump();
+        const auto overflow = cli.Post("/api/v1/sandbox/worlds", overflow_body, "application/json");
+        ASSERT_TRUE(overflow);
+        ASSERT_EQ(overflow->status, 409) << overflow->body;
+        EXPECT_EQ(Json::parse(overflow->body).at("code"), "WORLD_CAPACITY");
+        const auto status = cli.Get("/api/v1/sandbox/active/status");
+        ASSERT_TRUE(status);
+        EXPECT_EQ(status->status, 200);
+    }
     creator.join();
-    EXPECT_EQ(result_status.load(), 201);
+    EXPECT_FALSE(basalt::server::HttpServerTestAccess::pending(*server, warming_id));
+    EXPECT_EQ(result_status, 201);
 }
 
 TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations) {
