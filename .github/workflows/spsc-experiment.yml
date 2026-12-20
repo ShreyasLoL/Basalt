@@ -30,7 +30,6 @@ jobs:
             g++ -std=c++20 -O3 -DNDEBUG -pthread -I./baseline -Iinclude examples/market_bus_benchmark.cpp src/market_data/event_bus.cpp -o ./base
             g++ -std=c++20 -O3 -DNDEBUG -pthread -Iinclude examples/market_bus_benchmark.cpp src/market_data/event_bus.cpp -o ./candidate
           fi
-          fi
       - name: Build Windows benchmark pair
         if: runner.os == 'Windows'
         shell: cmd
