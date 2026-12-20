@@ -1,0 +1,49 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { study } from "./study";
+import { buildPlan, preset } from "./plan";
+import type { Session } from "./useSession";
+
+function session(transit: string) {
+  const draft = preset("race");
+  draft.defaults.order = transit;
+  return { until: draft.until, result: { status: "horizon", checkpoint: { config: buildPlan(draft).config } } } as Session;
+}
+function reply() {
+  return new Response(JSON.stringify({ schema: 1, status: "horizon", checkpoint: { config: {}, sha256: "a".repeat(64) },
+    summary: { trades: 1 }, trace: [], inspection: { actors: [{}], fills: [{ buyer: 13 }], orders: [], markets: [] },
+    observed: { waiting: { count: 1, sum_ns: "3" } } }));
+}
+afterEach(() => vi.unstubAllGlobals());
+
+it("pairs seeds and preserves independently configured routes", async () => {
+  const calls: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", vi.fn((_path: string, init: RequestInit) => {
+    calls.push(JSON.parse(String(init.body)).config);
+    return reply();
+  }));
+  const a = session("10");
+  const b = session("9");
+  const progress = vi.fn();
+  const comparison = await study(a, b, 4, 2, "ties", new AbortController().signal, progress);
+  expect(calls.map(c => c.tie_seed)).toEqual([4,4,5,5]);
+  expect(calls[0]).toMatchObject({ defaults: { order: "10" } });
+  expect(calls[1]).toMatchObject({ defaults: { order: "9" } });
+  expect(comparison.baseline.tie_seed).toBe(42);
+  expect(progress).toHaveBeenLastCalledWith(4);
+});
+
+it("does not launch subsequent trials after cancellation", async () => {
+  const controller = new AbortController();
+  const send = vi.fn(reply);
+  vi.stubGlobal("fetch", send);
+  await expect(study(session("10"), session("9"), 0, 8, "all", controller.signal,
+    () => controller.abort())).rejects.toThrow();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it("rejects mismatched horizons and oversized sweeps before dispatch", async () => {
+  const a = session("10");
+  const signal = new AbortController().signal;
+  await expect(study(a, { ...a, until: "5" }, 0, 1, "ties", signal, vi.fn())).rejects.toThrow(/horizon/);
+  await expect(study(a, a, 0, 9, "ties", signal, vi.fn())).rejects.toThrow(/seeds/);
+});
