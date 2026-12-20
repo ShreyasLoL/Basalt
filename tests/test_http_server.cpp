@@ -549,6 +549,41 @@ protected:
     [[nodiscard]] std::string origin() const { return "http://127.0.0.1:" + std::to_string(port); }
 };
 
+#ifdef BASALT_TSAN_CLIENT_PROBES
+TEST(TSanDiagnostic, ClientConstruction) {
+    httplib::Client cli("127.0.0.1", 8080);
+    EXPECT_TRUE(cli.is_valid());
+}
+
+TEST(TSanDiagnostic, RefusedConnection) {
+    // Hold a loopback port without listening so no other service can claim it.
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(fd, 0);
+    struct PortGuard {
+        int descriptor;
+        ~PortGuard() { ::close(descriptor); }
+    } guard{fd};
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof(addr);
+    ASSERT_EQ(::bind(fd, reinterpret_cast<const sockaddr*>(&addr), len), 0);
+    ASSERT_EQ(::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len), 0);
+    httplib::Client cli("127.0.0.1", ntohs(addr.sin_port));
+    cli.set_connection_timeout(2);
+    const auto response = cli.Get("/api/v1/health");
+    EXPECT_FALSE(response);
+    EXPECT_EQ(response.error(), httplib::Error::Connection);
+}
+
+TEST_F(HttpServerTest, DiagnosticHealth) {
+    auto cli = client();
+    const auto response = cli.Get("/api/v1/health");
+    ASSERT_TRUE(response);
+    EXPECT_EQ(response->status, 200);
+}
+#endif
+
 class LegacyWorldIdHttpTest : public HttpServerTest {
 protected:
     [[nodiscard]] std::string configured_world_id() const override { return "legacy/world with spaces"; }
