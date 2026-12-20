@@ -4,6 +4,7 @@
 #include <array>
 #include <chrono>
 #include <charconv>
+#include <span>
 #include <string_view>
 #include <cstdint>
 #include <iostream>
@@ -30,9 +31,21 @@ struct Profile {
     std::size_t burst;
     std::chrono::milliseconds budget;
     bool slow;
+    bool mixed{false};
 };
 
-void run(const Profile& profile, std::size_t capacity, std::size_t limit) {
+enum class Policy { Fixed, Depth, Fill };
+
+std::size_t depth_limit(std::size_t depth, std::size_t capacity) {
+    const auto percent = 100 * depth / capacity;
+    if (percent < 10) return 1;
+    if (percent < 25) return 4;
+    if (percent < 50) return 8;
+    if (percent < 75) return 16;
+    return 32;
+}
+
+void run(const Profile& profile, std::size_t capacity, std::size_t limit, Policy policy) {
     using namespace basalt::market_data;
     BoundedMarketEventBus bus(capacity, 1);
     std::vector<Sequence> sent, received;
@@ -57,7 +70,30 @@ void run(const Profile& profile, std::size_t capacity, std::size_t limit) {
             }
         };
         ready.count_down();
-        if (limit == 1) {
+        if (policy != Policy::Fixed) {
+            std::size_t target = 4;
+            while (true) {
+                if (policy == Policy::Depth) {
+                    target = depth_limit(bus.stats().durable_depth, capacity);
+                }
+                if (target == 1) {
+                    auto event = bus.pop_durable(5s);
+                    if (!event) break;
+                    ++batches;
+                    process(*event);
+                    continue;
+                }
+                const auto n = bus.pop_durable_batch(std::span(buffer).first(target), 5s);
+                if (!n) break;
+                ++batches;
+                for (std::size_t k = 0; k < n; ++k) process(buffer[k]);
+                if (policy == Policy::Fill) {
+                    // Use observed drain size instead of a separate lock for stats().
+                    if (n == target) target = std::min(limit, target * 2);
+                    else if (n <= target / 2) target = std::max<std::size_t>(2, target / 2);
+                }
+            }
+        } else if (limit == 1) {
             while (auto event = bus.pop_durable(5s)) {
                 ++batches;
                 process(*event);
@@ -73,7 +109,8 @@ void run(const Profile& profile, std::size_t capacity, std::size_t limit) {
     const auto start = now();
     for (std::size_t i = 0; i < count; ++i) {
         // Pace at 250k attempts/s. A zero burst means an unlimited producer.
-        if (profile.burst && i % profile.burst == 0) {
+        const auto burst = profile.mixed && (i / 4096) % 2 == 0 ? 1U : profile.burst;
+        if (burst && i % burst == 0) {
             const auto target = start + static_cast<Ns>(i) * 4000;
             while (now() < target) std::this_thread::yield();
         }
@@ -109,6 +146,13 @@ void run(const Profile& profile, std::size_t capacity, std::size_t limit) {
         ++observations[bin];
         if (sample.depth == capacity) ++full;
     }
+    // Classify by the submission sequence, even if a phase boundary moved
+    // through the queue while the consumer was behind.
+    std::array<std::vector<Ns>, 2> phases;
+    if (profile.mixed) {
+        for (std::size_t i = 0; i < received.size(); ++i)
+            phases[(received[i] / 4096) % 2].push_back(latency[i]);
+    }
     std::sort(latency.begin(), latency.end());
     std::sort(publish.begin(), publish.end());
     const auto us = [](const auto& data, std::size_t per_mille) {
@@ -123,28 +167,38 @@ void run(const Profile& profile, std::size_t capacity, std::size_t limit) {
         const double mean = observations[i] ? static_cast<double>(depths[i]) / static_cast<double>(observations[i]) : -1.0;
         std::cout << ',' << mean;
     }
-    std::cout << ',' << limit << ',' << batches << '\n';
+    std::cout << ',' << limit << ',' << batches << ','
+              << (policy == Policy::Depth ? "depth" : policy == Policy::Fill ? "fill" : "fixed");
+    for (auto& phase : phases) {
+        std::sort(phase.begin(), phase.end());
+        std::cout << ',' << phase.size() << ',' << (phase.empty() ? -1.0 : us(phase, 999));
+    }
+    std::cout << '\n';
 }
 } // namespace
 
 int main(int argc, char** argv) {
     std::size_t limit = 1;
+    Policy policy = Policy::Fixed;
     if (argc > 2) return 1;
-    if (argc == 2) {
+    if (argc == 2 && (std::string_view(argv[1]) == "depth" || std::string_view(argv[1]) == "fill")) {
+        policy = std::string_view(argv[1]) == "depth" ? Policy::Depth : Policy::Fill;
+        limit = 32;
+    } else if (argc == 2) {
         const std::string_view arg(argv[1]);
         const auto end = arg.data() + arg.size();
         const auto parsed = std::from_chars(arg.data(), end, limit);
         if (parsed.ec != std::errc{} || parsed.ptr != end || !limit || limit > 1024) {
-            std::cerr << "Expected batch limit from 1 to 1024\n";
+            std::cerr << "Expected 1..1024, depth or fill\n";
             return 1;
         }
     }
     std::cout << "profile,capacity,delivered,timeouts,delivered_per_s,p50_us,p999_us,publish_p99_us,"
-                 "publish_ge_10us,full_sample_pct,d0,d1,d2,d3,d4,d5,d6,d7,d8,d9,batch_limit,batches\n";
+                 "publish_ge_10us,full_sample_pct,d0,d1,d2,d3,d4,d5,d6,d7,d8,d9,batch_limit,batches,policy,steady_n,steady_p999_us,burst_n,burst_p999_us\n";
     for (const auto capacity : {64U, 1024U}) {
         for (const Profile profile : {Profile{"steady", 1, 0ms, false}, {"burst", 512, 0ms, false},
                                       {"saturation", 0, 0ms, false}, {"slow", 0, 0ms, true},
-                                      {"slow_wait", 0, 1ms, true}})
-            run(profile, capacity, limit);
+                                      {"slow_wait", 0, 1ms, true}, {"mixed", 512, 0ms, false, true}})
+            run(profile, capacity, limit, policy);
     }
 }
