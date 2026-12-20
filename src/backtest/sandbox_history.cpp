@@ -80,7 +80,7 @@ common::Result<SandboxBaseline> run_sandbox_baseline_dataset(SandboxDataset data
     DatasetSplits splits{{events.front().open_time_ns, events[train].open_time_ns},
         {events[train].open_time_ns, events[train + validation].open_time_ns},
         {events[train + validation].open_time_ns, end.value()}, 0};
-    BacktestConfig config{};
+    BacktestConfig config;
     config.dataset_id = "sandbox-" + std::to_string(dataset.instrument_id);
     config.dataset_sha256 = dataset.csv_sha256;
     config.data_source = "SANDBOX_SYNTHETIC_VIRTUAL_TIME";
