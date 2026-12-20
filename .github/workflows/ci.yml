@@ -51,6 +51,8 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_ENABLE_PROCESS_TESTS=ON
       - name: Build
         run: cmake --build build --config Release --parallel
+      - name: Repeat reservation test 30 times
+        run: ctest --test-dir build -C Release -R "^HttpServerTest[.]WarmupReservesCapacityWithoutBlockingOtherWorlds$" --no-tests=error --repeat until-fail:30 --timeout 90 --output-on-failure
       - name: CTest
         run: ctest --test-dir build -C Release --output-on-failure
       - name: Install frontend dependencies
@@ -93,6 +95,8 @@ jobs:
         run: cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBASALT_ENABLE_TSAN=ON -DHTTPLIB_USE_NON_BLOCKING_GETADDRINFO=OFF
       - name: Build
         run: cmake --build build-tsan --parallel
+      - name: Repeat reservation test 30 times
+        run: ctest --test-dir build-tsan -R "^HttpServerTest[.]WarmupReservesCapacityWithoutBlockingOtherWorlds$" --no-tests=error --repeat until-fail:30 --timeout 90 --output-on-failure
       - name: CTest
         run: ctest --test-dir build-tsan --output-on-failure
 

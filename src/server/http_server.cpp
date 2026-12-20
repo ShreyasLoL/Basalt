@@ -891,6 +891,7 @@ void HttpServer::register_routes() {
         if (!created) { send_v1_error(response, request, 400, created.error().code, created.error().message); return; }
         economy::WarmupReport warmup_report;
         std::filesystem::path checkpoint;
+        std::function<void(const std::string&)> after_reservation;
         {
             std::lock_guard lock(worlds_mutex_);
             if (volatile_worlds_.contains(id) || durable_worlds_.contains(id) || archived_worlds_.contains(id) || pending_world_ids_.contains(id) || retired_world_ids_.contains(id) || id == world_route_id_ ||
@@ -913,6 +914,7 @@ void HttpServer::register_routes() {
                     send_v1_error(response, request, 409, "WORLD_EXISTS", "World archive marker already exists or cannot be inspected"); return;
                 }
             }
+            after_reservation = after_world_reservation_for_test_;
             pending_world_ids_.insert(id);
         }
         // Reserve identity and capacity under the registry lock, then run the
@@ -922,6 +924,7 @@ void HttpServer::register_routes() {
         };
         const std::unique_ptr<void, decltype(release_reservation)> reservation(this, release_reservation);
         static_cast<void>(reservation);
+        if (after_reservation) after_reservation(id);
         std::unique_ptr<economy::SandboxRuntime> initialized;
         if (durable) {
             try {
