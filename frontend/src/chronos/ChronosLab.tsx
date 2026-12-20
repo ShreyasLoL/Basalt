@@ -7,6 +7,7 @@ import { WorldEditor } from "./WorldEditor";
 import { Execution } from "./Execution";
 import { Markets } from "./Markets";
 import { Participants } from "./Participants";
+import { Compare } from "./Compare";
 import { Timing } from "./Timing";
 import { Events } from "./Events";
 import { preset, presets, type Preset } from "./plan";
@@ -41,19 +42,25 @@ function Controls({ control }: { control: Controller }) {
 
 function Output({ session, control }: { session: Session; control: Controller }) {
   const [view, show] = useState("Execution");
+  const [baseline, pin] = useState<Session>();
   const { result } = session;
   const { checkpoint: cp, summary: s } = result;
   return <section className="panel ch-stack" aria-label="Simulation results">
     <div className="ch-row"><h2>Run results</h2>
+      <button className="text-button" onClick={() => pin(session)}>{baseline ? "Replace baseline" : "Pin baseline"}</button>
       <span className={result.status === "horizon" ? "positive" : "warning"}>{result.status === "horizon" ? "Horizon reached" : "Event budget reached"}</span>
     </div>
     <div className="ch-totals">{[["Virtual time", cp.time_ns + " ns"], ["Events", cp.events], ["Trades", s.trades], ["Pending", s.pending]].map(([k, v]) =>
       <div key={k}><span>{k}</span><strong>{v.toLocaleString()}</strong></div>)}</div>
     <div className="ch-switch" role="group" aria-label="Inspect run">
-      {["Execution", "Events", "Markets", "Participants", "Timing"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
+      {["Execution", "Events", "Markets", "Participants", "Timing", "Compare"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
     </div>
     {view === "Markets" && <Markets result={result} />}
     {view === "Participants" && <Participants result={result} />}
+    {view === "Compare" && (baseline ? <>
+      <Compare baseline={baseline} current={session} />
+      <button className="subtle-button" onClick={() => pin(undefined)}>Clear baseline</button>
+    </> : <p>Pin this run as the baseline, change one setting and run from start to compare results.</p>)}
     {view === "Timing" && <Timing result={result} />}
     {view === "Execution" && <Execution result={result} />}
     {view === "Events" && <Events key={cp.sha256} control={control} session={session} />}
@@ -96,7 +103,7 @@ export default function ChronosLab() {
           draft.commands.length ? "Times above are send times. Run the simulation to see arrival priority, service delays and fills." :
           "Add an instruction under Orders or enable autonomous strategies to start trading."}</p>
         <details open><summary>Try a latency experiment</summary>
-          <p>Load Liquidity race and run from start. In Latency, add an override for actor 25 and set Order transit to 9 ns. Run again to see who buys the last unit.</p>
+          <p>Load Liquidity race, run from start and pin the baseline. In Latency, add an override for actor 25 and set Order transit to 9 ns. Run again to see who buys the last unit.</p>
         </details>
       </section>}
     </div>
