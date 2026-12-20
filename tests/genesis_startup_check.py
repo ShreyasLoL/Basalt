@@ -507,6 +507,17 @@ with tempfile.TemporaryDirectory(prefix='basalt-startup-') as directory:
                 if process.poll() is None:
                     process.terminate()
                 process.wait(timeout=10)
+                print('startup trace:', process.stderr.read().decode(errors='replace'), flush=True)
+                if os.name == 'nt':
+                    for keys in [(), ('PATH',), ('WINDIR',), ('PATH','WINDIR','USERPROFILE','SystemDrive')]:
+                        env = dict(test_env)
+                        env.update({key: os.environ[key] for key in keys if key in os.environ})
+                        try:
+                            probe = subprocess.run([str(exe), '--help'], env=env, timeout=4,
+                                capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                            print('help', keys, probe.returncode, probe.stderr[:200], flush=True)
+                        except subprocess.TimeoutExpired:
+                            print('help timeout', keys, flush=True)
                 raise
         proc, initial_default = run_default()
         try:

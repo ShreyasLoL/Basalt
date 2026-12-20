@@ -35,6 +35,7 @@ bool parse_port(const std::string_view text, int& port) {
 } // namespace
 
 int main(int argc, char** argv) {
+    std::cerr << "entered main\n";
     if (argc == 2 && std::string_view(argv[1]) == "--print-sandbox-genesis") {
         std::cout << basalt::economy::serialize_genesis_json(basalt::economy::default_genesis()) << '\n';
         return 0;
@@ -65,6 +66,7 @@ int main(int argc, char** argv) {
                                          data_dir / "mcp_killswitch.blog", {}, sandbox_port);
         return server.run_stdio(std::cin, std::cout) ? 0 : 1;
     }
+    std::cerr << "stage 0: auto loaded_config\n";
     auto loaded_config = basalt::common::ConfigLoader::from_environment();
     if (!loaded_config) {
         std::cerr << "Invalid configuration: " << loaded_config.error().message << '\n';
@@ -147,6 +149,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     config.port = static_cast<std::uint32_t>(port);
+    std::cerr << "stage 1: basalt::platform::PlatformRunner platform\n";
     basalt::platform::PlatformRunner platform;
     const auto session = platform.run(12);
     if (!session) {
@@ -154,6 +157,7 @@ int main(int argc, char** argv) {
                   << session.error().code << ": " << session.error().message << '\n';
         return 1;
     }
+    std::cerr << "stage 2: auto selected_genesis\n";
     auto selected_genesis = basalt::economy::scenario_genesis(scenario.value_or("normal"));
     if (!selected_genesis) {
         std::cerr << "Unknown scenario. Choose normal, positive-sentiment, sector-shock, liquidity-contraction, high-volatility, equilibrium or steady\n";
@@ -177,13 +181,15 @@ int main(int argc, char** argv) {
     std::unique_ptr<basalt::economy::SandboxRuntime> sandbox;
     basalt::economy::WarmupReport warmup_report;
     if (!sandbox_checkpoint && !sandbox_volatile) {
-        const auto directory = basalt::economy::default_world_directory();
+        std::cerr << "stage 3: const auto directory = basalt\n";
+    const auto directory = basalt::economy::default_world_directory();
         if (!directory) { std::cerr << "Sandbox private storage could not be verified; refusing to start\n"; return 1; }
         sandbox_checkpoint = directory.value() / "sandbox-default.bcp";
         if (!additional_world_directory) additional_world_directory = directory.value();
     }
     if (sandbox_checkpoint) {
-        auto opened = restore_download ? basalt::economy::DurableWorld::restore_download(*sandbox_checkpoint)
+        std::cerr << "stage 4: auto opened = restore\n";
+    auto opened = restore_download ? basalt::economy::DurableWorld::restore_download(*sandbox_checkpoint)
             : basalt::economy::DurableWorld::open(*sandbox_checkpoint, std::move(genesis), warmup.value_or(20), &warmup_report);
         if (!opened) {
             std::cerr << "Sandbox checkpoint could not be opened or recovered: " << opened.error().code << '\n';
@@ -211,8 +217,10 @@ int main(int argc, char** argv) {
         warmup_report = warmed.value();
         sandbox = std::move(world);
     }
+    std::cerr << "stage 5: basalt::economy::PacedWorld paced\n";
     basalt::economy::PacedWorld paced(std::move(sandbox));
     basalt::server::ResearchArchive research_archive({});
+    std::cerr << "stage 6: basalt::server::HttpServer server\n";
     basalt::server::HttpServer server(config, &platform, &paced, &research_archive);
     if (additional_world_directory) {
         const auto recovered = server.enable_durable_worlds(*additional_world_directory);
@@ -225,6 +233,7 @@ int main(int argc, char** argv) {
               << " ticks, " << session.value().orders << " orders, "
               << session.value().fills << " fills, " << session.value().risk_rejections
               << " risk rejections; portfolio at /api/v1/portfolio/1\n";
+    std::cerr << "stage 7: listen\n";
     if (!server.run()) {
         std::cerr << "Failed to start HTTP server on port " << port << '\n';
         return 1;
