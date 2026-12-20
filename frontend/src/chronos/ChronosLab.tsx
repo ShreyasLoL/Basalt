@@ -7,6 +7,7 @@ import { WorldEditor } from "./WorldEditor";
 import { Execution } from "./Execution";
 import { Markets } from "./Markets";
 import { Participants } from "./Participants";
+import { Timing } from "./Timing";
 import { Events } from "./Events";
 import { preset, presets, type Preset } from "./plan";
 import { useSession, type Controller, type Session } from "./useSession";
@@ -49,10 +50,11 @@ function Output({ session, control }: { session: Session; control: Controller })
     <div className="ch-totals">{[["Virtual time", cp.time_ns + " ns"], ["Events", cp.events], ["Trades", s.trades], ["Pending", s.pending]].map(([k, v]) =>
       <div key={k}><span>{k}</span><strong>{v.toLocaleString()}</strong></div>)}</div>
     <div className="ch-switch" role="group" aria-label="Inspect run">
-      {["Execution", "Events", "Markets", "Participants"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
+      {["Execution", "Events", "Markets", "Participants", "Timing"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
     </div>
     {view === "Markets" && <Markets result={result} />}
     {view === "Participants" && <Participants result={result} />}
+    {view === "Timing" && <Timing result={result} />}
     {view === "Execution" && <Execution result={result} />}
     {view === "Events" && <Events key={cp.sha256} control={control} session={session} />}
     <details><summary>Checkpoint · {cp.sha256.slice(0,12)}</summary><pre tabIndex={0}>{JSON.stringify(cp,null,2)}</pre></details>
