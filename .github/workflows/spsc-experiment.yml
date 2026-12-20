@@ -1,0 +1,48 @@
+name: SPSC experiment
+on:
+  pull_request:
+    branches: [main]
+    paths: ['examples/spsc_ring_benchmark.cpp', 'include/basalt/common/spsc_ring_buffer.hpp', '.github/workflows/spsc-experiment.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Compare identical workloads against the base header
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p /tmp/baseline/basalt/common
+          git show "$BASE_SHA:include/basalt/common/spsc_ring_buffer.hpp" > /tmp/baseline/basalt/common/spsc_ring_buffer.hpp
+          g++ --version
+          lscpu -e=CPU,CORE,SOCKET
+          g++ -std=c++20 -O3 -DNDEBUG -pthread -I/tmp/baseline examples/spsc_ring_benchmark.cpp -o /tmp/base
+          g++ -std=c++20 -O3 -DNDEBUG -pthread -Iinclude examples/spsc_ring_benchmark.cpp -o /tmp/candidate
+          python3 - <<'PY'
+          import os, re, subprocess, statistics, pathlib
+          cores = {}
+          for cpu in sorted(os.sched_getaffinity(0)):
+              key = pathlib.Path(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list").read_text().strip()
+              cores.setdefault(key, str(cpu))
+          modes = {'default': []}
+          if len(cores) >= 2:
+              modes['pinned'] = list(cores.values())[:2]
+          print(modes)
+          for placement, ids in modes.items():
+              for capacity in ['1024','256','64']:
+                  data = {'base': [], 'candidate': [], 'mutex': []}
+                  for i in range(12):
+                      for name in (['base','candidate'] if i%2 == 0 else ['candidate','base']):
+                          lines = subprocess.check_output(['/tmp/'+name,capacity,*ids], text=True,timeout=15).splitlines()
+                          for key, line in zip([name,'mutex'],lines[1:]):
+                              row = [float(line.split(': ')[1].split()[0])] + [float(v) for v in re.findall(r'=([0-9.]+)',line)]
+                              if i: data[key].append(row)
+                  for name,rows in data.items():
+                      assert len(rows) == (22 if name == 'mutex' else 11)
+                      print('RESULT',placement,capacity,name,*[round(statistics.median(c),2) for c in zip(*rows)],'tails',*[r[-1] for r in rows])
+          PY

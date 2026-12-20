@@ -31,8 +31,7 @@ public:
 
     [[nodiscard]] bool try_push(T&& value) {
         const auto head = head_.value.load(std::memory_order_relaxed);
-        const auto tail = tail_.value.load(std::memory_order_acquire);
-        if (head - tail >= capacity_) return false;
+        if (!has_space(head)) return false;
         slots_[head % capacity_].emplace(std::move(value));
         head_.value.store(head + 1U, std::memory_order_release);
         return true;
@@ -40,8 +39,7 @@ public:
 
     [[nodiscard]] bool try_push(const T& value) {
         const auto head = head_.value.load(std::memory_order_relaxed);
-        const auto tail = tail_.value.load(std::memory_order_acquire);
-        if (head - tail >= capacity_) return false;
+        if (!has_space(head)) return false;
         slots_[head % capacity_].emplace(value);
         head_.value.store(head + 1U, std::memory_order_release);
         return true;
@@ -49,8 +47,12 @@ public:
 
     [[nodiscard]] std::optional<T> try_pop() {
         const auto tail = tail_.value.load(std::memory_order_relaxed);
-        const auto head = head_.value.load(std::memory_order_acquire);
-        if (head == tail) return std::nullopt;
+        // Only the consumer reads or writes tail_.peer. An old head can
+        // underestimate available items, never expose an unpublished slot.
+        if (tail == tail_.peer) {
+            tail_.peer = head_.value.load(std::memory_order_acquire);
+            if (tail == tail_.peer) return std::nullopt;
+        }
         auto& slot = slots_[tail % capacity_];
         std::optional<T> value(std::move(*slot));
         slot.reset();
@@ -79,8 +81,17 @@ public:
     [[nodiscard]] std::size_t capacity() const noexcept { return capacity_; }
 
 private:
+    // Only the producer uses head_.peer. Refresh the lower bound on
+    // released slots before declaring the queue full or reusing a slot.
+    [[nodiscard]] bool has_space(const std::size_t head) noexcept {
+        if (head - head_.peer < capacity_) return true;
+        head_.peer = tail_.value.load(std::memory_order_acquire);
+        return head - head_.peer < capacity_;
+    }
+
     struct alignas(64) Counter {
         std::atomic<std::size_t> value{0};
+        std::size_t peer{0}; // Endpoint-local copy of the opposite counter.
     };
 
     std::vector<std::optional<T>> slots_;

@@ -237,6 +237,23 @@ TEST(SpscRingBufferTest, CoversEmptyFullAndRepeatedWraparound) {
     EXPECT_TRUE(ring.empty());
 }
 
+TEST(SpscRingBufferTest, CachedPositionsRefreshAcrossPartialDrains) {
+    common::SpscRingBuffer<std::string> ring(3);
+    const std::string first = "first";
+    ASSERT_TRUE(ring.try_push(first));
+    ASSERT_TRUE(ring.try_push(std::string("second")));
+    ASSERT_TRUE(ring.try_push(std::string("third")));
+    std::string pending = "fourth";
+    EXPECT_FALSE(ring.try_push(std::move(pending)));
+    EXPECT_EQ(pending, "fourth");
+    EXPECT_EQ(ring.try_pop(), first);
+    ASSERT_TRUE(ring.try_push(std::move(pending)));
+    EXPECT_EQ(ring.try_pop(), "second");
+    EXPECT_EQ(ring.try_pop(), "third");
+    EXPECT_EQ(ring.try_pop(), "fourth");
+    EXPECT_FALSE(ring.try_pop());
+}
+
 TEST(SpscRingBufferTest, TransfersEverySequenceAcrossConcurrentWraparound) {
     struct Message { std::uint64_t sequence{}; std::uint64_t inverse{}; };
     constexpr std::uint64_t count = 200'000;
