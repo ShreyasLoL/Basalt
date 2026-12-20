@@ -1,8 +1,12 @@
 # Project Chronos
 
-Chronos runs a deterministic event-driven market as an opt-in local research worker. Start with [the three-trader race](../../experiments/chronos/race.json). A seller offers one unit. Two buyers send identical bids 99 ns later. Only one can buy it. The input specifies when participants send messages. Exchange priority depends on when those messages arrive.
+Chronos runs a deterministic event-driven market in the [desktop workspace](DESKTOP.md) and the offline research worker. Start with [the three-trader race](../../experiments/chronos/race.json). A seller offers one unit. Two buyers send identical bids 99 ns later. Only one can buy it. The input specifies when participants send messages. Exchange priority depends on when those messages arrive.
 
-## Run it
+## Run in the desktop app
+
+Choose **Research Laboratory → Chronos**. Load **Liquidity race**, select **Run from start** and pin the result to compare an alternative. The [desktop guide](DESKTOP.md) covers event stepping, checkpoints, editing orders and running paired trials.
+
+## Run the offline worker
 
 Use a configured CMake build directory. The examples use Windows PowerShell with a single-configuration Release build. With Visual Studio add `--config Release` when building and use the executable under `Release`.
 
@@ -18,7 +22,7 @@ $result.observed.waiting
 
 With tie seed 42 the seller arrives at 11 ns and rests at 31. Both buyers arrive at 110. Actor 13 completes service at 130 and takes the unit. Actor 25 waits 20 ns and posts a bid at 150. To reverse the result, add `"profiles": [{"actor":25,"paths":{"order":"9"}}]` inside `config`. Actor 25 now arrives at 109, an advantage of one simulated nanosecond. The unchanged service duration still applies. No host clock is used to choose the winner.
 
-[The operating scenario](../../experiments/chronos/operating.json) activates 96 traders and all 12 instruments. Run it through the same pipe. Inspect `summary` for trades, rejects and deliveries, `observed` for experienced timing, and `checkpoint` for a reproducible stopping point. A full operator trace can include other accounts and future inputs. Keep these artifacts private. There is no HTTP trading endpoint.
+[The operating scenario](../../experiments/chronos/operating.json) activates 96 traders and all 12 instruments. Run it through the same pipe. Inspect `summary` for trades, rejects and deliveries, `observed` for experienced timing, and `checkpoint` for a reproducible stopping point. A full operator trace can include other accounts and future inputs. Keep these artifacts private. The desktop uses a guarded local simulation endpoint. It cannot place orders in the live Sandbox or a brokerage account.
 
 ## Worker contract
 

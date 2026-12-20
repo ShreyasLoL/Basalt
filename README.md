@@ -11,9 +11,9 @@ It combines a deterministic exchange simulator with a growing research infrastru
 
 ## Project Chronos
 
-Give two buyers the same order and change just one transmission delay. The opt-in Chronos worker simulates market data, decisions, exchange service and private reports on a deterministic virtual clock. Inspect a race event by event or resume an autonomous economy from a recorded checkpoint. Existing Sandbox and Axiom experiments keep their fixed-step behavior.
+Give two buyers the same order and change just one transmission delay. Choose **Research Laboratory → Chronos** to run the experiment in the desktop app. The native engine simulates market data, decisions, exchange service and private reports on a deterministic virtual clock. Inspect a race event by event or resume an autonomous economy from a recorded checkpoint. Existing Sandbox and Axiom experiments keep their fixed-step behavior.
 
-[Run the race](docs/chronos/README.md) · [Understand event ordering](docs/chronos/SEMANTICS.md) · [Investigate the receipt limit](docs/chronos/CAPACITY.md)
+[Try the desktop experiments](docs/chronos/DESKTOP.md) · [Run the offline worker](docs/chronos/README.md) · [Understand event ordering](docs/chronos/SEMANTICS.md) · [Investigate the receipt limit](docs/chronos/CAPACITY.md)
 
 ## Project Axiom
 
