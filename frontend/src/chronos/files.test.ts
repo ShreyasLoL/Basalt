@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { readFile } from "./files";
+import { buildPlan, preset } from "./plan";
+
+describe("local Chronos files", () => {
+  it("round-trips a native request with quoted nanoseconds", () => {
+    const plan = buildPlan(preset("operating"));
+    expect(readFile(JSON.stringify(plan))).toEqual({ plan });
+  });
+  it("keeps the checkpoint intact for native checksum verification", () => {
+    const checkpoint = { schema: 1, config: buildPlan(preset("race")).config, events: 28, time_ns: "188", sha256: "a".repeat(64) };
+    expect(readFile(JSON.stringify(checkpoint))).toEqual({ checkpoint });
+  });
+  it("rejects duplicate keys, coercions, deep input and reports masquerading as requests", () => {
+    for (const text of [
+      '{"schema":1,"until_ns":"1","config":{"version":1,"version":1}}',
+      '{"schema":1,"until_ns":"1","config":{"version":1,"versi\\u006fn":1}}',
+      '{"schema":1,"until_ns":"1","config":{"version":1,"tie_seed":9007199254740993}}',
+      '{"schema":1,"until_ns":"1","config":{"version":1.0}}',
+      '{"schema":1,"until_ns":"1","config":{},"resume":{}}',
+      '{"schema":1,"summary":{},"checkpoint":{}}', "[".repeat(25), " ".repeat(65537),
+    ]) expect(() => readFile(text)).toThrow();
+  });
+});
