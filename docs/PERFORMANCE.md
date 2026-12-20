@@ -239,3 +239,94 @@ On Linux, two optional CPU numbers after the capacity pin the producer and
 consumer respectively. Choose allowed CPUs on distinct physical cores.
 The default is unpinned. The [experiment workflow](https://github.com/ShreyasLoL/Basalt/blob/9d8792082a900013acba1a8f8f93ea6781bf5920/.github/workflows/spsc-experiment.yml)
 records the exact matrix, compilation commands and aggregation.
+
+## Durable market event bus: follow-up to the ring experiment
+
+**Decision:** leave the live queue and wait policy unchanged pending workload-specific review.
+Caching peer positions increases raw ring throughput, but in this bus the saturated
+P99.9 worsened on both runners. The bus also takes mutexes and notifies condition
+variables, and its canonical trade payload is larger than the ring benchmark message.
+
+Build the Release target `basalt_market_bus_benchmark` and run it without arguments
+for CSV. The benchmark uses the real durable publish/pop path with synthetic events,
+not an exchange feed, quote coalescer, strategy, or disk sink. Each trial attempts
+65,536 trades across 50 instruments. Accepted sequence IDs must match delivered IDs
+in order after draining. Rejections must equal the bus's timeout counter.
+Producers do not retry. A timeout here is a rejected publication, not silent loss
+of an accepted event.
+
+- Steady: one attempt every 4 µs. Burst: 512 attempts every 2.048 ms. Both target
+  250k/s with catch-up after overruns. The final burst has no trailing pause.
+- Saturation: producer runs without pacing. Slow: same, with a consumer that
+  yields for 250 µs after every 128 deliveries. Only slow_wait requests a 1 ms
+  publish budget. Other profiles use zero.
+- Delivery time starts immediately before publish and ends on pop, including
+  backpressure for accepted events. Publish durations include rejected attempts.
+  The 10 µs threshold is a stall indicator, not a count of condition-variable waits.
+- Sample approximate depth after every 32 attempts. Columns d0–d9 give mean sampled
+  depth per successive tenth of producer elapsed time (-1 means no observations).
+  Samples include a mutex read and are weighted by attempts, not wall time.
+  The full-sample percentage is not the fraction of time spent full.
+
+### Hosted measurements
+
+[Linux raw trials](https://github.com/ShreyasLoL/Basalt/actions/runs/50653445859/job/156299969298)
+and [Windows raw trials](https://github.com/ShreyasLoL/Basalt/actions/runs/50653445859/job/156299969500).
+[Reproduction workflow](https://github.com/ShreyasLoL/Basalt/blob/1333808dff924144e0bf8d9c3e2d5c790ff0b320/.github/workflows/spsc-experiment.yml).
+One warm-up then eight measured rounds, alternating order. Original → cached,
+1,024 slots. Rates and P99.9 are medians of runs. Timeout percentages pool
+all 524,288 attempts per variant and row. Compare within a host only.
+
+| Host / load | Delivered thousands/s | P99.9 µs | Timeout % |
+|---|---:|---:|---:|
+| Linux / steady | 250.0 → 250.0 | 16.7 → 16.1 | 0.00 → 0.00 |
+| Linux / burst | 251.7 → 251.7 | 59.4 → 49.9 | 0.00 → 0.00 |
+| Linux / saturation | 2393.8 → 2497.3 | 138.0 → 410.4 | 0.00 → 0.00 |
+| Linux / slow | 437.8 → 438.8 | 2385.3 → 2389.4 | 2.96 → 2.97 |
+| Linux / slow_wait | 434.2 → 438.0 | 2619.9 → 2617.9 | 0.00 → 0.00 |
+| Windows / steady | 249.9 → 249.9 | 41.4 → 50.0 | 0.00 → 0.00 |
+| Windows / burst | 251.4 → 251.4 | 184.4 → 170.5 | 0.00 → 0.00 |
+| Windows / saturation | 1061.3 → 1120.1 | 1371.0 → 1408.4 | 19.25 → 18.39 |
+| Windows / slow | 342.3 → 356.1 | 3278.0 → 3125.9 | 87.14 → 86.82 |
+| Windows / slow_wait | 365.2 → 378.5 | 3182.9 → 3098.3 | 0.00 → 0.00 |
+
+Burst P99.9 improved in only 5/8 Linux and 4/8 Windows pairs. In saturation it
+improved in only 3/8 on either host. These comparisons do not establish a
+portable latency win. At 64 slots the cached slow_wait median P99.9 fell to
+276 µs on Linux and 349 µs on Windows. Under Windows bursts the smaller cached
+queue rejected a median 1,862.5 attempts per trial versus zero at 1,024.
+A smaller queue leaves less room to absorb bursts.
+
+Median of mean sampled depths in successive time bins, Linux saturation:
+
+| Ring | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% | 100% |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Original | 75 | 90 | 31 | 21 | 26 | 21 | 17 | 25 | 17 | 46 |
+| Cached | 44 | 209 | 273 | 306 | 458 | 523 | 601 | 658 | 711 | 819 |
+
+An expired condition-variable wait may still unlock and reacquire the mutex.
+In Linux slow trials the cached bus had a median publish P99 of 57.52 µs.
+A separate experimental immediate rejection after a failed push cut this to
+0.36 µs but increased median rejections from 1,951.5 to 60,800 per run.
+The unpaced producer attempts more messages before the consumer can drain.
+Do not interpret a faster rejection as improved goodput.
+
+### Cache evidence and limits
+
+[Instrumentation and Cachegrind logs](https://github.com/ShreyasLoL/Basalt/actions/runs/50653691912/job/156300757311).
+In a separate Linux saturation pass at 1,024 slots, peer loads inside try_push
+and try_pop fell from 133,049 to 6,389. This excludes stats and wait predicates.
+Both versions delivered 65,536 messages. Loads do not equal cache misses.
+
+The runner reported no supported perf cache events. Cachegrind modeled a
+32 KiB, eight-way L1 data cache and 8 MiB, 16-way last level with 64-byte
+lines. A single thread filled then drained full batches (65,536 total events).
+Modeled L1 data misses were 990,315 → 990,442 at 1,024 slots and
+589,771 → 591,819 at 64. This changes batch size with capacity. It does
+not model inter-core coherence. The canonical event alone occupied 416 bytes.
+
+An experimental 8-byte counter alignment instead of 64 changed Linux cached
+saturation throughput from 2.50 to 2.39 million/s, yet reduced median P99.9
+from 410 to 55 µs. Actual placement was not guaranteed. Queue buildup can
+confound any apparent coherence benefit. Keep the current alignment and
+measure hardware cache-to-cache transfers on a supported physical host.
