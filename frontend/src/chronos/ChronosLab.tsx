@@ -8,6 +8,7 @@ import { Execution } from "./Execution";
 import { Markets } from "./Markets";
 import { Participants } from "./Participants";
 import { Compare } from "./Compare";
+import { StudyPanel } from "./StudyPanel";
 import { Timing } from "./Timing";
 import { RunFiles } from "./RunFiles";
 import { Events } from "./Events";
@@ -49,7 +50,7 @@ function Output({ session, control }: { session: Session; control: Controller })
   const { checkpoint: cp, summary: s } = result;
   return <section className="panel ch-stack" aria-label="Simulation results">
     <div className="ch-row"><h2>Run results</h2>
-      <button className="text-button" onClick={() => pin(session)}>{baseline ? "Replace baseline" : "Pin baseline"}</button>
+      <button className="text-button" disabled={!!control.pending} onClick={() => pin(session)}>{baseline ? "Replace baseline" : "Pin baseline"}</button>
       <span className={result.status === "horizon" ? "positive" : "warning"}>{result.status === "horizon" ? "Horizon reached" : "Event budget reached"}</span>
     </div>
     <div className="ch-totals">{[["Virtual time", cp.time_ns + " ns"], ["Events", cp.events], ["Trades", s.trades], ["Pending", s.pending]].map(([k, v]) =>
@@ -59,10 +60,14 @@ function Output({ session, control }: { session: Session; control: Controller })
     </div>
     {view === "Markets" && <Markets result={result} />}
     {view === "Participants" && <Participants result={result} />}
-    {view === "Compare" && (baseline ? <>
+    <div hidden={view !== "Compare"}>
+    {baseline ? <div className="ch-stack">
       <Compare baseline={baseline} current={session} />
-      <button className="subtle-button" onClick={() => pin(undefined)}>Clear baseline</button>
-    </> : <p>Pin this run as the baseline, change one setting and run from start to compare results.</p>)}
+      {baseline.until === session.until && baseline.result.status === "horizon" && result.status === "horizon" &&
+        <StudyPanel key={baseline.result.checkpoint.sha256 + cp.sha256} baseline={baseline} current={session} control={control} />}
+      <button className="subtle-button" disabled={!!control.pending} onClick={() => pin(undefined)}>Clear baseline</button>
+    </div> : <p>Pin this run as the baseline, change one setting and run from start to compare results.</p>}
+    </div>
     {view === "Timing" && <Timing result={result} />}
     {view === "Execution" && <Execution result={result} />}
     {view === "Events" && <Events key={cp.sha256} control={control} session={session} />}
