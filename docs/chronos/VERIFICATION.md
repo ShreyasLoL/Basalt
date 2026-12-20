@@ -1,5 +1,23 @@
 # Chronos 1 verification
 
+## Desktop integration
+
+The [desktop walkthrough](DESKTOP.md) uses the same native simulation as the worker through `POST /api/v1/research/chronos/run`. Each request runs in memory. The server validates input, enforces a work budget during replay and forward execution, and constructs an inspection snapshot outside the checkpoint identity.
+
+| Windows x64 check | Result |
+| --- | --- |
+| Clang Release CTest | 463/463 |
+| MSVC Release CTest | 463/463 |
+| Clang AddressSanitizer and UndefinedBehaviorSanitizer, Chronos subset | 32/32 |
+| Frontend Vitest | 240/240 across 20 files |
+| TypeScript and production frontend build | Passed |
+
+In the production UI, reducing actor 25's order transit to 9 ns changed the buyer from 13 to 25. The autonomous scenario ran for 100 events, stepped to 101, then resumed to 24,338 events and 292 trades. The checkpoint digest began with `47e72be289ee`, matching the worker. Paging the event log advanced from revisions 102–357 to 358–613.
+
+With the standard server executable, the autonomous baseline and delayed-report treatment completed 8 paired trials across seeds 0–7 with all four streams matched. Total simulated trades were 2,383 and 1,611 respectively. The automated UI tests also cover verified checkpoint loading, rejection of divergent pages, cancellation, draft recovery and paired export data.
+
+## Original worker release
+
 The [worker](README.md) uses the existing native economy. There are 27 new native tests and one worker integration test. The separate capacity regression and generated schedules are additional checks. The results below describe local Windows x64 builds.
 
 | Check | Result |
@@ -56,4 +74,4 @@ The Axiom runner can resume prior collections. Select a fresh output directory f
 
 ## Scope
 
-The delivered interface is an offline research worker. It does not alter existing live Sandbox, HTTP, MCP, registry, desktop or archived Axiom contracts. Checkpoints use deterministic prefix replay with a bounded event count. Static participants, assigned-instrument top-of-book snapshots and a single exchange server are explicit modeling choices. The current presets have no delisting or exchange-halt commands. No automatic calibration changes were made.
+The original release exposed only the offline worker. The desktop integration adds a local HTTP research route and workspace while keeping the live Sandbox, MCP, registry and archived Axiom contracts separate. Checkpoints use deterministic prefix replay with a bounded event count. Static participants, assigned-instrument top-of-book snapshots and a single exchange server are explicit modeling choices. The current presets have no delisting or exchange-halt commands. No automatic calibration changes were made.
