@@ -197,6 +197,26 @@ TEST(MultiInstrumentEngine, PostOnlyRejectsCrossingOrdersWithoutTrading) {
     expect_invariants(engine);
 }
 
+TEST(MultiInstrumentEngine, PostOnlyRestsWhenNonCrossingAndMatchesLaterAggressor) {
+    MultiInstrumentEngine engine;
+    const auto bid = engine.submit_order(order(1, 3, Side::Buy, AdvancedOrderType::PostOnly, 99, 4));
+    EXPECT_EQ(bid.status, OrderStatus::New);
+    EXPECT_EQ(bid.remaining_quantity, 4U);
+    EXPECT_TRUE(bid.trades.empty());
+    const auto ask = engine.submit_order(order(2, 3, Side::Sell, AdvancedOrderType::PostOnly, 101, 3));
+    EXPECT_EQ(ask.status, OrderStatus::New);
+    EXPECT_EQ(ask.remaining_quantity, 3U);
+    EXPECT_EQ(engine.active_order_count(), 2U);
+    EXPECT_EQ(engine.best_prices(3).bid, 99);
+    EXPECT_EQ(engine.best_prices(3).ask, 101);
+    const auto take = engine.submit_order(order(3, 3, Side::Buy, AdvancedOrderType::Ioc, 101, 2));
+    ASSERT_EQ(take.trades.size(), 1U);
+    EXPECT_EQ(take.trades[0].trade.resting_order_id, 2U);
+    EXPECT_EQ(take.trades[0].trade.quantity, 2U);
+    EXPECT_EQ(engine.get_snapshot(3).asks.front().total_volume, 1U);
+    expect_invariants(engine);
+}
+
 TEST(MultiInstrumentEngine, StopMarketAndStopLimitTriggerFromReferenceTrades) {
     MultiInstrumentEngine market_engine;
     ASSERT_EQ(market_engine.submit_order(order(1, 9, Side::Sell, AdvancedOrderType::Limit, 100, 2)).status,

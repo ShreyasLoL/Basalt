@@ -8,9 +8,7 @@
 #include <charconv>
 #include <cstring>
 #include <fstream>
-#include <iomanip>
 #include <limits>
-#include <sstream>
 #include <string_view>
 
 namespace basalt::persistence {
@@ -94,14 +92,30 @@ common::Result<std::vector<HistoricalBar>> parse_csv_bytes(const std::string_vie
     return common::Result<std::vector<HistoricalBar>>::success(std::move(bars));
 }
 
+template <typename T>
+void append_integer(std::string& output, const T value) {
+    std::array<char, 32> buffer{};
+    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+    if (error == std::errc{}) output.append(buffer.data(), static_cast<std::size_t>(end - buffer.data()));
+}
+
 std::string encode_csv(const std::vector<HistoricalBar>& bars) {
     std::string output;
     output.reserve(csv_header.size() + bars.size() * 48U);
     output.append(csv_header);
     for (const auto& bar : bars) {
-        output += std::to_string(bar.open_time_ns) + "," + std::to_string(bar.open_micro) + "," +
-                  std::to_string(bar.high_micro) + "," + std::to_string(bar.low_micro) + "," +
-                  std::to_string(bar.close_micro) + "," + std::to_string(bar.volume) + "\n";
+        append_integer(output, bar.open_time_ns);
+        output.push_back(',');
+        append_integer(output, bar.open_micro);
+        output.push_back(',');
+        append_integer(output, bar.high_micro);
+        output.push_back(',');
+        append_integer(output, bar.low_micro);
+        output.push_back(',');
+        append_integer(output, bar.close_micro);
+        output.push_back(',');
+        append_integer(output, bar.volume);
+        output.push_back('\n');
     }
     return output;
 }
@@ -189,7 +203,8 @@ common::Result<DatasetRecord> HistoryStore::import_csv(const std::filesystem::pa
     if (!input) return common::Result<DatasetRecord>::failure({"DATASET_OPEN", "Could not open input CSV"});
     std::string buffer(static_cast<std::size_t>(size), '\0');
     input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-    if (!input && !input.eof()) return common::Result<DatasetRecord>::failure({"DATASET_READ", "Could not read input CSV"});
+    if (input.bad() || static_cast<std::size_t>(input.gcount()) != static_cast<std::size_t>(size))
+        return common::Result<DatasetRecord>::failure({"DATASET_READ", "Could not read input CSV"});
     input.close();
     const auto parsed = parse_csv_bytes(buffer);
     if (!parsed) return common::Result<DatasetRecord>::failure(parsed.error());
@@ -229,7 +244,8 @@ common::Result<std::vector<HistoricalBar>> HistoryStore::read_bars(const std::st
     if (!input) return common::Result<std::vector<HistoricalBar>>::failure({"DATASET_OPEN", "Could not open stored dataset"});
     std::string bytes(static_cast<std::size_t>(size), '\0');
     input.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    if (!input && !input.eof()) return common::Result<std::vector<HistoricalBar>>::failure({"DATASET_READ", "Could not read stored dataset"});
+    if (input.bad() || static_cast<std::size_t>(input.gcount()) != static_cast<std::size_t>(size))
+        return common::Result<std::vector<HistoricalBar>>::failure({"DATASET_READ", "Could not read stored dataset"});
     if (sha256(bytes) != record.sha256) return common::Result<std::vector<HistoricalBar>>::failure({"DATASET_HASH", "Stored dataset SHA-256 does not match catalog"});
     return parse_csv_bytes(bytes);
 }
@@ -267,10 +283,16 @@ std::string HistoryStore::sha256(const std::string_view bytes) {
     }
     sha256_compress_block(hash, tail.data());
 
-    std::ostringstream output;
-    output << std::hex << std::setfill('0');
-    for (const auto word : hash) output << std::setw(8) << word;
-    return output.str();
+    static constexpr char hex_digits[] = "0123456789abcdef";
+    std::string output(64U, '\0');
+    for (std::size_t i = 0; i < hash.size(); ++i) {
+        const auto word = hash[i];
+        const std::size_t base = i * 8U;
+        for (std::size_t nibble = 0; nibble < 8U; ++nibble) {
+            output[base + nibble] = hex_digits[(word >> ((7U - nibble) * 4U)) & 0x0fU];
+        }
+    }
+    return output;
 }
 
 } // namespace basalt::persistence

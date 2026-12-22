@@ -161,4 +161,17 @@ TEST(Logger, ConsoleFormatRedactsAndHonorsMinimumLevel) {
     EXPECT_EQ(record.find("not-written"), std::string::npos);
 }
 
+TEST(Logger, CaseInsensitiveSecretKeyRedactionPreservesNonSecrets) {
+    std::ostringstream output;
+    Logger logger(output, LogFormat::Json, LogLevel::Debug);
+    logger.log(LogLevel::Info, "headers", {
+        {"AUTHORIZATION", "Bearer xyz"},
+        {"X-Api_Key", "key-123"},
+        {"toke", "not-a-secret"}});
+    const std::string record = output.str();
+    EXPECT_EQ(record.find("Bearer xyz"), std::string::npos);
+    EXPECT_EQ(record.find("key-123"), std::string::npos);
+    EXPECT_NE(record.find("\"toke\":\"not-a-secret\""), std::string::npos);
+}
+
 } // namespace

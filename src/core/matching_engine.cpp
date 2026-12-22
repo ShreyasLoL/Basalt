@@ -1,8 +1,9 @@
 #include "basalt/core/matching_engine.hpp"
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <limits>
-#include <sstream>
 
 namespace basalt {
 namespace {
@@ -15,11 +16,26 @@ bool valid_type(const OrderType type) noexcept {
     return type == OrderType::Limit || type == OrderType::Market;
 }
 
+template <typename Integer>
+void append_integer(std::string& out, const Integer value) {
+    std::array<char, 32> buffer{};
+    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+    if (error == std::errc{}) out.append(buffer.data(), static_cast<std::size_t>(end - buffer.data()));
+}
+
 std::string trade_message(const Trade& trade) {
-    std::ostringstream message;
-    message << "Executed " << trade.quantity << " @ " << trade.price << " (Buy #"
-            << trade.buy_order_id << " vs Sell #" << trade.sell_order_id << ')';
-    return message.str();
+    std::string message;
+    message.reserve(72);
+    message.append("Executed ");
+    append_integer(message, trade.quantity);
+    message.append(" @ ");
+    append_integer(message, trade.price);
+    message.append(" (Buy #");
+    append_integer(message, trade.buy_order_id);
+    message.append(" vs Sell #");
+    append_integer(message, trade.sell_order_id);
+    message.push_back(')');
+    return message;
 }
 
 } // namespace
@@ -119,9 +135,6 @@ OrderResult MatchingEngine::submit_order(const OrderRequest& request) {
     book_.match_against_book(incoming, next_sequence_, next_trade_id_, timestamp, result.trades);
     for (const Trade& trade : result.trades) append_trade(trade);
 
-    std::vector<ActivityRecord> order_activities;
-    order_activities.reserve(result.trades.size() + 1);
-
     if (incoming.remaining_quantity == 0) {
         result.status = OrderStatus::Filled;
     } else if (incoming.type == OrderType::Limit) {
@@ -145,7 +158,8 @@ OrderResult MatchingEngine::submit_order(const OrderRequest& request) {
             rejected.quantity = request.quantity;
             rejected.status = result.status;
             rejected.message = result.message;
-            order_activities.push_back(std::move(rejected));
+            // submit_sequence strictly precedes every trade.sequence assigned during matching.
+            append_activity(std::move(rejected));
             for (const Trade& trade : result.trades) {
                 ActivityRecord record{};
                 record.sequence = trade.sequence;
@@ -157,13 +171,8 @@ OrderResult MatchingEngine::submit_order(const OrderRequest& request) {
                 record.quantity = trade.quantity;
                 record.status = OrderStatus::Filled;
                 record.message = trade_message(trade);
-                order_activities.push_back(std::move(record));
+                append_activity(std::move(record));
             }
-            std::sort(order_activities.begin(), order_activities.end(),
-                      [](const ActivityRecord& left, const ActivityRecord& right) {
-                          return left.sequence < right.sequence;
-                      });
-            for (auto& record : order_activities) append_activity(std::move(record));
             refresh_book_stats();
             return result;
         }
@@ -188,8 +197,10 @@ OrderResult MatchingEngine::submit_order(const OrderRequest& request) {
     submit.price = incoming.price;
     submit.quantity = request.quantity;
     submit.status = result.status;
-    submit.message = "Order accepted: " + std::string(to_string(result.status));
-    order_activities.push_back(std::move(submit));
+    submit.message = "Order accepted: ";
+    submit.message.append(to_string(result.status));
+    // submit_sequence strictly precedes every trade.sequence assigned during matching.
+    append_activity(std::move(submit));
     for (const Trade& trade : result.trades) {
         ActivityRecord record{};
         record.sequence = trade.sequence;
@@ -201,13 +212,8 @@ OrderResult MatchingEngine::submit_order(const OrderRequest& request) {
         record.quantity = trade.quantity;
         record.status = OrderStatus::Filled;
         record.message = trade_message(trade);
-        order_activities.push_back(std::move(record));
+        append_activity(std::move(record));
     }
-    std::sort(order_activities.begin(), order_activities.end(),
-              [](const ActivityRecord& left, const ActivityRecord& right) {
-                  return left.sequence < right.sequence;
-              });
-    for (auto& record : order_activities) append_activity(std::move(record));
     refresh_book_stats();
     return result;
 }

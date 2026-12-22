@@ -70,24 +70,41 @@ bool ArenaOrderBook::link_order(const Order& order) {
     const PoolHandle handle = acquired.value();
     const Index index = handle.index;
     links_[index] = Link{handle, no_index, no_index};
-    if (order.side == Side::Buy) {
-        auto [level, inserted] = bids_.try_emplace(order.price);
-        (void)inserted;
-        links_[index].previous = level->second.tail;
-        if (level->second.tail == no_index) level->second.head = index;
-        else links_[level->second.tail].next = index;
-        level->second.tail = index;
-        level->second.total_volume += order.remaining_quantity;
-    } else {
-        auto [level, inserted] = asks_.try_emplace(order.price);
-        (void)inserted;
-        links_[index].previous = level->second.tail;
-        if (level->second.tail == no_index) level->second.head = index;
-        else links_[level->second.tail].next = index;
-        level->second.tail = index;
-        level->second.total_volume += order.remaining_quantity;
+    const auto attach = [&](auto& levels) {
+        auto [level, inserted] = levels.try_emplace(order.price);
+        try {
+            const Index previous_tail = level->second.tail;
+            links_[index].previous = previous_tail;
+            if (previous_tail == no_index) level->second.head = index;
+            else links_[previous_tail].next = index;
+            level->second.tail = index;
+            level->second.total_volume += order.remaining_quantity;
+            try {
+                locations_.emplace(order.id, handle);
+            } catch (...) {
+                level->second.total_volume -= order.remaining_quantity;
+                if (previous_tail == no_index) level->second.head = no_index;
+                else links_[previous_tail].next = no_index;
+                level->second.tail = previous_tail;
+                if (inserted) levels.erase(level);
+                throw;
+            }
+        } catch (...) {
+            links_[index] = Link{};
+            (void)pool_.release(handle);
+            throw;
+        }
+    };
+    try {
+        if (order.side == Side::Buy) attach(bids_);
+        else attach(asks_);
+    } catch (...) {
+        if (pool_.get(handle) != nullptr) {
+            links_[index] = Link{};
+            (void)pool_.release(handle);
+        }
+        throw;
     }
-    locations_.emplace(order.id, handle);
     return true;
 }
 
@@ -115,17 +132,27 @@ CancelResult ArenaOrderBook::cancel_order(const OrderId id) {
     if (!order) { result.message = "Pool handle generation mismatch"; return result; }
     result.cancelled_price = order->price;
     result.cancelled_quantity = order->remaining_quantity;
+    const auto unlink_known = [&](Level& level) noexcept {
+        const Link link = links_[handle.index];
+        if (link.previous == no_index) level.head = link.next;
+        else links_[link.previous].next = link.next;
+        if (link.next == no_index) level.tail = link.previous;
+        else links_[link.next].previous = link.previous;
+        locations_.erase(found);
+        (void)pool_.release(handle);
+        links_[handle.index] = Link{};
+    };
     if (order->side == Side::Buy) {
         auto level = bids_.find(order->price);
         if (level == bids_.end()) { result.message = "Missing bid price level"; return result; }
         level->second.total_volume -= order->remaining_quantity;
-        unlink_order(handle.index, level->second);
+        unlink_known(level->second);
         if (level->second.head == no_index) bids_.erase(level);
     } else {
         auto level = asks_.find(order->price);
         if (level == asks_.end()) { result.message = "Missing ask price level"; return result; }
         level->second.total_volume -= order->remaining_quantity;
-        unlink_order(handle.index, level->second);
+        unlink_known(level->second);
         if (level->second.head == no_index) asks_.erase(level);
     }
     result.success = true;

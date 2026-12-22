@@ -428,7 +428,12 @@ common::Result<void> PlatformRunner::process_event(const market_data::CanonicalM
         const auto& approved = dispatched.value().approved_signals[index];
         ++orders_;
         const auto executed = execute_signal(approved, event, context);
-        if (!executed) return executed;
+        if (!executed) {
+            for (std::size_t pending = index + 1U; pending < dispatched.value().approved_signals.size(); ++pending) {
+                risk_engine_.complete(dispatched.value().approved_signals[pending].intent.client_order_id);
+            }
+            return executed;
+        }
     }
     return common::Result<void>::success();
 }

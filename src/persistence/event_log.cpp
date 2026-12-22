@@ -55,14 +55,19 @@ bool read_exact(std::ifstream& input, char* data, std::size_t size) {
     return static_cast<std::size_t>(input.gcount()) == size;
 }
 
-std::filesystem::path quarantine_name(const std::filesystem::path& path) {
+common::Result<std::filesystem::path> quarantine_name(const std::filesystem::path& path) {
     auto candidate = path;
     candidate += ".corrupt";
-    for (std::uint32_t suffix = 1; std::filesystem::exists(candidate); ++suffix) {
+    std::error_code error;
+    for (std::uint32_t suffix = 1; ; ++suffix) {
+        const bool exists = std::filesystem::exists(candidate, error);
+        if (error) return common::Result<std::filesystem::path>::failure({"LOG_QUARANTINE", error.message()});
+        if (!exists) return common::Result<std::filesystem::path>::success(std::move(candidate));
+        if (suffix == std::numeric_limits<std::uint32_t>::max())
+            return common::Result<std::filesystem::path>::failure({"LOG_QUARANTINE", "No free quarantine path available"});
         candidate = path;
         candidate += ".corrupt." + std::to_string(suffix);
     }
-    return candidate;
 }
 
 common::Result<void> preserve_tail(const std::filesystem::path& source, std::uint64_t offset,
@@ -70,6 +75,7 @@ common::Result<void> preserve_tail(const std::filesystem::path& source, std::uin
     std::ifstream input(source, std::ios::binary);
     if (!input) return common::Result<void>::failure({"LOG_READ", "Could not open event log tail"});
     input.seekg(static_cast<std::streamoff>(offset));
+    if (!input) return common::Result<void>::failure({"LOG_READ", "Could not seek to event log tail"});
     std::ofstream output(destination, std::ios::binary | std::ios::trunc);
     if (!output) return common::Result<void>::failure({"LOG_QUARANTINE", "Could not create corrupt-tail quarantine"});
     std::array<char, 64U * 1024U> buffer{};
@@ -78,6 +84,8 @@ common::Result<void> preserve_tail(const std::filesystem::path& source, std::uin
         const auto count = input.gcount();
         if (count > 0) output.write(buffer.data(), count);
     }
+    if (input.bad() || (!input.eof() && input.fail()))
+        return common::Result<void>::failure({"LOG_READ", "Could not read complete event log tail"});
     output.flush();
     if (!output) return common::Result<void>::failure({"LOG_QUARANTINE", "Could not preserve corrupt event-log tail"});
     output.close();
@@ -147,9 +155,8 @@ common::Result<RecoveryReport> EventLog::recover() {
             file_size - offset - header_size < length) break;
         std::string payload(length, '\0');
         if (length > 0 && !read_exact(input, payload.data(), length)) break;
-        std::string crc_input = header.substr(4, 14);
-        crc_input += payload;
-        const auto actual_crc = crc32(reinterpret_cast<const std::byte*>(crc_input.data()), crc_input.size());
+        auto actual_crc = crc32(reinterpret_cast<const std::byte*>(header.data() + 4), 14);
+        actual_crc = crc32_extend(actual_crc, reinterpret_cast<const std::byte*>(payload.data()), payload.size());
         if (actual_crc != expected_crc) break;
         ++report.valid_frames;
         previous = sequence;
@@ -160,7 +167,9 @@ common::Result<RecoveryReport> EventLog::recover() {
     report.discarded_bytes = file_size - offset;
     input.close();
     if (report.discarded_bytes > 0) {
-        report.quarantined_tail = quarantine_name(path_);
+        const auto target = quarantine_name(path_);
+        if (!target) return common::Result<RecoveryReport>::failure(target.error());
+        report.quarantined_tail = target.value();
         auto saved = preserve_tail(path_, offset, report.quarantined_tail);
         if (!saved) return common::Result<RecoveryReport>::failure(saved.error());
         const auto truncated = detail::durable_resize(path_, offset);
@@ -210,7 +219,10 @@ common::Result<void> EventLog::append(const common::EventSequence sequence, cons
 
 common::Result<common::EventSequence> EventLog::append_next(const std::string& payload) {
     std::lock_guard lock(mutex_);
-    const auto sequence = last_sequence_.load() + 1U;
+    const auto current = last_sequence_.load();
+    if (current == std::numeric_limits<common::EventSequence>::max())
+        return common::Result<common::EventSequence>::failure({"LOG_SEQUENCE_EXHAUSTED", "Event log sequence space is exhausted"});
+    const auto sequence = current + 1U;
     const auto written = append_locked(sequence, payload);
     if (!written) return common::Result<common::EventSequence>::failure(written.error());
     return common::Result<common::EventSequence>::success(sequence);
@@ -228,9 +240,8 @@ common::Result<void> EventLog::append_locked(const common::EventSequence sequenc
     write_le(frame, version);
     write_le(frame, static_cast<std::uint32_t>(payload.size()));
     write_le(frame, sequence);
-    std::string crc_input = frame.substr(4);
-    crc_input += payload;
-    const auto crc = crc32(reinterpret_cast<const std::byte*>(crc_input.data()), crc_input.size());
+    auto crc = crc32(reinterpret_cast<const std::byte*>(frame.data() + 4), 14);
+    crc = crc32_extend(crc, reinterpret_cast<const std::byte*>(payload.data()), payload.size());
     write_le(frame, crc);
     frame += payload;
     if (detail::consume_storage_failure_for_testing(detail::StorageFailurePoint::PartialEventAppend)) {
@@ -286,9 +297,8 @@ common::Result<std::vector<LogFrame>> EventLog::read_all() const {
         std::string payload(length, '\0');
         if (length > 0 && !read_exact(input, payload.data(), length))
             return common::Result<std::vector<LogFrame>>::failure({"LOG_CORRUPT", "Unexpected end of recovered event log"});
-        std::string crc_input = header.substr(4, 14);
-        crc_input += payload;
-        const auto actual_crc = crc32(reinterpret_cast<const std::byte*>(crc_input.data()), crc_input.size());
+        auto actual_crc = crc32(reinterpret_cast<const std::byte*>(header.data() + 4), 14);
+        actual_crc = crc32_extend(actual_crc, reinterpret_cast<const std::byte*>(payload.data()), payload.size());
         if (actual_crc != expected_crc)
             return common::Result<std::vector<LogFrame>>::failure({"LOG_CORRUPT", "Event-log frame checksum does not match"});
         frames.push_back({sequence, std::move(payload)});

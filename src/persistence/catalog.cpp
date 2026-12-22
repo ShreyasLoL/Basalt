@@ -17,8 +17,9 @@ constexpr int catalog_schema_version = 1;
 constexpr std::string_view migration_name = "dataset-catalog-v1";
 constexpr std::string_view migration_definition = "BASALT dataset catalog v1: instrument, format, source, path, SHA-256, range, import time, license and interval";
 
-std::string migration_checksum() {
-    return HistoryStore::sha256(migration_definition);
+const std::string& migration_checksum() {
+    static const std::string cached = HistoryStore::sha256(migration_definition);
+    return cached;
 }
 
 Json encode(const DatasetRecord& record) {

@@ -3,8 +3,9 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <limits>
-#include <sstream>
 
 namespace basalt::trading {
 namespace {
@@ -380,13 +381,29 @@ void RiskEngine::undo_accept(const OrderIntent& intent, const std::int64_t time_
 }
 
 std::string RiskEngine::signature(const OrderIntent& intent) const {
-    std::ostringstream out;
-    out << intent.account_id << '|' << intent.instrument_id << '|' << intent.strategy_id << '|'
-        << intent.order_id << '|'
-        << static_cast<unsigned>(intent.side) << '|' << static_cast<unsigned>(intent.type) << '|'
-        << intent.quantity << '|' << intent.estimated_fee_micro << '|' << intent.limit_price_micro.value_or(0) << '|'
-        << intent.tick_size_micro << '|' << intent.lot_size << '|' << intent.created_at_ns;
-    return out.str();
+    std::string out;
+    out.reserve(128);
+    const auto append = [&out](const auto value) {
+        std::array<char, 32> buffer{};
+        const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+        if (error == std::errc{}) out.append(buffer.data(), static_cast<std::size_t>(end - buffer.data()));
+        out.push_back('|');
+    };
+    append(intent.account_id);
+    append(intent.instrument_id);
+    append(intent.strategy_id);
+    append(intent.order_id);
+    append(static_cast<unsigned>(intent.side));
+    append(static_cast<unsigned>(intent.type));
+    append(intent.quantity);
+    append(intent.estimated_fee_micro);
+    append(intent.limit_price_micro.value_or(0));
+    append(intent.tick_size_micro);
+    append(intent.lot_size);
+    std::array<char, 32> buffer{};
+    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), intent.created_at_ns);
+    if (error == std::errc{}) out.append(buffer.data(), static_cast<std::size_t>(end - buffer.data()));
+    return out;
 }
 
 RiskDecision RiskEngine::evaluate_unlogged(const OrderIntent& intent, const RiskSnapshot& snapshot,
@@ -649,7 +666,9 @@ RiskDecision RiskEngine::evaluate_unlogged(const OrderIntent& intent, const Risk
 
 void RiskEngine::complete(const std::string_view client_order_id) {
     std::lock_guard lock(mutex_);
-    reservations_.erase(std::string(client_order_id));
+    if (const auto it = reservations_.find(client_order_id); it != reservations_.end()) {
+        reservations_.erase(it);
+    }
 }
 
 std::size_t RiskEngine::reservation_count() const {

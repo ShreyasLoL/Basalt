@@ -93,13 +93,18 @@ struct Uint128 {
     if (denominator == 0) {
         return std::nullopt;
     }
+    constexpr auto max_int64 = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    constexpr auto max_whole = max_int64 / BPS_SCALE;
+    constexpr auto max_fraction = max_int64 % BPS_SCALE;
     const auto whole = numerator / denominator;
-    if (whole > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max() /
-                                           static_cast<std::int64_t>(BPS_SCALE))) {
+    if (whole > max_whole) {
         return std::numeric_limits<std::int64_t>::max();
     }
     const auto remainder = numerator % denominator;
     const auto fraction = detail::scale_remainder_bps(remainder, denominator);
+    if (whole == max_whole && fraction > max_fraction) {
+        return std::numeric_limits<std::int64_t>::max();
+    }
     return static_cast<std::int64_t>(whole * BPS_SCALE + fraction);
 }
 

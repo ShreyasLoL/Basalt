@@ -139,22 +139,18 @@ common::Result<std::vector<std::string>, ProviderError> split_csv(const std::str
     return common::Result<std::vector<std::string>, ProviderError>::success(std::move(fields));
 }
 
-void set_optional(std::optional<std::string>& destination, const std::string& value) {
-    if (!value.empty()) destination = value;
-}
-
 common::Result<RawMarketEvent, ProviderError> parse_csv_row(
-    const std::vector<std::string>& headers, const std::vector<std::string>& fields,
-    const std::size_t line_number) {
-    if (fields.size() != headers.size()) {
+    const std::size_t header_count, const std::map<std::string, std::size_t>& header_indices,
+    const std::vector<std::string>& fields, const std::size_t line_number) {
+    if (fields.size() != header_count) {
         return common::Result<RawMarketEvent, ProviderError>::failure(make_error(
             "INVALID_CSV_ROW", "CSV line " + std::to_string(line_number) + " has the wrong field count"));
     }
-    std::map<std::string, std::string> values;
-    for (std::size_t i = 0; i < headers.size(); ++i) values.emplace(headers[i], fields[i]);
-    const auto required = [&](const std::string& name) -> const std::string* {
-        const auto found = values.find(name);
-        return found == values.end() || found->second.empty() ? nullptr : &found->second;
+    const auto required = [&](const char* name) -> const std::string* {
+        const auto found = header_indices.find(name);
+        if (found == header_indices.end()) return nullptr;
+        const auto& value = fields[found->second];
+        return value.empty() ? nullptr : &value;
     };
     const std::string* instrument_key = required("provider_instrument_key");
     const std::string* kind_text = required("kind");
@@ -181,13 +177,12 @@ common::Result<RawMarketEvent, ProviderError> parse_csv_row(
             make_error("INVALID_PROVIDER_SEQUENCE", "CSV line " + std::to_string(line_number) + " has an invalid provider sequence"));
         raw.provider_sequence = parsed;
     }
-    for (const auto& [column, destination] : std::array<std::pair<std::string_view, std::optional<std::string>*>, 11>{
+    for (const auto& [column, destination] : std::array<std::pair<const char*, std::optional<std::string>*>, 11>{
             std::pair{"price", &raw.price}, {"quantity", &raw.quantity}, {"bid", &raw.bid},
             {"bid_quantity", &raw.bid_quantity}, {"ask", &raw.ask}, {"ask_quantity", &raw.ask_quantity},
             {"open", &raw.open}, {"high", &raw.high}, {"low", &raw.low},
             {"close", &raw.close}, {"volume", &raw.volume}}) {
-        const auto found = values.find(std::string(column));
-        if (found != values.end()) set_optional(*destination, found->second);
+        if (const std::string* value = required(column)) *destination = *value;
     }
     if (const std::string* label = required("provenance_label")) raw.provenance_label = *label;
     return common::Result<RawMarketEvent, ProviderError>::success(std::move(raw));
@@ -299,12 +294,25 @@ common::Result<RawMarketEvent, ProviderError> parse_json_event(const json& objec
 }
 
 std::string format_micro(const std::int64_t value) {
-    const std::int64_t whole = value / common::PRICE_SCALE;
-    std::int64_t fractional = value % common::PRICE_SCALE;
-    std::string fraction = std::to_string(fractional);
-    fraction.insert(0, 4 - fraction.size(), '0');
-    while (!fraction.empty() && fraction.back() == '0') fraction.pop_back();
-    return fraction.empty() ? std::to_string(whole) : std::to_string(whole) + "." + fraction;
+    const bool negative = value < 0;
+    const auto magnitude = negative
+        ? static_cast<std::uint64_t>(-(value + 1)) + 1ULL
+        : static_cast<std::uint64_t>(value);
+    constexpr auto scale = static_cast<std::uint64_t>(common::PRICE_SCALE);
+    const std::uint64_t whole = magnitude / scale;
+    const std::uint64_t fractional = magnitude % scale;
+    std::string result;
+    result.reserve(24);
+    if (negative) result.push_back('-');
+    result.append(std::to_string(whole));
+    if (fractional != 0) {
+        std::string fraction = std::to_string(fractional);
+        if (fraction.size() < 4U) fraction.insert(0, 4U - fraction.size(), '0');
+        while (!fraction.empty() && fraction.back() == '0') fraction.pop_back();
+        result.push_back('.');
+        result.append(fraction);
+    }
+    return result;
 }
 
 bool config_matches(const ProviderConfig& config, const std::string_view provider) {
@@ -492,7 +500,7 @@ common::Result<std::size_t, ProviderError> CsvJsonReplayProvider::load_csv(std::
                     make_error("MISSING_CSV_HEADER", "CSV requires provider_instrument_key, kind and event_time_ns columns"));
             continue;
         }
-        const auto event = parse_csv_row(headers, fields.value(), line_number);
+        const auto event = parse_csv_row(headers.size(), header_indices, fields.value(), line_number);
         if (!event) return common::Result<std::size_t, ProviderError>::failure(event.error());
         if (parsed_events.size() >= maximum_replay_events) return common::Result<std::size_t, ProviderError>::failure(
             make_error("REPLAY_EVENT_LIMIT", "Replay file exceeds one million events"));

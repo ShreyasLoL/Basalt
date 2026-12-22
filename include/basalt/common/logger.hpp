@@ -79,20 +79,32 @@ private:
         return true;
     }
 
-    static bool is_secret_key(const std::string_view key) {
-        const std::string normalized = [&key] {
-            std::string result;
-            result.reserve(key.size());
-            for (const char value : key) result.push_back(lower_ascii(value));
-            return result;
-        }();
-        return normalized.find("token") != std::string::npos ||
-               normalized.find("password") != std::string::npos ||
-               normalized.find("secret") != std::string::npos ||
-               normalized.find("api_key") != std::string::npos ||
-               normalized.find("apikey") != std::string::npos ||
-               normalized.find("authorization") != std::string::npos ||
-               normalized.find("private_key") != std::string::npos;
+    static bool contains_ascii_insensitive(const std::string_view haystack,
+                                           const std::string_view needle) noexcept {
+        if (needle.empty()) return true;
+        if (needle.size() > haystack.size()) return false;
+        const std::size_t limit = haystack.size() - needle.size();
+        for (std::size_t i = 0; i <= limit; ++i) {
+            bool matched = true;
+            for (std::size_t j = 0; j < needle.size(); ++j) {
+                if (lower_ascii(haystack[i + j]) != needle[j]) {
+                    matched = false;
+                    break;
+                }
+            }
+            if (matched) return true;
+        }
+        return false;
+    }
+
+    static bool is_secret_key(const std::string_view key) noexcept {
+        return contains_ascii_insensitive(key, "token") ||
+               contains_ascii_insensitive(key, "password") ||
+               contains_ascii_insensitive(key, "secret") ||
+               contains_ascii_insensitive(key, "api_key") ||
+               contains_ascii_insensitive(key, "apikey") ||
+               contains_ascii_insensitive(key, "authorization") ||
+               contains_ascii_insensitive(key, "private_key");
     }
 
     static bool is_secret_name_at(const std::string_view input, const std::size_t offset,

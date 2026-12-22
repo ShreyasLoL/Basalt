@@ -349,3 +349,21 @@ TEST(MatchingEngine, AutomaticIdsAreUnifiedMonotonicAndExhaustSafely) {
     EXPECT_NE(exhausted.message.find("exhausted"), std::string::npos);
     expect_invariants(engine);
 }
+
+TEST(MatchingEngine, RecentActivityOrdersSubmitBeforeTradesAndFormatsTradeMessage) {
+    MatchingEngine engine;
+    ASSERT_EQ(submit(engine, 1, Side::Sell, 10, 100).status, OrderStatus::New);
+    ASSERT_EQ(submit(engine, 2, Side::Sell, 15, 105).status, OrderStatus::New);
+    const auto sweep = submit(engine, 3, Side::Buy, 25, 110);
+    ASSERT_EQ(sweep.status, OrderStatus::Filled);
+    ASSERT_EQ(sweep.trades.size(), 2U);
+    const auto activity = engine.recent_activity(3); // newest first
+    ASSERT_EQ(activity.size(), 3U);
+    EXPECT_EQ(activity[0].action, ActionType::Trade);
+    EXPECT_EQ(activity[0].message, "Executed 15 @ 105 (Buy #3 vs Sell #2)");
+    EXPECT_EQ(activity[1].action, ActionType::Trade);
+    EXPECT_EQ(activity[1].message, "Executed 10 @ 100 (Buy #3 vs Sell #1)");
+    EXPECT_EQ(activity[2].action, ActionType::Submit);
+    EXPECT_LT(activity[2].sequence, activity[1].sequence);
+    EXPECT_LT(activity[1].sequence, activity[0].sequence);
+}

@@ -523,3 +523,86 @@ TEST(PortfolioBacktestEngineTest, SharesCapitalRiskAndProducesOneDeterministicLe
     EXPECT_EQ(exposure_limited.value().risk_rejections.front().first, "GROSS_EXPOSURE_LIMIT");
     EXPECT_EQ(exposure_limited.value().fills.size(), 1U);
 }
+
+TEST(AnalyticsTest, InvalidEquityCurveDoesNotEmitReturnDerivedMetrics) {
+    backtest::AnalyticsInput input{};
+    input.equity_curve = {
+        {100, 1'000'000},
+        {200, 1'100'000},
+        {300, 0},
+        {400, 1'200'000}
+    };
+    const auto report = backtest::calculate_metrics(input);
+    for (const auto& metric : report.metrics) {
+        if (metric.name == "Total Return" || metric.name == "Volatility" ||
+            metric.name == "Sharpe" || metric.name == "Sortino" ||
+            metric.name == "Maximum Drawdown") {
+            EXPECT_FALSE(metric.value.has_value()) << metric.name;
+        }
+    }
+}
+
+TEST(PortfolioBacktestEngineTest, OnExecutionCallbackReceivesUpdatedPositionQuantity) {
+    struct PositionTrackingStrategy final : public strategy::IStrategy {
+        std::vector<common::PositionQuantity>& execution_positions;
+        bool sent{};
+        explicit PositionTrackingStrategy(std::vector<common::PositionQuantity>& out)
+            : execution_positions(out) {}
+        strategy::StrategyDescriptor descriptor() const override {
+            return {"TRACK_POS", "Track position fixture", "1", "track-pos-hash", 0,
+                    {market_data::MarketEventKind::Bar}, {}, {}};
+        }
+        common::Result<void, strategy::StrategyError> configure(const strategy::StrategyConfig&) override {
+            return common::Result<void, strategy::StrategyError>::success();
+        }
+        common::Result<void, strategy::StrategyError> initialise(const strategy::StrategyContext&) override {
+            return common::Result<void, strategy::StrategyError>::success();
+        }
+        common::Result<std::vector<strategy::StrategySignal>, strategy::StrategyError> on_event(
+            const market_data::CanonicalMarketEvent& ev, const strategy::StrategyContext& ctx) override {
+            if (sent) return common::Result<std::vector<strategy::StrategySignal>, strategy::StrategyError>::success({});
+            sent = true;
+            trading::OrderIntent intent{};
+            intent.client_order_id = "track-buy-" + std::to_string(ctx.instrument.id);
+            intent.account_id = ctx.account_id;
+            intent.instrument_id = ctx.instrument.id;
+            intent.strategy_id = ctx.strategy_id;
+            intent.side = trading::Side::Buy;
+            intent.type = trading::OrderType::Market;
+            intent.quantity = 2;
+            intent.tick_size_micro = ctx.instrument.tick_size_micro;
+            intent.lot_size = ctx.instrument.lot_size;
+            intent.created_at_ns = ev.event_time_ns;
+            return common::Result<std::vector<strategy::StrategySignal>, strategy::StrategyError>::success({
+                {intent.client_order_id, "buy", intent, {}}
+            });
+        }
+        void on_execution(const trading::ExecutionReport&, const strategy::StrategyContext& ctx) override {
+            execution_positions.push_back(ctx.position_quantity);
+        }
+        void on_stop() noexcept override {}
+    };
+
+    std::vector<common::PositionQuantity> execution_positions;
+    auto tracker = std::make_unique<PositionTrackingStrategy>(execution_positions);
+    auto settings = config();
+    settings.initial_cash_micro = 10'000;
+    settings.execution.slippage_ticks = 0;
+    settings.half_spread_micro = 0;
+    std::vector<backtest::BacktestEvent> source{
+        event(1, 1'000, 1'099, 100, 100, 100, 100, settings.instrument.id),
+        event(2, 1'100, 1'199, 100, 100, 100, 100, settings.instrument.id)};
+    std::vector<backtest::PortfolioBacktestLeg> legs;
+    legs.push_back(backtest::PortfolioBacktestLeg{settings, {}, std::move(source), std::move(tracker)});
+    backtest::PortfolioBacktestConfig pcfg{};
+    pcfg.account_id = settings.account_id;
+    pcfg.initial_cash_micro = 10'000;
+    pcfg.risk_limits.max_gross_exposure_micro = 10'000;
+    pcfg.risk_limits.max_net_exposure_micro = 10'000;
+    backtest::PortfolioBacktestEngine engine;
+    const auto result = engine.run(std::move(legs), pcfg);
+    ASSERT_TRUE(result) << result.error().code << ": " << result.error().message;
+    ASSERT_EQ(result.value().fills.size(), 1U);
+    ASSERT_EQ(execution_positions.size(), 1U);
+    EXPECT_EQ(execution_positions.front(), 2);
+}

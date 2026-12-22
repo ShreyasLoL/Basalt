@@ -37,8 +37,11 @@ std::uint64_t legacy_clamped_ratio_bps(const std::uint64_t numerator,
 std::optional<std::int64_t> legacy_ratio_bps(const std::uint64_t numerator,
                                              const std::uint64_t denominator) noexcept {
     if (denominator == 0) return std::nullopt;
+    constexpr auto max_i64 = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    constexpr auto max_whole = max_i64 / 10'000;
+    constexpr auto max_fraction = max_i64 % 10'000;
     const auto whole = numerator / denominator;
-    if (whole > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max() / 10'000))
+    if (whole > max_whole)
         return std::numeric_limits<std::int64_t>::max();
     const auto remainder = numerator % denominator;
     std::uint64_t carry = 0;
@@ -52,6 +55,8 @@ std::optional<std::int64_t> legacy_ratio_bps(const std::uint64_t numerator,
             carry += remainder;
         }
     }
+    if (whole == max_whole && fraction > max_fraction)
+        return std::numeric_limits<std::int64_t>::max();
     return static_cast<std::int64_t>(whole * 10'000 + fraction);
 }
 
@@ -532,5 +537,85 @@ TEST(StrategyRuntimeTest, IllegalTransitionsAreTypedAndDoNotChangeState) {
     EXPECT_FALSE(result);
     EXPECT_EQ(result.error().code, "ILLEGAL_LIFECYCLE_TRANSITION");
     EXPECT_EQ(runtime.state(), strategy::LifecycleState::Created);
+}
+
+TEST(FixedMathTest, RatioBpsSaturatesOnExactWholeCapBoundaryWithLargeFraction) {
+    constexpr auto max_i64 = std::numeric_limits<std::int64_t>::max();
+    constexpr auto max_u64 = static_cast<std::uint64_t>(max_i64);
+    constexpr auto whole_cap = max_u64 / common::BPS_SCALE;
+    constexpr auto frac_cap = max_u64 % common::BPS_SCALE; // 5807
+    // Exact representable maximum: whole_cap * 10000 + 5807 == INT64_MAX
+    EXPECT_EQ(common::ratio_bps(whole_cap * common::BPS_SCALE + frac_cap, common::BPS_SCALE),
+              max_i64);
+    // One micro-unit above INT64_MAX must saturate instead of wrapping negative
+    EXPECT_EQ(common::ratio_bps(whole_cap * common::BPS_SCALE + frac_cap + 1ULL, common::BPS_SCALE),
+              max_i64);
+    EXPECT_EQ(common::ratio_bps(whole_cap * common::BPS_SCALE + 9'999ULL, common::BPS_SCALE),
+              max_i64);
+}
+
+TEST(IndicatorsTest, BollingerOverflowPreservesPreviousStateWithoutCopyingWindow) {
+    strategy::BollingerBandsIndicator indicator(2, 20'000);
+    ASSERT_TRUE(indicator.update(10));
+    ASSERT_TRUE(indicator.update(20));
+    const auto prior = indicator.value();
+    ASSERT_TRUE(prior.has_value());
+    EXPECT_FALSE(indicator.update(std::numeric_limits<std::int64_t>::max()));
+    EXPECT_EQ(indicator.value()->middle, prior->middle);
+    EXPECT_EQ(indicator.value()->upper, prior->upper);
+    EXPECT_EQ(indicator.value()->lower, prior->lower);
+    // Next valid update should still operate on the original (10, 20) window -> (20, 30)
+    ASSERT_TRUE(indicator.update(30));
+    EXPECT_EQ(indicator.value()->middle, 25);
+}
+
+TEST(StrategyRuntimeTest, InvalidSecondSignalDoesNotLeakFirstSignalReservation) {
+    class TwoSignalStrategy final : public strategy::IStrategy {
+    public:
+        strategy::StrategyDescriptor descriptor() const override {
+            return {"TWO_SIG", "Two-signal fixture", "1", "two-sig-hash", 0,
+                    {market_data::MarketEventKind::Bar}, {}, {}};
+        }
+        common::Result<void, strategy::StrategyError> configure(const strategy::StrategyConfig&) override {
+            return common::Result<void, strategy::StrategyError>::success();
+        }
+        common::Result<void, strategy::StrategyError> initialise(const strategy::StrategyContext&) override {
+            return common::Result<void, strategy::StrategyError>::success();
+        }
+        common::Result<std::vector<strategy::StrategySignal>, strategy::StrategyError> on_event(
+            const market_data::CanonicalMarketEvent& event, const strategy::StrategyContext& ctx) override {
+            trading::OrderIntent valid{};
+            valid.client_order_id = "sig-1";
+            valid.account_id = ctx.account_id;
+            valid.instrument_id = ctx.instrument.id;
+            valid.strategy_id = ctx.strategy_id;
+            valid.side = trading::Side::Buy;
+            valid.type = trading::OrderType::Market;
+            valid.quantity = 1;
+            valid.tick_size_micro = ctx.instrument.tick_size_micro;
+            valid.lot_size = ctx.instrument.lot_size;
+            valid.created_at_ns = event.event_time_ns;
+
+            trading::OrderIntent invalid = valid;
+            invalid.client_order_id = "mismatch";
+            return common::Result<std::vector<strategy::StrategySignal>, strategy::StrategyError>::success({
+                {"sig-1", "valid", valid, {}},
+                {"sig-2", "invalid-id", invalid, {}}
+            });
+        }
+        void on_execution(const trading::ExecutionReport&, const strategy::StrategyContext&) override {}
+        void on_stop() noexcept override {}
+    };
+
+    trading::KillSwitch kill;
+    trading::RiskEngine risk(kill);
+    strategy::StrategyRuntime runtime(std::make_unique<TwoSignalStrategy>(), risk);
+    ASSERT_TRUE(runtime.configure({}));
+    auto ctx = context();
+    ASSERT_TRUE(runtime.start(ctx));
+    const auto result = runtime.on_market_event(bar(100, ctx.now_ns), ctx);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, "INVALID_STRATEGY_SIGNAL");
+    EXPECT_EQ(risk.reservation_count(), 0U);
 }
 

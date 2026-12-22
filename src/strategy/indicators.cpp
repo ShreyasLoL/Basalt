@@ -148,24 +148,35 @@ common::Result<void> BollingerBandsIndicator::update(const std::int64_t close) {
     if (period_ == 0 || period_ > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()) ||
         deviation_bps_ == 0)
         return common::Result<void>::failure({"INVALID_PERIOD", "Bollinger settings must be positive"});
-    auto values = values_;
-    values.push_back(close);
-    if (values.size() > period_) values.pop_front();
-    if (values.size() < period_) {
-        values_ = std::move(values);
+    const bool evicting = values_.size() == period_;
+    if (values_.size() + 1U < period_) {
+        values_.push_back(close);
         value_.reset();
         return common::Result<void>::success();
     }
+    const std::size_t start_index = evicting ? 1U : 0U;
     std::int64_t sum = 0;
-    for (const auto item : values) {
-        auto next = common::checked_add(sum, item);
+    for (std::size_t i = start_index; i < values_.size(); ++i) {
+        auto next = common::checked_add(sum, values_[i]);
         if (!next) return common::Result<void>::failure(next.error());
         sum = next.value();
     }
+    auto final_sum = common::checked_add(sum, close);
+    if (!final_sum) return common::Result<void>::failure(final_sum.error());
+    sum = final_sum.value();
     const auto middle = sum / static_cast<std::int64_t>(period_);
     std::int64_t square_sum = 0;
-    for (const auto item : values) {
-        auto deviation = subtract(item, middle);
+    for (std::size_t i = start_index; i < values_.size(); ++i) {
+        auto deviation = subtract(values_[i], middle);
+        if (!deviation) return common::Result<void>::failure(deviation.error());
+        auto square = common::checked_multiply(deviation.value(), deviation.value());
+        if (!square) return common::Result<void>::failure(square.error());
+        auto next = common::checked_add(square_sum, square.value());
+        if (!next) return common::Result<void>::failure(next.error());
+        square_sum = next.value();
+    }
+    {
+        auto deviation = subtract(close, middle);
         if (!deviation) return common::Result<void>::failure(deviation.error());
         auto square = common::checked_multiply(deviation.value(), deviation.value());
         if (!square) return common::Result<void>::failure(square.error());
@@ -182,7 +193,8 @@ common::Result<void> BollingerBandsIndicator::update(const std::int64_t close) {
     auto lower = subtract(middle, width);
     if (!upper) return common::Result<void>::failure(upper.error());
     if (!lower) return common::Result<void>::failure(lower.error());
-    values_ = std::move(values);
+    if (evicting) values_.pop_front();
+    values_.push_back(close);
     value_ = BollingerBands{middle, upper.value(), lower.value()};
     return common::Result<void>::success();
 }

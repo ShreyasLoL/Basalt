@@ -983,14 +983,10 @@ common::Result<PortfolioBacktestResult> PortfolioBacktestEngine::run(
             add_warning("CORPORATE_ACTION_POLICY_UNSPECIFIED");
         if (prepared_config.license_tag == "unspecified") add_warning("DATA_LICENSE_UNSPECIFIED");
         prepared.push_back(std::move(item));
-        for (std::size_t selected_index = 0; selected_index < prepared.back().selected.size(); ++selected_index) {
-            timeline.push_back({prepared.size() - 1U, selected_index});
-        }
     }
 
     // Build the timeline from the already filtered leg copies. It is globally ordered by
     // close time, with instrument ID as a stable tie-breaker for simultaneous bars.
-    timeline.clear();
     for (std::size_t leg_index = 0; leg_index < prepared.size(); ++leg_index)
         for (std::size_t event_index = 0; event_index < prepared[leg_index].selected.size(); ++event_index)
             timeline.push_back({leg_index, event_index});
@@ -1210,6 +1206,7 @@ common::Result<PortfolioBacktestResult> PortfolioBacktestEngine::run(
             auto callback_context = leg.context;
             auto updated_snapshot = risk_snapshot(instrument_id, current);
             if (!updated_snapshot) return common::Result<PortfolioBacktestResult>::failure(updated_snapshot.error());
+            callback_context.position_quantity = updated_snapshot.value().position_quantity;
             callback_context.risk_snapshot = updated_snapshot.value();
             const auto callback = leg.runtime->on_execution(report, callback_context);
             if (!callback) return common::Result<PortfolioBacktestResult>::failure(

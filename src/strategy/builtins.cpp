@@ -6,9 +6,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <deque>
-#include <iomanip>
 #include <limits>
-#include <sstream>
 #include <utility>
 
 namespace basalt::strategy {
@@ -26,9 +24,13 @@ std::uint64_t stable_hash(const std::string& input) noexcept {
 }
 
 std::string hash_string(const std::string& input) {
-    std::ostringstream output;
-    output << std::hex << std::setfill('0') << std::setw(16) << stable_hash(input);
-    return output.str();
+    static constexpr char hex_digits[] = "0123456789abcdef";
+    const std::uint64_t hash = stable_hash(input);
+    std::string output(16U, '\0');
+    for (std::size_t i = 0; i < 16U; ++i) {
+        output[i] = hex_digits[(hash >> ((15U - i) * 4U)) & 0x0fU];
+    }
+    return output;
 }
 
 common::Result<std::int64_t> ceil_mul_div(const std::int64_t value, const std::uint32_t multiplier,

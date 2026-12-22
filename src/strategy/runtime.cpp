@@ -164,16 +164,19 @@ common::Result<StrategyRunResult, StrategyError> StrategyRuntime::on_market_even
             }
             return common::Result<StrategyRunResult, StrategyError>::success({{}, {}, state_});
         }
-        StrategyRunResult result{};
-        for (auto& signal : generated.value()) {
+        // Validate all signal identities before acquiring any risk reservations so
+        // an invalid later signal cannot leak reservations from earlier signals.
+        for (const auto& signal : generated.value()) {
             if (signal.intent.account_id != context.account_id ||
                 signal.intent.strategy_id != context.strategy_id ||
                 signal.intent.instrument_id != context.instrument.id || signal.signal_id.empty() ||
-                signal.intent.client_order_id != signal.signal_id)
-            {
+                signal.intent.client_order_id != signal.signal_id) {
                 auto failed = fail({"INVALID_STRATEGY_SIGNAL", "Signal identity does not match its runtime context"});
                 return common::Result<StrategyRunResult, StrategyError>::failure(failed.error());
             }
+        }
+        StrategyRunResult result{};
+        for (auto& signal : generated.value()) {
             const auto decision = risk_.evaluate(signal.intent, effective_context.risk_snapshot,
                                                   effective_context.risk_limits);
             if (decision.accepted) result.approved_signals.push_back(std::move(signal));

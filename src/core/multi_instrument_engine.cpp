@@ -228,15 +228,16 @@ AdvancedOrderResult MultiInstrumentEngine::submit_validated(const AdvancedOrderR
             if (request.type != AdvancedOrderType::Market && request.price < level->first) break;
             auto order = level->second.begin();
             while (remaining > 0 && order != level->second.end()) {
-                const auto resting_copy = *order;
-                if (same_owner(request, resting_copy.request)) {
+                auto& resting_entry = *order;
+                const auto& resting = resting_entry.request;
+                if (same_owner(request, resting)) {
                     if (request.stp_policy == STPPolicy::CancelNewest) {
                         report_cancellation(request.id, true);
                         incoming_cancelled = true;
                         result.message = "Self-trade prevention cancelled the incoming order";
                         break;
                     }
-                    const auto resting_id = resting_copy.request.id;
+                    const auto resting_id = resting.id;
                     report_cancellation(resting_id, false);
                     locations_.erase(resting_id);
                     order = level->second.erase(order);
@@ -248,10 +249,9 @@ AdvancedOrderResult MultiInstrumentEngine::submit_validated(const AdvancedOrderR
                     }
                     continue;
                 }
-                const auto fill = std::min(remaining, order->remaining_quantity);
+                const auto fill = std::min(remaining, resting_entry.remaining_quantity);
                 remaining -= fill;
-                order->remaining_quantity -= fill;
-                const auto& resting = resting_copy.request;
+                resting_entry.remaining_quantity -= fill;
                 Trade trade{};
                 trade.trade_id = ++next_trade_id_;
                 trade.buy_order_id = request.id;
@@ -259,13 +259,13 @@ AdvancedOrderResult MultiInstrumentEngine::submit_validated(const AdvancedOrderR
                 trade.aggressor_order_id = request.id;
                 trade.resting_order_id = resting.id;
                 trade.aggressor_side = request.side;
-                trade.price = resting_copy.request.price;
+                trade.price = resting.price;
                 trade.quantity = fill;
                 trade.sequence = ++next_sequence_;
                 trade.timestamp_ns = timestamp_ns;
                 result.trades.push_back({request.instrument_id, trade, request.account_id, resting.account_id,
                                          request.participant_id, resting.participant_id});
-                if (order->remaining_quantity == 0) {
+                if (resting_entry.remaining_quantity == 0) {
                     locations_.erase(resting.id);
                     order = level->second.erase(order);
                 } else ++order;
@@ -277,15 +277,16 @@ AdvancedOrderResult MultiInstrumentEngine::submit_validated(const AdvancedOrderR
             if (request.type != AdvancedOrderType::Market && request.price > level->first) break;
             auto order = level->second.begin();
             while (remaining > 0 && order != level->second.end()) {
-                const auto resting_copy = *order;
-                if (same_owner(request, resting_copy.request)) {
+                auto& resting_entry = *order;
+                const auto& resting = resting_entry.request;
+                if (same_owner(request, resting)) {
                     if (request.stp_policy == STPPolicy::CancelNewest) {
                         report_cancellation(request.id, true);
                         incoming_cancelled = true;
                         result.message = "Self-trade prevention cancelled the incoming order";
                         break;
                     }
-                    const auto resting_id = resting_copy.request.id;
+                    const auto resting_id = resting.id;
                     report_cancellation(resting_id, false);
                     locations_.erase(resting_id);
                     order = level->second.erase(order);
@@ -297,10 +298,9 @@ AdvancedOrderResult MultiInstrumentEngine::submit_validated(const AdvancedOrderR
                     }
                     continue;
                 }
-                const auto fill = std::min(remaining, order->remaining_quantity);
+                const auto fill = std::min(remaining, resting_entry.remaining_quantity);
                 remaining -= fill;
-                order->remaining_quantity -= fill;
-                const auto& resting = resting_copy.request;
+                resting_entry.remaining_quantity -= fill;
                 Trade trade{};
                 trade.trade_id = ++next_trade_id_;
                 trade.buy_order_id = resting.id;
@@ -308,13 +308,13 @@ AdvancedOrderResult MultiInstrumentEngine::submit_validated(const AdvancedOrderR
                 trade.aggressor_order_id = request.id;
                 trade.resting_order_id = resting.id;
                 trade.aggressor_side = request.side;
-                trade.price = resting_copy.request.price;
+                trade.price = resting.price;
                 trade.quantity = fill;
                 trade.sequence = ++next_sequence_;
                 trade.timestamp_ns = timestamp_ns;
                 result.trades.push_back({request.instrument_id, trade, resting.account_id, request.account_id,
                                          resting.participant_id, request.participant_id});
-                if (order->remaining_quantity == 0) {
+                if (resting_entry.remaining_quantity == 0) {
                     locations_.erase(resting.id);
                     order = level->second.erase(order);
                 } else ++order;
@@ -328,7 +328,7 @@ AdvancedOrderResult MultiInstrumentEngine::submit_validated(const AdvancedOrderR
     const bool immediate_only = request.type == AdvancedOrderType::Market || request.type == AdvancedOrderType::Ioc ||
                                 request.type == AdvancedOrderType::Fok;
     if (remaining == 0) result.status = OrderStatus::Filled;
-    else if (!incoming_cancelled && !immediate_only && request.type != AdvancedOrderType::PostOnly) {
+    else if (!incoming_cancelled && !immediate_only) {
         auto resting_request = request;
         resting_request.type = AdvancedOrderType::Limit;
         if (rest(book, resting_request, result.sequence, remaining)) result.status = result.filled_quantity > 0

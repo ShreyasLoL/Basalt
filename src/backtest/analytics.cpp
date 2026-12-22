@@ -42,13 +42,17 @@ AnalyticsReport calculate_metrics(const AnalyticsInput& input) {
     for (std::size_t i = 0; i < input.equity_curve.size(); ++i) {
         const auto& point = input.equity_curve[i];
         if (point.time_ns <= 0 || point.equity_micro <= 0 ||
-            (i > 0 && point.time_ns <= input.equity_curve[i - 1].time_ns)) equity_valid = false;
+            (i > 0 && point.time_ns <= input.equity_curve[i - 1].time_ns)) {
+            equity_valid = false;
+            continue;
+        }
         if (i > 0) {
             const auto previous = input.equity_curve[i - 1].equity_micro;
             if (previous <= 0) equity_valid = false;
             else returns.push_back(static_cast<Wide>(point.equity_micro) / previous - 1.0L);
         }
     }
+    if (!equity_valid) returns.clear();
     const auto initial_equity = input.equity_curve.empty() ? 0 : input.equity_curve.front().equity_micro;
     const auto final_equity = input.equity_curve.empty() ? 0 : input.equity_curve.back().equity_micro;
     std::optional<Wide> total_return;

@@ -237,6 +237,49 @@ TEST(SpscRingBufferTest, CoversEmptyFullAndRepeatedWraparound) {
     EXPECT_TRUE(ring.empty());
 }
 
+TEST(SpscRingBufferTest, HandlesNonPowerOfTwoCapacityAndConcurrentSizeChecks) {
+    common::SpscRingBuffer<std::uint64_t> ring(3);
+    EXPECT_EQ(ring.size(), 0U);
+    EXPECT_FALSE(ring.full());
+    for (std::uint64_t round = 0; round < 20; ++round) {
+        EXPECT_TRUE(ring.try_push(round * 3 + 1));
+        EXPECT_TRUE(ring.try_push(round * 3 + 2));
+        EXPECT_TRUE(ring.try_push(round * 3 + 3));
+        EXPECT_TRUE(ring.full());
+        EXPECT_EQ(ring.size(), 3U);
+        EXPECT_FALSE(ring.try_push(999ULL));
+        ASSERT_EQ(ring.try_pop(), round * 3 + 1);
+        ASSERT_EQ(ring.try_pop(), round * 3 + 2);
+        ASSERT_EQ(ring.try_pop(), round * 3 + 3);
+        EXPECT_TRUE(ring.empty());
+        EXPECT_EQ(ring.size(), 0U);
+    }
+    // Concurrent observer should never exceed capacity.
+    constexpr std::uint64_t count = 50'000;
+    std::atomic<bool> done{false};
+    std::atomic<bool> bad_size{false};
+    std::thread consumer([&] {
+        for (std::uint64_t expected = 0; expected < count;) {
+            auto value = ring.try_pop();
+            if (!value) { std::this_thread::yield(); continue; }
+            if (*value != expected) bad_size.store(true, std::memory_order_relaxed);
+            ++expected;
+        }
+        done.store(true, std::memory_order_release);
+    });
+    std::thread observer([&] {
+        while (!done.load(std::memory_order_acquire)) {
+            if (ring.size() > ring.capacity()) bad_size.store(true, std::memory_order_relaxed);
+        }
+    });
+    for (std::uint64_t i = 0; i < count; ++i) {
+        while (!ring.try_push(i)) std::this_thread::yield();
+    }
+    consumer.join();
+    observer.join();
+    EXPECT_FALSE(bad_size.load(std::memory_order_relaxed));
+}
+
 TEST(SpscRingBufferTest, TransfersEverySequenceAcrossConcurrentWraparound) {
     struct Message { std::uint64_t sequence{}; std::uint64_t inverse{}; };
     constexpr std::uint64_t count = 200'000;
@@ -314,6 +357,29 @@ TEST(MarketDataProviders, SyntheticProviderProducesRepeatableSimOnlyEvents) {
     EXPECT_TRUE(provider.capabilities().quotes);
     provider.stop();
     EXPECT_EQ(provider.step(1).error().code, "PROVIDER_DISCONNECTED");
+}
+
+TEST(MarketDataProviders, SyntheticProviderFormatsNegativePricesWithoutUnderflow) {
+    InstrumentMaster master(1);
+    InstrumentDefinition large_tick;
+    large_tick.id = 9999;
+    large_tick.exchange = Exchange::Sim;
+    large_tick.segment = "EQ";
+    large_tick.symbol = "BIGTICK";
+    large_tick.display_symbol = "SIM:BIGTICK";
+    large_tick.tick_size_micro = 2'000'000;
+    large_tick.provider_mappings = {ProviderSymbolMapping{"SYNTHETIC", "SIM:BIGTICK", 0, std::nullopt}};
+    ASSERT_TRUE(master.add(large_tick));
+    DeterministicSyntheticProvider provider(master, event_time_ns);
+    ASSERT_TRUE(provider.connect(ProviderConfig{"SYNTHETIC", "", "", true, true}));
+    const std::array<common::InstrumentId, 1> ids{9999};
+    ASSERT_TRUE(provider.subscribe(ids));
+    std::vector<RawMarketEvent> events;
+    provider.set_event_sink([&events](RawMarketEvent event) { events.push_back(std::move(event)); });
+    ASSERT_TRUE(provider.step(1));
+    ASSERT_EQ(events.size(), 1U);
+    ASSERT_TRUE(events[0].bid.has_value());
+    EXPECT_FALSE(events[0].bid->empty());
 }
 
 TEST(MarketDataProviders, ReplayReadsCsvAndJsonLinesWithoutExternalServices) {
