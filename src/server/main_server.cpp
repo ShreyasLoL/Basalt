@@ -167,6 +167,10 @@ int main(int argc, char** argv) {
     if (sandbox_genesis) {
         constexpr std::uintmax_t max_genesis_bytes = 4U * 1024U * 1024U;
         std::error_code ec;
+        if (!std::filesystem::is_regular_file(*sandbox_genesis, ec) || ec) {
+            std::cerr << "Sandbox genesis path must be a regular file\n";
+            return 2;
+        }
         const auto file_size = std::filesystem::file_size(*sandbox_genesis, ec);
         if (ec || file_size > max_genesis_bytes) {
             std::cerr << (ec ? "Could not inspect Sandbox genesis file\n"

@@ -347,7 +347,9 @@ common::Result<json> replay_saved_research(const json& bundle, const std::string
         const auto output_hash = bundle.at("output_sha256").get<std::string>();
         if (dataset_hash.size() != 64 || manifest_hash.size() != 64 || output_hash.size() != 64 ||
             persistence::HistoryStore::sha256(csv) != dataset_hash || persistence::HistoryStore::sha256(manifest_text) != manifest_hash) return invalid();
-        const auto manifest = json::parse(manifest_text);
+        auto parsed_manifest = detail::parse_json_object(manifest_text);
+        if (!parsed_manifest) return invalid();
+        const auto& manifest = parsed_manifest.body;
         const auto input_hash = manifest.at("dataset").at("input_event_sha256").get<std::string>();
         if (input_hash.size() != 64 || manifest.at("dataset").at("sha256") != dataset_hash ||
             manifest.at("result_hashes").at("output_sha256") != output_hash ||
@@ -412,9 +414,16 @@ common::Result<json> replay_saved_research(const json& bundle, const std::string
 }
 
 std::string request_id(const httplib::Request& request) {
-    if (request.has_header("X-Request-ID")) return request.get_header_value("X-Request-ID");
-    if (request.has_param("request_id")) return request.get_param_value("request_id");
-    return {};
+    constexpr std::size_t max_request_id_length = 128;
+    std::string value;
+    if (request.has_header("X-Request-ID")) value = request.get_header_value("X-Request-ID");
+    else if (request.has_param("request_id")) value = request.get_param_value("request_id");
+    else return {};
+    if (value.size() > max_request_id_length ||
+        !std::all_of(value.begin(), value.end(), [](unsigned char ch) { return ch >= 0x20 && ch <= 0x7e; })) {
+        return {};
+    }
+    return value;
 }
 
 void send_v1_error(httplib::Response& response, const httplib::Request& request,
@@ -476,6 +485,7 @@ json market_row(const platform::PlatformMarketSnapshot& item) {
 
 bool parse_bounded_depth(const httplib::Request& request, std::size_t& depth) {
     depth = 20;
+    if (request.params.count("depth") > 1) return false;
     if (!request.has_param("depth")) return true;
     std::uint64_t requested = 0;
     if (!parse_unsigned_path(request.get_param_value("depth"), requested) || requested < 1 || requested > 200)
@@ -663,7 +673,10 @@ bool HttpServer::guard_request(const httplib::Request& request, httplib::Respons
         return false;
     }
     if (origin) response.set_header("Access-Control-Allow-Origin", std::string(*origin));
-    const bool sandbox_path = request.path == "/api/v1/sandbox/worlds" || request.path.starts_with("/api/v1/sandbox/worlds/");
+    const bool sandbox_path = request.path == "/api/v1/sandbox/worlds" ||
+                              request.path.starts_with("/api/v1/sandbox/worlds/") ||
+                              request.path == "/api/v1/sandbox/active" ||
+                              request.path.starts_with("/api/v1/sandbox/active/");
     const bool download = sandbox_path && (request.method == "GET" || request.method == "HEAD") &&
         (request.path.ends_with("/genesis.json") || request.path.ends_with("/history.csv") || request.path.ends_with("/history.json") || request.path.ends_with("/checkpoint.bcp"));
     // cpp-httplib deduplicates identical query pairs in request.params, so
@@ -2588,12 +2601,17 @@ void HttpServer::register_routes() {
             return;
         }
         std::uint64_t limit = 100;
-        if (request.has_param("limit") &&
-            (!parse_unsigned_path(request.get_param_value("limit"), limit) || limit == 0 || limit > 200)) {
+        if (request.params.count("limit") > 1 ||
+            (request.has_param("limit") &&
+             (!parse_unsigned_path(request.get_param_value("limit"), limit) || limit == 0 || limit > 200))) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "limit must be an integer from 1 to 200");
             return;
         }
         std::optional<common::InstrumentId> instrument_filter;
+        if (request.params.count("instrument_id") > 1) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "instrument_id must not be repeated");
+            return;
+        }
         if (request.has_param("instrument_id")) {
             common::InstrumentId id = 0;
             if (!parse_unsigned_path(request.get_param_value("instrument_id"), id) || id == 0) {
@@ -2638,6 +2656,10 @@ void HttpServer::register_routes() {
 
     server_.Get("/api/state", [this](const httplib::Request& request, httplib::Response& response) {
         std::size_t depth = 20;
+        if (request.params.count("depth") > 1) {
+            send_json(response, error_json("depth must not be repeated"), 400);
+            return;
+        }
         if (request.has_param("depth")) {
             std::uint64_t requested = 0;
             if (!parse_unsigned_path(request.get_param_value("depth"), requested)) {

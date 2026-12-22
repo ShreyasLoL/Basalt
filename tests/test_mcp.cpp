@@ -450,4 +450,44 @@ TEST_F(McpTest, InvalidRequestWithNonPrimitiveIdReturnsNullId) {
     EXPECT_EQ(valid_id.at("id"), "req-1");
 }
 
+TEST_F(McpTest, RejectsLeadingZeroSandboxIdentifiersAndCursors) {
+    server = std::make_unique<McpServer>(audit_path, kill_path, [this] { return now_ns++; }, 1);
+    const auto init = send({{"jsonrpc", "2.0"}, {"id", "init-lz"}, {"method", "initialize"},
+        {"params", {{"protocolVersion", "2025-11-25"}}}});
+    ASSERT_TRUE(init.contains("result"));
+
+    const auto bad_account = call("lz-acct", "get_sandbox_account", {
+        {"world_route_id", "world"}, {"instance_id", std::string(32, 'a')}, {"participant_id", "01"}});
+    ASSERT_TRUE(is_tool_error(bad_account));
+    EXPECT_EQ(bad_account["result"]["structuredContent"]["error"]["code"], "ARGUMENT_RANGE");
+
+    const auto bad_cursor = call("lz-cursor", "list_sandbox_participants", {
+        {"world_route_id", "world"}, {"instance_id", std::string(32, 'a')}, {"after", "00"}});
+    ASSERT_TRUE(is_tool_error(bad_cursor));
+    EXPECT_EQ(bad_cursor["result"]["structuredContent"]["error"]["code"], "INVALID_ARGUMENT");
+}
+
+TEST_F(McpTest, StdioAllowsExactMaxFrameWithCrlfAndRejectsOverflowAfterCr) {
+    constexpr std::size_t max_frame_bytes = 256U * 1024U;
+    const std::string prefix = R"({"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":")";
+    const std::string suffix = R"("}})";
+    ASSERT_LT(prefix.size() + suffix.size(), max_frame_bytes);
+    const std::string exact_frame = prefix + std::string(max_frame_bytes - prefix.size() - suffix.size(), 'x') + suffix;
+    ASSERT_EQ(exact_frame.size(), max_frame_bytes);
+
+    std::istringstream ok_in(exact_frame + "\r\n");
+    std::ostringstream ok_out;
+    EXPECT_TRUE(server->run_stdio(ok_in, ok_out));
+    const auto ok_resp = Json::parse(ok_out.str());
+    EXPECT_TRUE(ok_resp.contains("result"));
+    EXPECT_EQ(ok_resp.at("id"), 1);
+
+    std::istringstream bad_in(exact_frame + "\rx\n");
+    std::ostringstream bad_out;
+    EXPECT_TRUE(server->run_stdio(bad_in, bad_out));
+    const auto bad_resp = Json::parse(bad_out.str());
+    ASSERT_TRUE(bad_resp.contains("error"));
+    EXPECT_EQ(bad_resp.at("error").at("code"), -32600);
+}
+
 } // namespace

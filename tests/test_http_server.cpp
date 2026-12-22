@@ -3896,4 +3896,155 @@ TEST(OperatingSnapshotTest, HandlesEmptyReportsAndEarlyVirtualTimeSafely) {
     EXPECT_TRUE(projected.at("history").empty());
 }
 
+TEST(HttpServerHardeningTest, EnforcesInstanceHeaderOnActiveSandboxRoutesAndSanitizesRequestId) {
+    auto created = basalt::economy::World::create(basalt::economy::default_genesis());
+    ASSERT_TRUE(created);
+    basalt::economy::WorldRuntime runtime(std::move(created.value()));
+    basalt::common::AppConfig config;
+    config.port = 8080;
+    config.bind_address = "127.0.0.1";
+    basalt::server::HttpServer server(config, nullptr, &runtime);
+    ASSERT_TRUE(server.bind_to_any_port());
+    const int port = server.port();
+    std::thread thread([&server] { static_cast<void>(server.run_bound()); });
+    server.wait_until_ready();
+    struct StopGuard {
+        basalt::server::HttpServer& s;
+        std::thread& t;
+        ~StopGuard() { s.stop(); t.join(); }
+    } guard{server, thread};
+
+    httplib::Client cli("127.0.0.1", port);
+    const auto status = cli.Get("/api/v1/sandbox/active/status");
+    ASSERT_TRUE(status);
+    ASSERT_EQ(status->status, 200);
+    const auto instance = Json::parse(status->body).at("instance_id").get<std::string>();
+    const httplib::Headers stale{{"X-Basalt-Instance", std::string(32, '0')}};
+    const httplib::Headers valid{{"X-Basalt-Instance", instance}};
+
+    for (const char* path : {"/api/v1/sandbox/active", "/api/v1/sandbox/active/status", "/api/v1/sandbox/active/catalog"}) {
+        const auto rejected = cli.Get(path, stale);
+        ASSERT_TRUE(rejected) << path;
+        EXPECT_EQ(rejected->status, 409) << path;
+        EXPECT_EQ(Json::parse(rejected->body).at("code"), "SANDBOX_INSTANCE_CHANGED") << path;
+
+        const auto ok = cli.Get(path, valid);
+        ASSERT_TRUE(ok) << path;
+        EXPECT_EQ(ok->status, 200) << path;
+    }
+
+    const auto bad_utf8 = cli.Get("/api/v1/trades", httplib::Headers{{"X-Request-ID", std::string("\xff\xfe", 2)}});
+    ASSERT_TRUE(bad_utf8);
+    EXPECT_EQ(bad_utf8->status, 503);
+    EXPECT_EQ(Json::parse(bad_utf8->body).at("request_id"), "");
+
+    const auto too_long = cli.Get("/api/v1/trades", httplib::Headers{{"X-Request-ID", std::string(129, 'a')}});
+    ASSERT_TRUE(too_long);
+    EXPECT_EQ(too_long->status, 503);
+    EXPECT_EQ(Json::parse(too_long->body).at("request_id"), "");
+
+    const auto good_id = cli.Get("/api/v1/trades", httplib::Headers{{"X-Request-ID", "req-ok-123"}});
+    ASSERT_TRUE(good_id);
+    EXPECT_EQ(good_id->status, 503);
+    EXPECT_EQ(Json::parse(good_id->body).at("request_id"), "req-ok-123");
+
+    const auto dup_state_depth = cli.Get("/api/state?depth=5&depth=10");
+    ASSERT_TRUE(dup_state_depth);
+    EXPECT_EQ(dup_state_depth->status, 400);
+
+    const auto dup_snap_depth = cli.Get("/api/v1/instruments/1/snapshot?depth=5&depth=10");
+    ASSERT_TRUE(dup_snap_depth);
+    EXPECT_EQ(dup_snap_depth->status, 400);
+
+    basalt::platform::PlatformRunner platform;
+    ASSERT_TRUE(platform.run(12));
+    basalt::server::HttpServer platform_server(config, &platform, &runtime);
+    ASSERT_TRUE(platform_server.bind_to_any_port());
+    const int pport = platform_server.port();
+    std::thread pthread([&platform_server] { static_cast<void>(platform_server.run_bound()); });
+    platform_server.wait_until_ready();
+    struct PStopGuard {
+        basalt::server::HttpServer& s;
+        std::thread& t;
+        ~PStopGuard() { s.stop(); t.join(); }
+    } pguard{platform_server, pthread};
+    httplib::Client pcli("127.0.0.1", pport);
+    const auto dup_limit = pcli.Get("/api/v1/trades?limit=1&limit=2");
+    ASSERT_TRUE(dup_limit);
+    EXPECT_EQ(dup_limit->status, 400);
+    const auto dup_instrument = pcli.Get("/api/v1/trades?instrument_id=1&instrument_id=2");
+    ASSERT_TRUE(dup_instrument);
+    EXPECT_EQ(dup_instrument->status, 400);
+}
+
+TEST(HttpServerHardeningTest, ResearchImportRejectsDeeplyNestedAndDuplicateManifest) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-manifest-guard-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(dir);
+    struct DirGuard {
+        std::filesystem::path p;
+        ~DirGuard() { std::error_code ec; std::filesystem::remove_all(p, ec); }
+    } dir_guard{dir};
+
+    auto created = basalt::economy::World::create(basalt::economy::default_genesis());
+    ASSERT_TRUE(created);
+    basalt::economy::WorldRuntime runtime(std::move(created.value()));
+    basalt::server::ResearchArchive archive(dir);
+    basalt::common::AppConfig config;
+    config.port = 8080;
+    config.bind_address = "127.0.0.1";
+    basalt::server::HttpServer server(config, nullptr, &runtime, &archive);
+    ASSERT_TRUE(server.bind_to_any_port());
+    const int port = server.port();
+    std::thread thread([&server] { static_cast<void>(server.run_bound()); });
+    server.wait_until_ready();
+    struct StopGuard {
+        basalt::server::HttpServer& s;
+        std::thread& t;
+        ~StopGuard() { s.stop(); t.join(); }
+    } guard{server, thread};
+
+    httplib::Client cli("127.0.0.1", port);
+    const auto hex = [](std::string_view bytes) {
+        static constexpr char digits[] = "0123456789abcdef";
+        std::string out;
+        out.reserve(bytes.size() * 2);
+        for (unsigned char ch : bytes) {
+            out.push_back(digits[ch >> 4]);
+            out.push_back(digits[ch & 0x0f]);
+        }
+        return out;
+    };
+    const std::string world_id = runtime.status().world_id;
+    const std::string csv = "timestamp_ns,open,high,low,close,volume\n";
+    const std::string csv_hash = basalt::persistence::HistoryStore::sha256(csv);
+    const std::string out_hash(64, 'a');
+    for (const std::string& bad_manifest : {
+        std::string(20, '{') + std::string(20, '}'),
+        std::string(R"({"dataset":{},"dataset":{"sha256":")" + csv_hash + R"("}})")
+    }) {
+        const std::string bundle = Json{
+            {"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", world_id},
+            {"source", "SYNTHETIC_VIRTUAL_TIME"}, {"strategy", "SMA_CROSSOVER"},
+            {"execution_model", "NEXT_BAR_OPEN"}, {"price_scale", basalt::common::PRICE_SCALE},
+            {"history_truncated", false}, {"instrument_id", 1}, {"world_revision", 0},
+            {"dataset_csv", csv}, {"dataset_sha256", csv_hash},
+            {"manifest_json", bad_manifest},
+            {"manifest_sha256", basalt::persistence::HistoryStore::sha256(bad_manifest)},
+            {"output_sha256", out_hash}, {"valid", true},
+            {"equity_curve", Json::array()}, {"fills", Json::array()},
+            {"signals", Json::array()}, {"metrics", Json::array()}, {"warnings", Json::array()}
+        }.dump();
+        const std::string chunk_body = Json{
+            {"sha256", basalt::persistence::HistoryStore::sha256(bundle)},
+            {"total", bundle.size()}, {"offset", 0}, {"hex", hex(bundle)}
+        }.dump();
+        const auto resp = cli.Post("/api/v1/sandbox/worlds/" + world_id + "/research/import/chunk",
+                                   chunk_body, "application/json");
+        ASSERT_TRUE(resp);
+        EXPECT_EQ(resp->status, 422) << resp->body;
+        EXPECT_EQ(Json::parse(resp->body).at("code"), "RESEARCH_REPLAY_INVALID");
+    }
+}
+
 } // namespace

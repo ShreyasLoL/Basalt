@@ -262,7 +262,7 @@ bool uint_value(const Json& value, std::uint64_t& output) {
 bool sandbox_id_value(const Json& value, std::uint64_t& output) {
     if (value.is_string()) {
         const auto& text = value.get_ref<const std::string&>();
-        if (text.empty() || text.size() > 20) return false;
+        if (text.empty() || text.size() > 20 || (text.size() > 1 && text.front() == '0')) return false;
         const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), output);
         return error == std::errc{} && end == text.data() + text.size() && output != 0;
     }
@@ -508,7 +508,7 @@ struct McpServer::Impl {
     std::uint64_t total_tool_calls{};
     std::map<std::string, std::deque<SteadyClock::time_point>, std::less<>> rate_windows;
     std::map<std::string, CachedRequest, std::less<>> idempotency_cache;
-    std::deque<std::string> cache_order;
+    std::deque<std::map<std::string, CachedRequest, std::less<>>::iterator> cache_order;
     std::optional<std::uint16_t> sandbox_port;
 
     Impl(std::filesystem::path audit, std::filesystem::path kill_path, Clock supplied_clock, std::optional<std::uint16_t> port)
@@ -725,11 +725,14 @@ struct McpServer::Impl {
                 "Audit storage failed after dispatch; inspect the world before any retry.") :
              invalid_tool_result(id, audited.error().code, "Local audit storage is unavailable."));
         if (controlled) {
-            idempotency_cache.emplace(id_key, CachedRequest{request_fingerprint, response});
-            cache_order.push_back(id_key);
-            while (cache_order.size() > 256U) {
-                idempotency_cache.erase(cache_order.front());
-                cache_order.pop_front();
+            const auto [inserted, ok] = idempotency_cache.emplace(
+                std::move(id_key), CachedRequest{std::move(request_fingerprint), response});
+            if (ok) {
+                cache_order.push_back(inserted);
+                while (cache_order.size() > 256U) {
+                    idempotency_cache.erase(cache_order.front());
+                    cache_order.pop_front();
+                }
             }
         }
         return response;
@@ -1000,7 +1003,8 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
                 const auto cursor = args.value("after", std::string("0"));
                 std::uint64_t after = 0;
                 const auto [end, error] = std::from_chars(cursor.data(), cursor.data() + cursor.size(), after);
-                if (error != std::errc{} || end != cursor.data() + cursor.size())
+                if (cursor.empty() || cursor.size() > 20 || (cursor.size() > 1 && cursor.front() == '0') ||
+                    error != std::errc{} || end != cursor.data() + cursor.size())
                     return {error_content("INVALID_ARGUMENT", "Participant cursor must be an unsigned 64-bit decimal string."), true, "INVALID_ARGUMENT"};
                 path += "/participants?after=" + std::to_string(after) + "&limit=" + std::to_string(args.value("limit", std::uint64_t{50}));
             }
@@ -1263,15 +1267,24 @@ bool McpServer::run_stdio(std::istream& input, std::ostream& output) {
     std::string line;
     line.reserve(4096);
     bool oversized = false;
+    bool pending_cr = false;
     char character{};
     while (input.get(character)) {
         if (character != '\n') {
             if (!oversized) {
-                if (line.size() == MAX_FRAME_BYTES) oversized = true;
-                else line.push_back(character);
+                if (pending_cr) {
+                    oversized = true;
+                    pending_cr = false;
+                } else if (line.size() == MAX_FRAME_BYTES) {
+                    if (character == '\r') pending_cr = true;
+                    else oversized = true;
+                } else {
+                    line.push_back(character);
+                }
             }
             continue;
         }
+        pending_cr = false;
         if (oversized) {
             output << json_rpc_error(nullptr, -32600, "Request frame exceeds the fixed size limit.").dump() << '\n';
             output.flush();
