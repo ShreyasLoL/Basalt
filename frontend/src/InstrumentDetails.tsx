@@ -23,7 +23,7 @@ export function InstrumentDetails({ id }: { id: string }) {
     setError("");
     void fetchOptional<Instrument>("/api/v1/instruments/" + encodeURIComponent(id), { signal: controller.signal })
       .then(data => {
-        if (data.instrumentId !== id) throw new Error("Instrument metadata does not match the selection.");
+        if (!data || typeof data !== "object" || data.instrumentId !== id) throw new Error("Instrument metadata does not match the selection.");
         if (!controller.signal.aborted) setInstrument(data);
       }).catch((cause: unknown) => {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Catalog unavailable.");
@@ -38,7 +38,7 @@ export function InstrumentDetails({ id }: { id: string }) {
         <dt>Price tick</dt><dd>{formatMoney(instrument.tickSizeMicro)}</dd>
         <dt>Lot size</dt><dd>{formatNumber(instrument.lotSize)}</dd>
         <dt>Quantity step</dt><dd>{formatNumber(instrument.quantityStep)}</dd>
-        <dt>Local sessions</dt><dd>{instrument.sessions?.map(s => s.openLocal + "–" + s.closeLocal).join(", ") || "—"}</dd>
+        <dt>Local sessions</dt><dd>{Array.isArray(instrument.sessions) && instrument.sessions.length > 0 ? instrument.sessions.map(s => s.openLocal + "–" + s.closeLocal).join(", ") : "—"}</dd>
         <dt>Time zone</dt><dd>{instrument.timezone || "—"}</dd>
         <dt>Provider mapping</dt><dd>{instrument.mappingStatus || "—"}</dd>
       </dl>}

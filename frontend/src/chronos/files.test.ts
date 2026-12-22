@@ -19,6 +19,8 @@ describe("local Chronos files", () => {
       '{"schema":1,"until_ns":"1","config":{"version":1.0}}',
       '{"schema":1,"until_ns":"1","config":{},"resume":{}}',
       '{"schema":1,"summary":{},"checkpoint":{}}', "[".repeat(25), " ".repeat(65537),
-    ]) expect(() => readFile(text)).toThrow();
+      '{"schema":1,"config":[],"sha256":"' + "a".repeat(64) + '","time_ns":"0"}',
+      '{"schema":1,"until_ns":"1","config":{"version":1,"bad":"\\x"}}',
+    ]) expect(() => readFile(text)).toThrow("Choose an original Chronos 1 plan or checkpoint");
   });
 });

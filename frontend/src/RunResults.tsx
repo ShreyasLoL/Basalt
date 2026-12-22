@@ -50,7 +50,7 @@ export function RunResults({ initialId, connected }: { initialId: string; connec
         <dt>Dataset SHA-256</dt><dd>{manifest.dataset?.sha256 ?? "—"}</dd>
         <dt>Output SHA-256</dt><dd>{manifest.result_hashes?.output_sha256 ?? "—"}</dd>
       </dl>}
-      {report.metrics?.length ? <div className="table-scroll" role="region" aria-label="Run metrics" tabIndex={0}>
+      {Array.isArray(report.metrics) && report.metrics.length > 0 ? <div className="table-scroll" role="region" aria-label="Run metrics" tabIndex={0}>
         <table><thead><tr><th>Metric</th><th>Value</th><th>Units</th><th>Status</th></tr></thead>
         <tbody>{report.metrics.map(metric => <tr key={metric.name}><th scope="row">{metric.name}</th>
           <td>{metric.value ?? "—"}</td><td>{metric.units}</td><td>{metric.status}</td></tr>)}</tbody></table>

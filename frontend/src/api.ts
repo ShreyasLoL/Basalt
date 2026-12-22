@@ -28,7 +28,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (path.startsWith("/api/v1/") && init.method && !["GET", "HEAD"].includes(init.method.toUpperCase())) {
     const requestId = headers.get("X-Request-ID") ?? crypto.randomUUID();
     headers.set("X-Request-ID", requestId);
-    headers.set("Idempotency-Key", requestId);
+    if (!headers.has("Idempotency-Key")) headers.set("Idempotency-Key", requestId);
   }
   const response = await fetch(path, {
     ...init,
@@ -138,6 +138,12 @@ function mapLegacyState(payload: LegacyApiState): Pick<
   DashboardState,
   "marketWatch" | "book" | "trades" | "activity" | "selectedInstrumentId"
 > {
+  if (!payload || typeof payload !== "object" || !payload.market || !payload.book ||
+      !Array.isArray(payload.book.bids) || !Array.isArray(payload.book.asks) ||
+      !Array.isArray(payload.book.resting_orders) || !Array.isArray(payload.trades) ||
+      !Array.isArray(payload.activity)) {
+    throw new ApiError("The legacy gateway returned an unexpected state payload.", 502);
+  }
   const instrumentId = "SIM:LEGACY";
   const row: MarketRow = {
     instrumentId,
@@ -246,6 +252,9 @@ export async function getDashboardSnapshot(options: SnapshotOptions = {}): Promi
   try {
     const health = await fetchV1Health();
     const watch = await request<{ instruments: MarketRow[] }>("/api/v1/market/watch");
+    if (!Array.isArray(watch.instruments)) {
+      throw new ApiError("The gateway returned an unexpected market watch payload.", 502);
+    }
     const instrumentId = watch.instruments.find(row => row.instrumentId === options.instrumentId)?.instrumentId
       ?? watch.instruments[0]?.instrumentId ?? null;
     const snapshot = instrumentId
@@ -397,7 +406,12 @@ export function connectWebSocket(
     pendingQuotes.clear();
     const overflow = overflowed;
     overflowed = false;
-    frames.sort((left, right) => Number(left.event_seq ?? 0) - Number(right.event_seq ?? 0));
+    frames.sort((left, right) => {
+      const a = typeof left.event_seq === "number" && Number.isFinite(left.event_seq) ? left.event_seq : null;
+      const b = typeof right.event_seq === "number" && Number.isFinite(right.event_seq) ? right.event_seq : null;
+      if (a === null || b === null) return 0;
+      return a - b;
+    });
     if (frames.length > 0) onFrames(frames);
     if (overflow || frames.some((frame) => frame.type === "replay_gap")) onGap();
   }
@@ -469,7 +483,9 @@ export function connectWebSocket(
           overflowed = true;
         } else {
           const previous = pendingQuotes.get(key);
-          if (!previous || Number(frame.event_seq ?? 0) >= Number(previous.event_seq ?? 0)) {
+          const incomingSeq = typeof frame.event_seq === "number" && Number.isFinite(frame.event_seq) ? frame.event_seq : null;
+          const previousSeq = previous && typeof previous.event_seq === "number" && Number.isFinite(previous.event_seq) ? previous.event_seq : null;
+          if (!previous || incomingSeq === null || previousSeq === null || incomingSeq >= previousSeq) {
             pendingQuotes.set(key, frame);
           }
         }

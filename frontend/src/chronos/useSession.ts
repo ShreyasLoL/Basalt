@@ -30,13 +30,17 @@ export function useSession() {
 
   function restoreSettings() {
     if (!session) return;
-    const { world, defaults, profiles, commands } = edit({
-      schema: 1, config: session.result.checkpoint.config, until_ns: session.until,
-    });
-    setDraft(old => ({ ...old, world, defaults, profiles, commands }));
-    setEdited(false);
-    warn("");
-    inform("Restored the experiment settings. Horizon, budget and trace controls are unchanged.");
+    try {
+      const { world, defaults, profiles, commands } = edit({
+        schema: 1, config: session.result.checkpoint.config, until_ns: session.until,
+      });
+      setDraft(old => ({ ...old, world, defaults, profiles, commands }));
+      setEdited(false);
+      warn("");
+      inform("Restored the experiment settings. Horizon, budget and trace controls are unchanged.");
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "Could not restore checkpoint settings.");
+    }
   }
 
   function openCheckpoint(next: Draft, verified: Session) {

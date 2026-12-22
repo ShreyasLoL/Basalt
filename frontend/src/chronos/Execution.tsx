@@ -52,6 +52,6 @@ export function Execution({ result }: OutputProps) {
     <h2>Instruction outcomes</h2>
     <div className="ch-grid">{["sent", "admitted", "accepted", "cancelled", "rejected", "overloaded", "reports", "acks"].map(k =>
       <div className="ch-stat" key={k}><span>{k}</span><strong>{result.summary[k]?.toLocaleString()}</strong></div>)}</div>
-    {Object.entries(result.observed.rejection_reasons).map(([why, n]) => <p key={why} className="negative">{why} × {n}</p>)}
+    {Object.entries(result.observed.rejection_reasons ?? {}).map(([why, n]) => <p key={why} className="negative">{why} × {n}</p>)}
   </div>;
 }

@@ -3,6 +3,7 @@
     const fmtPrice = (ticks) => ticks == null ? '—' : `$${(ticks / 100).toFixed(2)}`;
     const fmtNumber = (value) => Number(value || 0).toLocaleString();
     let autoTimer = null;
+    let stepInFlight = false;
     let messageTimer = null;
     let refreshInFlight = false;
     let simCount = 0;
@@ -25,7 +26,8 @@
     }
     async function api(path, options = {}) {
       const response = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...options });
-      const data = await response.json().catch(() => ({}));
+      const raw = await response.json().catch(() => null);
+      const data = raw && typeof raw === 'object' ? raw : {};
       if (!response.ok) throw new Error(data.message || data.error || `HTTP ${response.status}`);
       return data;
     }
@@ -97,6 +99,12 @@
       if (!records.length) { const empty = document.createElement('div'); empty.className = 'py-3 text-xs text-slate-600'; empty.textContent = 'No engine events yet.'; root.append(empty); }
     }
     function renderState(state) {
+      if (!state || !state.market || !state.book ||
+          !Array.isArray(state.book.bids) || !Array.isArray(state.book.asks) ||
+          !Array.isArray(state.book.resting_orders) || !Array.isArray(state.trades) ||
+          !Array.isArray(state.activity)) {
+        throw new Error('Unexpected legacy state payload');
+      }
       const m = state.market; const b = state.book;
       $('bestBid').textContent = m.has_best_bid ? fmtPrice(m.best_bid) : '—';
       $('bestBidQty').textContent = m.has_best_bid ? `${fmtNumber(m.best_bid_volume)} units · ${m.best_bid} ticks` : 'No bid liquidity';
@@ -124,12 +132,26 @@
       finally { refreshInFlight = false; }
     }
     async function step(count) {
-      const result = await api('/api/sim/step', { method: 'POST', body: JSON.stringify({ count }) });
-      simCount += Number(result.executed) || 0; $('simCount').textContent = fmtNumber(simCount); await refresh();
+      if (stepInFlight) return;
+      stepInFlight = true;
+      try {
+        const result = await api('/api/sim/step', { method: 'POST', body: JSON.stringify({ count }) });
+        simCount += Number(result.executed) || 0; $('simCount').textContent = fmtNumber(simCount); await refresh();
+      } finally {
+        stepInFlight = false;
+      }
     }
 
-    $('priceTicks').addEventListener('input', () => { const value = Number($('priceTicks').value); if (Number.isFinite(value)) $('priceDollars').value = (value / 100).toFixed(2); });
-    $('priceDollars').addEventListener('input', () => { const value = Number($('priceDollars').value); if (Number.isFinite(value)) $('priceTicks').value = String(Math.round(value * 100)); });
+    $('priceTicks').addEventListener('input', () => {
+      if ($('priceTicks').value === '') return;
+      const value = Number($('priceTicks').value);
+      if (Number.isFinite(value)) $('priceDollars').value = (value / 100).toFixed(2);
+    });
+    $('priceDollars').addEventListener('input', () => {
+      if ($('priceDollars').value === '') return;
+      const value = Number($('priceDollars').value);
+      if (Number.isFinite(value)) $('priceTicks').value = String(Math.round(value * 100));
+    });
     $('orderType').addEventListener('change', () => { const market = $('orderType').value === 'MARKET'; $('priceTicks').disabled = market; $('priceDollars').disabled = market; });
     $('orderForm').addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -151,6 +173,7 @@
       try {
         const profile = $('benchProfile').value;
         const result = await api('/api/benchmark', { method: 'POST', body: JSON.stringify({ profile, order_count: Number($('benchOrders').value), compare_baseline: $('compareBaseline').checked }) });
+        if (!Array.isArray(result.results)) throw new Error('Unexpected benchmark payload');
         renderBenchmarks(result.results); status.textContent = `Completed ${result.results.length} benchmark runs.`;
       } catch (error) { status.textContent = error.message; }
       finally { button.disabled = false; button.textContent = 'Run C++ benchmark'; }

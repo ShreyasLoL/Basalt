@@ -18,26 +18,36 @@ export function readFile(text: string): { plan: Plan } | { checkpoint: Checkpoin
   const fail = () => new Error("Choose an original Chronos 1 plan or checkpoint with integer fields and unique keys.");
   if (text.length > 65536) throw fail();
   const depth: Set<string>[] = [];
-  for (const token of text.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\]]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
-    const v = token[0];
-    if (v === "{" || v === "[") {
-      if (depth.length >= 24) throw fail();
-      depth.push(new Set());
-    } else if (v === "}" || v === "]") depth.pop();
-    else if (v.startsWith('"')) {
-      const end = token.index + v.length;
-      if (text.slice(end).trimStart().startsWith(":")) {
-        const keys = depth.at(-1);
-        const key: string = JSON.parse(v);
-        if (!keys || keys.has(key)) throw fail();
-        keys.add(key);
-      }
-    } else if (!/^\d+$/.test(v) || !Number.isSafeInteger(Number(v))) throw fail();
+  try {
+    for (const token of text.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\]]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
+      const v = token[0];
+      if (v === "{" || v === "[") {
+        if (depth.length >= 24) throw fail();
+        depth.push(new Set());
+      } else if (v === "}" || v === "]") depth.pop();
+      else if (v.startsWith('"')) {
+        const end = token.index + v.length;
+        if (text.slice(end).trimStart().startsWith(":")) {
+          const keys = depth.at(-1);
+          const key: string = JSON.parse(v);
+          if (!keys || keys.has(key)) throw fail();
+          keys.add(key);
+        }
+      } else if (!/^\d+$/.test(v) || !Number.isSafeInteger(Number(v))) throw fail();
+    }
+  } catch {
+    throw fail();
   }
-  const data = JSON.parse(text);
-  if (data?.schema !== 1 || !data.config || typeof data.config !== "object") throw fail();
-  if (typeof data.sha256 === "string" && typeof data.time_ns === "string") return { checkpoint: data };
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw fail();
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data) || data.schema !== 1 ||
+      !data.config || typeof data.config !== "object" || Array.isArray(data.config)) throw fail();
+  if (typeof data.sha256 === "string" && typeof data.time_ns === "string") return { checkpoint: data as unknown as Checkpoint };
   if (typeof data.until_ns === "string" && Object.keys(data).every(k =>
-    ["schema","until_ns","config","max_events","trace_limit"].includes(k))) return { plan: data };
+    ["schema","until_ns","config","max_events","trace_limit"].includes(k))) return { plan: data as unknown as Plan };
   throw fail();
 }

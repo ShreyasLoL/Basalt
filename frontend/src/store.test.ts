@@ -342,4 +342,67 @@ describe("bounded WebSocket event store", () => {
     expect(useWorkstation.getState().connected).toBe(true);
     expect(useWorkstation.getState().marketWatch[0].quality).toBe("OK");
   });
+
+  it("ignores stale refreshOptional responses after disconnect and reconnect to v1", async () => {
+    useWorkstation.setState({ ...EMPTY_DASHBOARD, mode: "v1", connected: true, optionalStatus: {} });
+    let releaseStale!: () => void;
+    let callCount = 0;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/strategies")) {
+        if (++callCount === 1) {
+          return new Promise<Response>((resolve) => {
+            releaseStale = () => resolve(Response.json({ strategies: [{ id: "stale", name: "Stale", version: "1", state: "STOPPED", lastSignal: null, error: null }] }));
+          });
+        }
+        return Promise.resolve(Response.json({ strategies: [{ id: "fresh", name: "Fresh", version: "1", state: "RUNNING", lastSignal: null, error: null }] }));
+      }
+      if (url.endsWith("/api/v1/health")) return Promise.resolve(Response.json({ schema_version: 1, state: "OK" }));
+      if (url.endsWith("/api/v1/market/watch")) return Promise.resolve(Response.json({ instruments: [] }));
+      return Promise.resolve(Response.json({}, { status: 404 }));
+    });
+
+    const stale = useWorkstation.getState().refreshOptional(true);
+    // Simulate leaving v1 (via failed refresh) and reconnecting back into v1.
+    vi.stubGlobal("fetch", vi.fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline")));
+    await useWorkstation.getState().refresh();
+    expect(useWorkstation.getState().mode).toBe("disconnected");
+
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/health")) return Promise.resolve(Response.json({ schema_version: 1, state: "OK" }));
+      if (url.endsWith("/api/v1/market/watch")) return Promise.resolve(Response.json({ instruments: [] }));
+      if (url.endsWith("/strategies")) return Promise.resolve(Response.json({ strategies: [{ id: "fresh", name: "Fresh", version: "1", state: "RUNNING", lastSignal: null, error: null }] }));
+      return Promise.resolve(Response.json({}, { status: 404 }));
+    });
+    await useWorkstation.getState().refresh({ forceV1Probe: true });
+    expect(useWorkstation.getState().strategies.map(s => s.id)).toEqual(["fresh"]);
+
+    releaseStale();
+    await stale;
+    expect(useWorkstation.getState().strategies.map(s => s.id)).toEqual(["fresh"]);
+  });
+
+  it("merges large quote batches flatly and formats stringified >2^53 order IDs in activity", () => {
+    useWorkstation.setState({ ...EMPTY_DASHBOARD, marketWatch: [marketRow], lastEventSeq: 0 });
+    const frames: Record<string, unknown>[] = Array.from({ length: 100 }, (_, i) => ({
+      schema_version: 1,
+      type: "quote",
+      event_seq: i + 1,
+      instrument_id: "NSE:123",
+      payload: i % 2 === 0 ? { last_price_micro: 1000 + i } : { bid_micro: 900 + i },
+    }));
+    frames.push({
+      schema_version: 1,
+      type: "order",
+      event_seq: 101,
+      payload: { status: "NEW", order_id: "9007199254740993" },
+    });
+    useWorkstation.getState().applyStreamFrames(frames);
+    const state = useWorkstation.getState();
+    expect(state.marketWatch[0]).toMatchObject({ lastPrice: 1098, bidPrice: 999 });
+    expect(state.activity.at(-1)?.message).toContain("#9007199254740993");
+  });
 });

@@ -5,11 +5,15 @@ import type { OutputProps } from "./Execution";
 const labels = { ...pathLabels, waiting: "Queue wait", sent_to_completion: "Send to completion",
   quote_age: "Quote age", news_age: "News age" };
 
-export function mean(values: Result["observed"]["waiting"]) {
-  if (!values.count || values.sum_ns == null) return "—";
+export function mean(values?: Result["observed"]["waiting"]) {
+  if (!values || !values.count || values.sum_ns == null || !/^-?\d+$/.test(values.sum_ns)) return "—";
   const count = BigInt(values.count);
-  const tenths = (BigInt(values.sum_ns) * 10n + count / 2n) / count;
-  return String(tenths / 10n) + "." + String(tenths % 10n);
+  if (count <= 0n) return "—";
+  const sum = BigInt(values.sum_ns);
+  const negative = sum < 0n;
+  const abs = negative ? -sum : sum;
+  const tenths = (abs * 10n + count / 2n) / count;
+  return (negative && tenths > 0n ? "-" : "") + String(tenths / 10n) + "." + String(tenths % 10n);
 }
 
 export function Timing({ result }: OutputProps) {
@@ -21,14 +25,14 @@ export function Timing({ result }: OutputProps) {
       <thead><tr>{["Path", "Count", "Min", "Mean", "Max"].map(x => <th key={x}>{x}</th>)}</tr></thead>
       <tbody>{([...paths, "waiting", "sent_to_completion", "quote_age", "news_age"] as const).map(k => {
         const v = observed[k];
-        return <tr key={k}><td>{labels[k]}</td><td>{v.count}</td><td>{v.min_ns ?? "—"}</td>
-          <td>{mean(v)}</td><td>{v.max_ns ?? "—"}</td></tr>;
+        return <tr key={k}><td>{labels[k]}</td><td>{v?.count ?? "—"}</td><td>{v?.min_ns ?? "—"}</td>
+          <td>{mean(v)}</td><td>{v?.max_ns ?? "—"}</td></tr>;
       })}</tbody>
     </table></div>
     <h3>Strategy and delivery load</h3>
     <div className="ch-grid">{[["Decisions", summary.decisions], ["Skipped wakes", summary.skipped],
       ["Quotes", summary.quotes], ["Market deliveries", summary.deliveries], ["Peak queue", summary.peak_pending],
       ["Operating periods", summary.periods]].map(([label, value]) =>
-      <div key={label} className="ch-stat"><span>{label}</span><strong>{value.toLocaleString()}</strong></div>)}</div>
+      <div key={label} className="ch-stat"><span>{label}</span><strong>{typeof value === "number" ? value.toLocaleString() : "—"}</strong></div>)}</div>
   </div>;
 }

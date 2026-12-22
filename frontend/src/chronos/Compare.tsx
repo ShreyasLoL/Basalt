@@ -22,9 +22,11 @@ export function Compare({ baseline, current }: CompareProps) {
     <div className="table-scroll" tabIndex={0}><table aria-label="Run comparison">
       <thead><tr><th>Measure</th><th>Baseline</th><th>Current</th><th>Change</th></tr></thead>
       <tbody>{counts.map(k => {
-        const delta = b.summary[k] - a.summary[k];
-        return <tr key={k}><td>{k.replaceAll("_"," ")}</td><td>{a.summary[k]}</td><td>{b.summary[k]}</td>
-          <td>{delta > 0 ? "+" : ""}{delta}</td></tr>;
+        const av = a.summary[k], bv = b.summary[k];
+        const valid = typeof av === "number" && typeof bv === "number";
+        const delta = valid ? bv - av : null;
+        return <tr key={k}><td>{k.replaceAll("_"," ")}</td><td>{av ?? "—"}</td><td>{bv ?? "—"}</td>
+          <td>{delta === null ? "—" : (delta > 0 ? "+" : "") + delta}</td></tr>;
       })}</tbody>
     </table></div>
     <p>Mean wait (ns) · {mean(a.observed.waiting)} → {mean(b.observed.waiting)}<br />

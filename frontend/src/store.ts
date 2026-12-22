@@ -168,6 +168,7 @@ const emptyOptional = { strategies: [], datasets: [], portfolio: null, risk: nul
 let refreshing = false;
 let followUp: RefreshOptions | undefined;
 let gapGeneration = 0;
+let modeGeneration = 0;
 let lastOptionalProbe = 0;
 
 export const useWorkstation = create<WorkstationStore>((set, get) => ({
@@ -195,7 +196,10 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
       const snapshot = await getDashboardSnapshot({ skipV1Probe, instrumentId: initialState.selectedInstrumentId });
       const current = get();
       if (current.selectedInstrumentId !== initialState.selectedInstrumentId) return;
-      const snapshotMaxSeq = Math.max(0, ...snapshot.data.activity.map((item) => item.eventSeq));
+      let snapshotMaxSeq = 0;
+      for (const item of snapshot.data.activity) {
+        if (item.eventSeq > snapshotMaxSeq) snapshotMaxSeq = item.eventSeq;
+      }
       const nextLastEventSeq = Math.max(current.lastEventSeq, snapshotMaxSeq);
       const preserveStreamState =
         snapshot.mode === "v1" &&
@@ -206,6 +210,7 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
       const validSelection =
         current.selectedInstrumentId !== null &&
         snapshot.data.marketWatch.some((row) => row.instrumentId === current.selectedInstrumentId);
+      if (snapshot.mode !== current.mode) modeGeneration++;
 
       set({
         marketWatch: preserveStreamState
@@ -235,6 +240,7 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
       if (snapshot.mode === "v1") await get().refreshOptional(Boolean(options?.forceV1Probe || initialState.mode !== "v1"));
     } catch (error) {
       if (get().selectedInstrumentId !== initialState.selectedInstrumentId) return;
+      modeGeneration++;
       set({
         ...emptyOptional, optionalStatus: {},
         marketWatch: get().marketWatch.map(row => ({ ...row, quality: "DISCONNECTED" })),
@@ -253,6 +259,7 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
   },
   refreshOptional: async (force = false) => {
     if (get().mode !== "v1") return;
+    const startingModeGeneration = modeGeneration;
     const endpoints = [
       ["strategies", "/api/v1/strategies"],
       ["portfolio", "/api/v1/portfolio/1"],
@@ -301,7 +308,7 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
         statuses[key] = "unavailable";
       }
     }));
-    if (get().mode !== "v1") return;
+    if (get().mode !== "v1" || modeGeneration !== startingModeGeneration) return;
     set({ ...patch, optionalStatus: statuses });
   },
   setStreamConnected: (streamConnected) => set({ streamConnected }),
@@ -313,7 +320,7 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
     let lastEventSeq = state.lastEventSeq;
     let replayGapDetected = state.replayGapDetected;
     let streamEvents: StreamEvent[] | null = null;
-    let quotePatches: Map<string, (row: MarketRow) => MarketRow> | null = null;
+    let quotePatches: Map<string, Partial<MarketRow>> | null = null;
     let seenTradeIds: Set<number> | null = null;
     let applied = false;
 
@@ -340,25 +347,19 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
         }].slice(-ACTIVITY_CAPACITY);
       } else if (event.type === "quote" && event.instrumentId !== null) {
         if (!quotePatches) quotePatches = new Map();
-        const prevPatch = quotePatches.get(event.instrumentId);
+        const patch = quotePatches.get(event.instrumentId) ?? {};
         const receiveTimeNs = numberValue(frame.receive_time_ns);
-        quotePatches.set(event.instrumentId, (original) => {
-          const row = prevPatch ? prevPatch(original) : original;
-          const priceUnit = payload.price_unit === "TICKS" || payload.price_unit === "MICRO_INR" ? payload.price_unit : row.priceUnit;
-          return {
-            ...row,
-            priceUnit,
-            lastPrice: "last_price_micro" in payload ? numberValue(payload.last_price_micro) : row.lastPrice,
-            bidPrice: "bid_micro" in payload ? numberValue(payload.bid_micro) : row.bidPrice,
-            askPrice: "ask_micro" in payload ? numberValue(payload.ask_micro) : row.askPrice,
-            spread: "spread_micro" in payload ? numberValue(payload.spread_micro) : row.spread,
-            volume: "volume" in payload ? numberValue(payload.volume) : row.volume,
-            source: event.source ?? row.source,
-            quality: event.quality ?? row.quality,
-            eventTimeNs: event.eventTimeNs ?? row.eventTimeNs,
-            receiveTimeNs: receiveTimeNs ?? row.receiveTimeNs,
-          };
-        });
+        if (payload.price_unit === "TICKS" || payload.price_unit === "MICRO_INR") patch.priceUnit = payload.price_unit;
+        if ("last_price_micro" in payload) patch.lastPrice = numberValue(payload.last_price_micro);
+        if ("bid_micro" in payload) patch.bidPrice = numberValue(payload.bid_micro);
+        if ("ask_micro" in payload) patch.askPrice = numberValue(payload.ask_micro);
+        if ("spread_micro" in payload) patch.spread = numberValue(payload.spread_micro);
+        if ("volume" in payload) patch.volume = numberValue(payload.volume);
+        if (event.source !== null) patch.source = event.source;
+        if (event.quality !== null) patch.quality = event.quality;
+        if (event.eventTimeNs !== null) patch.eventTimeNs = event.eventTimeNs;
+        if (receiveTimeNs !== null) patch.receiveTimeNs = receiveTimeNs;
+        quotePatches.set(event.instrumentId, patch);
       } else if (event.type === "execution" && event.instrumentId !== null) {
         if (state.selectedInstrumentId !== null && event.instrumentId !== state.selectedInstrumentId) continue;
         const tradeId = numberValue(payload.execution_id ?? payload.trade_id);
@@ -386,9 +387,10 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
         }
       } else if (event.type === "order" || event.type === "feed_status" || event.type === "error") {
         const status = typeof payload.status === "string" ? payload.status : event.type.toUpperCase();
+        const orderId = idValue(payload.order_id);
         const message = typeof payload.message === "string"
           ? payload.message
-          : `${event.type.replaceAll("_", " ")} ${typeof payload.order_id === "number" ? `#${payload.order_id}` : "event"}`;
+          : `${event.type.replaceAll("_", " ")} ${orderId !== null ? `#${orderId}` : "event"}`;
         const record: ActivityRecord = {
           eventSeq: event.eventSeq ?? lastEventSeq,
           action: event.type.toUpperCase(),
@@ -409,7 +411,7 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
     const marketWatch = quotePatches
       ? state.marketWatch.map((row) => {
           const patch = quotePatches!.get(row.instrumentId);
-          return patch ? patch(row) : row;
+          return patch ? { ...row, ...patch } : row;
         })
       : state.marketWatch;
 

@@ -58,7 +58,7 @@ function Output({ session, control }: { session: Session; control: Controller })
       <span className={result.status === "horizon" ? "positive" : "warning"}>{result.status === "horizon" ? "Horizon reached" : "Event budget reached"}</span>
     </div>
     <div className="ch-totals">{[["Virtual time", cp.time_ns + " ns"], ["Events", cp.events], ["Trades", s.trades], ["Pending", s.pending]].map(([k, v]) =>
-      <div key={k}><span>{k}</span><strong>{v.toLocaleString()}</strong></div>)}</div>
+      <div key={k}><span>{k}</span><strong>{v !== undefined && v !== null ? v.toLocaleString() : "—"}</strong></div>)}</div>
     <div className="ch-switch" role="group" aria-label="Inspect run">
       {["Execution", "Events", "Markets", "Participants", "Timing", "Compare"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
     </div>

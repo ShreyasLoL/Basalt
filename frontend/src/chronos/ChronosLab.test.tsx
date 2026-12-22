@@ -181,4 +181,7 @@ it("computes means beyond the integer precision of JS numbers", () => {
   expect(mean({ count: 3, sum_ns: "20" })).toBe("6.7");
   expect(mean({ count: 2, sum_ns: "18014398509481985" })).toBe("9007199254740992.5");
   expect(mean({ count: 3, sum_ns: null })).toBe("—");
+  expect(mean({ count: 3, sum_ns: "-15" })).toBe("-5.0");
+  expect(mean({ count: 3, sum_ns: "not-a-number" })).toBe("—");
+  expect(mean(undefined)).toBe("—");
 });

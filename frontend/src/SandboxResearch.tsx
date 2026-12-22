@@ -75,11 +75,13 @@ function testReturn(initial: string, final: string | null): { change: string; pe
 export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, symbol, currency }: { worldId: string; routeId?: string; instanceId?: string; instrumentId?: SandboxAmount; symbol: string; currency: string }) {
   const scopedFetch = <T,>(path: string, init: RequestInit = {}) => fetchSandbox<T>(path, instanceId, init);
   const mountedRef = useRef(true);
+  const busyRef = useRef(false);
   const uploadControllerRef = useRef<AbortController | null>(null);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      busyRef.current = false;
       uploadControllerRef.current?.abort();
       uploadControllerRef.current = null;
     };
@@ -124,62 +126,76 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
   const [fillPage, setFillPage] = useState(0);
   const [signalPage, setSignalPage] = useState(0);
   async function runResearch(instrument: SandboxAmount) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setResearchBusy(true); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setReplayMessage(""); setSavedRunId(""); setResearchResult(null); setEquityPage(0); setFillPage(0); setSignalPage(0);
     try {
       const result = await scopedFetch<ResearchResult>(`/api/v1/sandbox/worlds/${encodeURIComponent(routeId ?? worldId)}/markets/${instrument}/research/baseline`, { method: "POST", body: JSON.stringify({ fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash), ...(saveRun ? { save: true } : {}) }) });
+      if (!mountedRef.current) return;
       validateResearchResult(result, worldId, instrument, currency);
       if (result.fast_period !== Number(fast) || result.slow_period !== Number(slow) || result.order_quantity !== Number(orderQuantity) || result.slippage_ticks !== Number(slippage) || result.fee_basis_points !== Number(fee) || result.initial_cash_research_units !== (BigInt(initialCash) * 10000n).toString()) throw new Error("Research result does not match the requested inputs.");
       if (saveRun && (typeof result.saved_run_id !== "string" || !/^[0-9a-f]{64}$/.test(result.saved_run_id))) throw new Error("The saved run ID is invalid.");
       setSavedRunId(result.saved_run_id ?? "");
       if (saveRun) setSavedRuns(null);
       setResearchResult(result);
-    } catch (cause) { setResearchError(cause instanceof Error ? cause.message : "Research run unavailable."); }
-    finally { setResearchBusy(false); }
+    } catch (cause) { if (mountedRef.current) setResearchError(cause instanceof Error ? cause.message : "Research run unavailable."); }
+    finally { busyRef.current = false; if (mountedRef.current) setResearchBusy(false); }
   }
   async function listSavedRuns() {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setArchiveBusy(true); setArchiveError("");
     try {
       const response = await scopedFetch<{ world_id: string; runs: { id: string; instrument_id: SandboxAmount; world_revision: number }[] }>(archivePath);
+      if (!mountedRef.current) return;
       if (!response || response.world_id !== worldId || !Array.isArray(response.runs) || !response.runs.every(run => run && typeof run.id === "string" && /^[0-9a-f]{64}$/.test(run.id) && validSandboxId(run.instrument_id) && Number.isSafeInteger(run.world_revision) && run.world_revision >= 0)) throw new Error("Saved runs cannot be displayed safely.");
       setSavedRuns(response.runs.filter(run => String(run.instrument_id) === String(instrumentId))); setArchivePage(0);
-    } catch (cause) { setArchiveError(cause instanceof Error ? cause.message : "Saved runs unavailable."); setSavedRuns(null); }
-    finally { setArchiveBusy(false); }
+    } catch (cause) { if (mountedRef.current) { setArchiveError(cause instanceof Error ? cause.message : "Saved runs unavailable."); setSavedRuns(null); } }
+    finally { busyRef.current = false; if (mountedRef.current) setArchiveBusy(false); }
   }
   async function openSavedRun(id: string) {
-    if (!instrumentId) return;
+    if (!instrumentId || busyRef.current) return;
+    busyRef.current = true;
     setArchiveBusy(true); setArchiveError("");
     try {
       const result = await scopedFetch<ResearchResult>(`${archivePath}/${id}?view=exact`);
+      if (!mountedRef.current) return;
       validateResearchResult(result, worldId, instrumentId, currency);
       setFast(String(result.fast_period)); setSlow(String(result.slow_period)); setOrderQuantity(String(result.order_quantity));
       setSlippage(String(result.slippage_ticks)); setFee(String(result.fee_basis_points)); setInitialCash(String(BigInt(result.initial_cash_research_units) / 10000n));
       setResearchResult(result); setSavedRunId(id); setResearchError(""); setDownloadError(""); setIntegrityMessage(""); setReplayMessage(""); setEquityPage(0); setFillPage(0); setSignalPage(0);
-    } catch (cause) { setArchiveError(cause instanceof Error ? cause.message : "Saved run unavailable."); }
-    finally { setArchiveBusy(false); }
+    } catch (cause) { if (mountedRef.current) setArchiveError(cause instanceof Error ? cause.message : "Saved run unavailable."); }
+    finally { busyRef.current = false; if (mountedRef.current) setArchiveBusy(false); }
   }
   async function replaySavedRun() {
-    if (!savedRunId || !researchResult) return;
+    if (!savedRunId || !researchResult || busyRef.current) return;
+    busyRef.current = true;
     setArchiveBusy(true); setReplayMessage("");
     try {
       const replay = await scopedFetch<{ saved_run_id: string; world_id: string; instrument_id: SandboxAmount; input_events_match: boolean; output_match: boolean; assumptions_match: boolean; displayed_results_match: boolean; manifest_match: boolean; valid: boolean; invalid_reason: string; original_output_sha256: string }>(`${archivePath}/${savedRunId}/replay`, { method: "POST", body: "{}" });
+      if (!mountedRef.current) return;
       if (!replay || replay.saved_run_id !== savedRunId || replay.world_id !== worldId || !validSandboxId(replay.instrument_id) || String(replay.instrument_id) !== String(instrumentId) || replay.original_output_sha256 !== researchResult.output_sha256 || ![replay.input_events_match, replay.output_match, replay.assumptions_match, replay.displayed_results_match, replay.manifest_match, replay.valid].every(value => typeof value === "boolean") || typeof replay.invalid_reason !== "string") throw new Error("Replay result cannot be displayed safely.");
       setReplayMessage(`Replay ${replay.valid ? "valid" : `invalid: ${replay.invalid_reason}`}. Input events ${replay.input_events_match ? "match" : "differ"}; output ${replay.output_match ? "matches" : "differs"}; assumptions ${replay.assumptions_match ? "match" : "differ"}; displayed figures ${replay.displayed_results_match ? "match" : "differ"}; complete manifest ${replay.manifest_match ? "matches" : "differs"}.`);
-    } catch (cause) { setReplayMessage(cause instanceof Error ? cause.message : "Replay unavailable."); }
-    finally { setArchiveBusy(false); }
+    } catch (cause) { if (mountedRef.current) setReplayMessage(cause instanceof Error ? cause.message : "Replay unavailable."); }
+    finally { busyRef.current = false; if (mountedRef.current) setArchiveBusy(false); }
   }
   async function removeSavedRun(id: string) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setArchiveBusy(true); setArchiveError("");
     try {
       const response = await scopedFetch<{ deleted_run_id: string }>(`${archivePath}/${id}`, { method: "DELETE", body: "{}" });
+      if (!mountedRef.current) return;
       if (!response || response.deleted_run_id !== id) throw new Error("The archive did not confirm which run was removed.");
       setSavedRuns(runs => runs?.filter(run => run.id !== id) ?? null);
       setArchivePage(0); setPendingRemoval("");
       if (savedRunId === id) { setSavedRunId(""); setReplayMessage(""); }
-    } catch (cause) { setArchiveError(cause instanceof Error ? cause.message : "Could not remove saved run."); }
-    finally { setArchiveBusy(false); }
+    } catch (cause) { if (mountedRef.current) setArchiveError(cause instanceof Error ? cause.message : "Could not remove saved run."); }
+    finally { busyRef.current = false; if (mountedRef.current) setArchiveBusy(false); }
   }
   async function importRun() {
-    if (!importFile) return;
+    if (!importFile || busyRef.current) return;
+    busyRef.current = true;
     setArchiveBusy(true); setArchiveError(""); setImportMessage("");
     let hash = "";
     let committed = false;
@@ -213,6 +229,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
       setImportMessage("Import did not finish. If the connection was interrupted, refresh saved runs to check whether it was saved.");
     } finally {
       if (uploadControllerRef.current === controller) uploadControllerRef.current = null;
+      busyRef.current = false;
       if (hash && !committed) {
         try { await scopedFetch(`${importPath}/cancel`, { method: "POST", body: JSON.stringify({ sha256: hash }) }); } catch { /* The bounded transfer expires automatically. */ }
       }
@@ -220,7 +237,8 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
     }
   }
   async function runImportedHistory() {
-    if (!historyFile || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid) return;
+    if (!historyFile || busyRef.current || !periodsValid || !quantityValid || !slippageValid || !feeValid || !initialCashValid) return;
+    busyRef.current = true;
     const previousResult = historyResult;
     setResearchBusy(true); setHistoryError(""); setHistoryMessage(""); setHistoryComparison(""); setHistoryResult(null);
     let hash = "", completed = false;
@@ -261,24 +279,28 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
       setHistoryError(cause instanceof Error ? cause.message : "Could not run imported history.");
     } finally {
       if (uploadControllerRef.current === controller) uploadControllerRef.current = null;
+      busyRef.current = false;
       if (hash && !completed) { try { await scopedFetch(`${historyPath}/cancel`, { method: "POST", body: JSON.stringify({ sha256: hash }) }); } catch { /* The bounded transfer expires automatically. */ } }
       if (mountedRef.current) setResearchBusy(false);
     }
   }
   async function openHistoryResult() {
-    if (!historyResultFile) return;
+    if (!historyResultFile || busyRef.current) return;
+    busyRef.current = true;
     setResearchBusy(true); setHistoryError(""); setHistoryMessage(""); setHistoryComparison(""); setHistoryResult(null);
     try {
       if (historyResultFile.size === 0 || historyResultFile.size > 4 * 1024 * 1024) throw new Error("Choose a nonempty result JSON file no larger than 4 MiB.");
       const result = JSON.parse(await historyResultFile.text()) as ImportedHistoryResult;
+      if (!mountedRef.current) return;
       validateImportedHistoryResult(result);
       if (typeof result.dataset_csv !== "string" || typeof result.manifest_json !== "string" || typeof result.manifest_sha256 !== "string") throw new Error("The result is missing its dataset or manifest.");
       const checks = await verifyResearchIntegrity({ dataset_csv: result.dataset_csv, dataset_sha256: result.dataset_sha256, manifest_json: result.manifest_json, manifest_sha256: result.manifest_sha256 });
+      if (!mountedRef.current) return;
       if (!checks.dataset || !checks.manifest) throw new Error("The result dataset or manifest hash does not match.");
       setHistoryResult(result);
       setHistoryMessage("Opened local result. Dataset and manifest hashes match; the figures have not been replayed and the source is not authenticated.");
-    } catch (cause) { setHistoryError(cause instanceof Error ? cause.message : "Could not open the result file."); }
-    finally { setResearchBusy(false); }
+    } catch (cause) { if (mountedRef.current) setHistoryError(cause instanceof Error ? cause.message : "Could not open the result file."); }
+    finally { busyRef.current = false; if (mountedRef.current) setResearchBusy(false); }
   }
   function downloadHistoryResult() {
     if (!historyResult) return;
@@ -290,13 +312,15 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
     } catch { setHistoryError("Could not prepare the imported result download."); }
   }
   async function verifyResult() {
-    if (!researchResult) return;
+    if (!researchResult || busyRef.current) return;
+    busyRef.current = true;
     setVerifying(true); setIntegrityMessage("");
     try {
       const checks = await verifyResearchIntegrity(researchResult);
+      if (!mountedRef.current) return;
       setIntegrityMessage(`Dataset hash ${checks.dataset ? "matches" : "does not match"}; manifest hash ${checks.manifest ? "matches" : "does not match"}.`);
-    } catch (cause) { setIntegrityMessage(cause instanceof Error ? cause.message : "Hash verification failed."); }
-    finally { setVerifying(false); }
+    } catch (cause) { if (mountedRef.current) setIntegrityMessage(cause instanceof Error ? cause.message : "Hash verification failed."); }
+    finally { busyRef.current = false; if (mountedRef.current) setVerifying(false); }
   }
   function downloadResult() {
     if (!researchResult) return;

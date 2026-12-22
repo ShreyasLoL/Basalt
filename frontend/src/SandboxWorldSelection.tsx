@@ -58,6 +58,7 @@ export function SandboxWorldSelector() {
   const creationSequence = useRef(0);
   const deletionSequence = useRef(0);
   const restoreSequence = useRef(0);
+  const actionBusyRef = useRef(false);
   const uploadController = useRef<AbortController | null>(null);
   const uploadCancelled = useRef(false);
   const currentTarget = useRef(target);
@@ -100,6 +101,7 @@ export function SandboxWorldSelector() {
       if (request !== sequence.current) return;
       if (instance.current !== null && instance.current !== result.instance_id) {
         ++creationSequence.current; uploadController.current?.abort(); uploadController.current = null;
+        actionBusyRef.current = false;
         setUploading(false); setUploadProgress(""); setCreating(false); setCreationError(""); select(null);
       }
       instance.current = result.instance_id;
@@ -124,10 +126,11 @@ export function SandboxWorldSelector() {
   useEffect(() => { setConfirmDelete(false); }, [target?.routeId, target?.instanceId]);
 
   async function removeWorld() {
-    if (!target || deleting || creating || restoring || !registry?.worlds.some(item => item.world_route_id === target.routeId && !item.default)) return;
+    if (!target || actionBusyRef.current || deleting || creating || restoring || !registry?.worlds.some(item => item.world_route_id === target.routeId && !item.default)) return;
     const durable = registry.worlds.some(item => item.world_route_id === target.routeId && item.durable);
     if (durable && registry.world_registry_uncertain) { setDeletionError("Restart the server before changing durable worlds."); return; }
     const selected = target, request = ++deletionSequence.current;
+    actionBusyRef.current = true;
     setDeleting(true); setDeletionError("");
     try {
       const result = await fetchSandbox<{ world_id: string; deleted: boolean; archived?: boolean }>(sandboxTargetPath(selected), selected.instanceId, { method: "DELETE", body: "{}" });
@@ -146,12 +149,13 @@ export function SandboxWorldSelector() {
         setConfirmDelete(false);
         void refresh();
       }
-    } finally { if (request === deletionSequence.current) setDeleting(false); }
+    } finally { if (request === deletionSequence.current) { actionBusyRef.current = false; setDeleting(false); } }
   }
 
   async function restoreWorld(id: string) {
-    if (!registry?.archived_worlds?.includes(id) || registry.world_registry_uncertain || creating || deleting || restoring) return;
+    if (!registry?.archived_worlds?.includes(id) || registry.world_registry_uncertain || actionBusyRef.current || creating || deleting || restoring) return;
     const currentInstance = registry.instance_id, request = ++restoreSequence.current;
+    actionBusyRef.current = true;
     setRestoring(true); setRestoreError("");
     try {
       const result = await fetchSandbox<{ world_id: string; world_route_id: string; instance_id: string; restored: boolean }>(
@@ -167,12 +171,12 @@ export function SandboxWorldSelector() {
         setRestoreError(cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408 ? cause.message : "Restore outcome is unknown. Restart the server and review the world list before retrying.");
         void refresh();
       }
-    } finally { if (request === restoreSequence.current) setRestoring(false); }
+    } finally { if (request === restoreSequence.current) { actionBusyRef.current = false; setRestoring(false); } }
   }
 
   async function create(event: FormEvent) {
     event.preventDefault();
-    if (!registry || creating || deleting || restoring || (storage === "DURABLE" && (!registry.durable_world_creation_supported || registry.world_registry_uncertain))) return;
+    if (!registry || actionBusyRef.current || creating || deleting || restoring || (storage === "DURABLE" && (!registry.durable_world_creation_supported || registry.world_registry_uncertain))) return;
     const positive = (value: string, max: bigint) => /^[1-9]\d{0,19}$/.test(value) && BigInt(value) <= max;
     const maxCash = 9_223_372_036_854_775_807n, maxAssets = 18_446_744_073_709_551_615n, maxTick = 1_000_000_000_000n;
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(suffix) || (creationMode === "SIMPLE" && (!/^[A-Za-z0-9]{1,12}$/.test(currency) || !/^[A-Za-z0-9]{1,12}$/.test(symbol) ||
@@ -191,6 +195,7 @@ export function SandboxWorldSelector() {
     }
     const currentInstance = registry.instance_id, request = ++creationSequence.current;
     const worldId = `${storage === "DURABLE" ? "d" : "v"}-${currentInstance}-${suffix}`;
+    actionBusyRef.current = true;
     setCreating(true); setCreationError(""); setUploadProgress(""); uploadCancelled.current = false;
     let uploadHash = "", uploadTransfer = "", creationStarted = false, confirmed = false;
     try {
@@ -257,7 +262,7 @@ export function SandboxWorldSelector() {
       if (uploadHash && !confirmed) {
         try { await fetchSandbox("/api/v1/sandbox/worlds/genesis-import/cancel", currentInstance, { method: "POST", body: JSON.stringify({ sha256: uploadHash, ...(uploadTransfer ? { transfer_id: uploadTransfer } : {}) }) }); } catch { /* The bounded upload expires automatically. */ }
       }
-      if (request === creationSequence.current) { uploadController.current = null; setUploading(false); setCreating(false); setUploadProgress(""); }
+      if (request === creationSequence.current) { actionBusyRef.current = false; uploadController.current = null; setUploading(false); setCreating(false); setUploadProgress(""); }
     }
   }
   return <section className="sandbox-world-selector" aria-label="Sandbox world selection">

@@ -47,6 +47,7 @@ export function SandboxControlBar({ diagnostics = false }: { diagnostics?: boole
   const activeWorld = useRef<string | null>(null);
   const lastRevision = useRef<(SandboxStatusChange & { instance?: string }) | null>(null);
   const commandSequence = useRef(0);
+  const busyRef = useRef(false);
   const refresh = useCallback(async (signal?: AbortSignal) => {
     const request = ++sequence.current;
     try {
@@ -83,7 +84,7 @@ export function SandboxControlBar({ diagnostics = false }: { diagnostics?: boole
         lastRevision.current = observation;
         if (activeWorld.current !== scope) {
           activeWorld.current = scope; ++commandSequence.current;
-          setBusy(false); setCommandError(""); setSpeed(String(next.speed));
+          busyRef.current = false; setBusy(false); setCommandError(""); setSpeed(String(next.speed));
         }
         setStatus(next); setError("");
         if (previous?.instance && next.instance_id && previous.instance !== next.instance_id)
@@ -97,7 +98,7 @@ export function SandboxControlBar({ diagnostics = false }: { diagnostics?: boole
     } catch (cause) {
       if (!signal?.aborted && request === sequence.current) {
         const scope = activeWorld.current;
-        activeWorld.current = null; ++commandSequence.current; setBusy(false); setCommandError("");
+        activeWorld.current = null; ++commandSequence.current; busyRef.current = false; setBusy(false); setCommandError("");
         setStatus(null); setError(cause instanceof Error ? cause.message : "Sandbox status unavailable.");
         if (scope !== null && isTransientSandboxReadError(cause)) {
           window.dispatchEvent(new CustomEvent<string>(SANDBOX_STATUS_UNAVAILABLE, { detail: scope }));
@@ -117,7 +118,9 @@ export function SandboxControlBar({ diagnostics = false }: { diagnostics?: boole
   useSandboxPolling(refresh);
   useEffect(() => { if (status) setSpeed(String(status.speed)); }, [status?.speed]);
   async function command(action: "play" | "pause" | "step") {
+    if (busyRef.current) return;
     const worldId = activeWorld.current, request = ++commandSequence.current;
+    busyRef.current = true;
     setBusy(true); setCommandError("");
     try {
       if (!status) throw new Error("Sandbox status unavailable.");
@@ -135,7 +138,7 @@ export function SandboxControlBar({ diagnostics = false }: { diagnostics?: boole
         window.dispatchEvent(new Event(SANDBOX_CHANGED));
       } else setCommandError(cause instanceof Error ? cause.message : "Sandbox command failed.");
     } }
-    finally { if (request === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
+    finally { if (request === commandSequence.current && worldId === activeWorld.current) { busyRef.current = false; setBusy(false); } }
   }
   return <><section className="sandbox-control-bar" aria-label="Sandbox world controls">
     {!status ? <div role="status">{error || "Loading Sandbox status…"} {error && <button className="text-button" onClick={() => void refresh()}>Retry</button>}</div> : <>

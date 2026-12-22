@@ -616,4 +616,38 @@ describe("BASALT workstation", () => {
       vi.doUnmock("lightweight-charts");
     }
   });
+
+  it("drops malformed bars before plotting in ChartPanel and uses deduplicated range count", async () => {
+    const setData = vi.fn();
+    const setVisibleLogicalRange = vi.fn();
+    vi.doMock("lightweight-charts", () => ({
+      ColorType: { Solid: "solid" },
+      CandlestickSeries: "Candlestick",
+      createChart: () => ({
+        addSeries: () => ({ setData }),
+        timeScale: () => ({ fitContent: vi.fn(), setVisibleLogicalRange }),
+        remove: vi.fn(),
+      }),
+    }));
+    const bars = Array.from({ length: 32 }, (_, i) => ({
+      open_time_ns: (1_700_000_000 + Math.floor(i / 2) * 60) * 1_000_000_000,
+      open_micro: 10_000, high_micro: 12_000, low_micro: 9_000, close_micro: 11_000,
+    }));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(jsonResponse({
+      bars: [
+        null,
+        { open_time_ns: null, open_micro: 1, high_micro: 2, low_micro: 1, close_micro: 2 },
+        ...bars,
+      ],
+    })));
+    try {
+      render(<ChartPanel instrumentId="1" mode="v1" />);
+      await waitFor(() => expect(setData).toHaveBeenCalledTimes(1));
+      const submitted = setData.mock.calls[0][0] as Array<{ time: number }>;
+      expect(submitted).toHaveLength(16);
+      expect(screen.queryByRole("button", { name: "Last 30 bars" })).toBeNull();
+    } finally {
+      vi.doUnmock("lightweight-charts");
+    }
+  });
 });

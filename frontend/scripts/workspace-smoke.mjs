@@ -1,13 +1,22 @@
 // Run against a disposable Chrome profile and a running local production gateway.
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const [gateway, debuggerPort, screenshotDirectory, integrationFlag] = process.argv.slice(2);
-assert.equal(new URL(gateway).hostname, "127.0.0.1");
-const targets = await fetch("http://127.0.0.1:" + Number(debuggerPort) + "/json/list").then(r => r.json());
+const [rawGateway, debuggerPort, screenshotDirectory, integrationFlag] = process.argv.slice(2);
+assert.ok(rawGateway, "Expected gateway URL argument");
+const gatewayUrl = new URL(rawGateway);
+assert.equal(gatewayUrl.hostname, "127.0.0.1");
+const gateway = gatewayUrl.origin;
+const port = Number(debuggerPort);
+assert.ok(Number.isInteger(port) && port >= 1 && port <= 65535, "Expected valid debugger port");
+const targetResponse = await fetch("http://127.0.0.1:" + port + "/json/list");
+assert.ok(targetResponse.ok, "Failed to query Chrome debugger targets: HTTP " + targetResponse.status);
+const targets = await targetResponse.json();
+assert.ok(Array.isArray(targets), "Expected array of debugger targets");
 const target = targets.find(t => t.type === "page" && (t.url === "about:blank" || t.url.startsWith(gateway + "/")));
 assert.ok(target, "Expected a dedicated blank or gateway tab");
+if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true });
 const socket = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
 let seq = 0;
@@ -15,6 +24,14 @@ const pending = new Map();
 const exceptions = [];
 const httpFailures = new Map();
 const consoleErrors = new Set();
+const rejectAllPending = (reason) => {
+  for (const [id, callback] of pending) {
+    pending.delete(id);
+    callback({ error: { message: reason } });
+  }
+};
+socket.addEventListener("close", () => rejectAllPending("WebSocket closed"));
+socket.addEventListener("error", () => rejectAllPending("WebSocket error"));
 socket.onmessage = ({ data }) => {
   const message = JSON.parse(data);
   if (message.method === "Runtime.exceptionThrown") exceptions.push(message.params.exceptionDetails.text);
@@ -35,7 +52,10 @@ socket.onmessage = ({ data }) => {
 function send(method, params = {}) {
   const id = ++seq;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error(method + " timed out")), 5000);
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(Error(method + " timed out"));
+    }, 5000);
     pending.set(id, message => {
       clearTimeout(timer);
       if (message.error) reject(Error(message.error.message)); else resolve(message.result);
@@ -63,12 +83,13 @@ try {
   await until('document.querySelector(".workspace-picker select")');
   const palette = await evaluate('Object.fromEntries(["--quiet","--panel-raised","--text","--amber","--warning-surface","--accent","--accent-hover"].map(k => [k,getComputedStyle(document.documentElement).getPropertyValue(k).trim()]))');
   function luminance(hex) {
+    assert.match(hex, /^#[0-9a-f]{6}$/i, "Expected 6-digit hex color, got: " + hex);
     const rgb = hex.slice(1).match(/../g).map(channel => parseInt(channel, 16) / 255)
       .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
     return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
   }
   for (const [fg, bg] of [["--quiet","--panel-raised"],["--amber","--warning-surface"],["#ffffff","--accent"],["#ffffff","--accent-hover"]]) {
-    const light = [luminance(palette[fg] ?? fg), luminance(palette[bg])].sort((a,b) => b-a);
+    const light = [luminance(palette[fg] || fg), luminance(palette[bg])].sort((a,b) => b-a);
     assert.ok((light[0]+0.05)/(light[1]+0.05) >= 4.5, fg + " on " + bg + " lacks text contrast");
   }
   console.log("Secondary text, warning text and primary button contrast passed");
@@ -163,11 +184,13 @@ try {
       await until('document.querySelectorAll(".candle-history tbody tr").length === 40');
       console.log("Fixture chart rendered 40 bars, accepted both range controls and exposed all rows");
     } finally {
-      await send("Fetch.disable");
       socket.removeEventListener("message", onRequest);
+      await send("Fetch.disable");
     }
-    const watch = await fetch(gateway + "/api/v1/market/watch").then(response => response.json());
-    assert.ok(watch.instruments.length);
+    const watchResponse = await fetch(gateway + "/api/v1/market/watch");
+    assert.ok(watchResponse.ok, "Failed to fetch market watch: HTTP " + watchResponse.status);
+    const watch = await watchResponse.json();
+    assert.ok(Array.isArray(watch?.instruments) && watch.instruments.length > 0);
     const longSymbol = "LONGIDENTIFIER".repeat(12);
     const stressWatch = { ...watch, instruments: watch.instruments.map((row, index) => index === 0
       ? { ...row, symbol: longSymbol, lastPrice: Number.MAX_SAFE_INTEGER } : row) };
@@ -186,8 +209,8 @@ try {
       assert.equal(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true, "Long quote identifier overflows viewport");
       assert.equal(await evaluate('Array.from(document.querySelectorAll(".quote-summary strong")).every(e => e.scrollWidth <= e.clientWidth)'), true, "Quote values clipped");
     } finally {
-      await send("Fetch.disable");
       socket.removeEventListener("message", stressQuote);
+      await send("Fetch.disable");
     }
     console.log("Long symbol and large monetary quote fit at 320px");
 
@@ -218,8 +241,8 @@ try {
       await choose("Paper Trading");
       assert.equal(await evaluate('document.querySelector(".order-ticket button[type=submit]").disabled'), true);
     } finally {
-      await send("Fetch.disable");
       socket.removeEventListener("message", simulateAvailability);
+      await send("Fetch.disable");
     }
     await evaluate('document.querySelector(".icon-button").click()');
     await until('document.querySelector(".app-footer")?.textContent.includes("V1")');

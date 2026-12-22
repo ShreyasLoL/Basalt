@@ -135,3 +135,44 @@ it("closes cleanly when WebSocket send throws during subscribe", () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("preserves caller-supplied Idempotency-Key and rejects malformed watch/legacy payloads", async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+    .mockResolvedValueOnce(Response.json({ state: "OK" }))
+    .mockResolvedValueOnce(Response.json({ instruments: null }))
+    .mockResolvedValueOnce(Response.json({ market: {} }));
+  vi.stubGlobal("fetch", fetcher);
+  vi.stubGlobal("crypto", { randomUUID: () => "generated-id" });
+  try {
+    await fetchOptional("/api/v1/orders", { method: "POST", headers: { "Idempotency-Key": "caller-key" } });
+    const sentHeaders = new Headers(fetcher.mock.calls[0][1].headers);
+    expect(sentHeaders.get("Idempotency-Key")).toBe("caller-key");
+    expect(sentHeaders.get("X-Request-ID")).toBe("generated-id");
+    await expect(getDashboardSnapshot()).rejects.toThrow(/market watch payload/i);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("does not drop unsequenced quotes behind sequenced quotes in a WS batch", async () => {
+  FakeWebSocket.instances = [];
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  vi.stubGlobal("crypto", { randomUUID: () => "request-id" });
+  const onFrames = vi.fn();
+  const dispose = connectWebSocket(onFrames, vi.fn(), () => 0, vi.fn());
+  try {
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.message({ schema_version: 1, type: "quote", event_seq: 10, instrument_id: 1, payload: { last_price_micro: 100 } });
+    socket.message({ schema_version: 1, type: "quote", instrument_id: 1, payload: { last_price_micro: 200 } });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(onFrames).toHaveBeenCalledTimes(1);
+    expect(onFrames.mock.calls[0][0][0]).toMatchObject({ payload: { last_price_micro: 200 } });
+  } finally {
+    dispose();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
