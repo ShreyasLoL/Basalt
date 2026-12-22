@@ -5,8 +5,11 @@ export function download(name: string, value: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(value)], { type: "application/json" }));
   link.href = url;
   link.download = "chronos-" + name + ".json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  document.body.appendChild(link);
+  try { link.click(); } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 // JSON.parse would silently round large numbers and collapse repeated keys.

@@ -45,8 +45,11 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expande
     let chart: IChartApi | undefined;
     setHistory([]);
     setFailed(false);
+    if (!available || !container) {
+      setFeedback("");
+      return;
+    }
     setFeedback("Loading historical bars…");
-    if (!available || !container) return;
 
     async function loadChart(element: HTMLDivElement) {
       const response = await fetchOptional<BarResponse>(
@@ -54,13 +57,18 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expande
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
-      const history = response.bars ?? [];
+      const history = Array.isArray(response?.bars) ? response.bars : [];
       setHistory(history);
-      const bars = history.map(bar => ({
-        time: Math.floor(bar.open_time_ns / 1_000_000_000) as UTCTimestamp,
-        open: bar.open_micro / 10_000, high: bar.high_micro / 10_000,
-        low: bar.low_micro / 10_000, close: bar.close_micro / 10_000,
-      }));
+      const barsByTime = new Map<UTCTimestamp, { time: UTCTimestamp; open: number; high: number; low: number; close: number }>();
+      for (const bar of history) {
+        const time = Math.floor(bar.open_time_ns / 1_000_000_000) as UTCTimestamp;
+        barsByTime.set(time, {
+          time,
+          open: bar.open_micro / 10_000, high: bar.high_micro / 10_000,
+          low: bar.low_micro / 10_000, close: bar.close_micro / 10_000,
+        });
+      }
+      const bars = Array.from(barsByTime.values()).sort((left, right) => left.time - right.time);
       if (!bars.length) {
         setFeedback("No bars are available for this instrument and interval.");
         return;

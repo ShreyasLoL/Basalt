@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchSandbox } from "./sandboxApi";
 import { validSandboxId, validSandboxOrderId, type SandboxAmount } from "./sandboxAmount";
 
@@ -12,8 +12,11 @@ export function SandboxOrderLookup({ uncertainOrder, worldId, routeId, instanceI
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const sequence = useRef(0);
+  useEffect(() => () => { ++sequence.current; }, []);
   async function lookup(participant: string, order: string) {
     if (!validSandboxId(participant) || !validSandboxOrderId(order) || busy) { setError("Enter positive IDs within the supported range."); return; }
+    const request = ++sequence.current;
     setParticipant(participant); setOrder(order);
     setBusy(true); setReceipt(null); setError("");
     try {
@@ -27,9 +30,9 @@ export function SandboxOrderLookup({ uncertainOrder, worldId, routeId, instanceI
           (result.current_status === "FILLED" && result.cumulative_filled !== result.quantity) ||
           (result.current_status === "CANCELLED" && result.cumulative_filled === result.quantity) ||
           (result.cancellation_reason !== null && !["SELF_TRADE_PREVENTION", "UNFILLED_IMMEDIATE"].includes(result.cancellation_reason)) || (result.cancellation_reason === "UNFILLED_IMMEDIATE" && (result.type !== "MARKET" || result.current_status !== "CANCELLED")) || (result.cancellation_reason === "SELF_TRADE_PREVENTION" && result.current_status !== "CANCELLED") || (result.type === "MARKET" && !["FILLED", "CANCELLED"].includes(result.current_status)) || !["BUY", "SELL"].includes(result.side) || !["LIMIT", "MARKET"].includes(result.type) || !["MANUAL", "PARTICIPANT"].includes(result.origin) || typeof result.durable !== "boolean") throw new Error("Order receipt cannot be displayed safely.");
-      setReceipt(result);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Order lookup unavailable."); }
-    finally { setBusy(false); }
+      if (request === sequence.current) setReceipt(result);
+    } catch (cause) { if (request === sequence.current) setError(cause instanceof Error ? cause.message : "Order lookup unavailable."); }
+    finally { if (request === sequence.current) setBusy(false); }
   }
   const working = receipt ? workingOrders.find(item => validSandboxOrderId(item.order_id) && BigInt(item.order_id) === BigInt(receipt.order_id) && validSandboxId(item.participant_id) && BigInt(item.participant_id) === BigInt(receipt.participant_id)) : undefined;
   const history = receipt ? markets.find(item => item.instrument_id !== undefined && String(item.instrument_id) === String(receipt.instrument_id)) : undefined;

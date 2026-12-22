@@ -39,7 +39,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!body || typeof body !== "object") {
     throw new ApiError("The gateway returned an unreadable response (" + response.status + ").", response.status);
   }
-  const rejected = init.method && init.method !== "GET" && "accepted" in body && body.accepted === false;
+  const isMutation = Boolean(init.method && !["GET", "HEAD"].includes(init.method.toUpperCase()));
+  const rejected = isMutation && "accepted" in body && body.accepted === false;
   if (!response.ok || rejected) {
     const message = "message" in body && typeof body.message === "string" ? body.message
       : "error" in body && typeof body.error === "string" ? body.error : "BASALT API request failed";
@@ -432,14 +433,19 @@ export function connectWebSocket(
       if (previouslyConnected) onGap();
       previouslyConnected = true;
       const sequence = lastEventSequence();
-      socket.send(JSON.stringify({
-        schema_version: 1,
-        type: "subscribe",
-        request_id: crypto.randomUUID(),
-        channels: ["quote", "depth", "execution", "order", "feed_status", "system_metrics"],
-        instrument_ids: [],
-        ...(sequence > 0 ? { last_event_seq: sequence } : {}),
-      }));
+      try {
+        socket.send(JSON.stringify({
+          schema_version: 1,
+          type: "subscribe",
+          request_id: crypto.randomUUID(),
+          channels: ["quote", "depth", "execution", "order", "feed_status", "system_metrics"],
+          instrument_ids: [],
+          ...(sequence > 0 ? { last_event_seq: sequence } : {}),
+        }));
+      } catch {
+        onStatus(false);
+        socket.close();
+      }
     });
     socket.addEventListener("message", (event: MessageEvent<string>) => {
       if (closedByClient || activeSocket !== socket) return;

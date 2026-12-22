@@ -15,6 +15,8 @@ export function useSandboxPolling(read: (signal: AbortSignal) => Promise<void>, 
       const timeout = window.setTimeout(() => request.abort(), 10000);
       try {
         await read(request.signal);
+      } catch {
+        // Callers surface read failures; prevent unhandled rejections between polls.
       } finally {
         activeRead = undefined;
         window.clearTimeout(timeout);

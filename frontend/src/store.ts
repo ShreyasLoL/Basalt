@@ -232,8 +232,9 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
         replayGapDetected: startingGap !== gapGeneration,
         error: null,
       });
-      if (snapshot.mode === "v1") await get().refreshOptional(options?.forceV1Probe);
+      if (snapshot.mode === "v1") await get().refreshOptional(Boolean(options?.forceV1Probe || initialState.mode !== "v1"));
     } catch (error) {
+      if (get().selectedInstrumentId !== initialState.selectedInstrumentId) return;
       set({
         ...emptyOptional, optionalStatus: {},
         marketWatch: get().marketWatch.map(row => ({ ...row, quality: "DISCONNECTED" })),
@@ -260,6 +261,7 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
       ["systemMetrics", "/api/v1/system/metrics"],
     ] as const;
     const statuses = { ...get().optionalStatus };
+    const patch: Partial<WorkstationStore> = {};
     const probeMissing = force || Date.now() - lastOptionalProbe >= V1_REPROBE_INTERVAL_MS;
     if (probeMissing) lastOptionalProbe = Date.now();
     await Promise.all(endpoints.map(async ([key, path]) => {
@@ -272,41 +274,48 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
           if (!Array.isArray(rows) || !rows.every(row => typeof row?.id === "string")) {
             throw new Error("Missing inventory rows");
           }
-          set({ [key]: rows });
+          patch[key] = rows;
         } else if (key === "portfolio") {
           if (!Array.isArray(value.positions) || !value.positions.every(row => typeof row?.instrumentId === "string")) {
             throw new Error("Missing portfolio positions");
           }
-          set({ portfolio: value as unknown as WorkstationStore["portfolio"] });
+          patch.portfolio = value as unknown as WorkstationStore["portfolio"];
         } else if (key === "risk") {
           if (!Array.isArray(value.limits) || !value.limits.every(row => typeof row?.name === "string") ||
               !Array.isArray(value.rejections) || !value.rejections.every(row => typeof row?.code === "string")) {
             throw new Error("Missing risk snapshot");
           }
-          set({ risk: value as unknown as WorkstationStore["risk"] });
+          patch.risk = value as unknown as WorkstationStore["risk"];
         } else {
           const systemMetrics = parseSystemMetrics(value);
           if (!systemMetrics) throw new Error("Missing telemetry");
-          set({ systemMetrics });
+          patch.systemMetrics = systemMetrics;
         }
         statuses[key] = "ready";
       } catch {
-        set({ [key]: emptyOptional[key] });
+        if (key === "strategies") patch.strategies = emptyOptional.strategies;
+        else if (key === "datasets") patch.datasets = emptyOptional.datasets;
+        else if (key === "portfolio") patch.portfolio = emptyOptional.portfolio;
+        else if (key === "risk") patch.risk = emptyOptional.risk;
+        else patch.systemMetrics = emptyOptional.systemMetrics;
         statuses[key] = "unavailable";
       }
     }));
-    set({ optionalStatus: statuses });
+    if (get().mode !== "v1") return;
+    set({ ...patch, optionalStatus: statuses });
   },
   setStreamConnected: (streamConnected) => set({ streamConnected }),
   applyStreamFrames: (frames) => set((state) => {
-    let marketWatch = state.marketWatch;
     let trades = state.trades;
     let activity = state.activity;
     let systemMetrics = state.systemMetrics;
     let health = state.health;
     let lastEventSeq = state.lastEventSeq;
     let replayGapDetected = state.replayGapDetected;
-    const streamEvents = [...state.streamEvents];
+    let streamEvents: StreamEvent[] | null = null;
+    let quotePatches: Map<string, (row: MarketRow) => MarketRow> | null = null;
+    let seenTradeIds: Set<number> | null = null;
+    let applied = false;
 
     for (const frame of frames) {
       const event = streamEvent(frame);
@@ -316,6 +325,8 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
         if (event.eventSeq <= lastEventSeq && event.type !== "replay_gap") continue;
         lastEventSeq = Math.max(lastEventSeq, event.eventSeq);
       }
+      applied = true;
+      if (!streamEvents) streamEvents = [...state.streamEvents];
       streamEvents.push(event);
 
       if (event.type === "replay_gap") {
@@ -328,8 +339,11 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
           eventTimeNs: event.eventTimeNs,
         }].slice(-ACTIVITY_CAPACITY);
       } else if (event.type === "quote" && event.instrumentId !== null) {
-        marketWatch = marketWatch.map((row) => {
-          if (row.instrumentId !== event.instrumentId) return row;
+        if (!quotePatches) quotePatches = new Map();
+        const prevPatch = quotePatches.get(event.instrumentId);
+        const receiveTimeNs = numberValue(frame.receive_time_ns);
+        quotePatches.set(event.instrumentId, (original) => {
+          const row = prevPatch ? prevPatch(original) : original;
           const priceUnit = payload.price_unit === "TICKS" || payload.price_unit === "MICRO_INR" ? payload.price_unit : row.priceUnit;
           return {
             ...row,
@@ -342,16 +356,20 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
             source: event.source ?? row.source,
             quality: event.quality ?? row.quality,
             eventTimeNs: event.eventTimeNs ?? row.eventTimeNs,
-            receiveTimeNs: numberValue(frame.receive_time_ns) ?? row.receiveTimeNs,
+            receiveTimeNs: receiveTimeNs ?? row.receiveTimeNs,
           };
         });
       } else if (event.type === "execution" && event.instrumentId !== null) {
+        if (state.selectedInstrumentId !== null && event.instrumentId !== state.selectedInstrumentId) continue;
         const tradeId = numberValue(payload.execution_id ?? payload.trade_id);
         const price = numberValue(payload.price_micro ?? payload.price);
         const quantity = numberValue(payload.quantity);
         const aggressorSide = payload.aggressor_side;
         if (tradeId !== null && price !== null && quantity !== null &&
             (aggressorSide === "BUY" || aggressorSide === "SELL")) {
+          if (!seenTradeIds) seenTradeIds = new Set(trades.map((item) => item.tradeId));
+          if (seenTradeIds.has(tradeId)) continue;
+          seenTradeIds.add(tradeId);
           const trade: TradeRecord = {
             tradeId,
             instrumentId: event.instrumentId,
@@ -387,6 +405,14 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
       }
     }
 
+    if (!applied) return state;
+    const marketWatch = quotePatches
+      ? state.marketWatch.map((row) => {
+          const patch = quotePatches!.get(row.instrumentId);
+          return patch ? patch(row) : row;
+        })
+      : state.marketWatch;
+
     return {
       marketWatch,
       trades,
@@ -395,7 +421,7 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
       health,
       lastEventSeq,
       replayGapDetected,
-      streamEvents: streamEvents.slice(-STREAM_EVENT_CAPACITY),
+      streamEvents: (streamEvents ?? state.streamEvents).slice(-STREAM_EVENT_CAPACITY),
       lastUpdated: Date.now(),
     };
   }),

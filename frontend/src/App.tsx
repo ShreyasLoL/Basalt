@@ -471,6 +471,10 @@ const Overview = memo(function Overview({
   const mode = useWorkstation(state => state.mode);
   const [showDepth, setShowDepth] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const previewBook = useMemo(
+    () => (book ? { ...book, bids: book.bids.slice(0, 3), asks: book.asks.slice(0, 3) } : null),
+    [book],
+  );
   const quoteOrigin = row?.instrumentId === "SIM:LEGACY" || mode === "legacy" ? "Internal simulated book" : sourceLabel(row?.source ?? null);
   const portfolio = useWorkstation(state => state.portfolio);
   const strategies = useWorkstation(state => state.strategies);
@@ -524,7 +528,7 @@ const Overview = memo(function Overview({
       </div>
       {book && (book.bids.length > 0 || book.asks.length > 0) && <details className="panel overview-depth" onToggle={event => setShowDepth(event.currentTarget.open)}>
         <summary>Liquidity preview · first three levels per side</summary>
-        {showDepth && <BookDepth book={{ ...book, bids: book.bids.slice(0, 3), asks: book.asks.slice(0, 3) }} />}
+        {showDepth && previewBook && <BookDepth book={previewBook} />}
       </details>}
       {showHistory && mode === "v1" && row && <ChartPanel instrumentId={row.instrumentId} mode={mode} />}
       <MetricBand label="Market snapshot">
@@ -994,6 +998,9 @@ const Backtesting = memo(function Backtesting({
   useEffect(() => {
     if (!strategies.some((item) => item.id === strategy)) setStrategy(strategies[0]?.id ?? "");
   }, [strategies, strategy]);
+  useEffect(() => {
+    if (dataset && !datasets.some((item) => item.id === dataset)) setDataset("");
+  }, [datasets, dataset]);
 
   async function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1276,8 +1283,10 @@ function AppContent() {
   }, []);
   const [workspace, showWorkspace] = useState<WorkspaceName>(workspaceFromUrl);
   const [environment, showEnvironment] = useState<EnvironmentName>(() => environmentFromUrl(workspaceFromUrl()));
+  const environmentRef = useRef(environment);
+  environmentRef.current = environment;
   const setWorkspace = useCallback((next: WorkspaceName) => {
-    const nextEnvironment = isSystemWorkspace(next) ? environment : environmentForWorkspace(next);
+    const nextEnvironment = isSystemWorkspace(next) ? environmentRef.current : environmentForWorkspace(next);
     if (workspaceFromUrl() !== next || environmentFromUrl(next) !== nextEnvironment) {
       const url = new URL(window.location.href);
       url.searchParams.set("workspace", workspaceSlug(next));
@@ -1288,7 +1297,7 @@ function AppContent() {
     }
     showEnvironment(nextEnvironment);
     showWorkspace(next);
-  }, [environment]);
+  }, []);
   useEffect(() => {
     const restore = () => {
       const restored = workspaceFromUrl();
@@ -1311,12 +1320,13 @@ function AppContent() {
     }
   }, [workspace]);
 
+  const pollActive = environment !== "Economy Sandbox" || isSystemWorkspace(workspace);
   useEffect(() => {
-    if (environment === "Economy Sandbox" && !isSystemWorkspace(workspace)) return;
+    if (!pollActive) return;
     void refresh();
     const interval = window.setInterval(() => void refresh(), 1_000);
     return () => window.clearInterval(interval);
-  }, [refresh, environment, workspace]);
+  }, [refresh, pollActive]);
 
   useEffect(() => {
     if (environment === "Economy Sandbox" || mode !== "v1" || health?.websocketAvailable === false) {

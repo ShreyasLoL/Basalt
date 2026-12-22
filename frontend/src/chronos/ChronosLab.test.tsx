@@ -57,9 +57,12 @@ it("keeps the visible event when a trace page fails replay verification", async 
   click("Run from start");
   await screen.findByText("Committed 28 events.");
   click("Events");
+  fill("Entity", "1");
   click("Next");
   expect(await screen.findByRole("alert")).toHaveTextContent("Trace replay diverged");
   expect(screen.getByText("1–1 of 28")).toBeVisible();
+  expect(screen.getByLabelText("Entity")).toHaveValue("1");
+  expect(screen.getByLabelText("Start at revision")).toHaveValue(1);
   expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({ trace_skip: 1, trace_limit: 1, max_events: 28 });
 });
 

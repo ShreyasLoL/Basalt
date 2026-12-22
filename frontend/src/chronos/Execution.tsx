@@ -5,7 +5,7 @@ export interface OutputProps { result: Result }
 function bars(row: Trace, start: bigint, span: bigint) {
   const { instruction, slot } = row;
   if (!instruction || !slot) return null;
-  const ratio = (d: bigint) => Number(d * 10000n / span) / 100;
+  const ratio = (d: bigint) => Math.max(0, Math.min(100, Number(d * 10000n / span) / 100));
   const send = BigInt(instruction.send_ns);
   const arrival = BigInt(slot.arrival_ns);
   const service = BigInt(slot.start_ns);
@@ -26,7 +26,10 @@ function bars(row: Trace, start: bigint, span: bigint) {
 
 export function Execution({ result }: OutputProps) {
   const rows = result.trace.filter(r => r.phase === "settle" && r.instruction && r.slot).slice(0, 12);
-  const end = BigInt(rows.at(-1)?.time_ns ?? "0");
+  const end = rows.reduce((max, r) => {
+    const t = BigInt(r.time_ns);
+    return t > max ? t : max;
+  }, 0n);
   const start = rows.reduce((min, r) => {
     const t = BigInt(r.instruction!.send_ns);
     return t < min ? t : min;

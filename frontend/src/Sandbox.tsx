@@ -88,11 +88,13 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
   const lastWorld = useRef<string | null>(null);
   const lastRevision = useRef<SandboxStatusChange | null>(null);
   const commandSequence = useRef(0);
+  const busyRef = useRef(false);
   const integritySequence = useRef(0);
   const changeWorld = useCallback((worldId: string | null) => {
     if (activeWorld.current === worldId) return;
     activeWorld.current = worldId;
     ++commandSequence.current; ++integritySequence.current;
+    busyRef.current = false;
     setBusy(false); setMessage(""); setCompactMessage(""); setCompactError(false); setCheckingIntegrity(false); setIntegrity(null); setIntegrityError("");
     if (worldId !== null && worldId !== lastWorld.current) {
       setDrafts({}); setUncertainOrder(null);
@@ -216,9 +218,10 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
   }, [changeWorld, refresh, target]);
   useSandboxPolling(refresh, world !== null && (world.clock_mode === "RUNNING" || !!error));
   async function command<T extends { participant_id: SandboxAmount }>(url: string, body: T, kind: "submit" | "cancel", expectedId: SandboxAmount, expectedQuantity?: number) {
-    if (error || world?.storage_uncertain) return;
+    if (busyRef.current || error || world?.storage_uncertain) return;
     const worldId = activeWorld.current, sequence = ++commandSequence.current;
     const lookupTarget = { participant: String(body.participant_id), order: String(expectedId) };
+    busyRef.current = true;
     setBusy(true); setMessage("");
     try {
       const result = await fetchSandbox<{ order_id?: SandboxAmount; status?: string; filled_quantity?: number; remaining_quantity?: number; cancellation_reason?: string | null }>(url, world?.instance_id, { method: "POST", body: JSON.stringify(body) });
@@ -249,11 +252,12 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
         window.dispatchEvent(new Event(SANDBOX_CHANGED));
       } else setMessage(cause.message);
     } }
-    finally { if (sequence === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
+    finally { if (sequence === commandSequence.current && worldId === activeWorld.current) { busyRef.current = false; setBusy(false); } }
   }
   async function compactCheckpoint() {
-    if (error || !world?.checkpoint_compaction_supported || world.storage_uncertain || world.clock_mode !== "PAUSED") return;
+    if (busyRef.current || error || !world?.checkpoint_compaction_supported || world.storage_uncertain || world.clock_mode !== "PAUSED") return;
     const worldId = activeWorld.current, sequence = ++commandSequence.current;
+    busyRef.current = true;
     setBusy(true); setCompactMessage(""); setCompactError(false);
     try {
       const result = await fetchSandbox<{ compacted?: boolean }>(path + "/checkpoint/compact", world.instance_id, { method: "POST", body: "{}" });
@@ -263,7 +267,7 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
       window.dispatchEvent(new Event(SANDBOX_CHANGED));
     } catch (cause) {
       if (sequence === commandSequence.current && worldId === activeWorld.current) { setCompactError(true); setCompactMessage(cause instanceof Error ? cause.message : "Checkpoint compaction failed."); }
-    } finally { if (sequence === commandSequence.current && worldId === activeWorld.current) setBusy(false); }
+    } finally { if (sequence === commandSequence.current && worldId === activeWorld.current) { busyRef.current = false; setBusy(false); } }
   }
   async function checkIntegrity() {
     const worldId = activeWorld.current, sequence = ++integritySequence.current;
@@ -317,6 +321,7 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
     retainedNotional += BigInt(trade.price) * tradedUnits;
   }
   const selectedCompany = marketContext ? world?.companies?.find(c => sameId(c.instrument_id, market?.instrument_id)) : undefined;
+  const companiesByInstrument = new Map(world?.companies?.map(company => [String(company.instrument_id), company]));
   const selectedSector = selectedCompany ? world?.sectors?.find(s => s.sector === selectedCompany.sector) : undefined;
   // Sum exact integer ownership from this single revision; never infer an absent holding as zero.
   const supplyAccounts = overview || ownership ? world?.accounts : undefined;
@@ -530,7 +535,7 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
             {[{ ...world, key: "primary" }, ...(world.additional_markets ?? []).map(item => ({ ...item, key: String(item.instrument_id) }))].map(item => {
               const bid = item.bids[0]?.price, ask = item.asks[0]?.price, last = item.trades.at(-1)?.price;
               const instrumentId = item.key === "primary" ? world.instrument_id : item.key;
-              const company = world.companies?.find(company => sameId(company.instrument_id, instrumentId));
+              const company = instrumentId === undefined ? undefined : companiesByInstrument.get(String(instrumentId));
               const freshness = company?.price_freshness, change = company?.last_trade_change_minor;
               return <tr key={item.key}><th scope="row">{item.asset_symbol}</th><td>{bid === undefined ? "—" : numberFormat.format(bid)}</td><td>{ask === undefined ? "—" : numberFormat.format(ask)}</td><td>{bid === undefined || ask === undefined ? "—" : numberFormat.format(ask - bid)}</td><td>{last === undefined ? "—" : numberFormat.format(last)}</td><td>{typeof change !== "number" || !Number.isSafeInteger(change) ? "—" : `${change > 0 ? "+" : ""}${numberFormat.format(change)}`}</td><td>{last === undefined ? "No trade" : freshness ? freshness.toLowerCase().replaceAll("_", " ") : "Unavailable"}</td><td><button aria-label={`View ${item.asset_symbol} market`} aria-pressed={exchange ? (selectedMarket ? selectedInstrument : "primary") === item.key : undefined} onClick={() => {
                 setSelectedInstrument(item.key);

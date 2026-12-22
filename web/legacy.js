@@ -3,6 +3,8 @@
     const fmtPrice = (ticks) => ticks == null ? '—' : `$${(ticks / 100).toFixed(2)}`;
     const fmtNumber = (value) => Number(value || 0).toLocaleString();
     let autoTimer = null;
+    let messageTimer = null;
+    let refreshInFlight = false;
     let simCount = 0;
     let lastTradeId = 0;
 
@@ -15,7 +17,11 @@
       node.textContent = text;
       node.className = `mt-3 rounded-lg border p-2.5 text-xs ${good ? 'border-mint/30 text-mint bg-mint/5' : 'border-coral/30 text-coral bg-coral/5'}`;
       node.classList.remove('hidden');
-      setTimeout(() => node.classList.add('hidden'), 5000);
+      if (messageTimer !== null) clearTimeout(messageTimer);
+      messageTimer = setTimeout(() => {
+        messageTimer = null;
+        node.classList.add('hidden');
+      }, 5000);
     }
     async function api(path, options = {}) {
       const response = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...options });
@@ -60,6 +66,7 @@
     function renderTrades(trades) {
       const root = $('tradeFeed'); root.replaceChildren();
       $('tradeFeedCount').textContent = `${trades.length} records`;
+      let maxTradeId = lastTradeId;
       trades.forEach((trade) => {
         const card = document.createElement('div'); card.className = 'rounded-lg border border-line/70 bg-slate-950/30 p-2.5 text-[11px]';
         const top = document.createElement('div'); top.className = 'flex justify-between items-center';
@@ -69,9 +76,13 @@
         const px = document.createElement('span'); px.textContent = `${fmtPrice(trade.price)} × ${fmtNumber(trade.quantity)}`;
         const ids = document.createElement('span'); ids.className = 'text-slate-500'; ids.textContent = `B${trade.buy_order_id} / S${trade.sell_order_id}`;
         top.append(id, side); detail.append(px, ids); card.append(top, detail);
-        if (trade.trade_id > lastTradeId) { card.classList.add('trade-flash'); lastTradeId = trade.trade_id; }
+        if (trade.trade_id > lastTradeId) {
+          card.classList.add('trade-flash');
+          if (trade.trade_id > maxTradeId) maxTradeId = trade.trade_id;
+        }
         root.append(card);
       });
+      lastTradeId = maxTradeId;
       if (!trades.length) { const empty = document.createElement('div'); empty.className = 'py-4 text-xs text-slate-600'; empty.textContent = 'Trades will appear here as orders cross.'; root.append(empty); }
     }
     function renderActivity(records) {
@@ -106,12 +117,15 @@
       renderActivity(state.activity);
     }
     async function refresh() {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
       try { const state = await api('/api/state?depth=12'); renderState(state); setConnected(true); }
       catch (error) { setConnected(false); }
+      finally { refreshInFlight = false; }
     }
     async function step(count) {
       const result = await api('/api/sim/step', { method: 'POST', body: JSON.stringify({ count }) });
-      simCount += result.executed; $('simCount').textContent = fmtNumber(simCount); await refresh();
+      simCount += Number(result.executed) || 0; $('simCount').textContent = fmtNumber(simCount); await refresh();
     }
 
     $('priceTicks').addEventListener('input', () => { const value = Number($('priceTicks').value); if (Number.isFinite(value)) $('priceDollars').value = (value / 100).toFixed(2); });
@@ -124,8 +138,8 @@
       try { const result = await api('/api/orders', { method: 'POST', body: JSON.stringify(body) }); setMessage(`Order #${result.order_id}: ${result.status} · filled ${fmtNumber(result.filled_quantity)} / ${fmtNumber(result.initial_quantity)}`); await refresh(); }
       catch (error) { setMessage(error.message, false); }
     });
-    $('seedButton').addEventListener('click', async () => { try { await api('/api/reset', { method: 'POST', body: JSON.stringify({ seed_demo: true }) }); await refresh(); } catch (error) { setMessage(error.message, false); } });
-    $('resetButton').addEventListener('click', async () => { try { await api('/api/reset', { method: 'POST', body: JSON.stringify({ seed_demo: false }) }); simCount = 0; $('simCount').textContent = '0'; await refresh(); } catch (error) { setMessage(error.message, false); } });
+    $('seedButton').addEventListener('click', async () => { try { await api('/api/reset', { method: 'POST', body: JSON.stringify({ seed_demo: true }) }); lastTradeId = 0; await refresh(); } catch (error) { setMessage(error.message, false); } });
+    $('resetButton').addEventListener('click', async () => { try { await api('/api/reset', { method: 'POST', body: JSON.stringify({ seed_demo: false }) }); simCount = 0; lastTradeId = 0; $('simCount').textContent = '0'; await refresh(); } catch (error) { setMessage(error.message, false); } });
     $('stepOne').addEventListener('click', () => step(1).catch((error) => setMessage(error.message, false)));
     $('stepTen').addEventListener('click', () => step(10).catch((error) => setMessage(error.message, false)));
     $('autoButton').addEventListener('click', () => {
@@ -149,7 +163,8 @@
         const workload = document.createElement('td'); workload.className = 'py-2.5 pr-3 text-slate-300'; workload.textContent = result.profile_name;
         const impl = document.createElement('td'); impl.className = 'pr-3 text-slate-400'; impl.textContent = result.implementation;
         const throughput = document.createElement('td'); throughput.className = 'pr-3 metric text-blueglow'; throughput.textContent = fmtNumber(Math.round(result.throughput_ops_per_sec));
-        const bar = document.createElement('div'); bar.className = 'h-1 rounded bg-gradient-to-r from-blueglow to-mint mt-1'; bar.style.width = `${Math.max(2, result.throughput_ops_per_sec / peak * 100)}%`; throughput.append(bar);
+        const width = Number.isFinite(result.throughput_ops_per_sec) ? Math.max(2, Math.min(100, result.throughput_ops_per_sec / peak * 100)) : 2;
+        const bar = document.createElement('div'); bar.className = 'h-1 rounded bg-gradient-to-r from-blueglow to-mint mt-1'; bar.style.width = `${width}%`; throughput.append(bar);
         const values = [Math.round(result.avg_latency_ns), result.p50_latency_ns, result.p95_latency_ns, result.p99_latency_ns, result.p999_latency_ns];
         row.append(workload, impl, throughput);
         values.forEach((value) => { const cell = document.createElement('td'); cell.className = 'pr-3 metric text-slate-300'; cell.textContent = fmtNumber(value); row.append(cell); });

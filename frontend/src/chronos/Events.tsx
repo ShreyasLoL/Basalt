@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Controller, Session } from "./useSession";
 import type { Trace } from "./model";
 
@@ -28,9 +28,11 @@ export function Events({ session, control }: EventsProps) {
   const count = control.draft.rows || 256;
   const previous = Math.max(0, offset - count);
   const next = offset + trace.length;
+  useEffect(() => {
+    filter(""); focus(""); select(undefined); setJump(String(offset + 1));
+  }, [offset]);
   function load(start: number) {
     void control.windowAt(start);
-    filter(""); focus(""); select(undefined); setJump(String(start+1));
   }
   return <div className="ch-stack">
     <div className="ch-row"><h2>Event log</h2>

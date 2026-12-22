@@ -211,4 +211,135 @@ describe("bounded WebSocket event store", () => {
     expect(state.trades.map((trade) => trade.tradeId)).toEqual([50, 99]);
     expect(state.activity.map((record) => record.eventSeq)).toEqual([80, 120]);
   });
+
+  it("filters stream executions to the selected instrument and deduplicates trade IDs", () => {
+    useWorkstation.setState({ ...EMPTY_DASHBOARD, selectedInstrumentId: "NSE:123" });
+    useWorkstation.getState().applyStreamFrames([
+      {
+        schema_version: 1,
+        type: "execution",
+        event_seq: 1,
+        instrument_id: "NSE:OTHER",
+        payload: { execution_id: 10, price_micro: 100, quantity: 1, aggressor_side: "BUY" },
+      },
+      {
+        schema_version: 1,
+        type: "execution",
+        event_seq: 2,
+        instrument_id: "NSE:123",
+        payload: { execution_id: 11, price_micro: 200, quantity: 2, aggressor_side: "BUY" },
+      },
+      {
+        schema_version: 1,
+        type: "execution",
+        event_seq: 3,
+        instrument_id: "NSE:123",
+        payload: { execution_id: 11, price_micro: 200, quantity: 2, aggressor_side: "BUY" },
+      },
+    ]);
+
+    const state = useWorkstation.getState();
+    expect(state.trades).toHaveLength(1);
+    expect(state.trades[0]).toMatchObject({ tradeId: 11, instrumentId: "NSE:123", price: 200 });
+  });
+
+  it("coalesces multiple quote frames for one instrument and skips no-op batches", () => {
+    useWorkstation.setState({ ...EMPTY_DASHBOARD, marketWatch: [marketRow], lastEventSeq: 10 });
+    const listener = vi.fn();
+    const unsubscribe = useWorkstation.subscribe(listener);
+    try {
+      useWorkstation.getState().applyStreamFrames([
+        {
+          schema_version: 1,
+          type: "quote",
+          event_seq: 11,
+          instrument_id: "NSE:123",
+          payload: { last_price_micro: 100, bid_micro: 99, ask_micro: 101 },
+        },
+        {
+          schema_version: 1,
+          type: "quote",
+          event_seq: 12,
+          instrument_id: "NSE:123",
+          payload: { last_price_micro: 105 },
+        },
+      ]);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(useWorkstation.getState().marketWatch[0]).toMatchObject({
+        lastPrice: 105,
+        bidPrice: 99,
+        askPrice: 101,
+      });
+
+      listener.mockClear();
+      useWorkstation.getState().applyStreamFrames([
+        { schema_version: 1, type: "quote", event_seq: 12, instrument_id: "NSE:123", payload: { last_price_micro: 999 } },
+        { schema_version: 1, type: "quote", event_seq: 5, instrument_id: "NSE:123", payload: { last_price_micro: 888 } },
+      ]);
+      expect(listener).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("batches refreshOptional into one store update and ignores responses after leaving v1", async () => {
+    useWorkstation.setState({ ...EMPTY_DASHBOARD, mode: "v1", optionalStatus: {} });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/strategies")) return Response.json({ strategies: [{ id: "s1", name: "S1", version: "1", state: "STOPPED", lastSignal: null, error: null }] });
+      if (url.endsWith("/datasets")) return Response.json({ datasets: [{ id: "d1", label: "D1", source: "SYNTHETIC", license: "MIT", range: "", hash: "" }] });
+      if (url.endsWith("/portfolio/1")) return Response.json({ accountId: "1", cashMicro: 10, equityMicro: 10, realizedPnlMicro: 0, unrealizedPnlMicro: 0, feesMicro: 0, positions: [] });
+      if (url.endsWith("/risk/1")) return Response.json({ killSwitch: false, limits: [], rejections: [] });
+      return Response.json({ stages: [], eventRate: 0, queueDepth: 0, replacements: 0, dropped: 0, duplicates: 0, outOfOrder: 0 });
+    });
+
+    const listener = vi.fn();
+    const unsubscribe = useWorkstation.subscribe(listener);
+    try {
+      await useWorkstation.getState().refreshOptional(true);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(useWorkstation.getState().strategies).toHaveLength(1);
+      expect(useWorkstation.getState().datasets).toHaveLength(1);
+    } finally {
+      unsubscribe();
+    }
+
+    const releases: Array<() => void> = [];
+    vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => {
+      releases.push(() => resolve(Response.json({ strategies: [{ id: "stale" }] })));
+    }));
+    const pending = useWorkstation.getState().refreshOptional(true);
+    useWorkstation.setState({ mode: "disconnected", strategies: [], optionalStatus: {} });
+    for (const release of releases) release();
+    await pending;
+    expect(useWorkstation.getState().mode).toBe("disconnected");
+    expect(useWorkstation.getState().strategies).toEqual([]);
+  });
+
+  it("ignores a failed refresh for a superseded instrument selection", async () => {
+    useWorkstation.setState({
+      ...EMPTY_DASHBOARD,
+      mode: "v1",
+      connected: true,
+      selectedInstrumentId: "NSE:OLD",
+      marketWatch: [{ ...marketRow, instrumentId: "NSE:OLD", quality: "OK" }],
+    });
+    let rejectOld!: (error: Error) => void;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/health")) {
+        return new Promise<Response>((_resolve, reject) => { rejectOld = reject; });
+      }
+      return Promise.resolve(Response.json({}));
+    });
+
+    const pending = useWorkstation.getState().refresh();
+    useWorkstation.setState({ selectedInstrumentId: "NSE:NEW" });
+    rejectOld(new Error("stale failure"));
+    await pending;
+
+    expect(useWorkstation.getState().mode).toBe("v1");
+    expect(useWorkstation.getState().connected).toBe(true);
+    expect(useWorkstation.getState().marketWatch[0].quality).toBe("OK");
+  });
 });

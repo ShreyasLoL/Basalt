@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, fetchOptional } from "./api";
 import { fetchSandbox } from "./sandboxApi";
 import { SANDBOX_INSTANCE_CHANGED, validSandboxInstance, validSandboxRoute } from "./sandboxSignals";
@@ -17,7 +17,8 @@ export function SandboxWorldProvider({ children }: { children: ReactNode }) {
     window.addEventListener(SANDBOX_INSTANCE_CHANGED, invalidate);
     return () => window.removeEventListener(SANDBOX_INSTANCE_CHANGED, invalidate);
   }, []);
-  return <Context.Provider value={{ target, select }}>{children}</Context.Provider>;
+  const value = useMemo(() => ({ target, select }), [target]);
+  return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 export const sandboxTargetPath = (target: SandboxTarget | null) => target ? `/api/v1/sandbox/worlds/${encodeURIComponent(target.routeId)}` : "/api/v1/sandbox/active";
 export const matchesSandboxTarget = (target: SandboxTarget | null, worldId: string, routeId?: string, instanceId?: string) =>

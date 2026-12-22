@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchSandbox } from "./sandboxApi";
 import { validSandboxId, type SandboxAmount } from "./sandboxAmount";
 import { SandboxEquityChart, type EquityPoint } from "./SandboxEquityChart";
@@ -74,6 +74,16 @@ function testReturn(initial: string, final: string | null): { change: string; pe
 
 export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, symbol, currency }: { worldId: string; routeId?: string; instanceId?: string; instrumentId?: SandboxAmount; symbol: string; currency: string }) {
   const scopedFetch = <T,>(path: string, init: RequestInit = {}) => fetchSandbox<T>(path, instanceId, init);
+  const mountedRef = useRef(true);
+  const uploadControllerRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      uploadControllerRef.current?.abort();
+      uploadControllerRef.current = null;
+    };
+  }, []);
   const [researchResult, setResearchResult] = useState<ResearchResult | null>(null);
   const [researchError, setResearchError] = useState("");
   const [downloadError, setDownloadError] = useState("");
@@ -173,31 +183,40 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
     setArchiveBusy(true); setArchiveError(""); setImportMessage("");
     let hash = "";
     let committed = false;
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
     try {
       if (importFile.size === 0 || importFile.size > 4 * 1024 * 1024) throw new Error("Choose a nonempty JSON file no larger than 4 MiB.");
       if (!globalThis.crypto?.subtle) throw new Error("SHA-256 is unavailable in this browser.");
       const bytes = new Uint8Array(await importFile.arrayBuffer());
+      if (controller.signal.aborted) return;
       const digest = await crypto.subtle.digest("SHA-256", bytes);
+      if (controller.signal.aborted) return;
       hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
       for (let offset = 0; offset < bytes.length; offset += 16384) {
+        if (controller.signal.aborted) return;
         const chunk = bytes.subarray(offset, Math.min(offset + 16384, bytes.length));
         const hex = Array.from(chunk, byte => byte.toString(16).padStart(2, "0")).join("");
-        const result = await scopedFetch<{ received: number; complete: boolean; saved_run_id?: string; instrument_id?: SandboxAmount; input_events_match?: boolean; output_match?: boolean; assumptions_match?: boolean; displayed_results_match?: boolean }>(`${importPath}/chunk`, { method: "POST", body: JSON.stringify({ sha256: hash, total: bytes.length, offset, hex }) });
+        const result = await scopedFetch<{ received: number; complete: boolean; saved_run_id?: string; instrument_id?: SandboxAmount; input_events_match?: boolean; output_match?: boolean; assumptions_match?: boolean; displayed_results_match?: boolean }>(`${importPath}/chunk`, { method: "POST", signal: controller.signal, body: JSON.stringify({ sha256: hash, total: bytes.length, offset, hex }) });
         if (!result || result.received !== offset + chunk.length || typeof result.complete !== "boolean" || result.complete !== (result.received === bytes.length)) throw new Error("The archive returned an invalid import response.");
         if (result.complete) {
           if (typeof result.saved_run_id !== "string" || !/^[0-9a-f]{64}$/.test(result.saved_run_id) || !validSandboxId(result.instrument_id) || ![result.input_events_match, result.output_match, result.assumptions_match, result.displayed_results_match].every(value => typeof value === "boolean")) throw new Error("The archive did not confirm the imported run.");
-          committed = true; setSavedRuns(null);
+          committed = true;
+          if (!mountedRef.current) return;
+          setSavedRuns(null);
           setImportMessage(`Imported run ${result.saved_run_id} for instrument ${result.instrument_id}. Input events ${result.input_events_match ? "match" : "differ"}; output ${result.output_match ? "matches" : "differs"}; assumptions ${result.assumptions_match ? "match" : "differ"}; displayed figures ${result.displayed_results_match ? "match" : "differ"}. Refresh saved runs to open it.`);
-        } else setImportMessage(`Importing ${result.received} of ${bytes.length} bytes…`);
+        } else if (mountedRef.current) setImportMessage(`Importing ${result.received} of ${bytes.length} bytes…`);
       }
     } catch (cause) {
+      if (controller.signal.aborted || !mountedRef.current) return;
       setArchiveError(cause instanceof Error ? cause.message : "Could not import the research file.");
       setImportMessage("Import did not finish. If the connection was interrupted, refresh saved runs to check whether it was saved.");
     } finally {
+      if (uploadControllerRef.current === controller) uploadControllerRef.current = null;
       if (hash && !committed) {
         try { await scopedFetch(`${importPath}/cancel`, { method: "POST", body: JSON.stringify({ sha256: hash }) }); } catch { /* The bounded transfer expires automatically. */ }
       }
-      setArchiveBusy(false);
+      if (mountedRef.current) setArchiveBusy(false);
     }
   }
   async function runImportedHistory() {
@@ -205,35 +224,45 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
     const previousResult = historyResult;
     setResearchBusy(true); setHistoryError(""); setHistoryMessage(""); setHistoryComparison(""); setHistoryResult(null);
     let hash = "", completed = false;
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
     const settings = { fast_period: Number(fast), slow_period: Number(slow), order_quantity: Number(orderQuantity), slippage_ticks: Number(slippage), fee_basis_points: Number(fee), initial_cash_units: Number(initialCash) };
     try {
       if (historyFile.size === 0 || historyFile.size > 4 * 1024 * 1024) throw new Error("Choose a nonempty history JSON file no larger than 4 MiB.");
       if (!globalThis.crypto?.subtle) throw new Error("SHA-256 is unavailable in this browser.");
       const bytes = new Uint8Array(await historyFile.arrayBuffer());
+      if (controller.signal.aborted) return;
       const digest = await crypto.subtle.digest("SHA-256", bytes);
+      if (controller.signal.aborted) return;
       hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
       for (let offset = 0; offset < bytes.length; offset += 16384) {
+        if (controller.signal.aborted) return;
         const chunk = bytes.subarray(offset, Math.min(offset + 16384, bytes.length));
         const hex = Array.from(chunk, byte => byte.toString(16).padStart(2, "0")).join("");
-        const response = await scopedFetch<{ received: number; complete: boolean; result?: ImportedHistoryResult }>(`${historyPath}/chunk`, { method: "POST", body: JSON.stringify({ sha256: hash, total: bytes.length, offset, hex, ...settings }) });
+        const response = await scopedFetch<{ received: number; complete: boolean; result?: ImportedHistoryResult }>(`${historyPath}/chunk`, { method: "POST", signal: controller.signal, body: JSON.stringify({ sha256: hash, total: bytes.length, offset, hex, ...settings }) });
         if (!response || response.received !== offset + chunk.length || response.complete !== (response.received === bytes.length)) throw new Error("The server returned an invalid history import response.");
         if (response.complete) {
           const result = response.result;
           if (!result) throw new Error("The imported history result cannot be displayed safely.");
           validateImportedHistoryResult(result);
           if (result.history_file_sha256 !== hash || result.fast_period !== settings.fast_period || result.slow_period !== settings.slow_period || result.order_quantity !== settings.order_quantity || result.slippage_ticks !== settings.slippage_ticks || result.fee_basis_points !== settings.fee_basis_points || result.initial_cash_research_units !== (BigInt(settings.initial_cash_units) * 10000n).toString()) throw new Error("The imported history result does not match the requested inputs.");
+          completed = true;
+          if (!mountedRef.current) return;
           if (previousResult) {
             const settingsMatch = previousResult.fast_period === result.fast_period && previousResult.slow_period === result.slow_period && previousResult.order_quantity === result.order_quantity && previousResult.slippage_ticks === result.slippage_ticks && previousResult.fee_basis_points === result.fee_basis_points && previousResult.initial_cash_research_units === result.initial_cash_research_units;
             const manifestComparison = typeof previousResult.manifest_sha256 === "string" && typeof result.manifest_sha256 === "string" ? (previousResult.manifest_sha256 === result.manifest_sha256 ? "matches" : "differs") : "unavailable";
             setHistoryComparison(`Compared with the previously displayed result: history file ${previousResult.history_file_sha256 === result.history_file_sha256 ? "matches" : "differs"}; dataset ${previousResult.dataset_sha256 === result.dataset_sha256 ? "matches" : "differs"}; settings ${settingsMatch ? "match" : "differ"}; output hash ${previousResult.output_sha256 === result.output_sha256 ? "matches" : "differs"}; manifest ${manifestComparison}. Hash comparison does not authenticate the source or verify the old displayed figures.`);
           }
-          completed = true; setHistoryResult(result); setHistoryMessage("Imported history run complete. The Sandbox world was not changed.");
-        } else setHistoryMessage(`Uploading ${response.received} of ${bytes.length} bytes…`);
+          setHistoryResult(result); setHistoryMessage("Imported history run complete. The Sandbox world was not changed.");
+        } else if (mountedRef.current) setHistoryMessage(`Uploading ${response.received} of ${bytes.length} bytes…`);
       }
-    } catch (cause) { setHistoryError(cause instanceof Error ? cause.message : "Could not run imported history."); }
-    finally {
+    } catch (cause) {
+      if (controller.signal.aborted || !mountedRef.current) return;
+      setHistoryError(cause instanceof Error ? cause.message : "Could not run imported history.");
+    } finally {
+      if (uploadControllerRef.current === controller) uploadControllerRef.current = null;
       if (hash && !completed) { try { await scopedFetch(`${historyPath}/cancel`, { method: "POST", body: JSON.stringify({ sha256: hash }) }); } catch { /* The bounded transfer expires automatically. */ } }
-      setResearchBusy(false);
+      if (mountedRef.current) setResearchBusy(false);
     }
   }
   async function openHistoryResult() {

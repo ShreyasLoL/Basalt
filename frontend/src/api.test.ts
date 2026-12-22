@@ -105,3 +105,33 @@ it("distinguishes empty acknowledgments from unreadable and rejected commands", 
     vi.unstubAllGlobals();
   }
 });
+
+it("treats lowercase mutation methods with accepted=false as rejected", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ accepted: false, message: "Rejected lowercase" })));
+  try {
+    await expect(fetchOptional("/api/v1/replay/session/commands", { method: "post" })).rejects.toThrow("Rejected lowercase");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("closes cleanly when WebSocket send throws during subscribe", () => {
+  class ThrowingSocket extends FakeWebSocket {
+    override send() { throw new Error("socket closed"); }
+  }
+  FakeWebSocket.instances = [];
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", ThrowingSocket);
+  vi.stubGlobal("crypto", { randomUUID: () => "request-id" });
+  const onStatus = vi.fn();
+  const dispose = connectWebSocket(vi.fn(), onStatus, () => 0, vi.fn());
+  try {
+    const socket = FakeWebSocket.instances.at(-1)!;
+    expect(() => socket.open()).not.toThrow();
+    expect(onStatus).toHaveBeenCalledWith(false);
+  } finally {
+    dispose();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

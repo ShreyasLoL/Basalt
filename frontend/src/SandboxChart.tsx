@@ -6,6 +6,7 @@ export interface SandboxBar { start_ns: SandboxNanoseconds; open: number; high: 
 
 const minuteNs = 60_000_000_000n;
 const noBars: SandboxBar[] = [];
+const numberFormat = new Intl.NumberFormat();
 
 export function aggregateBars(source: SandboxBar[], minutes: number, virtualTimeNs?: SandboxNanoseconds): SandboxBar[] | null {
   if (minutes === 1) return source;
@@ -81,17 +82,16 @@ export function SandboxChart({ bars: source, truncated, currency, marketScope, v
     }).catch(() => { if (!disposed) { chart?.remove(); chart = undefined; setChartStatus("unavailable"); } });
     return () => { disposed = true; chartView.current = null; chart?.remove(); };
   }, [hasBars, marketScope, minutes]);
-  const format = new Intl.NumberFormat();
   return <section className="panel chart-panel" data-populated={hasBars && chartStatus !== "unavailable"} aria-labelledby="sandbox-chart-title">
     <div className="section-heading"><div><div className="eyebrow">Committed executions</div><h2 id="sandbox-chart-title">Sandbox price history</h2></div><label>Interval <select value={minutes} onChange={event => setMinutes(Number(event.target.value))}><option value={1}>1 minute</option><option value={5}>5 minutes</option><option value={15}>15 minutes</option></select></label></div>
     <p>Trade-derived candles in {currency} minor units. Time labels represent virtual minutes from zero. Empty intervals are omitted; the current interval remains active.</p>
     {truncated && <p>Older candles are not shown.{minutes > 1 ? " The first aggregated interval may be incomplete." : ""}</p>}
     {aggregated === null && <p role="alert">Aggregated volume or trade count exceeds the safe display range.</p>}
     {bars.length === 0 ? (aggregated !== null && <p>No candles yet. Executions create price history.</p>) : <>
-      <div className="chart-wrap"><div className="chart-canvas" ref={container} role="img" aria-label={`Sandbox candle chart, ${bars.length} bars, latest close ${format.format(bars[bars.length - 1].close)} ${currency} minor units`} /></div>
+      <div className="chart-wrap"><div className="chart-canvas" ref={container} role="img" aria-label={`Sandbox candle chart, ${bars.length} bars, latest close ${numberFormat.format(bars[bars.length - 1].close)} ${currency} minor units`} /></div>
       {chartStatus === "unavailable" && <p role="status">Chart rendering is unavailable; candle values are listed below.</p>}
       {chartStatus === "ready" && <div className="chart-actions"><button className="subtle-button" onClick={() => chartView.current?.chart.timeScale().fitContent()}>Fit history</button></div>}
-      <details className="metric-reference"><summary>View candle values</summary><div className="table-scroll candle-history" role="region" tabIndex={0} aria-label="Sandbox candle values"><table><thead><tr><th>Virtual minute</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>Trades</th><th>Interval</th></tr></thead><tbody>{bars.map(bar => <tr key={bar.start_ns}><th scope="row">{format.format(BigInt(bar.start_ns) / minuteNs)}</th><td>{format.format(bar.open)}</td><td>{format.format(bar.high)}</td><td>{format.format(bar.low)}</td><td>{format.format(bar.close)}</td><td>{format.format(bar.volume)}</td><td>{bar.trade_count === undefined ? "Unavailable" : format.format(bar.trade_count)}</td><td>{bar.finalized === undefined ? "Unavailable" : bar.finalized ? "Finalized" : "Active"}</td></tr>)}</tbody></table></div></details>
+      <details className="metric-reference"><summary>View candle values</summary><div className="table-scroll candle-history" role="region" tabIndex={0} aria-label="Sandbox candle values"><table><thead><tr><th>Virtual minute</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>Trades</th><th>Interval</th></tr></thead><tbody>{bars.map(bar => <tr key={bar.start_ns}><th scope="row">{numberFormat.format(BigInt(bar.start_ns) / minuteNs)}</th><td>{numberFormat.format(bar.open)}</td><td>{numberFormat.format(bar.high)}</td><td>{numberFormat.format(bar.low)}</td><td>{numberFormat.format(bar.close)}</td><td>{numberFormat.format(bar.volume)}</td><td>{bar.trade_count === undefined ? "Unavailable" : numberFormat.format(bar.trade_count)}</td><td>{bar.finalized === undefined ? "Unavailable" : bar.finalized ? "Finalized" : "Active"}</td></tr>)}</tbody></table></div></details>
     </>}
   </section>;
 }

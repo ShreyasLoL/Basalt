@@ -565,4 +565,55 @@ describe("BASALT workstation", () => {
     expect(screen.getByText(/no history in legacy mode/i)).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("does not trigger an extra refresh burst when switching workspaces within the same environment", async () => {
+    const api = v1ApiFetch();
+    const fetchSpy = vi.fn(api);
+    vi.stubGlobal("fetch", fetchSpy);
+    render(<App />);
+    await screen.findByRole("heading", { name: "Overview" });
+    const healthCountBefore = fetchSpy.mock.calls.filter(([input]) =>
+      String(input).endsWith("/api/v1/health"),
+    ).length;
+
+    fireEvent.click(screen.getByRole("button", { name: "Market Watch" }));
+    fireEvent.click(screen.getByRole("button", { name: "Order Book" }));
+    await screen.findByRole("heading", { name: "Order Book" });
+
+    const healthCountAfter = fetchSpy.mock.calls.filter(([input]) =>
+      String(input).endsWith("/api/v1/health"),
+    ).length;
+    expect(healthCountAfter).toBe(healthCountBefore);
+  });
+
+  it("sorts out-of-order bars and deduplicates colliding timestamps in ChartPanel", async () => {
+    const setData = vi.fn();
+    const fitContent = vi.fn();
+    const remove = vi.fn();
+    vi.doMock("lightweight-charts", () => ({
+      ColorType: { Solid: "solid" },
+      CandlestickSeries: "Candlestick",
+      createChart: () => ({
+        addSeries: () => ({ setData }),
+        timeScale: () => ({ fitContent, setVisibleLogicalRange: vi.fn() }),
+        remove,
+      }),
+    }));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(jsonResponse({
+      bars: [
+        { open_time_ns: 1_700_000_120_000_000_000, open_micro: 20_000, high_micro: 22_000, low_micro: 19_000, close_micro: 21_000 },
+        { open_time_ns: 1_700_000_060_100_000_000, open_micro: 10_000, high_micro: 12_000, low_micro: 9_000, close_micro: 11_000 },
+        { open_time_ns: 1_700_000_060_900_000_000, open_micro: 11_000, high_micro: 14_000, low_micro: 10_000, close_micro: 13_000 },
+      ],
+    })));
+    try {
+      render(<ChartPanel instrumentId="1" mode="v1" />);
+      await waitFor(() => expect(setData).toHaveBeenCalledTimes(1));
+      const submitted = setData.mock.calls[0][0] as Array<{ time: number; close: number }>;
+      expect(submitted.map(bar => bar.time)).toEqual([1_700_000_060, 1_700_000_120]);
+      expect(submitted[0].close).toBe(1.3);
+    } finally {
+      vi.doUnmock("lightweight-charts");
+    }
+  });
 });
