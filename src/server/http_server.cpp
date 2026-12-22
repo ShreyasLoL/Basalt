@@ -148,46 +148,66 @@ void send_json(httplib::Response& response, const json& value, const int status 
     response.set_content(value.dump(), "application/json; charset=utf-8");
 }
 
-json baseline_payload(const backtest::SandboxBaseline& run, unsigned fast, unsigned slow, unsigned quantity,
-                      unsigned slippage, unsigned fee, unsigned initial_cash, bool storage_uncertain, bool world_durable) {
-    const auto& result = run.result;
+std::uint64_t elapsed_steps(const std::int64_t virtual_time_ns, const std::int64_t start_time_ns) noexcept {
+    return virtual_time_ns >= start_time_ns
+        ? static_cast<std::uint64_t>((virtual_time_ns - start_time_ns) / 1'000'000'000LL)
+        : 0ULL;
+}
+
+struct BaselineRunFields {
+    json equity_curve = json::array();
+    json fills = json::array();
+    json signals = json::array();
+    json metrics = json::array();
     json final_equity = nullptr;
-    if (!result.equity_curve.empty()) final_equity = std::to_string(result.equity_curve.back().equity_micro);
-    const auto test_count = std::count_if(run.dataset.events.begin(), run.dataset.events.end(), [&](const auto& event) {
+    std::ptrdiff_t test_bar_count{};
+};
+
+BaselineRunFields format_baseline_run_fields(const backtest::SandboxBaseline& run) {
+    const auto& result = run.result;
+    BaselineRunFields out;
+    if (!result.equity_curve.empty()) out.final_equity = std::to_string(result.equity_curve.back().equity_micro);
+    out.test_bar_count = std::count_if(run.dataset.events.begin(), run.dataset.events.end(), [&](const auto& event) {
         return event.close_time_ns >= run.splits.test.start_ns && event.close_time_ns < run.splits.test.end_ns;
     });
-    json equity_curve = json::array(), fills = json::array(), metrics = json::array(), signals = json::array();
     for (const auto& point : result.equity_curve)
-        equity_curve.push_back({{"time_ns", std::to_string(point.time_ns)}, {"equity_research_units", std::to_string(point.equity_micro)}});
+        out.equity_curve.push_back({{"time_ns", std::to_string(point.time_ns)}, {"equity_research_units", std::to_string(point.equity_micro)}});
     for (const auto& fill : result.fills)
-        fills.push_back({{"execution_id", std::to_string(fill.execution_id)}, {"order_id", std::to_string(fill.order_id)},
+        out.fills.push_back({{"execution_id", std::to_string(fill.execution_id)}, {"order_id", std::to_string(fill.order_id)},
             {"time_ns", std::to_string(fill.time_ns)}, {"side", fill.side == trading::Side::Buy ? "BUY" : "SELL"},
             {"price_research_units", std::to_string(fill.price_micro)}, {"quantity", std::to_string(fill.quantity)}, {"fee_research_units", std::to_string(fill.fee_micro)}});
     for (const auto& metric : result.analytics.metrics) {
         if (metric.name != "Total Return" && metric.name != "Maximum Drawdown" && metric.name != "Win Rate" &&
             metric.name != "Profit Factor" && metric.name != "Trade Count" && metric.name != "Fee Impact") continue;
-        metrics.push_back({{"name", metric.name}, {"value", metric.value ? json(json(*metric.value).dump()) : json(nullptr)},
+        out.metrics.push_back({{"name", metric.name}, {"value", metric.value ? json(json(*metric.value).dump()) : json(nullptr)},
             {"status", metric.status}, {"units", metric.units}, {"amount_research_units", metric.amount_micro ? json(std::to_string(*metric.amount_micro)) : json(nullptr)}});
     }
     for (const auto& signal : result.signals)
-        signals.push_back({{"event_sequence", std::to_string(signal.event_sequence)}, {"time_ns", std::to_string(signal.event_time_ns)},
+        out.signals.push_back({{"event_sequence", std::to_string(signal.event_sequence)}, {"time_ns", std::to_string(signal.event_time_ns)},
             {"signal_id", signal.signal_id}, {"reason", signal.reason}, {"side", signal.side == trading::Side::Buy ? "BUY" : "SELL"},
             {"quantity", std::to_string(signal.quantity)}, {"reference_price_research_units", std::to_string(signal.reference_price_micro)},
             {"approved", signal.approved}, {"risk_code", signal.risk_code}});
+    return out;
+}
+
+json baseline_payload(const backtest::SandboxBaseline& run, unsigned fast, unsigned slow, unsigned quantity,
+                      unsigned slippage, unsigned fee, unsigned initial_cash, bool storage_uncertain, bool world_durable) {
+    const auto& result = run.result;
+    auto fields = format_baseline_run_fields(run);
     return json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", run.dataset.world_id},
         {"world_revision", run.dataset.world_revision}, {"storage_uncertain", storage_uncertain}, {"world_durable", world_durable}, {"seed", std::to_string(run.dataset.seed)},
         {"instrument_id", run.dataset.instrument_id}, {"currency", run.dataset.currency}, {"source", "SYNTHETIC_VIRTUAL_TIME"},
         {"strategy", "SMA_CROSSOVER"}, {"fast_period", fast}, {"slow_period", slow}, {"order_quantity", quantity},
         {"initial_cash_research_units", std::to_string(static_cast<std::int64_t>(initial_cash) * common::PRICE_SCALE)}, {"price_scale", common::PRICE_SCALE},
         {"cost_model", fee == 0 ? (slippage == 0 ? "ZERO_FEES_ZERO_SLIPPAGE" : "ZERO_FEES_FIXED_TICK_SLIPPAGE") : "SYNTHETIC_BPS_FEES_FIXED_TICK_SLIPPAGE"}, {"slippage_ticks", slippage}, {"fee_basis_points", fee}, {"execution_model", "NEXT_BAR_OPEN"},
-        {"bar_count", run.dataset.events.size()}, {"test_bar_count", test_count}, {"history_truncated", run.dataset.history_truncated},
+        {"bar_count", run.dataset.events.size()}, {"test_bar_count", fields.test_bar_count}, {"history_truncated", run.dataset.history_truncated},
         {"empty_intervals_between_bars", run.dataset.empty_intervals_between_bars}, {"dataset_sha256", run.dataset.csv_sha256},
         {"dataset_csv", run.dataset.csv}, {"output_sha256", result.output_sha256}, {"manifest_json", result.manifest_json}, {"manifest_sha256", result.manifest_sha256},
         {"test_start_ns", std::to_string(run.splits.test.start_ns)}, {"test_end_ns", std::to_string(run.splits.test.end_ns)},
         {"valid", result.valid}, {"invalid_reason", result.invalid_reason}, {"execution_count", result.execution_count},
         {"total_fees_research_units", std::to_string(result.total_fees_micro)}, {"slippage_cost_research_units", std::to_string(result.absolute_slippage_micro)},
-        {"final_equity_research_units", std::move(final_equity)}, {"equity_curve", std::move(equity_curve)},
-        {"fills", std::move(fills)}, {"signals", std::move(signals)}, {"metrics", std::move(metrics)}, {"warnings", result.warnings}};
+        {"final_equity_research_units", std::move(fields.final_equity)}, {"equity_curve", std::move(fields.equity_curve)},
+        {"fills", std::move(fields.fills)}, {"signals", std::move(fields.signals)}, {"metrics", std::move(fields.metrics)}, {"warnings", result.warnings}};
 }
 
 std::optional<std::string_view> optional_header(const httplib::Request& request, const char* name) {
@@ -366,38 +386,15 @@ common::Result<json> replay_saved_research(const json& bundle, const std::string
         if (!replayed) return Result::failure(replayed.error());
         const auto& result = replayed.value().result;
         const auto replay_manifest = json::parse(result.manifest_json);
-        json equity = json::array(), fills = json::array(), signals = json::array(), metrics = json::array();
-        for (const auto& point : result.equity_curve)
-            equity.push_back({{"time_ns", std::to_string(point.time_ns)}, {"equity_research_units", std::to_string(point.equity_micro)}});
-        for (const auto& fill : result.fills)
-            fills.push_back({{"execution_id", std::to_string(fill.execution_id)}, {"order_id", std::to_string(fill.order_id)},
-                {"time_ns", std::to_string(fill.time_ns)}, {"side", fill.side == trading::Side::Buy ? "BUY" : "SELL"},
-                {"price_research_units", std::to_string(fill.price_micro)}, {"quantity", std::to_string(fill.quantity)}, {"fee_research_units", std::to_string(fill.fee_micro)}});
-        for (const auto& signal : result.signals)
-            signals.push_back({{"event_sequence", std::to_string(signal.event_sequence)}, {"time_ns", std::to_string(signal.event_time_ns)},
-                {"signal_id", signal.signal_id}, {"reason", signal.reason}, {"side", signal.side == trading::Side::Buy ? "BUY" : "SELL"},
-                {"quantity", std::to_string(signal.quantity)}, {"reference_price_research_units", std::to_string(signal.reference_price_micro)},
-                {"approved", signal.approved}, {"risk_code", signal.risk_code}});
-        for (const auto& metric : result.analytics.metrics) {
-            if (metric.name != "Total Return" && metric.name != "Maximum Drawdown" && metric.name != "Win Rate" &&
-                metric.name != "Profit Factor" && metric.name != "Trade Count" && metric.name != "Fee Impact") continue;
-            metrics.push_back({{"name", metric.name}, {"value", metric.value ? json(json(*metric.value).dump()) : json(nullptr)},
-                {"status", metric.status}, {"units", metric.units},
-                {"amount_research_units", metric.amount_micro ? json(std::to_string(*metric.amount_micro)) : json(nullptr)}});
-        }
-        json final_equity = nullptr;
-        if (!result.equity_curve.empty()) final_equity = std::to_string(result.equity_curve.back().equity_micro);
+        const auto fields = format_baseline_run_fields(replayed.value());
         const auto& replay_data = replayed.value().dataset;
         const auto& split = replayed.value().splits.test;
-        const auto test_count = std::count_if(replay_data.events.begin(), replay_data.events.end(), [&](const auto& event) {
-            return event.close_time_ns >= split.start_ns && event.close_time_ns < split.end_ns;
-        });
         const bool displayed_results_match = bundle.at("valid") == result.valid && bundle.at("invalid_reason") == result.invalid_reason &&
             bundle.at("execution_count") == result.execution_count && bundle.at("total_fees_research_units") == std::to_string(result.total_fees_micro) &&
             bundle.at("slippage_cost_research_units") == std::to_string(result.absolute_slippage_micro) &&
-            bundle.at("final_equity_research_units") == final_equity && bundle.at("equity_curve") == equity && bundle.at("fills") == fills &&
-            bundle.at("signals") == signals && bundle.at("metrics") == metrics && bundle.at("warnings") == json(result.warnings) &&
-            bundle.at("bar_count") == replay_data.events.size() && bundle.at("test_bar_count") == test_count &&
+            bundle.at("final_equity_research_units") == fields.final_equity && bundle.at("equity_curve") == fields.equity_curve && bundle.at("fills") == fields.fills &&
+            bundle.at("signals") == fields.signals && bundle.at("metrics") == fields.metrics && bundle.at("warnings") == json(result.warnings) &&
+            bundle.at("bar_count") == replay_data.events.size() && bundle.at("test_bar_count") == fields.test_bar_count &&
             bundle.at("empty_intervals_between_bars") == replay_data.empty_intervals_between_bars &&
             bundle.at("test_start_ns") == std::to_string(split.start_ns) && bundle.at("test_end_ns") == std::to_string(split.end_ns);
         bool assumptions_match = true;
@@ -819,14 +816,14 @@ void HttpServer::register_routes() {
             if (!valid_genesis_transfer_id(raw.body.at("transfer_id"))) { send_v1_error(response, request, 400, "INVALID_TRANSFER_ID", "Invalid genesis transfer ID"); return; }
             transfer = raw.body.at("transfer_id").get<std::string>(); raw.body.erase("transfer_id");
         }
-        const auto parsed = detail::validate_mutation_body(raw.body.dump(), detail::MutationBodySchema::SandboxImportChunk);
-        if (!parsed) { send_v1_error(response, request, 400, parsed.code, parsed.message); return; }
-        const auto& body = parsed.body;
+        const auto validated = detail::validate_mutation_object(raw.body, detail::MutationBodySchema::SandboxImportChunk);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
+        const auto& body = raw.body;
         std::lock_guard lock(genesis_import_mutex_);
         prune_genesis_transfers(revoked_genesis_transfers_);
         if (identified && revoked_genesis_transfers_.contains(transfer)) { send_v1_error(response, request, 409, "GENESIS_TRANSFER_CLOSED", "Genesis transfer is closed"); return; }
-        auto progress = genesis_import_.append(transfer, body.at("sha256").get<std::string>(), body.at("total").get<std::size_t>(),
-            body.at("offset").get<std::size_t>(), body.at("hex").get<std::string>());
+        auto progress = genesis_import_.append(transfer, body.at("sha256").get_ref<const std::string&>(), body.at("total").get<std::size_t>(),
+            body.at("offset").get<std::size_t>(), body.at("hex").get_ref<const std::string&>());
         if (!progress) { send_v1_error(response, request, progress.error().code == "RESEARCH_IMPORT_BUSY" ? 409 : 400, progress.error().code, progress.error().message); return; }
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"received", progress.value().received}, {"complete", !progress.value().completed_bytes.empty()}});
@@ -841,15 +838,15 @@ void HttpServer::register_routes() {
             if (!valid_genesis_transfer_id(raw.body.at("transfer_id"))) { send_v1_error(response, request, 400, "INVALID_TRANSFER_ID", "Invalid genesis transfer ID"); return; }
             transfer = raw.body.at("transfer_id").get<std::string>(); raw.body.erase("transfer_id");
         }
-        const auto parsed = detail::validate_mutation_body(raw.body.dump(), detail::MutationBodySchema::SandboxImportCancel);
-        if (!parsed) { send_v1_error(response, request, 400, parsed.code, parsed.message); return; }
+        const auto validated = detail::validate_mutation_object(raw.body, detail::MutationBodySchema::SandboxImportCancel);
+        if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
         std::lock_guard lock(genesis_import_mutex_);
         prune_genesis_transfers(revoked_genesis_transfers_);
         if (identified) {
             if (!revoked_genesis_transfers_.contains(transfer) && revoked_genesis_transfers_.size() >= 1024) { send_v1_error(response, request, 503, "GENESIS_TRANSFER_CAPACITY", "Genesis transfer cancellation capacity is full"); return; }
             revoked_genesis_transfers_[transfer] = std::chrono::steady_clock::now();
         }
-        const auto discarded = genesis_import_.discard(transfer, parsed.body.at("sha256").get<std::string>());
+        const auto discarded = genesis_import_.discard(transfer, raw.body.at("sha256").get_ref<const std::string&>());
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"discarded", discarded}});
     });
@@ -886,12 +883,13 @@ void HttpServer::register_routes() {
             warmup_steps = value.get<unsigned>();
         }
         const bool durable = parsed.body.at("storage") == "DURABLE";
+        std::optional<economy::GenesisConfig> direct_genesis;
         json genesis_body;
         if (has_scenario) {
-            auto preset = economy::scenario_genesis(parsed.body.at("scenario").get<std::string>());
+            auto preset = economy::scenario_genesis(parsed.body.at("scenario").get_ref<const std::string&>());
             if (!preset) { send_v1_error(response, request, 400, "INVALID_SCENARIO", "Unknown Sandbox scenario"); return; }
             if (has_seed) {
-                const auto seed = parsed.body.at("seed").get<std::string>();
+                const auto& seed = parsed.body.at("seed").get_ref<const std::string&>();
                 std::uint64_t value = 0;
                 const auto [end, error] = std::from_chars(seed.data(), seed.data() + seed.size(), value);
                 if (seed.empty() || seed.size() > 20 || error != std::errc{} || end != seed.data() + seed.size()) {
@@ -899,9 +897,9 @@ void HttpServer::register_routes() {
                 }
                 preset->seed = value;
             }
-            genesis_body = json::parse(economy::serialize_genesis_json(*preset));
+            direct_genesis = std::move(*preset);
         } else if (has_upload) {
-            const auto hash = parsed.body.at("genesis_upload_sha256").get<std::string>();
+            const auto& hash = parsed.body.at("genesis_upload_sha256").get_ref<const std::string&>();
             std::string upload_bytes;
             {
                 std::lock_guard lock(genesis_import_mutex_);
@@ -923,13 +921,17 @@ void HttpServer::register_routes() {
         } else genesis_body = parsed.body.at("genesis");
         if (parsed.body.contains("name")) {
             if (!parsed.body.at("name").is_string()) { send_v1_error(response, request, 400, "INVALID_WORLD_ID", "World name must be URL-safe"); return; }
-            const auto name = parsed.body.at("name").get<std::string>();
+            const auto& name = parsed.body.at("name").get_ref<const std::string&>();
             if (name.empty() || name.size() > 32 || !std::all_of(name.begin(), name.end(), [](unsigned char ch) {
                 return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_';
             })) { send_v1_error(response, request, 400, "INVALID_WORLD_ID", "World name must be URL-safe and at most 32 characters"); return; }
-            genesis_body["world_id"] = std::string(durable ? "d-" : "v-") + instance_id_ + "-" + name;
+            const auto world_id = std::string(durable ? "d-" : "v-") + instance_id_ + "-" + name;
+            if (direct_genesis) direct_genesis->world_id = world_id;
+            else genesis_body["world_id"] = world_id;
         }
-        auto genesis = economy::parse_genesis_json(genesis_body.dump());
+        auto genesis = direct_genesis
+            ? common::Result<economy::GenesisConfig>::success(std::move(*direct_genesis))
+            : economy::parse_genesis_json(genesis_body.dump());
         if (!genesis) { send_v1_error(response, request, 400, genesis.error().code, genesis.error().message); return; }
         if (genesis.value().tick_size > MAX_ORDER_PRICE || std::any_of(genesis.value().additional_instruments.begin(), genesis.value().additional_instruments.end(),
             [](const auto& instrument) { return instrument.tick_size > MAX_ORDER_PRICE; })) {
@@ -1115,10 +1117,10 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"world_id", id}, {"world_route_id", id}, {"instance_id", instance_id_}, {"restored", true}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/research/baseline)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!guard_request(request, response)) return;
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxResearch);
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
@@ -1204,10 +1206,10 @@ void HttpServer::register_routes() {
         response.set_content(loaded.value(), "application/json");
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/research/history/chunk)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!guard_request(request, response)) return;
         const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxHistoryChunk);
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
@@ -1275,10 +1277,10 @@ void HttpServer::register_routes() {
         }
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/research/history/cancel)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!guard_request(request, response)) return;
         const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxImportCancel);
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
@@ -1288,10 +1290,10 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"cancelled", history_import_.discard(world_id, validated.body.at("sha256").get<std::string>())}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/research/import/chunk)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!guard_request(request, response)) return;
         const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxImportChunk);
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
         if (!sandbox_ || !research_archive_) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_UNAVAILABLE", "Saved research runs are unavailable"); return; }
@@ -1349,10 +1351,10 @@ void HttpServer::register_routes() {
         }
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/research/import/cancel)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!guard_request(request, response)) return;
         const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxImportCancel);
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
         if (!sandbox_ || !research_archive_) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_UNAVAILABLE", "Saved research runs are unavailable"); return; }
@@ -1364,10 +1366,10 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"cancelled", cancelled}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/research/runs/([0-9a-f]{64})/replay)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!guard_request(request, response)) return;
         const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxPause);
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
         if (!sandbox_ || !research_archive_) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_UNAVAILABLE", "Saved research runs are unavailable"); return; }
@@ -1392,10 +1394,10 @@ void HttpServer::register_routes() {
         } catch (const std::exception&) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_CORRUPT", "Research archive contains an invalid bundle"); }
     });
     server_.Delete(R"(/api/v1/sandbox/worlds/([^/]+)/research/runs/([0-9a-f]{64}))", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!guard_request(request, response)) return;
         const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxPause);
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
         if (!sandbox_ || !research_archive_) { send_v1_error(response, request, 503, "RESEARCH_ARCHIVE_UNAVAILABLE", "Saved research runs are unavailable"); return; }
@@ -1424,7 +1426,7 @@ void HttpServer::register_routes() {
         if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
-        const auto step = static_cast<std::uint64_t>((snapshot.virtual_time_ns - snapshot.genesis.start_time_ns) / 1'000'000'000LL);
+        const auto step = elapsed_steps(snapshot.virtual_time_ns, snapshot.genesis.start_time_ns);
         json events = json::array();
         for (const auto& event : snapshot.genesis.events) {
             const char* state = step < event.start_step ? "SCHEDULED" :
@@ -1835,6 +1837,7 @@ void HttpServer::register_routes() {
                 symbol = definition->symbol; tick = definition->tick_size;
             }
             response.set_header("Content-Disposition", "attachment; filename=basalt-sandbox-history.json");
+            const auto csv_sha256 = persistence::HistoryStore::sha256(exported.value().csv);
             send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"source", "SYNTHETIC_VIRTUAL_TIME"},
                 {"world_id", snapshot.genesis.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_},
                 {"world_revision", std::to_string(snapshot.revision)}, {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)},
@@ -1843,8 +1846,8 @@ void HttpServer::register_routes() {
                 {"symbol", symbol}, {"tick_size_minor", std::to_string(tick)}, {"price_scale", std::to_string(common::PRICE_SCALE)},
                 {"virtual_time_offset_ns", "2"}, {"bar_count", exported.value().bar_count},
                 {"history_truncated", exported.value().history_truncated}, {"world_durable", sandbox_->durable()},
-                {"storage_uncertain", snapshot.storage_uncertain}, {"csv_sha256", persistence::HistoryStore::sha256(exported.value().csv)},
-                {"dataset_csv", exported.value().csv}});
+                {"storage_uncertain", snapshot.storage_uncertain}, {"csv_sha256", csv_sha256},
+                {"dataset_csv", std::move(exported.value().csv)}});
             return;
         }
         response.set_header("Content-Disposition", "attachment; filename=\"sandbox-virtual-history.csv\"");
@@ -1910,6 +1913,7 @@ void HttpServer::register_routes() {
         if (checksummed) response.set_header("X-Basalt-Archive-SHA256", checksum);
         response.set_content_provider(bytes->size(), "application/octet-stream", [bytes, permit](std::size_t offset, std::size_t length, httplib::DataSink& sink) {
             static_cast<void>(permit);
+            if (offset > bytes->size() || length > bytes->size() - offset) return false;
             return sink.write(bytes->data() + offset, length);
         });
     });
@@ -2079,7 +2083,7 @@ void HttpServer::register_routes() {
                 {"missing_price_policy", "REQUIRE_ALL"}, {"rebalancing", "NONE"}, {"rounding", "FLOOR"}});
         }
         json events = json::array();
-        const auto step_number = static_cast<std::uint64_t>((snapshot.virtual_time_ns - snapshot.genesis.start_time_ns) / 1'000'000'000LL);
+        const auto step_number = elapsed_steps(snapshot.virtual_time_ns, snapshot.genesis.start_time_ns);
         for (const auto& event : snapshot.genesis.events) {
             const char* status = step_number < event.start_step ? "SCHEDULED" :
                 (step_number - event.start_step < event.duration_steps ? "ACTIVE" : "COMPLETED");
@@ -2107,7 +2111,7 @@ void HttpServer::register_routes() {
                 {"reference_ticks", participant.reference_ticks}, {"inventory_limit", sandbox_exact_integer(participant.inventory_limit)}});
             if (snapshot.genesis.version >= 7) {
                 const auto& m = participant.mandate;
-                const auto step = static_cast<std::uint64_t>((snapshot.virtual_time_ns - snapshot.genesis.start_time_ns) / 1'000'000'000);
+                const auto step = elapsed_steps(snapshot.virtual_time_ns, snapshot.genesis.start_time_ns);
                 const auto signal = economy::earnings_at(snapshot.genesis, snapshot.operations, participant, step);
                 participants.back()["mandate"] = {{"risk_bps", m.risk_bps}, {"horizon", m.horizon},
                     {"feed_steps", m.feed_steps}, {"decision_steps", m.decision_steps}, {"reports", m.reports},
@@ -2228,10 +2232,10 @@ void HttpServer::register_routes() {
             {"cancellation_reason", order->self_trade_prevented ? json("SELF_TRADE_PREVENTION") : order->command.kind == economy::WorldCommandKind::SubmitProtected && order->current_status == OrderStatus::Cancelled ? json("UNFILLED_IMMEDIATE") : json(nullptr)}, {"durable", sandbox_->durable()}, {"storage_uncertain", order->storage_uncertain}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/(play|pause))", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!guard_request(request, response)) return;
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
@@ -2246,10 +2250,10 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"clock_mode", play ? "RUNNING" : "PAUSED"}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/step)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!guard_request(request, response)) return;
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
@@ -2265,10 +2269,10 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"advanced_ns", 1000000000}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/checkpoint/compact)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!guard_request(request, response)) return;
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
@@ -2280,10 +2284,10 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"compacted", true}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!guard_request(request, response)) return;
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
@@ -2312,10 +2316,10 @@ void HttpServer::register_routes() {
             {"cancellation_reason", stp_cancelled ? json("SELF_TRADE_PREVENTION") : market && result.value().status == OrderStatus::Cancelled ? json("UNFILLED_IMMEDIATE") : json(nullptr)}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+)/cancel)", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
         [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!guard_request(request, response)) return;
         if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
@@ -2352,7 +2356,7 @@ void HttpServer::register_routes() {
     });
 
     server_.set_error_handler([this](const httplib::Request& request, httplib::Response& response) {
-        if (response.status == 403 || response.status == 415) return;
+        if (response.status == 403 || response.status == 415 || response.has_header("Vary")) return;
         (void)guard_request(request, response);
     });
 

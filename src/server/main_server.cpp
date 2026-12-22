@@ -72,6 +72,7 @@ int main(int argc, char** argv) {
     }
     basalt::common::AppConfig config = std::move(loaded_config).value();
     int port = static_cast<int>(config.port);
+    bool port_set = false;
     std::optional<std::filesystem::path> sandbox_checkpoint;
     std::optional<std::filesystem::path> sandbox_genesis;
     std::optional<std::filesystem::path> additional_world_directory;
@@ -90,11 +91,12 @@ int main(int argc, char** argv) {
                          "By default Sandbox uses a verified private directory. Explicit checkpoint and world directory paths require trusted private directories.\n";
             return 0;
         }
-        if (argument == "--port" && i + 1 < argc) {
+        if (argument == "--port" && i + 1 < argc && !port_set) {
             if (!parse_port(argv[++i], port)) {
                 std::cerr << "Invalid port number\n";
                 return 2;
             }
+            port_set = true;
         } else if (argument == "--sandbox-warmup" && i + 1 < argc && !warmup) {
             const std::string_view text(argv[++i]);
             unsigned steps = 0;
@@ -163,12 +165,21 @@ int main(int argc, char** argv) {
     if (sandbox_seed) genesis.seed = *sandbox_seed;
     std::optional<std::string> explicit_genesis;
     if (sandbox_genesis) {
+        constexpr std::uintmax_t max_genesis_bytes = 4U * 1024U * 1024U;
+        std::error_code ec;
+        const auto file_size = std::filesystem::file_size(*sandbox_genesis, ec);
+        if (ec || file_size > max_genesis_bytes) {
+            std::cerr << (ec ? "Could not inspect Sandbox genesis file\n"
+                             : "Sandbox genesis file exceeds 4 MiB limit\n");
+            return 2;
+        }
         std::ifstream input(*sandbox_genesis, std::ios::binary);
         if (!input) { std::cerr << "Could not read Sandbox genesis file\n"; return 2; }
-        std::string contents(4U * 1024U * 1024U + 1, '\0');
-        input.read(contents.data(), static_cast<std::streamsize>(contents.size()));
-        contents.resize(static_cast<std::size_t>(input.gcount()));
-        if (input.bad()) { std::cerr << "Could not read Sandbox genesis file\n"; return 2; }
+        std::string contents(static_cast<std::size_t>(file_size), '\0');
+        if (file_size > 0 && !input.read(contents.data(), static_cast<std::streamsize>(file_size))) {
+            std::cerr << "Could not read Sandbox genesis file\n";
+            return 2;
+        }
         auto parsed = basalt::economy::parse_genesis_json(contents);
         if (!parsed) { std::cerr << "Invalid Sandbox genesis\n"; return 2; }
         genesis = std::move(parsed.value());

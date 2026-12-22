@@ -307,11 +307,11 @@ ValidationError validate_arguments(const ToolDefinition& definition, const Json&
                 return {"ARGUMENT_RANGE", "An integer argument is outside its permitted range."};
         }
         if (type == "string") {
-            const auto text = value.get<std::string>();
+            const auto& text = value.get_ref<const std::string&>();
             if (schema.contains("enum")) {
                 bool found = false;
                 for (const auto& candidate : schema["enum"])
-                    found = found || (candidate.is_string() && candidate.get<std::string>() == text);
+                    found = found || (candidate.is_string() && candidate.get_ref<const std::string&>() == text);
                 if (!found) return {"ARGUMENT_ENUM", "A string argument is not in its permitted set."};
             }
             if (schema.contains("minLength") && text.size() < schema["minLength"].get<std::size_t>())
@@ -323,8 +323,8 @@ ValidationError validate_arguments(const ToolDefinition& definition, const Json&
             if (value.size() < schema["minItems"].get<std::size_t>() ||
                 value.size() > schema["maxItems"].get<std::size_t>())
                 return {"ARGUMENT_SIZE", "An array argument is outside its permitted size."};
-            const Json item_schema = schema["items"];
-            ToolDefinition item_definition{"inline_bar", "", object_schema({
+            const Json& item_schema = schema["items"];
+            const ToolDefinition item_definition{"inline_bar", "", object_schema({
                 {"open_micro", item_schema["properties"]["open_micro"]},
                 {"high_micro", item_schema["properties"]["high_micro"]},
                 {"low_micro", item_schema["properties"]["low_micro"]},
@@ -587,25 +587,32 @@ struct McpServer::Impl {
             std::filesystem::remove(rotated, error);
             if (error) return common::Result<void>::failure({"AUDIT_ROTATE_REMOVE", "Could not rotate local audit storage"});
             if (size != 0) {
-                std::ifstream source(audit_path, std::ios::binary);
-                std::ofstream backup(rotated, std::ios::binary | std::ios::trunc);
-                if (!source || !backup)
-                    return common::Result<void>::failure({"AUDIT_ROTATE_OPEN", "Could not rotate local audit storage"});
-                std::array<char, 8192> buffer{};
-                while (source) {
-                    source.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-                    const auto count = source.gcount();
-                    if (count > 0) backup.write(buffer.data(), count);
+                std::filesystem::rename(audit_path, rotated, error);
+                if (error) {
+                    error.clear();
+                    std::ifstream source(audit_path, std::ios::binary);
+                    std::ofstream backup(rotated, std::ios::binary | std::ios::trunc);
+                    if (!source || !backup)
+                        return common::Result<void>::failure({"AUDIT_ROTATE_OPEN", "Could not rotate local audit storage"});
+                    std::array<char, 8192> buffer{};
+                    while (source) {
+                        source.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+                        const auto count = source.gcount();
+                        if (count > 0) backup.write(buffer.data(), count);
+                    }
+                    backup.flush();
+                    if (source.bad() || !backup)
+                        return common::Result<void>::failure({"AUDIT_ROTATE_COPY", "Could not rotate local audit storage"});
+                    backup.close();
+                    source.close();
+                    std::ofstream truncate(audit_path, std::ios::binary | std::ios::trunc);
+                    truncate.flush();
+                    if (!truncate)
+                        return common::Result<void>::failure({"AUDIT_ROTATE_TRUNCATE", "Could not rotate local audit storage"});
                 }
-                backup.flush();
-                if (source.bad() || !backup)
-                    return common::Result<void>::failure({"AUDIT_ROTATE_COPY", "Could not rotate local audit storage"});
-                backup.close();
-                source.close();
-                std::ofstream truncate(audit_path, std::ios::binary | std::ios::trunc);
-                truncate.flush();
-                if (!truncate)
-                    return common::Result<void>::failure({"AUDIT_ROTATE_TRUNCATE", "Could not rotate local audit storage"});
+                std::filesystem::permissions(rotated, std::filesystem::perms::owner_read |
+                    std::filesystem::perms::owner_write, std::filesystem::perm_options::replace, error);
+                error.clear();
             }
         }
         {
@@ -672,9 +679,11 @@ struct McpServer::Impl {
         }
         const bool controlled = !definition->read_only;
         const bool sandbox_mutation = tool == "step_sandbox" || tool == "submit_sandbox_order" || tool == "cancel_sandbox_order";
-        const std::string id_key = id.dump();
-        const std::string request_fingerprint = fingerprint(request);
+        std::string id_key;
+        std::string request_fingerprint;
         if (controlled) {
+            id_key = id.dump();
+            request_fingerprint = fingerprint(request);
             const auto cached = idempotency_cache.find(id_key);
             if (cached != idempotency_cache.end()) {
                 if (cached->second.fingerprint == request_fingerprint) {
@@ -730,23 +739,33 @@ struct McpServer::Impl {
         if (line.size() > MAX_FRAME_BYTES) return json_rpc_error(nullptr, -32600, "Request frame exceeds the fixed size limit.");
         if (!frame_depth_allowed(line)) return json_rpc_error(nullptr, -32600, "Request nesting exceeds the fixed limit.");
         Json request;
-        bool duplicate = false;
+        struct DuplicateKey {};
         std::array<std::set<std::string>, MAX_FRAME_DEPTH + 1> keys;
         try {
             const auto callback = [&](int depth, Json::parse_event_t event, Json& value) {
-                if (event == Json::parse_event_t::object_start) keys.at(static_cast<std::size_t>(depth)).clear();
-                if (event == Json::parse_event_t::key && !keys.at(static_cast<std::size_t>(depth - 1)).insert(value.get<std::string>()).second)
-                    duplicate = true;
+                if (depth < 0 || static_cast<std::size_t>(depth) > MAX_FRAME_DEPTH) return false;
+                if (event == Json::parse_event_t::object_start) {
+                    keys[static_cast<std::size_t>(depth)].clear();
+                } else if (event == Json::parse_event_t::key) {
+                    if (depth < 1) return false;
+                    if (!keys[static_cast<std::size_t>(depth - 1)].insert(value.get_ref<const std::string&>()).second)
+                        throw DuplicateKey{};
+                }
                 return true;
             };
             request = Json::parse(line, callback);
-        } catch (const std::exception&) { return json_rpc_error(nullptr, -32700, "Parse error."); }
-        if (duplicate) return json_rpc_error(nullptr, -32600, "Request contains duplicate object fields.");
+        } catch (const DuplicateKey&) {
+            return json_rpc_error(nullptr, -32600, "Request contains duplicate object fields.");
+        } catch (const std::exception&) {
+            return json_rpc_error(nullptr, -32700, "Parse error.");
+        }
         if (!request.is_object() || !request.contains("jsonrpc") || !request["jsonrpc"].is_string() ||
-            request["jsonrpc"].get<std::string>() != "2.0" ||
-            !request.contains("method") || !request["method"].is_string())
-            return json_rpc_error(request.is_object() && request.contains("id") ? request["id"] : Json(nullptr),
-                                  -32600, "Invalid JSON-RPC request.");
+            request["jsonrpc"].get_ref<const std::string&>() != "2.0" ||
+            !request.contains("method") || !request["method"].is_string()) {
+            const Json error_id = (request.is_object() && request.contains("id") && valid_request_id(request["id"]))
+                ? request["id"] : Json(nullptr);
+            return json_rpc_error(error_id, -32600, "Invalid JSON-RPC request.");
+        }
         const bool has_id = request.contains("id");
         const Json id = has_id ? request["id"] : Json(nullptr);
         if (has_id && !valid_request_id(id)) return json_rpc_error(nullptr, -32600, "Invalid JSON-RPC request ID.");
@@ -842,8 +861,9 @@ McpServer::Impl::ToolOutcome McpServer::Impl::run_backtest(const Json& args) {
     else if (strategy_name == "ORDER_BOOK_IMBALANCE") kind = strategy::BuiltinKind::OrderBookImbalance;
 
     backtest::BacktestConfig config{};
-    config.dataset_id = "mcp-inline-" + persistence::HistoryStore::sha256(args["bars"].dump()).substr(0, 16);
-    config.dataset_sha256 = persistence::HistoryStore::sha256(args["bars"].dump());
+    const std::string bars_sha256 = persistence::HistoryStore::sha256(args["bars"].dump());
+    config.dataset_id = "mcp-inline-" + bars_sha256.substr(0, 16);
+    config.dataset_sha256 = bars_sha256;
     config.data_source = "caller-supplied inline OHLCV";
     config.license_tag = "MCP_INLINE_USER_SUPPLIED";
     config.corporate_action_policy = "unspecified";
@@ -881,7 +901,6 @@ McpServer::Impl::ToolOutcome McpServer::Impl::run_backtest(const Json& args) {
     config.splits.test = {events[2].close_time_ns, events.back().close_time_ns + 1};
     config.selected_split = backtest::DataSplit::Test;
     config.bar_interval_ns = static_cast<std::uint64_t>(SIM_BAR_INTERVAL_NS);
-    config.seed = args.value("seed", std::uint64_t{42});
 
     strategy::StrategyConfig strategy_config{};
     strategy_config.random_seed = config.seed;
@@ -1012,9 +1031,15 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
         if (!response) return mutation ? ToolOutcome{error_content("SANDBOX_OUTCOME_UNKNOWN", "The command may have been applied; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"} :
             ToolOutcome{error_content("SANDBOX_UNAVAILABLE", "The local Sandbox did not return a bounded response."), true, "SANDBOX_UNAVAILABLE"};
         auto result = Json::parse(body, nullptr, false);
-        if (response->status == 409 && result.is_object() && result.value("code", std::string{}) == "SANDBOX_INSTANCE_CHANGED")
+        const auto string_field = [](const Json& object, const char* key) -> std::string_view {
+            if (!object.is_object()) return {};
+            const auto it = object.find(key);
+            if (it == object.end() || !it->is_string()) return {};
+            return it->get_ref<const std::string&>();
+        };
+        if (response->status == 409 && string_field(result, "code") == "SANDBOX_INSTANCE_CHANGED")
             return {error_content("SANDBOX_INSTANCE_CHANGED", "The Sandbox server instance changed; discover it again."), true, "SANDBOX_INSTANCE_CHANGED"};
-        if (step && response->status == 409 && result.is_object() && result.value("code", std::string{}) == "REVISION_MISMATCH")
+        if (step && response->status == 409 && string_field(result, "code") == "REVISION_MISMATCH")
             return {error_content("REVISION_MISMATCH", "The world changed before the step; inspect it before continuing."), true, "REVISION_MISMATCH"};
         if (mutation && response->status != 200 && (response->status < 400 || response->status >= 500))
             return {error_content("SANDBOX_OUTCOME_UNKNOWN", "The server could not confirm the command; inspect the world before any retry."), true, "SANDBOX_OUTCOME_UNKNOWN"};
@@ -1063,7 +1088,7 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
             result["instance_id"] = args.at("instance_id");
             return {std::move(result), false, {}};
         }
-        if (!result.is_object() || result.value("environment", std::string{}) != "SANDBOX")
+        if (string_field(result, "environment") != "SANDBOX")
             return {error_content("SANDBOX_INVALID_RESPONSE", "The local Sandbox response is invalid."), true, "SANDBOX_INVALID_RESPONSE"};
         return {std::move(result), false, {}};
     }

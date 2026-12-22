@@ -40,15 +40,18 @@ public:
 #ifdef _WIN32
         handle_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-        FILE_ATTRIBUTE_TAG_INFO info{};
-        if (handle_ != INVALID_HANDLE_VALUE && (!GetFileInformationByHandleEx(handle_, FileAttributeTagInfo, &info, sizeof(info)) ||
-            (info.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))) {
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (handle_ != INVALID_HANDLE_VALUE && (GetFileType(handle_) != FILE_TYPE_DISK ||
+            !GetFileInformationByHandle(handle_, &info) ||
+            (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) ||
+            info.nNumberOfLinks != 1)) {
             CloseHandle(handle_); handle_ = INVALID_HANDLE_VALUE;
         }
 #else
         handle_ = ::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
         struct stat info{};
-        if (handle_ >= 0 && (fstat(handle_, &info) != 0 || !S_ISREG(info.st_mode) || flock(handle_, LOCK_EX | LOCK_NB) != 0)) {
+        if (handle_ >= 0 && (fstat(handle_, &info) != 0 || !S_ISREG(info.st_mode) ||
+            info.st_nlink != 1 || flock(handle_, LOCK_EX | LOCK_NB) != 0)) {
             close(handle_); handle_ = -1;
         }
 #endif
@@ -95,7 +98,7 @@ common::Result<Json> read_archive(const std::filesystem::path& path) {
         for (const auto& item : items) {
             if (!item.is_object() || item.size() != 2 || !item.contains("id") || !item.contains("bundle") ||
                 !item["id"].is_string() || !item["bundle"].is_string()) throw std::runtime_error("invalid record");
-            const auto id = item["id"].get<std::string>();
+            const auto& id = item["id"].get_ref<const std::string&>();
             const auto& bundle = item["bundle"].get_ref<const std::string&>();
             if (!valid_id(id) || bundle.size() > max_bundle || id <= previous ||
                 persistence::HistoryStore::sha256(bundle) != id) throw std::runtime_error("invalid record hash");
@@ -129,11 +132,16 @@ common::Result<std::string> ResearchArchive::save(std::string_view bundle) {
     auto archive = read_archive(path);
     if (!archive) return common::Result<std::string>::failure(archive.error());
     const auto id = persistence::HistoryStore::sha256(bundle);
-    for (const auto& item : archive.value()) if (item["id"] == id) return common::Result<std::string>::success(id);
-    if (archive.value().size() >= max_runs) return fail<std::string>("RESEARCH_ARCHIVE_FULL", "Research archive has reached its run limit");
-    archive.value().push_back({{"id", id}, {"bundle", std::string(bundle)}});
-    std::sort(archive.value().begin(), archive.value().end(), [](const Json& a, const Json& b) { return a["id"] < b["id"]; });
-    auto written = write_archive(path, archive.value());
+    auto& items = archive.value();
+    const auto insert_pos = std::lower_bound(items.begin(), items.end(), id,
+        [](const Json& item, const std::string& target) {
+            return item["id"].get_ref<const std::string&>() < target;
+        });
+    if (insert_pos != items.end() && (*insert_pos)["id"].get_ref<const std::string&>() == id)
+        return common::Result<std::string>::success(id);
+    if (items.size() >= max_runs) return fail<std::string>("RESEARCH_ARCHIVE_FULL", "Research archive has reached its run limit");
+    items.insert(insert_pos, Json{{"id", id}, {"bundle", std::string(bundle)}});
+    auto written = write_archive(path, items);
     if (!written) return common::Result<std::string>::failure(written.error());
     return common::Result<std::string>::success(id);
 }
@@ -147,7 +155,11 @@ common::Result<std::vector<ResearchArchiveEntry>> ResearchArchive::list() {
     auto archive = read_archive(directory.value() / "research-runs-v1.json");
     if (!archive) return common::Result<std::vector<ResearchArchiveEntry>>::failure(archive.error());
     std::vector<ResearchArchiveEntry> entries;
-    for (const auto& item : archive.value()) entries.push_back({item["id"].get<std::string>(), item["bundle"].get<std::string>()});
+    entries.reserve(archive.value().size());
+    for (auto& item : archive.value()) {
+        entries.push_back({std::move(item["id"].get_ref<std::string&>()),
+                           std::move(item["bundle"].get_ref<std::string&>())});
+    }
     return common::Result<std::vector<ResearchArchiveEntry>>::success(std::move(entries));
 }
 

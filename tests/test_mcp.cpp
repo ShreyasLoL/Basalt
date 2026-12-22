@@ -435,4 +435,21 @@ TEST_F(McpTest, ResolveDataDirUsesEnvThenExecutableDirThenTempWithWarning) {
     EXPECT_NE(warnings.str().find("Warning"), std::string::npos);
 }
 
+TEST_F(McpTest, InvalidRequestWithNonPrimitiveIdReturnsNullId) {
+    const auto object_id = Json::parse(server->process_line(R"({"jsonrpc":"1.0","id":{"nested":1},"method":"ping"})"));
+    ASSERT_TRUE(object_id.contains("error"));
+    EXPECT_EQ(object_id.at("error").at("code"), -32600);
+    EXPECT_TRUE(object_id.at("id").is_null());
+
+    const auto array_id = Json::parse(server->process_line(R"({"jsonrpc":"2.0","id":[1,2]})"));
+    ASSERT_TRUE(array_id.contains("error"));
+    EXPECT_EQ(array_id.at("error").at("code"), -32600);
+    EXPECT_TRUE(array_id.at("id").is_null());
+
+    const auto valid_id = Json::parse(server->process_line(R"({"jsonrpc":"1.0","id":"req-1","method":"ping"})"));
+    ASSERT_TRUE(valid_id.contains("error"));
+    EXPECT_EQ(valid_id.at("error").at("code"), -32600);
+    EXPECT_EQ(valid_id.at("id"), "req-1");
+}
+
 } // namespace

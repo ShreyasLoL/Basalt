@@ -50,7 +50,7 @@ bool fields_valid(const Json& body, const std::span<const std::string_view> requ
                   const std::span<const std::string_view> allowed,
                   MutationBodyValidation& error) {
     for (const auto field : required) {
-        if (!body.contains(std::string(field))) {
+        if (!body.contains(field)) {
             error = invalid("INVALID_SCHEMA", "A required request field is missing");
             return false;
         }
@@ -133,10 +133,9 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
                 !sandbox_identifier(body.at("id"), id) || id == 0 || !body.contains("price") ||
                 !body.at("type").is_string() || (body.at("type") != "LIMIT" && body.at("type") != "MARKET"))
                 return invalid("INVALID_FIELD", "Sandbox requires participant_id, id and a LIMIT price or MARKET protection price");
-        }
-        if (body.contains("id")) {
+        } else if (body.contains("id")) {
             std::uint64_t id = 0;
-            if (!(schema == MutationBodySchema::SandboxOrder ? sandbox_identifier(body.at("id"), id) : unsigned_value(body.at("id"), id)))
+            if (!unsigned_value(body.at("id"), id))
                 return invalid("INVALID_FIELD", "id must be an unsigned integer");
         }
         const auto& side = body.at("side");
@@ -196,8 +195,12 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
                 !unsigned_range(body.at("offset"), 0, total, offset))
                 return invalid("INVALID_FIELD", "Invalid import size or offset");
             const auto& hex = body.at("hex");
-            if (!hex.is_string() || hex.get_ref<const std::string&>().empty() || hex.get_ref<const std::string&>().size() > 32768 ||
-                hex.get_ref<const std::string&>().size() % 2 != 0)
+            if (!hex.is_string()) return invalid("INVALID_FIELD", "Invalid import chunk");
+            const auto& hex_text = hex.get_ref<const std::string&>();
+            if (hex_text.empty() || hex_text.size() > 32768 || hex_text.size() % 2 != 0 ||
+                !std::all_of(hex_text.begin(), hex_text.end(), [](char c) {
+                    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+                }))
                 return invalid("INVALID_FIELD", "Invalid import chunk");
         }
         if (schema == MutationBodySchema::SandboxHistoryChunk) {
@@ -274,35 +277,35 @@ MutationBodyValidation parse_json_object(const std::string_view text) {
     {
         if (!json_depth_within_limit(text))
             return invalid("JSON_TOO_DEEP", "JSON request exceeds the maximum nesting depth");
-        bool duplicate = false;
+        struct DuplicateKey {};
         std::array<std::set<std::string>, maximum_json_depth + 1> keys;
         try {
             const auto callback = [&](int depth, Json::parse_event_t event, Json& value) {
-                if (event == Json::parse_event_t::object_start) keys.at(static_cast<std::size_t>(depth)).clear();
-                if (event == Json::parse_event_t::key && !keys.at(static_cast<std::size_t>(depth - 1)).insert(value.get<std::string>()).second)
-                    duplicate = true;
+                if (depth < 0 || static_cast<std::size_t>(depth) > maximum_json_depth)
+                    return false;
+                if (event == Json::parse_event_t::object_start) {
+                    keys[static_cast<std::size_t>(depth)].clear();
+                } else if (event == Json::parse_event_t::key) {
+                    if (depth < 1) return false;
+                    if (!keys[static_cast<std::size_t>(depth - 1)].insert(value.get_ref<const std::string&>()).second)
+                        throw DuplicateKey{};
+                }
                 return true;
             };
             body = Json::parse(text, callback);
+        } catch (const DuplicateKey&) {
+            return invalid("DUPLICATE_FIELD", "Request contains duplicate object fields");
         } catch (const Json::exception&) {
             return invalid("INVALID_JSON", "Request body must be valid JSON");
         }
-        if (duplicate) return invalid("DUPLICATE_FIELD", "Request contains duplicate object fields");
         if (!body.is_object()) return invalid("INVALID_SCHEMA", "Request body must be a JSON object");
     }
     return {std::move(body), nullptr, nullptr};
 }
 
-MutationBodyValidation validate_mutation_body(const std::string_view text,
-                                               const MutationBodySchema schema) {
-    const bool allow_empty = schema != MutationBodySchema::Order && schema != MutationBodySchema::SandboxOrder && schema != MutationBodySchema::SandboxCancel && schema != MutationBodySchema::SandboxPlay;
-    Json body;
-    if (text.empty() && allow_empty) body = Json::object();
-    else {
-        auto parsed = parse_json_object(text);
-        if (!parsed) return parsed;
-        body = std::move(parsed.body);
-    }
+MutationBodyValidation validate_mutation_object(const Json& body,
+                                                const MutationBodySchema schema) {
+    if (!body.is_object()) return invalid("INVALID_SCHEMA", "Request body must be a JSON object");
 
     static constexpr std::array<std::string_view, 0> no_fields{};
     static constexpr std::array<std::string_view, 3> order_required{"side", "type", "quantity"};
@@ -358,6 +361,21 @@ MutationBodyValidation validate_mutation_body(const std::string_view text,
     MutationBodyValidation field_error{};
     if (!fields_valid(body, required, allowed, field_error)) return field_error;
     if (const auto value_error = validate_values(body, schema)) return *value_error;
+    return {Json{}, nullptr, nullptr};
+}
+
+MutationBodyValidation validate_mutation_body(const std::string_view text,
+                                               const MutationBodySchema schema) {
+    const bool allow_empty = schema != MutationBodySchema::Order && schema != MutationBodySchema::SandboxOrder && schema != MutationBodySchema::SandboxCancel && schema != MutationBodySchema::SandboxPlay;
+    Json body;
+    if (text.empty() && allow_empty) body = Json::object();
+    else {
+        auto parsed = parse_json_object(text);
+        if (!parsed) return parsed;
+        body = std::move(parsed.body);
+    }
+    auto validated = validate_mutation_object(body, schema);
+    if (!validated) return validated;
     return {std::move(body), nullptr, nullptr};
 }
 

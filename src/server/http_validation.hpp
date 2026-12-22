@@ -19,6 +19,10 @@ struct MutationBodyValidation {
 // Bounded-depth, duplicate-key-safe parser for untrusted imported JSON.
 [[nodiscard]] MutationBodyValidation parse_json_object(std::string_view text);
 
+// Validates an already-parsed JSON object without re-serializing or re-parsing.
+[[nodiscard]] MutationBodyValidation validate_mutation_object(
+    const nlohmann::json& body, MutationBodySchema schema);
+
 // Shared by the HTTP handlers and the libFuzzer target so parser and schema
 // checks run against the same production validation boundary.
 [[nodiscard]] MutationBodyValidation validate_mutation_body(

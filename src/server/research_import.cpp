@@ -24,10 +24,16 @@ Result ResearchImportBuffer::append(std::string_view world, std::string_view has
         if (high < 0 || low < 0) return fail("RESEARCH_IMPORT_INVALID", "Import chunk is not lowercase hexadecimal");
         chunk.push_back(static_cast<char>((high << 4) | low));
     }
+    const auto release_state = [&]() noexcept {
+        std::string{}.swap(world_);
+        std::string{}.swap(hash_);
+        std::string{}.swap(bytes_);
+        total_ = 0;
+    };
     std::lock_guard lock(mutex_);
     const auto now = std::chrono::steady_clock::now();
     if (!hash_.empty() && now - touched_ > std::chrono::minutes(5)) {
-        world_.clear(); hash_.clear(); bytes_.clear(); total_ = 0;
+        release_state();
     }
     if (hash_.empty()) {
         if (offset != 0) return fail("RESEARCH_IMPORT_OFFSET", "Import must begin at offset zero");
@@ -44,7 +50,7 @@ Result ResearchImportBuffer::append(std::string_view world, std::string_view has
     touched_ = now;
     if (bytes_.size() == total_) {
         if (persistence::HistoryStore::sha256(bytes_) != hash_) {
-            world_.clear(); hash_.clear(); bytes_.clear(); total_ = 0;
+            release_state();
             return fail("RESEARCH_IMPORT_HASH", "Imported file does not match its SHA-256");
         }
         return Result::success({bytes_.size(), bytes_});
@@ -54,14 +60,24 @@ Result ResearchImportBuffer::append(std::string_view world, std::string_view has
 bool ResearchImportBuffer::discard(std::string_view world, std::string_view hash) {
     std::lock_guard lock(mutex_);
     if (world_ == world && hash_ == hash && !hash_.empty()) {
-        world_.clear(); hash_.clear(); bytes_.clear(); total_ = 0; return true;
+        std::string{}.swap(world_);
+        std::string{}.swap(hash_);
+        std::string{}.swap(bytes_);
+        total_ = 0;
+        return true;
     }
     return false;
 }
 common::Result<std::string> ResearchImportBuffer::completed(std::string_view world, std::string_view hash) {
     std::lock_guard lock(mutex_);
-    if (hash_.empty() || world_ != world || hash_ != hash || bytes_.size() != total_ ||
-        std::chrono::steady_clock::now() - touched_ > std::chrono::minutes(5))
+    const auto now = std::chrono::steady_clock::now();
+    if (!hash_.empty() && now - touched_ > std::chrono::minutes(5)) {
+        std::string{}.swap(world_);
+        std::string{}.swap(hash_);
+        std::string{}.swap(bytes_);
+        total_ = 0;
+    }
+    if (hash_.empty() || world_ != world || hash_ != hash || bytes_.size() != total_)
         return common::Result<std::string>::failure({"IMPORT_NOT_READY", "Uploaded file is unavailable or incomplete"});
     return common::Result<std::string>::success(bytes_);
 }

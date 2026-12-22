@@ -7,9 +7,12 @@
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/economy/paced_world.hpp"
 #include "basalt/economy/checkpoint.hpp"
+#include "basalt/economy/default_genesis.hpp"
 #include "basalt/persistence/history.hpp"
 #include "basalt/persistence/checkpoint.hpp"
 #include "../src/persistence/storage_io.hpp"
+#include "../src/server/http_validation.hpp"
+#include "../src/server/operating_snapshot.hpp"
 
 #include <gtest/gtest.h>
 #include <httplib.h>
@@ -3718,6 +3721,110 @@ TEST_F(HttpServerTest, BenchmarkRequestsAreRateLimitedAfterInputValidation) {
     EXPECT_EQ(limited->status, 429);
     EXPECT_EQ(limited->get_header_value("Retry-After"), "60");
     EXPECT_EQ(Json::parse(limited->body).at("code"), "RATE_LIMITED");
+}
+
+TEST(HttpValidationTest, ValidatesAlreadyParsedObjectsAndRejectsNonHexChunks) {
+    const std::string hash(64, 'a');
+    Json valid_chunk{{"sha256", hash}, {"total", 2}, {"offset", 0}, {"hex", "0a0f"}};
+    EXPECT_TRUE(basalt::server::detail::validate_mutation_object(
+        valid_chunk, basalt::server::detail::MutationBodySchema::SandboxImportChunk));
+
+    Json upper_hex{{"sha256", hash}, {"total", 2}, {"offset", 0}, {"hex", "0A0F"}};
+    const auto rejected_upper = basalt::server::detail::validate_mutation_object(
+        upper_hex, basalt::server::detail::MutationBodySchema::SandboxImportChunk);
+    EXPECT_FALSE(rejected_upper);
+    EXPECT_STREQ(rejected_upper.code, "INVALID_FIELD");
+
+    Json non_hex{{"sha256", hash}, {"total", 2}, {"offset", 0}, {"hex", "zz"}};
+    const auto rejected_non_hex = basalt::server::detail::validate_mutation_object(
+        non_hex, basalt::server::detail::MutationBodySchema::SandboxImportChunk);
+    EXPECT_FALSE(rejected_non_hex);
+    EXPECT_STREQ(rejected_non_hex.code, "INVALID_FIELD");
+
+    const auto duplicate = basalt::server::detail::parse_json_object(R"({"a":1,"a":2,"b":3})");
+    EXPECT_FALSE(duplicate);
+    EXPECT_STREQ(duplicate.code, "DUPLICATE_FIELD");
+}
+
+TEST(ResearchArchiveTest, MaintainsSortedOrderAcrossMultipleInserts) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-research-order-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    basalt::server::ResearchArchive archive(dir);
+    for (int i = 0; i < 8; ++i) {
+        ASSERT_TRUE(archive.save("{\"run\":" + std::to_string(i) + "}"));
+    }
+    const auto listed = archive.list();
+    ASSERT_TRUE(listed);
+    ASSERT_EQ(listed.value().size(), 8U);
+    for (std::size_t i = 1; i < listed.value().size(); ++i) {
+        EXPECT_LT(listed.value()[i - 1].id, listed.value()[i].id);
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
+TEST(RequestGuardTest, Port80OriginAllowsOmittedDefaultPort) {
+    EXPECT_TRUE(basalt::server::is_allowed_origin("http://127.0.0.1", 80));
+    EXPECT_TRUE(basalt::server::is_allowed_origin("http://localhost", 80));
+    EXPECT_TRUE(basalt::server::is_allowed_origin("http://[::1]", 80));
+    EXPECT_FALSE(basalt::server::is_allowed_origin("http://127.0.0.1", 8080));
+    EXPECT_FALSE(basalt::server::is_allowed_origin("https://127.0.0.1", 80));
+}
+
+TEST_F(HttpServerTest, GenesisImportChunkRejectsNonHexAndDuplicateFields) {
+    auto cli = client();
+    const std::string hash(64, 'b');
+    const auto upper = cli.Post("/api/v1/sandbox/worlds/genesis-import/chunk",
+        Json{{"sha256", hash}, {"total", 2}, {"offset", 0}, {"hex", "ABCD"}}.dump(),
+        "application/json");
+    ASSERT_TRUE(upper);
+    EXPECT_EQ(upper->status, 400);
+    EXPECT_EQ(Json::parse(upper->body).at("code"), "INVALID_FIELD");
+
+    const auto dup = cli.Post("/api/v1/sandbox/worlds/genesis-import/chunk",
+        R"({"sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","total":1,"offset":0,"hex":"61","hex":"62"})",
+        "application/json");
+    ASSERT_TRUE(dup);
+    EXPECT_EQ(dup->status, 400);
+    EXPECT_EQ(Json::parse(dup->body).at("code"), "DUPLICATE_FIELD");
+}
+
+TEST_F(HttpServerTest, RejectedSandboxMutationDoesNotLeakErrorDetailsOrSkipGuard) {
+    auto cli = client();
+    const auto bad_origin = cli.Post("/api/v1/sandbox/worlds/test-world/step",
+        httplib::Headers{{"Origin", "http://evil.example"}}, "{}", "application/json");
+    ASSERT_TRUE(bad_origin);
+    EXPECT_EQ(bad_origin->status, 403);
+    EXPECT_EQ(Json::parse(bad_origin->body).at("code"), "FORBIDDEN_ORIGIN");
+    EXPECT_EQ(bad_origin->get_header_value("Vary"), "Origin");
+
+    const auto bad_json = cli.Post("/api/orders", "{bad", "application/json");
+    ASSERT_TRUE(bad_json);
+    EXPECT_EQ(bad_json->status, 400);
+    EXPECT_EQ(bad_json->get_header_value("Vary"), "Origin");
+}
+
+TEST(OperatingSnapshotTest, HandlesEmptyReportsAndEarlyVirtualTimeSafely) {
+    auto fallback = basalt::economy::WorldRuntime(
+        basalt::economy::World::create(basalt::economy::default_genesis()).value()).snapshot();
+    fallback.virtual_time_ns = fallback.genesis.start_time_ns - 5'000'000'000LL;
+    fallback.operations.reports.push_back({});
+    const auto fallback_projected = basalt::server::operating_snapshot(fallback);
+    EXPECT_EQ(fallback_projected.at("step"), 0U);
+    EXPECT_TRUE(fallback_projected.at("household_cash").is_null());
+    EXPECT_TRUE(fallback_projected.at("history").empty());
+
+    auto genesis = basalt::economy::scenario_genesis("equilibrium");
+    ASSERT_TRUE(genesis.has_value());
+    auto snapshot = basalt::economy::WorldRuntime(
+        basalt::economy::World::create(std::move(*genesis)).value()).snapshot();
+    snapshot.virtual_time_ns = snapshot.genesis.start_time_ns - 5'000'000'000LL;
+    snapshot.operations.reports.push_back({});
+    const auto projected = basalt::server::operating_snapshot(snapshot);
+    EXPECT_EQ(projected.at("step"), 0U);
+    EXPECT_TRUE(projected.at("household_cash").is_number());
+    EXPECT_TRUE(projected.at("history").empty());
 }
 
 } // namespace

@@ -63,7 +63,8 @@ bool is_allowed_origin(const std::string_view origin, const int port,
     const std::string_view authority = parsed_authority;
     for (const auto& allowed : allowed_authorities(port)) {
         if (authority == allowed) return true;
-        if (port == 80 && std::string(authority) + ":80" == allowed) return true;
+        if (port == 80 && allowed.size() == authority.size() + 3U &&
+            allowed.starts_with(authority) && allowed.ends_with(":80")) return true;
     }
     return false;
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "basalt/chronos/protocol.hpp"
+#include <stdexcept>
 
 namespace basalt::server::detail {
 
@@ -21,12 +22,21 @@ inline nlohmann::json inspect_chronos(const chronos::Simulation& sim) {
             {"last", last ? Json(*last) : Json(nullptr)},
             {"trades", totals.execution_count.value_or(0)}, {"volume", totals.volume.value_or(0)}});
     }
+    const auto& accounts = exchange.ownership().accounts();
     for (const auto& actor : g.participants) {
         const auto id = actor.participant_id;
-        const auto& account = exchange.ownership().accounts().at(id);
+        const auto account_it = accounts.find(id);
+        if (account_it == accounts.end()) throw std::logic_error("chronos participant account missing");
+        const auto& account = account_it->second;
         const auto market = actor.instrument_id;
-        const auto holding = market == g.instrument_id ?
-            economy::AssetPosition{account.asset_quantity, account.reserved_assets} : account.additional_assets.at(market);
+        economy::AssetPosition holding{};
+        if (market == g.instrument_id) {
+            holding = {account.asset_quantity, account.reserved_assets};
+        } else {
+            const auto pos_it = account.additional_assets.find(market);
+            if (pos_it == account.additional_assets.end()) throw std::logic_error("chronos participant position missing");
+            holding = pos_it->second;
+        }
         actors.push_back({{"id", id}, {"market", market}, {"busy", sim.busy(id)},
             {"cash", account.cash}, {"reserved_cash", account.reserved_cash},
             {"assets", holding.quantity}, {"reserved_assets", holding.reserved},
@@ -35,10 +45,13 @@ inline nlohmann::json inspect_chronos(const chronos::Simulation& sim) {
     auto history = exchange.recent_trades();
     for (auto it = history.rbegin(); it != history.rend() && fills.size() < 100; ++it) {
         const auto& t = it->trade;
+        const auto* buy_receipt = exchange.receipt(t.buy_order_id);
+        const auto* sell_receipt = exchange.receipt(t.sell_order_id);
+        if (buy_receipt == nullptr || sell_receipt == nullptr) throw std::logic_error("chronos execution receipt missing");
         fills.push_back({{"id", t.trade_id}, {"market", it->instrument_id},
             {"time_ns", std::to_string(t.timestamp_ns)}, {"price", t.price}, {"quantity", t.quantity},
-            {"buyer", exchange.receipt(t.buy_order_id)->participant},
-            {"seller", exchange.receipt(t.sell_order_id)->participant},
+            {"buyer", buy_receipt->participant},
+            {"seller", sell_receipt->participant},
             {"buy", std::to_string(t.buy_order_id)}, {"sell", std::to_string(t.sell_order_id)}});
     }
     const auto working = exchange.working_orders();
