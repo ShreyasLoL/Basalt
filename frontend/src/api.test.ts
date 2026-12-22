@@ -176,3 +176,27 @@ it("does not drop unsequenced quotes behind sequenced quotes in a WS batch", asy
     vi.unstubAllGlobals();
   }
 });
+
+it("orders sequenced frames strictly even when an unsequenced frame sits between them", async () => {
+  FakeWebSocket.instances = [];
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  vi.stubGlobal("crypto", { randomUUID: () => "request-id" });
+  const onFrames = vi.fn();
+  const dispose = connectWebSocket(onFrames, vi.fn(), () => 0, vi.fn());
+  try {
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.message({ schema_version: 1, type: "execution", event_seq: 2, instrument_id: 1, payload: { execution_id: 2 } });
+    socket.message({ schema_version: 1, type: "heartbeat", payload: {} });
+    socket.message({ schema_version: 1, type: "execution", event_seq: 1, instrument_id: 1, payload: { execution_id: 1 } });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(onFrames).toHaveBeenCalledTimes(1);
+    const seqs = onFrames.mock.calls[0][0].map((frame: Record<string, unknown>) => frame.event_seq ?? null);
+    expect(seqs).toEqual([1, 2, null]);
+  } finally {
+    dispose();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

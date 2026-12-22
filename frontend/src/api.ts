@@ -409,7 +409,9 @@ export function connectWebSocket(
     frames.sort((left, right) => {
       const a = typeof left.event_seq === "number" && Number.isFinite(left.event_seq) ? left.event_seq : null;
       const b = typeof right.event_seq === "number" && Number.isFinite(right.event_seq) ? right.event_seq : null;
-      if (a === null || b === null) return 0;
+      if (a === null && b === null) return 0;
+      if (a === null) return 1;
+      if (b === null) return -1;
       return a - b;
     });
     if (frames.length > 0) onFrames(frames);
