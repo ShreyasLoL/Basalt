@@ -378,18 +378,16 @@ TEST_F(McpTest, OversizeFramesAreRejectedWithBoundedProtocolError) {
 }
 
 TEST_F(McpTest, TriggerKillSwitchReportsErrorWhenNotPersistedWhileKeepingInProcessLatch) {
-    // Make kill_path read-only so durable persistence fails on activation.
-    std::error_code ec;
-    std::filesystem::permissions(kill_path, std::filesystem::perms::owner_read,
-                                 std::filesystem::perm_options::replace, ec);
     initialize();
-    auto readonly_resp = call("kill-readonly", "trigger_kill_switch",
-                              {{"scope", "global"}, {"reason", "disk read-only"}});
-    std::filesystem::permissions(kill_path,
-                                 std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
-                                 std::filesystem::perm_options::replace, ec);
-    ASSERT_TRUE(is_tool_error(readonly_resp)) << readonly_resp.dump();
-    const auto& content = readonly_resp["result"]["structuredContent"];
+    // The log is already open. Changing permissions cannot revoke an open
+    // POSIX descriptor, so exercise the 1 MiB persistence limit instead.
+    constexpr std::uintmax_t over_limit = 1024U * 1024U + 1U;
+    std::filesystem::resize_file(kill_path, over_limit);
+    ASSERT_EQ(std::filesystem::file_size(kill_path), over_limit);
+    const auto response = call("kill-over-limit", "trigger_kill_switch",
+                               {{"scope", "global"}, {"reason", "log at capacity"}});
+    ASSERT_TRUE(is_tool_error(response)) << response.dump();
+    const auto& content = response["result"]["structuredContent"];
     EXPECT_EQ(content["error"]["code"], "KILL_SWITCH_NOT_PERSISTED");
     EXPECT_EQ(content["code"], "KILL_SWITCH_NOT_PERSISTED");
     EXPECT_FALSE(content["persisted"].get<bool>());

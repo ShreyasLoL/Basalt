@@ -926,8 +926,7 @@ common::Result<PortfolioBacktestResult> PortfolioBacktestEngine::run(
         if (!event_check) return common::Result<PortfolioBacktestResult>::failure(event_check.error());
         const auto range = value.selected_split == DataSplit::Train ? value.splits.train :
             (value.selected_split == DataSplit::Validation ? value.splits.validation : value.splits.test);
-        PreparedLeg item{};
-        item.input = std::move(leg);
+        PreparedLeg item{std::move(leg)};
         const auto& prepared_config = item.input.config;
         for (std::size_t event_index = 0; event_index < item.input.events.size(); ++event_index) {
             const auto& event = item.input.events[event_index];

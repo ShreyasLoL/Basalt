@@ -81,7 +81,7 @@ backtest::BacktestEvent make_bar(const common::InstrumentId id, const std::uint6
 
 backtest::PortfolioBacktestLeg make_leg(const common::InstrumentId id, const common::StrategyId strategy_id,
                                        const std::string& symbol) {
-    backtest::BacktestConfig config{};
+    backtest::BacktestConfig config;
     config.dataset_id = "portfolio-demo-bars-" + symbol;
     config.dataset_sha256 = std::string(64, 'a');
     config.data_source = "deterministic synthetic example";

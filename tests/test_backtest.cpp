@@ -33,7 +33,7 @@ backtest::BacktestEvent event(const std::uint64_t sequence, const std::int64_t o
     return record;
 }
 backtest::BacktestConfig config() {
-    backtest::BacktestConfig value{};
+    backtest::BacktestConfig value;
     value.dataset_id = "fixture-bars";
     value.dataset_sha256 = std::string(64, 'a');
     value.data_source = "synthetic fixture";

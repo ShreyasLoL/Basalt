@@ -860,7 +860,7 @@ McpServer::Impl::ToolOutcome McpServer::Impl::run_backtest(const Json& args) {
     else if (strategy_name == "MOMENTUM_BREAKOUT") kind = strategy::BuiltinKind::MomentumBreakout;
     else if (strategy_name == "ORDER_BOOK_IMBALANCE") kind = strategy::BuiltinKind::OrderBookImbalance;
 
-    backtest::BacktestConfig config{};
+    backtest::BacktestConfig config;
     const std::string bars_sha256 = persistence::HistoryStore::sha256(args["bars"].dump());
     config.dataset_id = "mcp-inline-" + bars_sha256.substr(0, 16);
     config.dataset_sha256 = bars_sha256;
