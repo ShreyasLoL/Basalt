@@ -163,7 +163,7 @@ def build_bom(pin_lock: dict, package_lock: dict, app_version: str) -> dict:
         components.append(component)
 
     root_info = packages.get("", {})
-    root_dependencies = root_info.get("dependencies", {})
+    root_dependencies = dict(root_info.get("dependencies", {}))
     root_dependencies.update(root_info.get("devDependencies", {}))
     root_dependencies.update(root_info.get("optionalDependencies", {}))
     for name in root_dependencies:

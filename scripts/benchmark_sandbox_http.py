@@ -38,7 +38,7 @@ def wait_for_world(process, port):
     while time.monotonic() < deadline and process.poll() is None:
         try:
             return json.loads(read(port, WORLD + "/status")[0])
-        except (OSError, http.client.RemoteDisconnected):
+        except (OSError, http.client.HTTPException):
             time.sleep(0.05)
     raise RuntimeError("Disposable Sandbox server did not start")
 
@@ -113,7 +113,7 @@ def main():
             ) as process:
                 try:
                     measure(port, wait_for_world(process, port), steps, args.samples)
-                except RuntimeError as error:
+                except Exception as error:
                     stderr.seek(0)
                     diagnostic = stderr.read().decode(errors="replace").strip()
                     if diagnostic:

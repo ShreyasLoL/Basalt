@@ -27,6 +27,7 @@ def summarize(inspection, multiple, detail):
     tape = Tape(investors)
     series, releases = [], defaultdict(list)
     sales = []
+    row = None
     for row in rows(attempt/'trace.gz'):
         kind = row['kind']
         if kind == 'start':

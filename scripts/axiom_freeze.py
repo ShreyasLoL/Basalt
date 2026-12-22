@@ -21,15 +21,15 @@ def main():
     digest = hashlib.sha256(binary.read_bytes()).hexdigest()
     failed = False
     for file in ('runs', 'population'):
-        raw = subprocess.check_output(['git', 'show', f'{BASE}:docs/equilibrium/{file}.csv'], cwd=ROOT)
+        raw = subprocess.check_output(['git', 'show', f'{BASE}:docs/equilibrium/{file}.csv'], cwd=ROOT, timeout=30)
         for row in csv.DictReader(io.StringIO(raw.decode('utf-8'))):
             if args.quick and int(row['traders']) > 48:
                 continue
             params = [row[k] for k in ('scenario', 'seed', 'traders', 'steps')]
             record = dict(baseline=BASE, binary_sha256=digest, parameters=params, status='failed')
             try:
-                proc = subprocess.run([binary, '--economy', *params], capture_output=True,
-                                      text=True, timeout=240, check=True)
+                proc = subprocess.run([str(binary), '--economy', *params], capture_output=True,
+                                      text=True, encoding='utf-8', errors='replace', timeout=240, check=True)
                 actual, = csv.DictReader(io.StringIO(proc.stdout))
                 diff = [k for k in row if k not in ('elapsed_ms', 'flags') and actual[k] != row[k]]
                 record.update(result=actual, diff=diff, status='mismatch' if diff else 'matched')
