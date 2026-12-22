@@ -4,6 +4,18 @@
 #include <utility>
 
 namespace basalt::market_data {
+namespace {
+
+std::chrono::steady_clock::time_point safe_deadline(const std::chrono::milliseconds maximum_wait) noexcept {
+    const auto now = std::chrono::steady_clock::now();
+    if (maximum_wait <= std::chrono::milliseconds::zero()) return now;
+    constexpr auto max_time = std::chrono::steady_clock::time_point::max();
+    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(max_time - now);
+    if (maximum_wait >= remaining) return max_time;
+    return now + maximum_wait;
+}
+
+} // namespace
 
 BoundedMarketEventBus::BoundedMarketEventBus(const std::size_t durable_capacity,
                                              const std::size_t quote_capacity)
@@ -15,7 +27,7 @@ BoundedMarketEventBus::BoundedMarketEventBus(const std::size_t durable_capacity,
 
 bool BoundedMarketEventBus::publish_durable(CanonicalMarketEvent event,
                                            const std::chrono::milliseconds maximum_wait) {
-    const auto deadline = std::chrono::steady_clock::now() + maximum_wait;
+    const auto deadline = safe_deadline(maximum_wait);
     while (true) {
         std::unique_lock lock(mutex_);
         const auto thread = std::this_thread::get_id();
@@ -26,9 +38,23 @@ bool BoundedMarketEventBus::publish_durable(CanonicalMarketEvent event,
         ++publishers_in_flight_;
         lock.unlock();
 
+        struct InFlightGuard {
+            std::mutex& mutex;
+            std::size_t& count;
+            std::condition_variable& not_empty;
+            bool active{true};
+            ~InFlightGuard() {
+                if (!active) return;
+                std::lock_guard guard(mutex);
+                --count;
+                not_empty.notify_all();
+            }
+        } in_flight{mutex_, publishers_in_flight_, not_empty_};
+
         const bool published = durable_.try_push(std::move(event));
 
         lock.lock();
+        in_flight.active = false;
         --publishers_in_flight_;
         if (published) {
             not_empty_.notify_one();
@@ -49,7 +75,7 @@ bool BoundedMarketEventBus::publish_durable(CanonicalMarketEvent event,
 
 std::optional<CanonicalMarketEvent> BoundedMarketEventBus::pop_durable(
     const std::chrono::milliseconds maximum_wait) {
-    const auto deadline = std::chrono::steady_clock::now() + maximum_wait;
+    const auto deadline = safe_deadline(maximum_wait);
     {
         std::lock_guard lock(mutex_);
         const auto thread = std::this_thread::get_id();
@@ -75,7 +101,7 @@ std::optional<CanonicalMarketEvent> BoundedMarketEventBus::pop_durable(
 std::size_t BoundedMarketEventBus::pop_durable_batch(
     std::span<CanonicalMarketEvent> output, const std::chrono::milliseconds maximum_wait) {
     if (output.empty()) return 0;
-    const auto deadline = std::chrono::steady_clock::now() + maximum_wait;
+    const auto deadline = safe_deadline(maximum_wait);
     std::unique_lock lock(mutex_);
     const auto thread = std::this_thread::get_id();
     if (durable_consumer_thread_ == std::thread::id{}) durable_consumer_thread_ = thread;
@@ -115,8 +141,14 @@ bool BoundedMarketEventBus::publish_quote(CanonicalMarketEvent event) {
         ++quote_overflows_;
         return false;
     }
-    quote_order_.push_back(event.instrument_id);
-    latest_quotes_.emplace(event.instrument_id, std::move(event));
+    const auto instrument_id = event.instrument_id;
+    auto [inserted_it, inserted] = latest_quotes_.emplace(instrument_id, std::move(event));
+    try {
+        quote_order_.push_back(instrument_id);
+    } catch (...) {
+        if (inserted) latest_quotes_.erase(inserted_it);
+        throw;
+    }
     return true;
 }
 

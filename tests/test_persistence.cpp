@@ -614,6 +614,10 @@ TEST(HistoryTest, RejectsUnorderedInvalidAndPathLikeDatasetInputs) {
     HistoryStore history(directory.path() / "history", catalog);
     EXPECT_EQ(history.import_csv(input, {"../escape", 1, 60, "fixture", 0, "test"}).error().code, "DATASET_METADATA");
     EXPECT_EQ(history.import_csv(input, {"valid-id", 1, 60, "fixture", 0, "test"}).error().code, "DATASET_OHLC");
+    ASSERT_TRUE(catalog.upsert_dataset({"dotdot", 1, "csv-int64-ohlcv-v1", "fixture", "..", "hash", 1, 2, 3, "test", 60}));
+    ASSERT_TRUE(catalog.upsert_dataset({"dot", 1, "csv-int64-ohlcv-v1", "fixture", ".", "hash", 1, 2, 3, "test", 60}));
+    EXPECT_EQ(history.read_bars("dotdot").error().code, "DATASET_PATH");
+    EXPECT_EQ(history.read_bars("dot").error().code, "DATASET_PATH");
 }
 
 TEST(HistoryTest, Sha256StreamsMultiBlockInputsAgainstKnownDigests) {

@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -605,4 +606,87 @@ TEST(PortfolioBacktestEngineTest, OnExecutionCallbackReceivesUpdatedPositionQuan
     ASSERT_EQ(result.value().fills.size(), 1U);
     ASSERT_EQ(execution_positions.size(), 1U);
     EXPECT_EQ(execution_positions.front(), 2);
+}
+
+TEST(AnalyticsTest, ClampsExtremeClosedTradeMetricsAndHandlesSignedExposureSpans) {
+    constexpr auto max_i64 = std::numeric_limits<std::int64_t>::max();
+    constexpr auto min_i64 = std::numeric_limits<std::int64_t>::min();
+    backtest::AnalyticsInput input{};
+    input.equity_curve = {{100, 1'000'000}, {200, 1'000'000}};
+    input.exposure_curve = {{-max_i64, 100}, {max_i64, 100}};
+    input.closed_trade_pnl_micro = {max_i64, max_i64};
+    const auto win_report = backtest::calculate_metrics(input);
+    EXPECT_EQ(win_report.gross_wins_micro, max_i64);
+    EXPECT_EQ(win_report.average_win_micro, max_i64);
+    for (const auto& metric : win_report.metrics) {
+        if (metric.name == "Expectancy") {
+            ASSERT_TRUE(metric.amount_micro.has_value());
+            EXPECT_EQ(*metric.amount_micro, max_i64);
+        }
+    }
+
+    input.closed_trade_pnl_micro = {min_i64, min_i64};
+    const auto loss_report = backtest::calculate_metrics(input);
+    EXPECT_EQ(loss_report.gross_losses_micro, max_i64);
+    EXPECT_EQ(loss_report.average_loss_micro, max_i64);
+    for (const auto& metric : loss_report.metrics) {
+        if (metric.name == "Expectancy") {
+            ASSERT_TRUE(metric.amount_micro.has_value());
+            EXPECT_EQ(*metric.amount_micro, min_i64);
+        }
+    }
+}
+
+TEST(BacktestEngineTest, DoesNotDoubleCountPendingOrdersAgainstMaxOpenOrders) {
+    struct TwoOrderStrategy final : public strategy::IStrategy {
+        int emitted{};
+        strategy::StrategyDescriptor descriptor() const override {
+            return {"TWO_PENDING", "Two pending orders fixture", "1", "two-pending-hash", 0,
+                    {market_data::MarketEventKind::Bar}, {}, {}};
+        }
+        common::Result<void, strategy::StrategyError> configure(const strategy::StrategyConfig&) override {
+            return common::Result<void, strategy::StrategyError>::success();
+        }
+        common::Result<void, strategy::StrategyError> initialise(const strategy::StrategyContext&) override {
+            return common::Result<void, strategy::StrategyError>::success();
+        }
+        common::Result<std::vector<strategy::StrategySignal>, strategy::StrategyError> on_event(
+            const market_data::CanonicalMarketEvent& ev, const strategy::StrategyContext& ctx) override {
+            if (emitted >= 2) return common::Result<std::vector<strategy::StrategySignal>, strategy::StrategyError>::success({});
+            ++emitted;
+            trading::OrderIntent intent{};
+            intent.client_order_id = "pending-" + std::to_string(emitted);
+            intent.account_id = ctx.account_id;
+            intent.instrument_id = ctx.instrument.id;
+            intent.strategy_id = ctx.strategy_id;
+            intent.side = trading::Side::Buy;
+            intent.type = trading::OrderType::Market;
+            intent.quantity = 1;
+            intent.tick_size_micro = ctx.instrument.tick_size_micro;
+            intent.lot_size = ctx.instrument.lot_size;
+            intent.created_at_ns = ev.event_time_ns;
+            return common::Result<std::vector<strategy::StrategySignal>, strategy::StrategyError>::success({
+                {intent.client_order_id, "buy", intent, {}}
+            });
+        }
+        void on_execution(const trading::ExecutionReport&, const strategy::StrategyContext&) override {}
+        void on_stop() noexcept override {}
+    };
+
+    auto settings = config();
+    settings.initial_cash_micro = 10'000;
+    settings.execution.slippage_ticks = 0;
+    settings.execution.participation_bps = 0; // Keep first order working across bar 2.
+    settings.half_spread_micro = 0;
+    settings.max_working_bars = 5;
+    settings.risk_limits.max_open_orders = 2;
+    settings.risk_limits.max_strategy_orders = 2;
+    std::vector<backtest::BacktestEvent> source{
+        event(1, 1'000, 1'099, 100, 100, 100, 100, settings.instrument.id),
+        event(2, 1'100, 1'199, 100, 100, 100, 100, settings.instrument.id)};
+    backtest::BacktestEngine engine;
+    const auto result = engine.run(std::make_unique<TwoOrderStrategy>(), {}, source, settings);
+    ASSERT_TRUE(result) << result.error().code << ": " << result.error().message;
+    EXPECT_EQ(result.value().rejected_orders, 0U);
+    EXPECT_EQ(result.value().orders.size(), 2U);
 }

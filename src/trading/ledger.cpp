@@ -444,9 +444,13 @@ common::Result<void> PortfolioLedger::verify_reconciliation() const {
         if (!fill_quantity) return common::Result<void>::failure(fill_quantity.error());
         const auto fill_notional = product(fill.price_micro, fill_quantity.value());
         if (!fill_notional) return common::Result<void>::failure(fill_notional.error());
+        if (fill.fee_micro < 0)
+            return common::Result<void>::failure({"RECONCILIATION_FAILED", "Execution fill fee cannot be negative"});
         const auto expected_cash = fill.side == Side::Buy
             ? common::checked_add(fill_notional.value(), fill.fee_micro)
-            : common::Result<std::int64_t>::success(fill_notional.value() - fill.fee_micro);
+            : (fill.fee_micro > fill_notional.value()
+                ? common::Result<std::int64_t>::failure({"RECONCILIATION_FAILED", "Sell fee exceeds sale proceeds"})
+                : subtract(fill_notional.value(), fill.fee_micro));
         if (!expected_cash || (fill.side == Side::Buy
                 ? (entry.debit_micro != expected_cash.value() || entry.credit_micro != 0 || entry.contra_credit_micro != expected_cash.value())
                 : (entry.credit_micro != expected_cash.value() || entry.debit_micro != 0 || entry.contra_debit_micro != expected_cash.value())))

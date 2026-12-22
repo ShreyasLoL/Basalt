@@ -155,7 +155,10 @@ common::Result<void> KillSwitch::restore(const std::vector<persistence::LogFrame
             event.persisted = true;
             states_[{event.scope, event.target_id}] = event.active;
             state_sequences_[{event.scope, event.target_id}] = event.sequence;
-            next_sequence_ = std::max(next_sequence_, event.sequence + 1U);
+            if (event.sequence < std::numeric_limits<std::uint64_t>::max())
+                next_sequence_ = std::max(next_sequence_, event.sequence + 1U);
+            else
+                next_sequence_ = std::numeric_limits<std::uint64_t>::max();
             events_.push_back(std::move(event));
         } catch (const std::exception&) {
             return common::Result<void>::failure({"KILL_SWITCH_FORMAT", "Persisted kill-switch event is malformed"});
@@ -595,12 +598,22 @@ RiskDecision RiskEngine::evaluate_unlogged(const OrderIntent& intent, const Risk
         return fail("DRAWDOWN_LIMIT", "MAX_DRAWDOWN", drawdown.value(), limits.max_drawdown_micro);
     pass("DRAWDOWN_LIMIT", "MAX_DRAWDOWN", drawdown.value(), limits.max_drawdown_micro);
 
+    const auto clamp_size_i64 = [](const std::size_t value) noexcept {
+        return static_cast<std::int64_t>(std::min<std::uint64_t>(
+            static_cast<std::uint64_t>(value),
+            static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())));
+    };
+    const auto saturated_inc_i64 = [&](const std::size_t value) noexcept {
+        return value == std::numeric_limits<std::size_t>::max()
+            ? std::numeric_limits<std::int64_t>::max()
+            : clamp_size_i64(value + 1U);
+    };
     if (snapshot.open_orders > limits.max_open_orders || pending_account_orders >= limits.max_open_orders - snapshot.open_orders)
-        return fail("OPEN_ORDER_LIMIT", "MAX_OPEN_ORDERS", static_cast<std::int64_t>(limits.max_open_orders + 1U), static_cast<std::int64_t>(limits.max_open_orders));
+        return fail("OPEN_ORDER_LIMIT", "MAX_OPEN_ORDERS", saturated_inc_i64(limits.max_open_orders), clamp_size_i64(limits.max_open_orders));
     const auto projected_open_orders = snapshot.open_orders + pending_account_orders + 1U;
     if (projected_open_orders > limits.max_open_orders)
-        return fail("OPEN_ORDER_LIMIT", "MAX_OPEN_ORDERS", static_cast<std::int64_t>(projected_open_orders), static_cast<std::int64_t>(limits.max_open_orders));
-    pass("OPEN_ORDER_LIMIT", "MAX_OPEN_ORDERS", static_cast<std::int64_t>(projected_open_orders), static_cast<std::int64_t>(limits.max_open_orders));
+        return fail("OPEN_ORDER_LIMIT", "MAX_OPEN_ORDERS", clamp_size_i64(projected_open_orders), clamp_size_i64(limits.max_open_orders));
+    pass("OPEN_ORDER_LIMIT", "MAX_OPEN_ORDERS", clamp_size_i64(projected_open_orders), clamp_size_i64(limits.max_open_orders));
 
     if (snapshot.now_ns <= 0 || limits.order_rate_window_ns > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
         return rejected("DATA_UNAVAILABLE");
@@ -632,7 +645,7 @@ RiskDecision RiskEngine::evaluate_unlogged(const OrderIntent& intent, const Risk
     if (!strategy_exposure) return rejected("RISK_CALCULATION_ERROR");
     if (snapshot.strategy_orders > limits.max_strategy_orders ||
         pending_strategy_orders >= limits.max_strategy_orders - snapshot.strategy_orders)
-        return fail("STRATEGY_LIMIT", "STRATEGY_ORDER_EXPOSURE_AND_LOSS_BUDGET", static_cast<std::int64_t>(limits.max_strategy_orders + 1U), static_cast<std::int64_t>(limits.max_strategy_orders));
+        return fail("STRATEGY_LIMIT", "STRATEGY_ORDER_EXPOSURE_AND_LOSS_BUDGET", saturated_inc_i64(limits.max_strategy_orders), clamp_size_i64(limits.max_strategy_orders));
     const auto strategy_orders = snapshot.strategy_orders + pending_strategy_orders + 1U;
     const auto strategy_loss = nonnegative_loss(snapshot.strategy_daily_pnl_micro);
     if (!strategy_loss) return rejected(strategy_loss.error().code);
@@ -642,9 +655,13 @@ RiskDecision RiskEngine::evaluate_unlogged(const OrderIntent& intent, const Risk
         return fail("STRATEGY_LIMIT", "STRATEGY_ORDER_EXPOSURE_AND_LOSS_BUDGET", strategy_exposure.value(), limits.max_strategy_exposure_micro);
     pass("STRATEGY_LIMIT", "STRATEGY_ORDER_EXPOSURE_AND_LOSS_BUDGET", strategy_exposure.value(), limits.max_strategy_exposure_micro);
 
+    const auto clamp_u64_i64 = [](const std::uint64_t value) noexcept {
+        return static_cast<std::int64_t>(std::min<std::uint64_t>(
+            value, static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())));
+    };
     if (!snapshot.data_quality_ok || snapshot.data_age_ns > limits.max_stale_age_ns)
-        return fail("STALE_DATA", "MAX_DATA_AGE", static_cast<std::int64_t>(std::min<std::uint64_t>(snapshot.data_age_ns, static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))), static_cast<std::int64_t>(std::min<std::uint64_t>(limits.max_stale_age_ns, static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))));
-    pass("STALE_DATA", "MAX_DATA_AGE", static_cast<std::int64_t>(snapshot.data_age_ns), static_cast<std::int64_t>(limits.max_stale_age_ns));
+        return fail("STALE_DATA", "MAX_DATA_AGE", clamp_u64_i64(snapshot.data_age_ns), clamp_u64_i64(limits.max_stale_age_ns));
+    pass("STALE_DATA", "MAX_DATA_AGE", clamp_u64_i64(snapshot.data_age_ns), clamp_u64_i64(limits.max_stale_age_ns));
 
     if (!snapshot.market_open) return fail("MARKET_CLOSED", "MARKET_SESSION", 0, 1);
     pass("MARKET_CLOSED", "MARKET_SESSION", 1, 1);
@@ -655,10 +672,20 @@ RiskDecision RiskEngine::evaluate_unlogged(const OrderIntent& intent, const Risk
     pass("KILL_SWITCH_ACTIVE", "GLOBAL_ACCOUNT_STRATEGY_LATCH", 0, 0);
 
     const auto signed_order_notional = intent.side == Side::Buy ? decision.order_notional_micro : -decision.order_notional_micro;
-    reservations_.emplace(intent.client_order_id,
+    auto [res_it, res_inserted] = reservations_.emplace(intent.client_order_id,
                           Reservation{intent, decision.order_notional_micro, signed_order_notional, request_signature});
-    idempotency_.emplace(intent.client_order_id, request_signature);
-    recent.push_back(snapshot.now_ns);
+    try {
+        auto [id_it, id_inserted] = idempotency_.emplace(intent.client_order_id, request_signature);
+        try {
+            recent.push_back(snapshot.now_ns);
+        } catch (...) {
+            if (id_inserted) idempotency_.erase(id_it);
+            throw;
+        }
+    } catch (...) {
+        if (res_inserted) reservations_.erase(res_it);
+        throw;
+    }
     decision.accepted = true;
     decision.code = "ACCEPTED";
     return decision;

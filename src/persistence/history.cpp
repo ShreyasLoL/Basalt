@@ -235,7 +235,8 @@ common::Result<std::vector<HistoricalBar>> HistoryStore::read_bars(const std::st
     if (!lookup.value()) return common::Result<std::vector<HistoricalBar>>::failure({"DATASET_NOT_FOUND", "Dataset ID is not registered"});
     const auto& record = *lookup.value();
     const std::filesystem::path relative(record.path);
-    if (relative.has_parent_path() || relative.filename() != relative)
+    if (record.path.empty() || record.path == "." || record.path == ".." ||
+        relative.has_parent_path() || relative.filename() != relative)
         return common::Result<std::vector<HistoricalBar>>::failure({"DATASET_PATH", "Catalog dataset path must be a local filename"});
     std::error_code error;
     const auto size = std::filesystem::file_size(root_ / relative, error);

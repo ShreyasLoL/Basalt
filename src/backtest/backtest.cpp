@@ -481,8 +481,9 @@ common::Result<BacktestResult> BacktestEngine::run(
         context.risk_snapshot.now_ns = event.close_time_ns;
         context.risk_snapshot.bid_micro = close;
         context.risk_snapshot.ask_micro = close;
-        context.risk_snapshot.open_orders = pending.size();
-        context.risk_snapshot.strategy_orders = pending.size();
+        // RiskEngine already counts every pending order via its active reservations.
+        context.risk_snapshot.open_orders = 0;
+        context.risk_snapshot.strategy_orders = 0;
         context.risk_snapshot.data_quality_ok = event.event.quality == common::FeedQualityState::Ok;
         context.risk_snapshot.allow_short = config.allow_short;
         context.now_ns = event.close_time_ns;

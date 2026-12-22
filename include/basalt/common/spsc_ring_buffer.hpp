@@ -33,6 +33,7 @@ public:
     SpscRingBuffer(SpscRingBuffer&&) = delete;
     SpscRingBuffer& operator=(SpscRingBuffer&&) = delete;
 
+    // Moves from `value` only when returning true; leaves `value` intact when full.
     [[nodiscard]] bool try_push(T&& value) {
         const auto head = head_.value.load(std::memory_order_relaxed);
         auto tail = cached_tail_.value;

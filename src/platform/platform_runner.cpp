@@ -260,8 +260,9 @@ common::Result<trading::RiskSnapshot> PlatformRunner::make_risk_snapshot(
     snapshot.instrument_enabled = instrument_->active;
     snapshot.strategy_enabled = true;
     snapshot.allow_short = account.value().allow_short;
-    snapshot.open_orders = risk_engine_.reservation_count();
-    snapshot.strategy_orders = snapshot.open_orders;
+    // RiskEngine already counts its own active reservations.
+    snapshot.open_orders = 0;
+    snapshot.strategy_orders = 0;
     if (event.receive_time_utc_ns >= event.event_time_ns) {
         snapshot.data_age_ns = static_cast<std::uint64_t>(event.receive_time_utc_ns - event.event_time_ns);
     }

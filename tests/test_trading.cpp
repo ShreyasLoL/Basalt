@@ -724,5 +724,49 @@ TEST(PortfolioLedgerTest, EventLogJournalRestoresAccountsPositionsAndCashAfterRe
     ASSERT_TRUE(restored.verify_reconciliation());
 }
 
+TEST(RiskEngineTest, HandlesExtremeBoundaryLimitsWithoutOverflowOrNegativeAuditFields) {
+    KillSwitch kill_switch;
+    const auto max_seq = std::numeric_limits<std::uint64_t>::max();
+    persistence::LogFrame frame{1,
+        R"({"schema_version":1,"kind":"kill_switch","sequence":)" + std::to_string(max_seq) +
+        R"(,"scope":"ACCOUNT","target_id":42,"active":true,"actor":"op","reason":"test","time_ns":100})"};
+    ASSERT_TRUE(kill_switch.restore({frame}));
+    EXPECT_TRUE(kill_switch.active(42, 0));
+
+    RiskEngine risk(kill_switch);
+    RiskLimits limits;
+    limits.max_stale_age_ns = std::numeric_limits<std::uint64_t>::max();
+    auto snapshot = risk_snapshot();
+    snapshot.data_age_ns = std::numeric_limits<std::uint64_t>::max() - 1U;
+    const auto accepted = risk.evaluate(intent("huge-stale-ok"), snapshot, limits);
+    ASSERT_TRUE(accepted.accepted) << accepted.code;
+    for (const auto& check : accepted.checks) {
+        if (check.rejection_code == "STALE_DATA") {
+            EXPECT_GE(check.observed, 0);
+            EXPECT_GE(check.limit, 0);
+        }
+    }
+
+    limits.max_open_orders = std::numeric_limits<std::size_t>::max();
+    snapshot.open_orders = std::numeric_limits<std::size_t>::max();
+    const auto open_rejected = risk.evaluate(intent("huge-open-orders"), snapshot, limits);
+    EXPECT_FALSE(open_rejected.accepted);
+    EXPECT_EQ(open_rejected.code, "OPEN_ORDER_LIMIT");
+    for (const auto& check : open_rejected.checks) {
+        if (check.rejection_code == "OPEN_ORDER_LIMIT") {
+            EXPECT_GE(check.observed, 0);
+            EXPECT_GE(check.limit, 0);
+        }
+    }
+}
+
+TEST(PortfolioLedgerTest, RestoreRejectsNegativeFeeWithoutSignedOverflow) {
+    persistence::LogFrame seed{1, R"({"kind":"ledger_account_seed","account_id":1,"name":"acct","initial_cash_micro":10000,"allow_short":true})"};
+    persistence::LogFrame bad_fill{2,
+        R"({"kind":"ledger_fill","execution_id":1,"event_sequence":1,"order_id":1,"account_id":1,"instrument_id":7,"strategy_id":1,"side":"SELL","price_micro":100,"quantity":1,"fee_micro":-9223372036854775808,"model":"CONSERVATIVE_QUOTE","model_version":1,"source":"SYNTHETIC","quality":"OK","fee_schedule_id":"s","fee_schedule_version":1,"fee_schedule_source":"src","time_ns":100})"};
+    PortfolioLedger ledger;
+    EXPECT_FALSE(ledger.restore({seed, bad_fill}));
+}
+
 } // namespace
 } // namespace basalt::trading

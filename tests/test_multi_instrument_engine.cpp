@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
 namespace basalt {
 namespace {
 
@@ -349,6 +351,17 @@ TEST(MultiInstrumentEngine, CancelsPendingStopsAndRejectsWrongInstrumentCancella
     EXPECT_TRUE(cancelled.success);
     EXPECT_EQ(cancelled.cancelled_quantity, 2U);
     EXPECT_EQ(engine.active_order_count(), 0U);
+    expect_invariants(engine);
+}
+
+TEST(MultiInstrumentEngine, RejectsOrdersWhenLogicalClockIsAtUpperBound) {
+    MultiInstrumentEngine engine;
+    const auto first = engine.submit_order(order(1, 17, Side::Buy, AdvancedOrderType::Limit, 100, 1),
+                                           std::numeric_limits<TimestampNs>::max());
+    ASSERT_EQ(first.status, OrderStatus::New);
+    const auto second = engine.submit_order(order(2, 17, Side::Sell, AdvancedOrderType::Limit, 110, 1), 0);
+    EXPECT_EQ(second.status, OrderStatus::Rejected);
+    EXPECT_EQ(engine.active_order_count(), 1U);
     expect_invariants(engine);
 }
 

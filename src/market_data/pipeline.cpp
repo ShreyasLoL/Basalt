@@ -146,7 +146,15 @@ void MarketDataPipeline::set_event_sinks(DurableSink durable_sink, QuoteSink quo
 }
 
 void MarketDataPipeline::remember_event_id(std::string key) {
-    if (seen_event_ids_.insert(key).second) seen_event_order_.push_back(std::move(key));
+    auto [inserted_it, inserted] = seen_event_ids_.insert(key);
+    if (inserted) {
+        try {
+            seen_event_order_.push_back(std::move(key));
+        } catch (...) {
+            seen_event_ids_.erase(inserted_it);
+            throw;
+        }
+    }
     while (seen_event_order_.size() > maximum_dedup_keys) {
         seen_event_ids_.erase(seen_event_order_.front());
         seen_event_order_.pop_front();

@@ -551,5 +551,17 @@ TEST(MarketDataTypes, ParsesOnlyKnownEventKindsAndExchanges) {
     EXPECT_FALSE(parse_exchange("MCX"));
 }
 
+TEST(EventBus, ExtremeWaitBudgetDoesNotOverflowDeadline) {
+    BoundedMarketEventBus bus(2, 2);
+    std::array<CanonicalMarketEvent, 2> batch{};
+    bus.close();
+    EXPECT_FALSE(bus.pop_durable(std::chrono::milliseconds::max()));
+    EXPECT_EQ(bus.pop_durable_batch(batch, std::chrono::milliseconds::max()), 0U);
+    CanonicalMarketEvent event{};
+    event.kind = MarketEventKind::Trade;
+    event.instrument_id = 1;
+    EXPECT_FALSE(bus.publish_durable(std::move(event), std::chrono::milliseconds::max()));
+}
+
 } // namespace
 } // namespace basalt::market_data

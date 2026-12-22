@@ -26,6 +26,17 @@ std::optional<double> ratio(const Wide numerator, const Wide denominator) noexce
     return as_double(numerator / denominator);
 }
 
+std::int64_t clamp_i64(const Wide value) noexcept {
+    if (!std::isfinite(value)) return 0;
+    // Use the exact power-of-two upper bound 2^63 so 64-bit long double
+    // platforms (e.g. Windows/MSVC) never round INT64_MAX up and trigger UB.
+    constexpr Wide max_exclusive = 9223372036854775808.0L;
+    constexpr Wide min_inclusive = -9223372036854775808.0L;
+    if (value >= max_exclusive) return std::numeric_limits<std::int64_t>::max();
+    if (value <= min_inclusive) return std::numeric_limits<std::int64_t>::min();
+    return static_cast<std::int64_t>(value);
+}
+
 } // namespace
 
 AnalyticsReport calculate_metrics(const AnalyticsInput& input) {
@@ -158,11 +169,10 @@ AnalyticsReport calculate_metrics(const AnalyticsInput& input) {
     }
     const auto closed = static_cast<std::uint64_t>(input.closed_trade_pnl_micro.size());
     report.closed_round_trips = closed;
-    const auto max_amount = static_cast<Wide>(std::numeric_limits<std::int64_t>::max());
-    report.gross_wins_micro = static_cast<std::int64_t>(std::min(wins, max_amount));
-    report.gross_losses_micro = static_cast<std::int64_t>(std::min(losses, max_amount));
-    if (win_count > 0) report.average_win_micro = static_cast<std::int64_t>(std::min(wins / win_count, max_amount));
-    if (loss_count > 0) report.average_loss_micro = static_cast<std::int64_t>(std::min(losses / loss_count, max_amount));
+    report.gross_wins_micro = clamp_i64(wins);
+    report.gross_losses_micro = clamp_i64(losses);
+    if (win_count > 0) report.average_win_micro = clamp_i64(wins / win_count);
+    if (loss_count > 0) report.average_loss_micro = clamp_i64(losses / loss_count);
     add(report, "Win Rate", closed > 0 ? std::optional<double>{static_cast<double>(win_count) / closed} : std::nullopt,
         closed > 0 ? "OK" : "NO_CLOSED_TRADES", "fraction");
     const auto profit_factor = loss_count > 0 ? ratio(wins, losses) : std::nullopt;
@@ -182,7 +192,7 @@ AnalyticsReport calculate_metrics(const AnalyticsInput& input) {
         expectancy = as_double(win_probability * avg_win - loss_probability * avg_loss);
     }
     add(report, "Expectancy", expectancy, expectancy ? "OK" : "NO_CLOSED_TRADES",
-        "micro_INR_per_closed_trade", closed > 0 ? std::optional<std::int64_t>{static_cast<std::int64_t>(
+        "micro_INR_per_closed_trade", closed > 0 ? std::optional<std::int64_t>{clamp_i64(
             std::accumulate(input.closed_trade_pnl_micro.begin(), input.closed_trade_pnl_micro.end(), Wide{0}) / closed)} : std::nullopt);
 
     Wide average_equity = 0;
@@ -205,10 +215,11 @@ AnalyticsReport calculate_metrics(const AnalyticsInput& input) {
                 valid = false;
                 break;
             }
-            const auto duration = static_cast<Wide>(right.time_ns - left.time_ns);
+            const auto duration = static_cast<Wide>(right.time_ns) - static_cast<Wide>(left.time_ns);
             exposure_time += (static_cast<Wide>(left.gross_notional_micro) + right.gross_notional_micro) * 0.5L * duration;
         }
-        const auto duration = static_cast<Wide>(input.exposure_curve.back().time_ns - input.exposure_curve.front().time_ns);
+        const auto duration = static_cast<Wide>(input.exposure_curve.back().time_ns) -
+                              static_cast<Wide>(input.exposure_curve.front().time_ns);
         if (valid && duration > 0) exposure = as_double(exposure_time / duration / average_equity);
     }
     add(report, "Exposure", exposure, exposure ? "OK" : "INSUFFICIENT_EXPOSURE_CURVE", "average_gross_exposure_over_average_equity");

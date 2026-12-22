@@ -107,21 +107,26 @@ bool MultiInstrumentEngine::rest(InstrumentBook& book, const AdvancedOrderReques
     if (request.id == 0 || request.price <= 0 || request.quantity == 0 || remaining_quantity == 0 ||
         remaining_quantity > request.quantity ||
         locations_.contains(request.id) || would_cross(book, request.side, request.price)) return false;
-    if (request.side == Side::Buy) {
-        auto [level, inserted] = book.bids.try_emplace(request.price);
-        (void)inserted;
-        level->second.push_back(RestingOrder{request, remaining_quantity, sequence});
+    const auto insert_into = [&](auto& levels) {
+        auto [level, inserted] = levels.try_emplace(request.price);
+        try {
+            level->second.push_back(RestingOrder{request, remaining_quantity, sequence});
+        } catch (...) {
+            if (inserted) levels.erase(level);
+            throw;
+        }
         auto iterator = std::prev(level->second.end());
-        locations_.emplace(request.id, OrderLocation{request.instrument_id, request.side,
-                                                     request.price, iterator});
-    } else {
-        auto [level, inserted] = book.asks.try_emplace(request.price);
-        (void)inserted;
-        level->second.push_back(RestingOrder{request, remaining_quantity, sequence});
-        auto iterator = std::prev(level->second.end());
-        locations_.emplace(request.id, OrderLocation{request.instrument_id, request.side,
-                                                     request.price, iterator});
-    }
+        try {
+            locations_.emplace(request.id, OrderLocation{request.instrument_id, request.side,
+                                                         request.price, iterator});
+        } catch (...) {
+            level->second.erase(iterator);
+            if (inserted) levels.erase(level);
+            throw;
+        }
+    };
+    if (request.side == Side::Buy) insert_into(book.bids);
+    else insert_into(book.asks);
     return true;
 }
 
@@ -211,8 +216,14 @@ AdvancedOrderResult MultiInstrumentEngine::submit_validated(const AdvancedOrderR
         result.message = "Post-only order would immediately take liquidity";
         return result;
     }
-    if (timestamp_ns == 0) timestamp_ns = logical_time_ + 1;
-    if (timestamp_ns <= logical_time_) timestamp_ns = logical_time_ + 1;
+    if (timestamp_ns == 0 || timestamp_ns <= logical_time_) {
+        if (logical_time_ == std::numeric_limits<TimestampNs>::max()) {
+            result.status = OrderStatus::Rejected;
+            result.message = "Engine logical clock reached its upper bound";
+            return result;
+        }
+        timestamp_ns = logical_time_ + 1;
+    }
     logical_time_ = timestamp_ns;
     const bool marketable = request.type == AdvancedOrderType::Market || request.type == AdvancedOrderType::Ioc ||
                             request.type == AdvancedOrderType::Fok || request.type == AdvancedOrderType::Limit;
@@ -403,22 +414,41 @@ ModifyOrderResult MultiInstrumentEngine::modify_order(const ModifyOrderRequest& 
         return result;
     }
     auto modified = order;
+    const auto old_price = location.price;
+    const auto old_iterator = location.iterator;
     const auto side = location.side;
-    erase_resting(request.order_id);
+    const auto next_seq = next_sequence_ == std::numeric_limits<SequenceNumber>::max()
+        ? next_sequence_ : next_sequence_ + 1U;
+    if (next_seq == next_sequence_) {
+        result.message = "Engine sequence space exhausted";
+        return result;
+    }
     modified.request.price = request.new_price;
     modified.request.quantity = request.new_total_quantity;
     modified.remaining_quantity = new_remaining;
-    modified.sequence = ++next_sequence_;
-    const auto insert_modified = [&](auto& target_levels) {
+    modified.sequence = next_seq;
+    // Insert the replacement node before erasing the old node so allocation
+    // failure leaves the existing resting order and lookup index untouched.
+    const auto replace_in = [&](auto& target_levels) {
         auto [level, inserted] = target_levels.try_emplace(request.new_price);
-        (void)inserted;
-        level->second.push_back(modified);
-        auto iterator = std::prev(level->second.end());
-        locations_.emplace(request.order_id,
-            OrderLocation{request.instrument_id, side, request.new_price, iterator});
+        try {
+            level->second.push_back(modified);
+        } catch (...) {
+            if (inserted) target_levels.erase(level);
+            throw;
+        }
+        auto new_iterator = std::prev(level->second.end());
+        const auto old_level = target_levels.find(old_price);
+        if (old_level != target_levels.end()) {
+            old_level->second.erase(old_iterator);
+            if (old_level->second.empty()) target_levels.erase(old_level);
+        }
+        location.price = request.new_price;
+        location.iterator = new_iterator;
     };
-    if (side == Side::Buy) insert_modified(book.bids);
-    else insert_modified(book.asks);
+    if (side == Side::Buy) replace_in(book.bids);
+    else replace_in(book.asks);
+    next_sequence_ = next_seq;
     result.success = true;
     result.priority_reset = true;
     result.sequence = modified.sequence;

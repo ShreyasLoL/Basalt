@@ -141,7 +141,10 @@ void run(const Profile& profile, std::size_t capacity, std::size_t limit, Policy
     std::array<std::size_t, 10> depths{}, observations{};
     std::size_t full = 0;
     for (const auto& sample : samples) {
-        const auto bin = std::min<std::size_t>(9, static_cast<std::size_t>(sample.at * 10 / producer_ns));
+        const auto clamped_at = sample.at > 0 ? sample.at : Ns{0};
+        const auto bin = producer_ns > 0
+            ? std::min<std::size_t>(9, static_cast<std::size_t>(clamped_at * 10 / producer_ns))
+            : std::size_t{0};
         depths[bin] += sample.depth;
         ++observations[bin];
         if (sample.depth == capacity) ++full;

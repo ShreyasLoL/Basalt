@@ -60,9 +60,13 @@ common::Result<std::filesystem::path> quarantine_name(const std::filesystem::pat
     candidate += ".corrupt";
     std::error_code error;
     for (std::uint32_t suffix = 1; ; ++suffix) {
-        const bool exists = std::filesystem::exists(candidate, error);
-        if (error) return common::Result<std::filesystem::path>::failure({"LOG_QUARANTINE", error.message()});
-        if (!exists) return common::Result<std::filesystem::path>::success(std::move(candidate));
+        const auto status = std::filesystem::symlink_status(candidate, error);
+        if (error && error != std::errc::no_such_file_or_directory)
+            return common::Result<std::filesystem::path>::failure({"LOG_QUARANTINE", error.message()});
+        if (error == std::errc::no_such_file_or_directory ||
+            status.type() == std::filesystem::file_type::not_found)
+            return common::Result<std::filesystem::path>::success(std::move(candidate));
+        error.clear();
         if (suffix == std::numeric_limits<std::uint32_t>::max())
             return common::Result<std::filesystem::path>::failure({"LOG_QUARANTINE", "No free quarantine path available"});
         candidate = path;
@@ -89,6 +93,7 @@ common::Result<void> preserve_tail(const std::filesystem::path& source, std::uin
     output.flush();
     if (!output) return common::Result<void>::failure({"LOG_QUARANTINE", "Could not preserve corrupt event-log tail"});
     output.close();
+    if (!output) return common::Result<void>::failure({"LOG_QUARANTINE", "Could not close corrupt event-log tail"});
     const auto flushed = detail::flush_existing(destination);
     if (!flushed) return flushed;
     return common::Result<void>::success();

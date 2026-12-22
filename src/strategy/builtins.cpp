@@ -427,8 +427,10 @@ private:
             const auto current = bands_->value();
             std::optional<StrategySignal> result;
             if (current && previous_bands_ && previous_close_) {
-                const auto width = current->upper - current->lower;
-                const auto width_bps = common::ratio_bps(static_cast<std::uint64_t>(std::max<std::int64_t>(0, width)),
+                const auto width = common::checked_subtract(current->upper, current->lower);
+                if (!width) return common::Result<std::optional<StrategySignal>, StrategyError>::failure(
+                    {width.error().code, width.error().message});
+                const auto width_bps = common::ratio_bps(static_cast<std::uint64_t>(std::max<std::int64_t>(0, width.value())),
                                                          static_cast<std::uint64_t>(current->middle));
                 const bool volatility_ok = width_bps && *width_bps >= minimum_width_bps_;
                 std::optional<trading::Side> side;
