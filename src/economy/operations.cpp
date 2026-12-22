@@ -69,12 +69,16 @@ bool distribute(World& world, std::size_t i, Statement& r) {
     };
     const auto budget = std::min(balance(world, f.treasury), r.profit * f.dividend_bps / 10000);
     std::uint64_t issued = 0;
-    for (const auto& [id, account] : world.accounts()) issued += shares(account);
+    if (symbol == g.instrument_id) issued = g.issued_assets;
+    else for (const auto& instrument : g.additional_instruments)
+        if (instrument.instrument_id == symbol) { issued = instrument.issued_assets; break; }
     if (!issued) return true;
     const auto rate = static_cast<std::uint64_t>(budget) / issued;
     if (!rate) return true;
     for (const auto& [id, account] : world.accounts()) {
-        const auto credit = static_cast<Amount>(rate * shares(account));
+        const auto held = shares(account);
+        if (!held) continue;
+        const auto credit = static_cast<Amount>(rate * held);
         if (!pay(world, f.treasury, id, credit)) return false;
         r.dividends += credit;
     }

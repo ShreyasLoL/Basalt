@@ -63,7 +63,8 @@ Delay Simulation::sample(Path path, ActorId id, std::uint64_t serial) const {
 }
 
 Snapshot<Balance> Simulation::balance(const economy::ExchangeWorld& exchange, ActorId id,
-                                      Instant time, Revision revision) const {
+                                      Instant time, Revision revision,
+                                      const std::vector<OrderId>* working_orders) const {
     const auto& account = exchange.ownership().accounts().at(id);
     const auto instrument = actors_.at(id).policy.instrument_id;
     Balance b{id, revision, time, account.cash, account.reserved_cash, account.asset_quantity,
@@ -73,12 +74,16 @@ Snapshot<Balance> Simulation::balance(const economy::ExchangeWorld& exchange, Ac
         b.assets = holding.quantity;
         b.reserved_assets = holding.reserved;
     }
-    for (auto order : exchange.working_order_ids(id)) {
-        const auto& r = *exchange.receipt(order);
-        if (r.instrument_id != instrument) continue;
-        if (r.autonomous) b.automatic_orders.push_back(order);
-        if (r.side == Side::Buy) b.pending_buys += r.quantity - r.cumulative_filled;
-    }
+    const auto collect = [&](const std::vector<OrderId>& orders) {
+        for (auto order : orders) {
+            const auto& r = *exchange.receipt(order);
+            if (r.instrument_id != instrument) continue;
+            if (r.autonomous) b.automatic_orders.push_back(order);
+            if (r.side == Side::Buy) b.pending_buys += r.quantity - r.cumulative_filled;
+        }
+    };
+    if (working_orders) collect(*working_orders);
+    else collect(exchange.working_order_ids(id));
     return std::make_shared<const Balance>(std::move(b));
 }
 
@@ -204,10 +209,15 @@ void Simulation::corporate(Trace& trace, Transition& t, Next& next) {
     }
     // Settled distributions are private account information. These notices
     // contain only the recipient's resulting balances, never issuer reports.
+    std::optional<std::map<std::uint64_t, std::vector<OrderId>>> working_by_actor;
+    const std::vector<OrderId> empty_orders;
     for (const auto& [id, actor] : actors_) {
         if (exchange_.ownership().accounts().at(id).cash == t.exchange->ownership().accounts().at(id).cash)
             continue;
-        const auto wallet = balance(*t.exchange, id, at, Revision{queue_.revision().value + 1});
+        if (!working_by_actor) working_by_actor = t.exchange->working_order_ids_by_participant();
+        const auto found = working_by_actor->find(id);
+        const auto* orders = found == working_by_actor->end() ? &empty_orders : &found->second;
+        const auto wallet = balance(*t.exchange, id, at, Revision{queue_.revision().value + 1}, orders);
         const auto report = std::make_shared<const Notification>(Notification{wallet, {}, {}, {}, 0, {}});
         const auto lag = sample(Path::Report, id, stream(records.periods, 22, id, 0));
         next.add(advance(at, lag), Phase::Report, id, 0, report);

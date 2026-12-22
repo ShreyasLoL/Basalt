@@ -52,10 +52,15 @@ template<class Select, class Observe>
         std::size_t end = begin;
         while (end < events.size() && events[end].start == events[begin].start) {
             auto& company = companies[events[end].company];
-            const auto price = static_cast<std::uint64_t>(events[end].close);
             company.last_trade_price = events[end].close;
-            company.market_cap_overflow = price != 0 && company.outstanding_shares > std::numeric_limits<std::uint64_t>::max() / price;
-            company.market_cap = company.market_cap_overflow ? std::nullopt : std::optional<std::uint64_t>{company.outstanding_shares * price};
+            if (events[end].close <= 0) {
+                company.market_cap_overflow = true;
+                company.market_cap.reset();
+            } else {
+                const auto price = static_cast<std::uint64_t>(events[end].close);
+                company.market_cap_overflow = company.outstanding_shares > std::numeric_limits<std::uint64_t>::max() / price;
+                company.market_cap = company.market_cap_overflow ? std::nullopt : std::optional<std::uint64_t>{company.outstanding_shares * price};
+            }
             ++end;
         }
         if (++period > periods - std::min(periods, max_points)) {

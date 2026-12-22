@@ -421,8 +421,10 @@ public:
                 }
                 const auto trade_prices = staged.recent_trade_prices(instrument);
                 const auto quotes = staged.best_prices(instrument);
+                const auto available_cash = account.available_cash();
+                const auto bps = static_cast<std::int64_t>(participant.mandate.risk_bps);
                 const auto budget = genesis.version >= 7 ?
-                    account.available_cash() * participant.mandate.risk_bps / 10000 : account.available_cash();
+                    (available_cash / 10000) * bps + ((available_cash % 10000) * bps) / 10000 : available_cash;
                 const ParticipantObservation observation{participant.participant_id, genesis.seed, step_number,
                     budget, available_assets, total_assets, tick,
                     trade_prices[0],

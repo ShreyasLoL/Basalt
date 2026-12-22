@@ -26,3 +26,6 @@ class Inference(unittest.TestCase):
         self.assertEqual(correlation([0,None,1,2],[4,8,3,2]),dict(n=3,pearson=-1))
         self.assertIsNone(serial([0,0,0,0])['lag']['pearson'])
         self.assertIsNone(serial([])['lag']['pearson'])
+        missing = serial([0.1, None, -0.1, float('nan'), 0.2])
+        self.assertEqual(missing['returns']['n'], 3)
+        self.assertEqual(missing['outside_three_sd'], 0.0)

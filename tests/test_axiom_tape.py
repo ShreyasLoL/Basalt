@@ -36,3 +36,10 @@ class Quotes(unittest.TestCase):
         self.assertEqual(r['missing'],1)
         with self.assertRaises(ValueError):
             m.sample(2,10,20,8,2,2,1)
+
+    def test_sample_age_handles_zero_last_time(self):
+        m = Market(100)
+        m.fill(0,1,98,102,102,1)
+        row = m.sample(5,100,102,1,1,1,1)
+        self.assertEqual(row['age'], 5)
+        self.assertEqual(row['mark'], 102)

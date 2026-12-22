@@ -53,8 +53,9 @@ struct PortfolioObservation {
             const auto age = ages.at(instrument);
             if (!age) item.unknown_age_instruments.push_back(instrument);
             else if (*age > price_stale_after_ns) item.stale_instruments.push_back(instrument);
+            if (price->second <= 0) { item.overflow = true; return; }
             const auto unit = static_cast<std::uint64_t>(price->second);
-            if (unit != 0 && quantity > max / unit) { item.overflow = true; return; }
+            if (quantity > max / unit) { item.overflow = true; return; }
             const auto value = unit * quantity;
             if (value > max - total) { item.overflow = true; return; }
             total += value;

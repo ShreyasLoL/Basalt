@@ -92,4 +92,28 @@ TEST(ChronosProtocol, InspectionAndTraceWindowsLeaveWorkerIdentityIntact) {
     EXPECT_FALSE(direct.contains("inspection"));
 }
 
+TEST(ChronosProtocol, RejectsMalformedResumeCheckpointBeforeReplaying) {
+    auto spec = decode(R"({"schema":1,"config":{"version":1,"population":24},"until_ns":"20000000000"})");
+    const auto cut = run(spec, {5, {}});
+    auto base = cut.at("checkpoint");
+    for (int i = 0; i < 4; ++i) {
+        auto bad = base;
+        if (i == 0) bad["extra"] = 1U;
+        else if (i == 1) bad["schema"] = 2U;
+        else if (i == 2) bad["sha256"] = 123U;
+        else bad.erase("history_sha256");
+        Json req = decode(Json{{"schema", 1U}, {"until_ns", "20000000000"}, {"resume", bad}}.dump());
+        EXPECT_THROW((void)run(req, {0, [] { FAIL() << "should not start replay"; }}), std::invalid_argument);
+    }
+}
+
+TEST(ChronosProtocol, DividendCloseWithWorkingOrdersMatchesAcrossGroupedBalanceLookup) {
+    auto spec = decode(R"({"schema":1,"until_ns":"35000000001","config":{
+        "version":1,"population":24,"autonomous":true,
+        "defaults":{"order":"5","service":"5","report":"10","market":"10","public":"10"}}})");
+    const auto res = run(spec);
+    EXPECT_GE(res.at("summary").at("periods").get<std::uint64_t>(), 1U);
+    EXPECT_GT(res.at("summary").at("reports").get<std::uint64_t>(), 0U);
+}
+
 } // namespace basalt::chronos::protocol

@@ -111,7 +111,8 @@ private:
     std::map<MarketId, Market> markets_;
 
     Delay sample(Path, ActorId, std::uint64_t) const;
-    Snapshot<Balance> balance(const economy::ExchangeWorld&, ActorId, Instant, Revision) const;
+    Snapshot<Balance> balance(const economy::ExchangeWorld&, ActorId, Instant, Revision,
+                              const std::vector<OrderId>* working_orders = nullptr) const;
     using Next = Agenda::Successors;
     void transport(Trace&, Transition&, Next&);
     void settle(Trace&, Transition&, Next&);

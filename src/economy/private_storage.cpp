@@ -27,7 +27,8 @@ Result private_world_directory(const std::filesystem::path& parent) {
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return failure();
     DWORD size = 0;
     (void)GetTokenInformation(token, TokenUser, nullptr, 0, &size);
-    std::vector<unsigned char> buffer(size);
+    const auto word_count = (size + sizeof(std::uint64_t) - 1) / sizeof(std::uint64_t);
+    std::vector<std::uint64_t> buffer(word_count);
     if (!size || !GetTokenInformation(token, TokenUser, buffer.data(), size, &size)) { CloseHandle(token); return failure(); }
     CloseHandle(token);
     const auto user = reinterpret_cast<TOKEN_USER*>(buffer.data())->User.Sid;

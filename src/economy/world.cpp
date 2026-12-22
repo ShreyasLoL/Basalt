@@ -2,6 +2,8 @@
 #include <limits>
 #include <algorithm>
 #include <set>
+#include <unordered_map>
+#include <vector>
 #include "basalt/core/types.hpp"
 #include <utility>
 
@@ -317,52 +319,95 @@ common::Result<void> World::settle(std::uint64_t buy_id, std::uint64_t sell_id,
 }
 
 common::Result<void> World::verify_invariants() const {
+    const auto& g = genesis();
+    const auto primary_id = g.instrument_id;
     std::int64_t cash = 0;
-    std::map<std::uint64_t, std::uint64_t> issued_assets;
-    std::map<std::uint64_t, std::int64_t> reserved_cash;
-    std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t> reserved_assets;
-    issued_assets.emplace(genesis().instrument_id, 0);
-    for (const auto& instrument : genesis().additional_instruments) issued_assets.emplace(instrument.instrument_id, 0);
-    for (const auto& [id, reservation] : reservations_) {
-        if (id == 0 || operating_account(genesis().economy, reservation.participant_id) ||
-            !accounts_.contains(reservation.participant_id) || !issued_assets.contains(reservation.instrument_id) ||
-            reservation.cash < 0 || (reservation.cash == 0 && reservation.assets == 0)) return invalid("Invalid reservation state");
-        auto& cash_total = reserved_cash[reservation.participant_id];
-        auto& asset_total = reserved_assets[{reservation.participant_id, reservation.instrument_id}];
-        const auto sum = common::checked_add(cash_total, reservation.cash);
-        if (!sum || reservation.assets > std::numeric_limits<std::uint64_t>::max() - asset_total)
-            return invalid("Reservation total overflow");
-        cash_total = sum.value(); asset_total += reservation.assets;
+    std::uint64_t primary_total = 0;
+    struct InstrumentTotal {
+        std::uint64_t id;
+        std::uint64_t total;
+        std::uint64_t expected;
+    };
+    std::vector<InstrumentTotal> additional_totals;
+    additional_totals.reserve(g.additional_instruments.size());
+    for (const auto& instrument : g.additional_instruments)
+        additional_totals.push_back({instrument.instrument_id, 0, instrument.issued_assets});
+    std::sort(additional_totals.begin(), additional_totals.end(),
+              [](const auto& a, const auto& b) { return a.id < b.id; });
+    const auto valid_instrument = [&](std::uint64_t id) {
+        if (id == primary_id) return true;
+        const auto it = std::lower_bound(additional_totals.begin(), additional_totals.end(), id,
+                                         [](const auto& item, std::uint64_t key) { return item.id < key; });
+        return it != additional_totals.end() && it->id == id;
+    };
+    struct PairKey {
+        std::uint64_t account;
+        std::uint64_t instrument;
+        bool operator==(const PairKey&) const = default;
+    };
+    struct PairHash {
+        std::size_t operator()(const PairKey& k) const noexcept {
+            std::uint64_t x = k.account ^ (k.instrument * 0x9e3779b97f4a7c15ULL);
+            x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+            x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+            return static_cast<std::size_t>(x ^ (x >> 31));
+        }
+    };
+    std::unordered_map<std::uint64_t, std::int64_t> reserved_cash;
+    std::unordered_map<PairKey, std::uint64_t, PairHash> reserved_assets;
+    if (!reservations_.empty()) {
+        reserved_cash.reserve(reservations_.size());
+        reserved_assets.reserve(reservations_.size());
+        for (const auto& [id, reservation] : reservations_) {
+            if (id == 0 || operating_account(g.economy, reservation.participant_id) ||
+                !accounts_.contains(reservation.participant_id) || !valid_instrument(reservation.instrument_id) ||
+                reservation.cash < 0 || (reservation.cash == 0 && reservation.assets == 0))
+                return invalid("Invalid reservation state");
+            auto& cash_total = reserved_cash[reservation.participant_id];
+            auto& asset_total = reserved_assets[{reservation.participant_id, reservation.instrument_id}];
+            const auto sum = common::checked_add(cash_total, reservation.cash);
+            if (!sum || reservation.assets > std::numeric_limits<std::uint64_t>::max() - asset_total)
+                return invalid("Reservation total overflow");
+            cash_total = sum.value();
+            asset_total += reservation.assets;
+        }
     }
-    // Missing reservations are zero. Inserting them for every holding
-    // turns a sparse consistency check into a dense temporary ledger.
     const auto held = [&](std::uint64_t account, std::uint64_t instrument) -> std::uint64_t {
+        if (reserved_assets.empty()) return 0;
         const auto entry = reserved_assets.find({account, instrument});
         return entry == reserved_assets.end() ? 0 : entry->second;
     };
     for (const auto& [id, account] : accounts_) {
         const auto sum = common::checked_add(cash, account.cash);
-        const auto entry = reserved_cash.find(id);
+        const std::int64_t expected_reserved_cash = [&]() -> std::int64_t {
+            if (reserved_cash.empty()) return 0;
+            const auto entry = reserved_cash.find(id);
+            return entry == reserved_cash.end() ? 0 : entry->second;
+        }();
         if (id != account.participant_id || account.cash < 0 || account.reserved_cash < 0 ||
             account.reserved_cash > account.cash || account.reserved_assets > account.asset_quantity ||
-            account.reserved_cash != (entry == reserved_cash.end() ? 0 : entry->second) || !sum ||
-            account.additional_assets.size() != genesis().additional_instruments.size()) return invalid("Invalid account state");
+            account.reserved_cash != expected_reserved_cash || !sum ||
+            account.additional_assets.size() != additional_totals.size())
+            return invalid("Invalid account state");
         cash = sum.value();
-        auto accumulate = [&](std::uint64_t instrument, std::uint64_t quantity, std::uint64_t reserved) {
-            auto total = issued_assets.find(instrument);
-            if (total == issued_assets.end() || reserved > quantity || reserved != held(id, instrument) ||
-                quantity > std::numeric_limits<std::uint64_t>::max() - total->second) return false;
-            total->second += quantity;
-            return true;
-        };
-        if (!accumulate(genesis().instrument_id, account.asset_quantity, account.reserved_assets)) return invalid("Invalid primary assets");
-        for (const auto& [instrument, position] : account.additional_assets)
-            if (!accumulate(instrument, position.quantity, position.reserved)) return invalid("Invalid additional assets");
+        if (account.reserved_assets != held(id, primary_id) ||
+            account.asset_quantity > std::numeric_limits<std::uint64_t>::max() - primary_total)
+            return invalid("Invalid primary assets");
+        primary_total += account.asset_quantity;
+        auto total_it = additional_totals.begin();
+        for (const auto& [instrument, position] : account.additional_assets) {
+            if (total_it->id != instrument || position.reserved > position.quantity ||
+                position.reserved != held(id, instrument) ||
+                position.quantity > std::numeric_limits<std::uint64_t>::max() - total_it->total)
+                return invalid("Invalid additional assets");
+            total_it->total += position.quantity;
+            ++total_it;
+        }
     }
-    if (cash != genesis().issued_cash || issued_assets.at(genesis().instrument_id) != genesis().issued_assets)
+    if (cash != g.issued_cash || primary_total != g.issued_assets)
         return invalid("Supply mismatch");
-    for (const auto& instrument : genesis().additional_instruments)
-        if (issued_assets.at(instrument.instrument_id) != instrument.issued_assets) return invalid("Additional supply mismatch");
+    for (const auto& item : additional_totals)
+        if (item.total != item.expected) return invalid("Additional supply mismatch");
     return common::Result<void>::success();
 }
 

@@ -73,10 +73,13 @@ struct MarketBreadth {
                 item.last_trade_change = *item.last_trade_price - *item.previous_trade_price;
             }
             item.price_age = price_age_ns(snapshot.virtual_time_ns, trades->back().trade.timestamp_ns);
-            const auto price = static_cast<std::uint64_t>(*item.last_trade_price);
-            if (price != 0 && shares > std::numeric_limits<std::uint64_t>::max() / price)
-                item.market_cap_overflow = true;
-            else item.market_cap = shares * price;
+            if (*item.last_trade_price <= 0) item.market_cap_overflow = true;
+            else {
+                const auto price = static_cast<std::uint64_t>(*item.last_trade_price);
+                if (shares > std::numeric_limits<std::uint64_t>::max() / price)
+                    item.market_cap_overflow = true;
+                else item.market_cap = shares * price;
+            }
         }
         result.push_back(std::move(item));
     }

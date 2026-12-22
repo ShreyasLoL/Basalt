@@ -4,6 +4,9 @@
 #include "basalt/economy/default_genesis.hpp"
 #include "basalt/economy/disclosure.hpp"
 #include "basalt/economy/operations.hpp"
+#include "basalt/economy/company_observation.hpp"
+#include "basalt/economy/index_history.hpp"
+#include "basalt/economy/portfolio_observation.hpp"
 #include "basalt/economy/checkpoint.hpp"
 #include "basalt/economy/durable_world.hpp"
 #include "../src/persistence/storage_io.hpp"
@@ -477,6 +480,58 @@ TEST(Equilibrium, RequiresSeparateFundedNonTradingAccounts) {
     g.version = 6;
     g.participant_model_version = 10;
     EXPECT_FALSE(World::create(g));
+}
+
+TEST(Equilibrium, ObservationGuardsNonPositivePricesAgainstUnsignedWrap) {
+    RuntimeSnapshot snap;
+    snap.genesis = village();
+    snap.virtual_time_ns = 120'000'000'000LL;
+    snap.accounts = {{1, {1, 100, 4, 0, 0}}};
+    InstrumentTrade bad_trade{};
+    bad_trade.instrument_id = snap.genesis.instrument_id;
+    bad_trade.trade.price = -5;
+    bad_trade.trade.timestamp_ns = 60'000'000'000ULL;
+    snap.trades.push_back(bad_trade);
+    snap.bars.push_back({60'000'000'000ULL, -5, -5, -5, -5, 1, 1});
+
+    const auto companies = observe_companies(snap);
+    ASSERT_FALSE(companies.empty());
+    EXPECT_TRUE(companies.front().market_cap_overflow);
+    EXPECT_FALSE(companies.front().market_cap.has_value());
+
+    const auto portfolios = observe_portfolios(snap);
+    ASSERT_EQ(portfolios.size(), 1U);
+    EXPECT_TRUE(portfolios.front().overflow);
+    EXPECT_FALSE(portfolios.front().total_value.has_value());
+
+    const auto hist = observe_sector_history(snap, "Food");
+    ASSERT_EQ(hist.points.size(), 1U);
+    EXPECT_EQ(hist.points.front().status, "OVERFLOW");
+    EXPECT_FALSE(hist.points.front().value.has_value());
+}
+
+TEST(Equilibrium, ExchangeJsonRejectsNonObjectBeforeSchemaLookupAndDirectBaseLoadMatches) {
+    for (const auto bad : {"[]", "42", "\"x\"", "null"}) {
+        const auto parsed = parse_exchange_state_json(bad);
+        ASSERT_FALSE(parsed);
+        EXPECT_EQ(parsed.error().code, "EXCHANGE_IMAGE_INVALID");
+    }
+    auto w = World::create(village());
+    ASSERT_TRUE(w);
+    WorldRuntime rt(std::move(w.value()));
+    ASSERT_TRUE(rt.step());
+    ASSERT_TRUE(rt.compact_checkpoint());
+    ASSERT_TRUE(rt.step());
+    const auto path = std::filesystem::temp_directory_path() / "basalt_sim_eng_schema4_check.bcp";
+    std::filesystem::remove(path);
+    ASSERT_TRUE(save_checkpoint(rt, path));
+    auto loaded = load_checkpoint(path);
+    std::filesystem::remove(path);
+    ASSERT_TRUE(loaded);
+    const auto a = serialize_runtime_state_json(rt.capture_state_image());
+    const auto b = serialize_runtime_state_json(loaded.value()->capture_state_image());
+    ASSERT_TRUE(a && b);
+    EXPECT_EQ(a.value(), b.value());
 }
 }
 } // namespace basalt::economy

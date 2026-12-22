@@ -34,7 +34,7 @@ class Market:
 
     def sample(self, step, bid, ask, bdepth, adepth, count, volume):
         require(count==len(self.fills) and volume==self.volume, 'tape does not match cumulative fills')
-        age = step-self.last_time if self.last_time else None
+        age = step-self.last_time if self.last_time is not None else None
         mid = midpoint(bid,ask)
         data = dict(step=step, bid=bid or None, ask=ask or None, midpoint=mid, volume=volume-self.previous,
                     bid_depth=bdepth, ask_depth=adepth, imbalance=ratio(bdepth-adepth,bdepth+adepth),

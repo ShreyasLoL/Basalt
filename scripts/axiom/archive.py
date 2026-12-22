@@ -49,16 +49,27 @@ def read(path, limit=5*1024**2):
 def publish(path, value):
     # Only called on new files in a uniquely claimed directory.
     require(not path.exists() and not path.is_symlink(), 'artifact already exists')
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-        f.write(canonical(value))
-        f.flush()
-        os.fsync(f.fileno())
-    # Never replace a concurrent writer's result after a stale existence check.
-    if os.name == 'nt':
-        os.rename(f.name, path)
-    else:
-        os.link(f.name, path)
-        os.unlink(f.name)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+            tmp_path = f.name
+            f.write(canonical(value))
+            f.flush()
+            os.fsync(f.fileno())
+        # Never replace a concurrent writer's result after a stale existence check.
+        if os.name == 'nt':
+            os.rename(tmp_path, path)
+            tmp_path = None
+        else:
+            os.link(tmp_path, path)
+            os.unlink(tmp_path)
+            tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
 
 def rows(path):

@@ -39,12 +39,19 @@ def failure_reason(raw, stderr):
 
 
 def compress(raw, target):
-    with target.open('xb') as dest:
-        with gzip.GzipFile(filename='', mode='wb', compresslevel=2, fileobj=dest, mtime=0) as zipped:
-            raw.seek(0)
-            shutil.copyfileobj(raw, zipped)
-        dest.flush()
-        os.fsync(dest.fileno())
+    try:
+        with target.open('xb') as dest:
+            with gzip.GzipFile(filename='', mode='wb', compresslevel=2, fileobj=dest, mtime=0) as zipped:
+                raw.seek(0)
+                shutil.copyfileobj(raw, zipped)
+            dest.flush()
+            os.fsync(dest.fileno())
+    except BaseException:
+        try:
+            target.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def execute(exe, root, collection, index, job, timeout, retry, provenance):

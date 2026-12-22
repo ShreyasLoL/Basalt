@@ -2,21 +2,25 @@
 #include "basalt/persistence/checkpoint.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <map>
 #include <set>
+#include <unordered_set>
 
 namespace basalt::economy {
 namespace {
 using Json = nlohmann::json;
 constexpr const char* format = "basalt-world-journal-v1";
 Json parse_bounded_json(std::string_view text) {
-    std::map<int, std::set<std::string>> keys;
+    std::array<std::unordered_set<std::string>, 65> keys{};
     const auto callback = [&](int depth, Json::parse_event_t event, Json& value) {
-        if (depth > 64) throw std::invalid_argument("JSON nesting exceeds limit");
-        if (event == Json::parse_event_t::object_start) keys[depth].clear();
-        if (event == Json::parse_event_t::key && !keys[depth - 1].insert(value.get<std::string>()).second)
-            throw std::invalid_argument("duplicate JSON key");
+        if (depth < 0 || depth > 64) throw std::invalid_argument("JSON nesting exceeds limit");
+        if (event == Json::parse_event_t::object_start) keys[static_cast<std::size_t>(depth)].clear();
+        if (event == Json::parse_event_t::key) {
+            if (depth < 1 || !keys[static_cast<std::size_t>(depth - 1)].insert(value.get<std::string>()).second)
+                throw std::invalid_argument("duplicate JSON key");
+        }
         return true;
     };
     return Json::parse(text, callback);
@@ -253,32 +257,133 @@ static Json encode_genesis(const GenesisConfig& g) {
 }
 std::string serialize_genesis_json(const GenesisConfig& config) { return encode_genesis(config).dump(); }
 
-common::Result<std::string> serialize_ownership_state_json(const WorldState& state) {
-    using Result = common::Result<std::string>;
-    const auto invalid = [] { return Result::failure({"OWNERSHIP_IMAGE_INVALID", "Ownership image is invalid or exceeds its bounds"}); };
+namespace {
+bool check_ownership_bounds(const WorldState& state) {
     constexpr std::size_t max_positions = 1'000'000;
     if (state.version != 1 || state.genesis.allocations.size() > 10000 || state.genesis.additional_instruments.size() > 256 ||
-        state.accounts.size() > 10000 || state.reservations.size() > ExchangeWorld::accepted_order_capacity) return invalid();
+        state.accounts.size() > 10000 || state.reservations.size() > ExchangeWorld::accepted_order_capacity) return false;
     std::size_t total_positions = 0;
     for (const auto& [id, account] : state.accounts) {
         (void)id;
-        if (account.additional_assets.size() > max_positions - total_positions) return invalid();
+        if (account.additional_assets.size() > max_positions - total_positions) return false;
         total_positions += account.additional_assets.size();
     }
-    if (!World::restore_state(state)) return invalid();
-    try {
-        Json accounts = Json::array(), reservations = Json::array();
-        for (const auto& [id, account] : state.accounts) {
-            Json positions = Json::array();
-            for (const auto& [instrument, position] : account.additional_assets)
-                positions.push_back({instrument, position.quantity, position.reserved});
-            accounts.push_back({id, account.participant_id, account.cash, account.asset_quantity,
-                account.reserved_cash, account.reserved_assets, std::move(positions)});
+    return true;
+}
+
+Json encode_ownership_json(const WorldState& state) {
+    Json accounts = Json::array(), reservations = Json::array();
+    for (const auto& [id, account] : state.accounts) {
+        Json positions = Json::array();
+        for (const auto& [instrument, position] : account.additional_assets)
+            positions.push_back({instrument, position.quantity, position.reserved});
+        accounts.push_back({id, account.participant_id, account.cash, account.asset_quantity,
+            account.reserved_cash, account.reserved_assets, std::move(positions)});
+    }
+    for (const auto& [id, reservation] : state.reservations)
+        reservations.push_back({id, reservation.participant_id, reservation.cash, reservation.assets, reservation.instrument_id});
+    return Json{{"schema_version", 1}, {"genesis", encode_genesis(state.genesis)},
+        {"accounts", std::move(accounts)}, {"reservations", std::move(reservations)}};
+}
+
+common::Result<WorldState> decode_ownership_json(const Json& document, bool validate) {
+    using Result = common::Result<WorldState>;
+    const auto invalid = [] { return Result::failure({"OWNERSHIP_IMAGE_INVALID", "Ownership image is invalid or exceeds its bounds"}); };
+    constexpr std::size_t max_positions = 1'000'000;
+    if (!document.is_object() || document.size() != 4 || u64(document.at("schema_version")) != 1) return invalid();
+    WorldState state{};
+    state.genesis = parse_genesis(document.at("genesis"));
+    if (encode_genesis(state.genesis) != document.at("genesis")) return invalid();
+    const auto& accounts = document.at("accounts");
+    const auto& reservations = document.at("reservations");
+    if (!accounts.is_array() || accounts.size() > 10000 || !reservations.is_array() ||
+        reservations.size() > ExchangeWorld::accepted_order_capacity) return invalid();
+    std::size_t total_positions = 0;
+    for (const auto& item : accounts) {
+        if (!item.is_array() || item.size() != 7 || !item[6].is_array() ||
+            item[6].size() > max_positions - total_positions) return invalid();
+        total_positions += item[6].size();
+        Account account{u64(item[1]), i64(item[2]), u64(item[3]), i64(item[4]), u64(item[5])};
+        for (const auto& position : item[6]) {
+            if (!position.is_array() || position.size() != 3 ||
+                !account.additional_assets.emplace(u64(position[0]), AssetPosition{u64(position[1]), u64(position[2])}).second) return invalid();
         }
-        for (const auto& [id, reservation] : state.reservations)
-            reservations.push_back({id, reservation.participant_id, reservation.cash, reservation.assets, reservation.instrument_id});
-        auto bytes = Json{{"schema_version", 1}, {"genesis", encode_genesis(state.genesis)},
-            {"accounts", std::move(accounts)}, {"reservations", std::move(reservations)}}.dump();
+        if (!state.accounts.emplace(u64(item[0]), std::move(account)).second) return invalid();
+    }
+    for (const auto& item : reservations) {
+        if (!item.is_array() || item.size() != 5 ||
+            !state.reservations.emplace(u64(item[0]), Reservation{u64(item[1]), i64(item[2]), u64(item[3]), u64(item[4])}).second) return invalid();
+    }
+    if (validate && !World::restore_state(state)) return invalid();
+    return Result::success(std::move(state));
+}
+
+bool check_engine_bounds(const MultiInstrumentState& state) {
+    constexpr std::size_t max_items = 1'000'000;
+    return state.version == 1 && state.instruments.size() <= max_items && state.resting_orders.size() <= max_items &&
+        state.stop_orders.size() <= max_items - state.resting_orders.size();
+}
+
+Json encode_engine_json(const MultiInstrumentState& state) {
+    const auto request = [](const AdvancedOrderRequest& value) {
+        return Json::array({value.id, value.instrument_id, static_cast<unsigned>(value.side), static_cast<unsigned>(value.type),
+            value.price, value.stop_price, value.quantity, value.account_id, value.participant_id, static_cast<unsigned>(value.stp_policy)});
+    };
+    Json resting = Json::array(), stops = Json::array();
+    for (const auto& item : state.resting_orders) resting.push_back({request(item.request), item.remaining_quantity, item.sequence});
+    for (const auto& item : state.stop_orders) stops.push_back({request(item.request), item.sequence});
+    return Json{{"schema_version", 1}, {"next_sequence", state.next_sequence}, {"next_trade_id", state.next_trade_id},
+        {"logical_time", state.logical_time}, {"instruments", state.instruments},
+        {"resting_orders", std::move(resting)}, {"stop_orders", std::move(stops)}};
+}
+
+common::Result<MultiInstrumentState> decode_engine_json(const Json& document, bool validate) {
+    using Result = common::Result<MultiInstrumentState>;
+    const auto invalid = [] { return Result::failure({"ENGINE_IMAGE_INVALID", "Matching engine image is invalid or exceeds its bounds"}); };
+    constexpr std::size_t max_items = 1'000'000;
+    if (!document.is_object() || document.size() != 7 || u64(document.at("schema_version")) != 1) return invalid();
+    MultiInstrumentState state{};
+    state.next_sequence = u64(document.at("next_sequence"));
+    state.next_trade_id = u64(document.at("next_trade_id"));
+    state.logical_time = u64(document.at("logical_time"));
+    const auto& instruments = document.at("instruments");
+    const auto& resting = document.at("resting_orders");
+    const auto& stops = document.at("stop_orders");
+    if (!instruments.is_array() || instruments.size() > max_items || !resting.is_array() || resting.size() > max_items ||
+        !stops.is_array() || stops.size() > max_items - resting.size()) return invalid();
+    state.instruments.reserve(instruments.size());
+    for (const auto& instrument : instruments) state.instruments.push_back(u64(instrument));
+    const auto request = [](const Json& item) {
+        if (!item.is_array() || item.size() != 10) throw std::invalid_argument("engine request");
+        const auto side = u64(item[2]), type = u64(item[3]), policy = u64(item[9]);
+        if (side > 1 || type > 6 || policy > 2) throw std::invalid_argument("engine enum");
+        return AdvancedOrderRequest{u64(item[0]), u64(item[1]), static_cast<Side>(side), static_cast<AdvancedOrderType>(type),
+            i64(item[4]), i64(item[5]), u64(item[6]), item[7].get<std::string>(), item[8].get<std::string>(), static_cast<STPPolicy>(policy)};
+    };
+    state.resting_orders.reserve(resting.size());
+    for (const auto& item : resting) {
+        if (!item.is_array() || item.size() != 3) return invalid();
+        state.resting_orders.push_back({request(item[0]), u64(item[1]), u64(item[2])});
+    }
+    state.stop_orders.reserve(stops.size());
+    for (const auto& item : stops) {
+        if (!item.is_array() || item.size() != 2) return invalid();
+        state.stop_orders.push_back({request(item[0]), u64(item[1])});
+    }
+    if (validate) {
+        MultiInstrumentEngine validation;
+        if (!validation.restore_state(state)) return invalid();
+    }
+    return Result::success(std::move(state));
+}
+}
+
+common::Result<std::string> serialize_ownership_state_json(const WorldState& state) {
+    using Result = common::Result<std::string>;
+    const auto invalid = [] { return Result::failure({"OWNERSHIP_IMAGE_INVALID", "Ownership image is invalid or exceeds its bounds"}); };
+    if (!check_ownership_bounds(state) || !World::restore_state(state)) return invalid();
+    try {
+        auto bytes = encode_ownership_json(state).dump();
         if (bytes.size() > 128U * 1024U * 1024U) return invalid();
         return Result::success(std::move(bytes));
     } catch (const std::exception&) { return invalid(); }
@@ -287,58 +392,20 @@ common::Result<std::string> serialize_ownership_state_json(const WorldState& sta
 common::Result<WorldState> parse_ownership_state_json(std::string_view text) {
     using Result = common::Result<WorldState>;
     const auto invalid = [] { return Result::failure({"OWNERSHIP_IMAGE_INVALID", "Ownership image is invalid or exceeds its bounds"}); };
-    constexpr std::size_t max_positions = 1'000'000;
     if (text.empty() || text.size() > 128U * 1024U * 1024U) return invalid();
     try {
-        const auto document = parse_bounded_json(text);
-        if (!document.is_object() || document.size() != 4 || u64(document.at("schema_version")) != 1) return invalid();
-        WorldState state{};
-        state.genesis = parse_genesis(document.at("genesis"));
-        if (encode_genesis(state.genesis) != document.at("genesis")) return invalid();
-        const auto& accounts = document.at("accounts");
-        const auto& reservations = document.at("reservations");
-        if (!accounts.is_array() || accounts.size() > 10000 || !reservations.is_array() ||
-            reservations.size() > ExchangeWorld::accepted_order_capacity) return invalid();
-        std::size_t total_positions = 0;
-        for (const auto& item : accounts) {
-            if (!item.is_array() || item.size() != 7 || !item[6].is_array() ||
-                item[6].size() > max_positions - total_positions) return invalid();
-            total_positions += item[6].size();
-            Account account{u64(item[1]), i64(item[2]), u64(item[3]), i64(item[4]), u64(item[5])};
-            for (const auto& position : item[6]) {
-                if (!position.is_array() || position.size() != 3 ||
-                    !account.additional_assets.emplace(u64(position[0]), AssetPosition{u64(position[1]), u64(position[2])}).second) return invalid();
-            }
-            if (!state.accounts.emplace(u64(item[0]), std::move(account)).second) return invalid();
-        }
-        for (const auto& item : reservations) {
-            if (!item.is_array() || item.size() != 5 ||
-                !state.reservations.emplace(u64(item[0]), Reservation{u64(item[1]), i64(item[2]), u64(item[3]), u64(item[4])}).second) return invalid();
-        }
-        if (!World::restore_state(state)) return invalid();
-        return Result::success(std::move(state));
+        return decode_ownership_json(parse_bounded_json(text), true);
     } catch (const std::exception&) { return invalid(); }
 }
 
 common::Result<std::string> serialize_engine_state_json(const MultiInstrumentState& state) {
     using Result = common::Result<std::string>;
     const auto invalid = [] { return Result::failure({"ENGINE_IMAGE_INVALID", "Matching engine image is invalid or exceeds its bounds"}); };
-    constexpr std::size_t max_items = 1'000'000;
-    if (state.version != 1 || state.instruments.size() > max_items || state.resting_orders.size() > max_items ||
-        state.stop_orders.size() > max_items - state.resting_orders.size()) return invalid();
+    if (!check_engine_bounds(state)) return invalid();
     MultiInstrumentEngine validation;
     if (!validation.restore_state(state)) return invalid();
     try {
-        const auto request = [](const AdvancedOrderRequest& value) {
-            return Json::array({value.id, value.instrument_id, static_cast<unsigned>(value.side), static_cast<unsigned>(value.type),
-                value.price, value.stop_price, value.quantity, value.account_id, value.participant_id, static_cast<unsigned>(value.stp_policy)});
-        };
-        Json resting = Json::array(), stops = Json::array();
-        for (const auto& item : state.resting_orders) resting.push_back({request(item.request), item.remaining_quantity, item.sequence});
-        for (const auto& item : state.stop_orders) stops.push_back({request(item.request), item.sequence});
-        auto bytes = Json{{"schema_version", 1}, {"next_sequence", state.next_sequence}, {"next_trade_id", state.next_trade_id},
-            {"logical_time", state.logical_time}, {"instruments", state.instruments},
-            {"resting_orders", std::move(resting)}, {"stop_orders", std::move(stops)}}.dump();
+        auto bytes = encode_engine_json(state).dump();
         if (bytes.size() > 128U * 1024U * 1024U) return invalid();
         return Result::success(std::move(bytes));
     } catch (const std::exception&) { return invalid(); }
@@ -347,42 +414,9 @@ common::Result<std::string> serialize_engine_state_json(const MultiInstrumentSta
 common::Result<MultiInstrumentState> parse_engine_state_json(std::string_view text) {
     using Result = common::Result<MultiInstrumentState>;
     const auto invalid = [] { return Result::failure({"ENGINE_IMAGE_INVALID", "Matching engine image is invalid or exceeds its bounds"}); };
-    constexpr std::size_t max_items = 1'000'000;
     if (text.empty() || text.size() > 128U * 1024U * 1024U) return invalid();
     try {
-        const auto document = parse_bounded_json(text);
-        if (!document.is_object() || document.size() != 7 || u64(document.at("schema_version")) != 1) return invalid();
-        MultiInstrumentState state{};
-        state.next_sequence = u64(document.at("next_sequence"));
-        state.next_trade_id = u64(document.at("next_trade_id"));
-        state.logical_time = u64(document.at("logical_time"));
-        const auto& instruments = document.at("instruments");
-        const auto& resting = document.at("resting_orders");
-        const auto& stops = document.at("stop_orders");
-        if (!instruments.is_array() || instruments.size() > max_items || !resting.is_array() || resting.size() > max_items ||
-            !stops.is_array() || stops.size() > max_items - resting.size()) return invalid();
-        state.instruments.reserve(instruments.size());
-        for (const auto& instrument : instruments) state.instruments.push_back(u64(instrument));
-        const auto request = [](const Json& item) {
-            if (!item.is_array() || item.size() != 10) throw std::invalid_argument("engine request");
-            const auto side = u64(item[2]), type = u64(item[3]), policy = u64(item[9]);
-            if (side > 1 || type > 6 || policy > 2) throw std::invalid_argument("engine enum");
-            return AdvancedOrderRequest{u64(item[0]), u64(item[1]), static_cast<Side>(side), static_cast<AdvancedOrderType>(type),
-                i64(item[4]), i64(item[5]), u64(item[6]), item[7].get<std::string>(), item[8].get<std::string>(), static_cast<STPPolicy>(policy)};
-        };
-        state.resting_orders.reserve(resting.size());
-        for (const auto& item : resting) {
-            if (!item.is_array() || item.size() != 3) return invalid();
-            state.resting_orders.push_back({request(item[0]), u64(item[1]), u64(item[2])});
-        }
-        state.stop_orders.reserve(stops.size());
-        for (const auto& item : stops) {
-            if (!item.is_array() || item.size() != 2) return invalid();
-            state.stop_orders.push_back({request(item[0]), u64(item[1])});
-        }
-        MultiInstrumentEngine validation;
-        if (!validation.restore_state(state)) return invalid();
-        return Result::success(std::move(state));
+        return decode_engine_json(parse_bounded_json(text), true);
     } catch (const std::exception&) { return invalid(); }
 }
 
@@ -415,44 +449,131 @@ Json image_optional(const std::optional<std::uint64_t>& v) { return v ? Json(*v)
 std::optional<std::uint64_t> image_optional_u64(const Json& v) { return v.is_null() ? std::nullopt : std::optional<std::uint64_t>(u64(v)); }
 }
 
+namespace {
+common::Result<Json> encode_exchange_json(const ExchangeState& state, bool validate) {
+    using Result = common::Result<Json>;
+    const auto invalid = [] { return Result::failure({"EXCHANGE_IMAGE_INVALID", "Exchange image is invalid or exceeds its bounds"}); };
+    if (state.receipts.size() > ExchangeWorld::accepted_order_capacity) return invalid();
+    if (validate && !valid_exchange_image(state)) return invalid();
+    WorldState opening{1, state.ownership.genesis, state.opening_accounts, {}};
+    if (!check_ownership_bounds(state.ownership) || !check_ownership_bounds(opening) || !check_engine_bounds(state.engine))
+        return invalid();
+    Json receipts = Json::array(), trades = Json::array(), totals = Json::array(), bars = Json::array();
+    for (const auto& [id, r] : state.receipts) {
+        Json executions = Json::array(), cancellations = Json::array();
+        for (const auto& t : r.result.trades) executions.push_back(encode_image_trade(t));
+        for (const auto& c : r.result.stp_cancellations) cancellations.push_back({c.order_id, c.incoming, c.event_sequence});
+        const auto& v = r.result;
+        Json result = Json::array({v.instrument_id, v.order_id, static_cast<unsigned>(v.status), v.initial_quantity,
+            v.filled_quantity, v.remaining_quantity, v.sequence, std::move(executions), std::move(cancellations), v.message});
+        receipts.push_back({id, r.participant, static_cast<unsigned>(r.side), r.price, r.quantity, std::move(result),
+            r.instrument_id, r.cumulative_filled, static_cast<unsigned>(r.current_status), r.accepted_revision,
+            r.autonomous, r.immediate, r.cumulative_buyer_fee_minor});
+    }
+    for (const auto& [id, history] : state.trades) {
+        Json entries = Json::array(); for (const auto& t : history) entries.push_back(encode_image_trade(t));
+        trades.push_back({id, std::move(entries)});
+    }
+    for (const auto& [id, v] : state.totals) totals.push_back({id, image_optional(v.execution_count), image_optional(v.volume), image_optional(v.notional_minor), image_optional(v.buyer_fees_minor)});
+    for (const auto& [id, history] : state.bars) {
+        Json entries = Json::array();
+        for (const auto& b : history) entries.push_back({b.start_ns, b.open, b.high, b.low, b.close, b.volume, b.trade_count});
+        bars.push_back({id, std::move(entries)});
+    }
+    Json document{{"schema_version", state.version}, {"ownership", encode_ownership_json(state.ownership)},
+        {"opening", encode_ownership_json(opening)}, {"engine", encode_engine_json(state.engine)},
+        {"receipts", std::move(receipts)}, {"trades", std::move(trades)}, {"totals", std::move(totals)},
+        {"trades_truncated", state.trades_truncated}, {"bars", std::move(bars)}, {"bars_truncated", state.bars_truncated}};
+    if (state.version == 2) document["completed_periods"] = state.completed_periods;
+    return Result::success(std::move(document));
+}
+
+common::Result<ExchangeState> decode_exchange_json(const Json& j, bool validate) {
+    using Result = common::Result<ExchangeState>;
+    const auto invalid = [] { return Result::failure({"EXCHANGE_IMAGE_INVALID", "Exchange image is invalid or exceeds its bounds"}); };
+    if (!j.is_object()) return invalid();
+    const auto schema = u32(j.at("schema_version"));
+    if ((schema != 1 && schema != 2) || j.size() != (schema == 2 ? 11 : 10)) return invalid();
+    auto ownership = decode_ownership_json(j.at("ownership"), false);
+    auto opening = decode_ownership_json(j.at("opening"), false);
+    auto engine = decode_engine_json(j.at("engine"), false);
+    if (!ownership || !opening || !engine || !opening.value().reservations.empty() ||
+        opening.value().genesis != ownership.value().genesis) return invalid();
+    ExchangeState state;
+    state.version = schema;
+    if (schema == 2) state.completed_periods = u64(j.at("completed_periods"));
+    state.ownership = std::move(ownership.value()); state.opening_accounts = std::move(opening.value().accounts);
+    state.engine = std::move(engine.value());
+    const auto& receipts = j.at("receipts");
+    if (!receipts.is_array() || receipts.size() > ExchangeWorld::accepted_order_capacity) return invalid();
+    std::size_t executions_count = 0, cancellations_count = 0;
+    for (const auto& x : receipts) {
+        if (!x.is_array() || x.size() != 13 || u64(x[2]) > 1 || u64(x[8]) > 4) return invalid();
+        const auto& v = x[5];
+        if (!v.is_array() || v.size() != 10 || u64(v[2]) > 4 || !v[7].is_array() || !v[8].is_array() ||
+            v[7].size() > 200000 - executions_count || v[8].size() > 200000 - cancellations_count) return invalid();
+        executions_count += v[7].size(); cancellations_count += v[8].size();
+        OrderReceipt r;
+        r.participant = u64(x[1]); r.side = static_cast<Side>(u64(x[2])); r.price = i64(x[3]); r.quantity = u64(x[4]);
+        r.instrument_id = u64(x[6]); r.cumulative_filled = u64(x[7]); r.current_status = static_cast<OrderStatus>(u64(x[8]));
+        r.accepted_revision = u64(x[9]); r.autonomous = x[10].get<bool>(); r.immediate = x[11].get<bool>(); r.cumulative_buyer_fee_minor = u64(x[12]);
+        r.result.instrument_id = u64(v[0]); r.result.order_id = u64(v[1]); r.result.status = static_cast<OrderStatus>(u64(v[2]));
+        r.result.initial_quantity = u64(v[3]); r.result.filled_quantity = u64(v[4]); r.result.remaining_quantity = u64(v[5]); r.result.sequence = u64(v[6]);
+        for (const auto& t : v[7]) r.result.trades.push_back(decode_image_trade(t));
+        for (const auto& c : v[8]) {
+            if (!c.is_array() || c.size() != 3) return invalid();
+            r.result.stp_cancellations.push_back({u64(c[0]), c[1].get<bool>(), u64(c[2])});
+        }
+        r.result.message = v[9].get<std::string>();
+        if (!state.receipts.emplace(u64(x[0]), std::move(r)).second) return invalid();
+    }
+    const auto& trades = j.at("trades"); const auto& totals = j.at("totals"); const auto& bars = j.at("bars");
+    if (!trades.is_array() || trades.size() > 257 || !totals.is_array() || totals.size() > 257 || !bars.is_array() || bars.size() > 257) return invalid();
+    for (const auto& x : trades) {
+        if (!x.is_array() || x.size() != 2 || !x[1].is_array() || x[1].size() > 1000) return invalid();
+        std::deque<InstrumentTrade> history; for (const auto& t : x[1]) history.push_back(decode_image_trade(t));
+        if (!state.trades.emplace(u64(x[0]), std::move(history)).second) return invalid();
+    }
+    for (const auto& x : totals) {
+        if (!x.is_array() || x.size() != 5 || !state.totals.emplace(u64(x[0]), MarketTotals{image_optional_u64(x[1]), image_optional_u64(x[2]), image_optional_u64(x[3]), image_optional_u64(x[4])}).second) return invalid();
+    }
+    for (const auto& x : bars) {
+        if (!x.is_array() || x.size() != 2 || !x[1].is_array() || x[1].size() > 1000) return invalid();
+        std::deque<TradeBar> history;
+        for (const auto& b : x[1]) {
+            if (!b.is_array() || b.size() != 7) return invalid();
+            history.push_back({u64(b[0]), i64(b[1]), i64(b[2]), i64(b[3]), i64(b[4]), u64(b[5]), u64(b[6])});
+        }
+        if (!state.bars.emplace(u64(x[0]), std::move(history)).second) return invalid();
+    }
+    const auto read_set = [](const Json& array, std::set<std::uint64_t>& target) {
+        if (!array.is_array() || array.size() > 257) throw std::invalid_argument("truncation set");
+        for (const auto& id : array) if (!target.insert(u64(id)).second) throw std::invalid_argument("duplicate id");
+    };
+    read_set(j.at("trades_truncated"), state.trades_truncated); read_set(j.at("bars_truncated"), state.bars_truncated);
+    if (validate && !valid_exchange_image(state)) return invalid();
+    return Result::success(std::move(state));
+}
+
+common::Result<RuntimeStateImage> decode_runtime_json(const Json& j, bool validate) {
+    using Result = common::Result<RuntimeStateImage>;
+    const auto invalid = [] { return Result::failure({"RUNTIME_IMAGE_INVALID", "Runtime image is invalid or exceeds its bounds"}); };
+    if (!j.is_object() || j.size() != 4 || u64(j.at("schema_version")) != 1) return invalid();
+    auto exchange = decode_exchange_json(j.at("exchange"), false);
+    if (!exchange) return invalid();
+    RuntimeStateImage state{1, u64(j.at("revision")), i64(j.at("virtual_time_ns")), std::move(exchange.value())};
+    if (validate && !WorldRuntime::restore_state_image(state)) return invalid();
+    return Result::success(std::move(state));
+}
+}
+
 common::Result<std::string> serialize_exchange_state_json(const ExchangeState& state) {
     using Result = common::Result<std::string>;
     const auto invalid = [] { return Result::failure({"EXCHANGE_IMAGE_INVALID", "Exchange image is invalid or exceeds its bounds"}); };
-    if (state.receipts.size() > ExchangeWorld::accepted_order_capacity || !valid_exchange_image(state)) return invalid();
     try {
-        WorldState opening{1, state.ownership.genesis, state.opening_accounts, {}};
-        auto ownership = serialize_ownership_state_json(state.ownership);
-        auto initial = serialize_ownership_state_json(opening);
-        auto engine = serialize_engine_state_json(state.engine);
-        if (!ownership || !initial || !engine) return invalid();
-        Json receipts = Json::array(), trades = Json::array(), totals = Json::array(), bars = Json::array();
-        for (const auto& [id, r] : state.receipts) {
-            Json executions = Json::array(), cancellations = Json::array();
-            for (const auto& t : r.result.trades) executions.push_back(encode_image_trade(t));
-            for (const auto& c : r.result.stp_cancellations) cancellations.push_back({c.order_id, c.incoming, c.event_sequence});
-            const auto& v = r.result;
-            Json result = Json::array({v.instrument_id, v.order_id, static_cast<unsigned>(v.status), v.initial_quantity,
-                v.filled_quantity, v.remaining_quantity, v.sequence, std::move(executions), std::move(cancellations), v.message});
-            receipts.push_back({id, r.participant, static_cast<unsigned>(r.side), r.price, r.quantity, std::move(result),
-                r.instrument_id, r.cumulative_filled, static_cast<unsigned>(r.current_status), r.accepted_revision,
-                r.autonomous, r.immediate, r.cumulative_buyer_fee_minor});
-        }
-        for (const auto& [id, history] : state.trades) {
-            Json entries = Json::array(); for (const auto& t : history) entries.push_back(encode_image_trade(t));
-            trades.push_back({id, std::move(entries)});
-        }
-        for (const auto& [id, v] : state.totals) totals.push_back({id, image_optional(v.execution_count), image_optional(v.volume), image_optional(v.notional_minor), image_optional(v.buyer_fees_minor)});
-        for (const auto& [id, history] : state.bars) {
-            Json entries = Json::array();
-            for (const auto& b : history) entries.push_back({b.start_ns, b.open, b.high, b.low, b.close, b.volume, b.trade_count});
-            bars.push_back({id, std::move(entries)});
-        }
-        Json document{{"schema_version", state.version}, {"ownership", Json::parse(ownership.value())}, {"opening", Json::parse(initial.value())},
-            {"engine", Json::parse(engine.value())}, {"receipts", std::move(receipts)}, {"trades", std::move(trades)},
-            {"totals", std::move(totals)}, {"trades_truncated", state.trades_truncated}, {"bars", std::move(bars)},
-            {"bars_truncated", state.bars_truncated}};
-        if (state.version == 2) document["completed_periods"] = state.completed_periods;
-        auto bytes = document.dump();
+        auto document = encode_exchange_json(state, true);
+        if (!document) return Result::failure(document.error());
+        auto bytes = document.value().dump();
         if (bytes.size() > 128U * 1024U * 1024U) return invalid();
         return Result::success(std::move(bytes));
     } catch (const std::exception&) { return invalid(); }
@@ -463,68 +584,7 @@ common::Result<ExchangeState> parse_exchange_state_json(std::string_view text) {
     const auto invalid = [] { return Result::failure({"EXCHANGE_IMAGE_INVALID", "Exchange image is invalid or exceeds its bounds"}); };
     if (text.empty() || text.size() > 128U * 1024U * 1024U) return invalid();
     try {
-        const auto j = parse_bounded_json(text);
-        const auto schema = u32(j.at("schema_version"));
-        if (!j.is_object() || (schema != 1 && schema != 2) || j.size() != (schema == 2 ? 11 : 10)) return invalid();
-        auto ownership = parse_ownership_state_json(j.at("ownership").dump());
-        auto opening = parse_ownership_state_json(j.at("opening").dump());
-        auto engine = parse_engine_state_json(j.at("engine").dump());
-        if (!ownership || !opening || !engine || !opening.value().reservations.empty() ||
-            opening.value().genesis != ownership.value().genesis) return invalid();
-        ExchangeState state;
-        state.version = schema;
-        if (schema == 2) state.completed_periods = u64(j.at("completed_periods"));
-        state.ownership = std::move(ownership.value()); state.opening_accounts = std::move(opening.value().accounts);
-        state.engine = std::move(engine.value());
-        const auto& receipts = j.at("receipts");
-        if (!receipts.is_array() || receipts.size() > ExchangeWorld::accepted_order_capacity) return invalid();
-        std::size_t executions_count = 0, cancellations_count = 0;
-        for (const auto& x : receipts) {
-            if (!x.is_array() || x.size() != 13 || u64(x[2]) > 1 || u64(x[8]) > 4) return invalid();
-            const auto& v = x[5];
-            if (!v.is_array() || v.size() != 10 || u64(v[2]) > 4 || !v[7].is_array() || !v[8].is_array() ||
-                v[7].size() > 200000 - executions_count || v[8].size() > 200000 - cancellations_count) return invalid();
-            executions_count += v[7].size(); cancellations_count += v[8].size();
-            OrderReceipt r;
-            r.participant = u64(x[1]); r.side = static_cast<Side>(u64(x[2])); r.price = i64(x[3]); r.quantity = u64(x[4]);
-            r.instrument_id = u64(x[6]); r.cumulative_filled = u64(x[7]); r.current_status = static_cast<OrderStatus>(u64(x[8]));
-            r.accepted_revision = u64(x[9]); r.autonomous = x[10].get<bool>(); r.immediate = x[11].get<bool>(); r.cumulative_buyer_fee_minor = u64(x[12]);
-            r.result.instrument_id = u64(v[0]); r.result.order_id = u64(v[1]); r.result.status = static_cast<OrderStatus>(u64(v[2]));
-            r.result.initial_quantity = u64(v[3]); r.result.filled_quantity = u64(v[4]); r.result.remaining_quantity = u64(v[5]); r.result.sequence = u64(v[6]);
-            for (const auto& t : v[7]) r.result.trades.push_back(decode_image_trade(t));
-            for (const auto& c : v[8]) {
-                if (!c.is_array() || c.size() != 3) return invalid();
-                r.result.stp_cancellations.push_back({u64(c[0]), c[1].get<bool>(), u64(c[2])});
-            }
-            r.result.message = v[9].get<std::string>();
-            if (!state.receipts.emplace(u64(x[0]), std::move(r)).second) return invalid();
-        }
-        const auto& trades = j.at("trades"); const auto& totals = j.at("totals"); const auto& bars = j.at("bars");
-        if (!trades.is_array() || trades.size() > 257 || !totals.is_array() || totals.size() > 257 || !bars.is_array() || bars.size() > 257) return invalid();
-        for (const auto& x : trades) {
-            if (!x.is_array() || x.size() != 2 || !x[1].is_array() || x[1].size() > 1000) return invalid();
-            std::deque<InstrumentTrade> history; for (const auto& t : x[1]) history.push_back(decode_image_trade(t));
-            if (!state.trades.emplace(u64(x[0]), std::move(history)).second) return invalid();
-        }
-        for (const auto& x : totals) {
-            if (!x.is_array() || x.size() != 5 || !state.totals.emplace(u64(x[0]), MarketTotals{image_optional_u64(x[1]), image_optional_u64(x[2]), image_optional_u64(x[3]), image_optional_u64(x[4])}).second) return invalid();
-        }
-        for (const auto& x : bars) {
-            if (!x.is_array() || x.size() != 2 || !x[1].is_array() || x[1].size() > 1000) return invalid();
-            std::deque<TradeBar> history;
-            for (const auto& b : x[1]) {
-                if (!b.is_array() || b.size() != 7) return invalid();
-                history.push_back({u64(b[0]), i64(b[1]), i64(b[2]), i64(b[3]), i64(b[4]), u64(b[5]), u64(b[6])});
-            }
-            if (!state.bars.emplace(u64(x[0]), std::move(history)).second) return invalid();
-        }
-        const auto read_set = [](const Json& array, std::set<std::uint64_t>& target) {
-            if (!array.is_array() || array.size() > 257) throw std::invalid_argument("truncation set");
-            for (const auto& id : array) if (!target.insert(u64(id)).second) throw std::invalid_argument("duplicate id");
-        };
-        read_set(j.at("trades_truncated"), state.trades_truncated); read_set(j.at("bars_truncated"), state.bars_truncated);
-        if (!valid_exchange_image(state)) return invalid();
-        return Result::success(std::move(state));
+        return decode_exchange_json(parse_bounded_json(text), true);
     } catch (const std::exception&) { return invalid(); }
 }
 
@@ -532,11 +592,11 @@ common::Result<std::string> serialize_runtime_state_json(const RuntimeStateImage
     using Result = common::Result<std::string>;
     const auto invalid = [] { return Result::failure({"RUNTIME_IMAGE_INVALID", "Runtime image is invalid or exceeds its bounds"}); };
     if (!WorldRuntime::restore_state_image(state)) return invalid();
-    auto exchange = serialize_exchange_state_json(state.exchange);
-    if (!exchange) return invalid();
     try {
+        auto exchange = encode_exchange_json(state.exchange, false);
+        if (!exchange) return invalid();
         auto bytes = Json{{"schema_version", 1}, {"revision", state.revision}, {"virtual_time_ns", state.virtual_time_ns},
-                          {"exchange", Json::parse(exchange.value())}}.dump();
+                          {"exchange", std::move(exchange.value())}}.dump();
         if (bytes.size() > 128U * 1024U * 1024U) return invalid();
         return Result::success(std::move(bytes));
     } catch (const std::exception&) { return invalid(); }
@@ -547,13 +607,7 @@ common::Result<RuntimeStateImage> parse_runtime_state_json(std::string_view text
     const auto invalid = [] { return Result::failure({"RUNTIME_IMAGE_INVALID", "Runtime image is invalid or exceeds its bounds"}); };
     if (text.empty() || text.size() > 128U * 1024U * 1024U) return invalid();
     try {
-        const auto j = parse_bounded_json(text);
-        if (!j.is_object() || j.size() != 4 || u64(j.at("schema_version")) != 1) return invalid();
-        auto exchange = parse_exchange_state_json(j.at("exchange").dump());
-        if (!exchange) return invalid();
-        RuntimeStateImage state{1, u64(j.at("revision")), i64(j.at("virtual_time_ns")), std::move(exchange.value())};
-        if (!WorldRuntime::restore_state_image(state)) return invalid();
-        return Result::success(std::move(state));
+        return decode_runtime_json(parse_bounded_json(text), true);
     } catch (const std::exception&) { return invalid(); }
 }
 
@@ -606,14 +660,19 @@ common::Result<persistence::Checkpoint> CheckpointWriteCache::build(const WorldJ
         }
         // The cached bytes were produced by the bounded, validating image encoder.
         // Compose the JSON object directly to avoid reparsing an immutable image.
-        auto prefix = std::string("{\"schema_version\":4,\"genesis\":") + genesis.dump() +
-            ",\"commands\":" + commands.dump() + ",\"base\":";
+        const auto genesis_bytes = genesis.dump();
+        const auto commands_bytes = commands.dump();
+        constexpr std::string_view head = "{\"schema_version\":4,\"genesis\":";
+        constexpr std::string_view mid = ",\"commands\":";
+        constexpr std::string_view tail = ",\"base\":";
         constexpr std::size_t max_blob = 128U * 1024U * 1024U;
-        if (prefix.size() >= max_blob || encoded_.size() > max_blob - prefix.size() - 1)
+        const std::size_t prefix_size = head.size() + genesis_bytes.size() + mid.size() + commands_bytes.size() + tail.size();
+        if (prefix_size >= max_blob || encoded_.size() > max_blob - prefix_size - 1)
             return Result::failure({"CHECKPOINT_SIZE", "Checkpoint state blob is outside the supported bounds"});
-        prefix += encoded_;
-        prefix += '}';
-        return Result::success({sequence, format, std::move(prefix)});
+        std::string blob;
+        blob.reserve(prefix_size + encoded_.size() + 1);
+        blob.append(head).append(genesis_bytes).append(mid).append(commands_bytes).append(tail).append(encoded_).push_back('}');
+        return Result::success({sequence, format, std::move(blob)});
     }
     return Result::success({sequence, format,
         Json{{"schema_version", protected_orders ? 3 : 2}, {"genesis", std::move(genesis)}, {"commands", std::move(commands)}}.dump()});
@@ -636,11 +695,15 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
             stored.value().event_sequence > WorldRuntime::max_revision) throw std::invalid_argument("invalid bounds");
         WorldJournal journal{std::move(g), {}};
         std::uint64_t expanded = 0;
+        std::unique_ptr<WorldRuntime> restored_base;
         if (schema == 4) {
-            auto base = parse_runtime_state_json(document.at("base").dump());
-            if (!base) throw std::invalid_argument("base image");
+            auto base = decode_runtime_json(document.at("base"), false);
+            if (!base || !(journal.genesis == base.value().exchange.ownership.genesis))
+                throw std::invalid_argument("base image");
+            auto restored = WorldRuntime::restore_state_image(base.value());
+            if (!restored) throw std::invalid_argument("base image");
             expanded = base.value().revision;
-            journal.base = std::make_shared<const RuntimeStateImage>(std::move(base.value()));
+            restored_base = std::move(restored.value());
         }
         const auto tail_capacity = std::min<std::uint64_t>(WorldRuntime::max_commands, WorldRuntime::max_revision - expanded);
         std::uint64_t tail_count = 0;
@@ -666,7 +729,31 @@ common::Result<std::unique_ptr<WorldRuntime>> load_checkpoint(const std::filesys
             ++tail_count;
         }
         if (stored.value().event_sequence != expanded) throw std::invalid_argument("sequence");
-        return WorldRuntime::replay(journal);
+        if (!restored_base) return WorldRuntime::replay(journal);
+        for (const auto& command : journal.commands) {
+            for (std::uint64_t i = 0; i < command.repeat; ++i) {
+                const auto previous_revision = restored_base->status().revision;
+                bool accepted = false;
+                switch (command.kind) {
+                case WorldCommandKind::Submit:
+                    accepted = static_cast<bool>(restored_base->submit_instrument(command.instrument_id, command.participant, command.id, command.side, command.price, command.quantity));
+                    break;
+                case WorldCommandKind::SubmitProtected:
+                    accepted = static_cast<bool>(restored_base->submit_protected(command.instrument_id, command.participant, command.id, command.side, command.price, command.quantity));
+                    break;
+                case WorldCommandKind::Cancel:
+                    accepted = static_cast<bool>(restored_base->cancel(command.participant, command.id));
+                    break;
+                case WorldCommandKind::Step:
+                    accepted = static_cast<bool>(restored_base->step());
+                    break;
+                default: break;
+                }
+                if (!accepted || restored_base->status().revision != previous_revision + 1)
+                    return Result::failure({"INVALID_JOURNAL", "World command did not produce exactly one committed transition"});
+            }
+        }
+        return Result::success(std::move(restored_base));
     } catch (const std::exception&) {
         return Result::failure({"WORLD_CHECKPOINT_INVALID", "World checkpoint contents are invalid"});
     }

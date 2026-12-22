@@ -47,3 +47,10 @@ class Publication(unittest.TestCase):
         raw.seek(0,2)
         self.assertEqual(failure_reason(raw,b''), 'ORDER_CAPACITY at step 20')
         self.assertNotIn('transaction',failure_reason(BytesIO(b'transaction'),b''))
+
+    def test_publish_cleans_up_temp_file_on_serialization_failure(self):
+        with TemporaryDirectory() as tmp:
+            p = Path(tmp)/'bad.json'
+            with self.assertRaises(ValueError):
+                publish(p, dict(x=float('nan')))
+            self.assertEqual(list(Path(tmp).iterdir()), [])

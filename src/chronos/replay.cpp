@@ -29,7 +29,7 @@ Json checkpoint(const Simulation& s, const Json& config, const Digest& history) 
     for (const auto& e : s.calendar().pending()) queue.append(event_record(e));
     for (ActorId id=1; id<=s.config().population; ++id)
         locals.append(Json{{"busy",s.busy(id)},{"view",view_record(s.local(id))}});
-    Json data{{"schema",1},{"config",config},{"events",s.calendar().revision().value},
+    Json data{{"schema",1U},{"config",config},{"events",s.calendar().revision().value},
         {"time_ns",std::to_string(s.calendar().now().count())},{"history_sha256",history.value()},
         {"queue_sha256",queue.value()},{"local_sha256",locals.value()},
         {"exchange_sha256",HistoryStore::sha256(bytes.value())},
@@ -94,6 +94,10 @@ Json run(const Json& request, const RunLimits& limits) {
     Digest history;
     Measurements metrics;
     if (resume) {
+        fields(source, {"schema","config","events","time_ns","history_sha256","queue_sha256",
+                        "local_sha256","exchange_sha256","busy","tail_ns","sha256"});
+        if (number(source.at("schema")) != 1 || !source.at("sha256").is_string())
+            throw std::invalid_argument("invalid checkpoint format");
         const auto count = number(source.at("events"), ceiling);
         Json copy = source;
         copy.erase("sha256");
@@ -118,7 +122,7 @@ Json run(const Json& request, const RunLimits& limits) {
         }
     }
     check(0);
-    Json result{{"schema",1},{"status",due() ? "event_limit" : "horizon"},
+    Json result{{"schema",1U},{"status",due() ? "event_limit" : "horizon"},
         {"checkpoint",checkpoint(s,config,history)},{"summary",summary(s)},
         {"observed",measured(metrics)},{"trace",std::move(trace)}};
     if (limits.inspect) result["inspection"] = limits.inspect(s);
