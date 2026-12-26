@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.nexus_campaign import campaign, digest, load
 from scripts.nexus_report import check, report
+from scripts.nexus_pair import comparison
 
 
 class CampaignTests(unittest.TestCase):
@@ -73,6 +74,22 @@ class CampaignTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"Invalid cached trial"):
                 campaign(worker,self.a,self.b,7,1,"ties",1,cache)
             self.assertEqual(campaign(worker,self.a,self.b,7,4,"ties",2)["sha256"],self.result["sha256"])
+
+    def test_desktop_export_replays_only_the_requested_seed(self):
+        pair = comparison(self.result,second,8)
+        self.assertEqual(pair["format"],"basalt-comparison-1")
+        for side in ("baseline","current"):
+            self.assertEqual(pair[side]["checkpoint"]["config"]["tie_seed"],8)
+            self.assertEqual(pair[side]["checkpoint"]["sha256"],self.result["result"]["rows"][1][side]["digest"])
+        with self.assertRaisesRegex(ValueError,"outside"):
+            comparison(self.result,worker,4)
+
+    def test_rechecks_both_arms_before_export(self):
+        data = deepcopy(self.result)
+        data["result"]["rows"][0]["current"]["summary"]["trades"] += 1
+        data["sha256"] = digest(data["result"])
+        with self.assertRaisesRegex(ValueError,"reproduce current"):
+            comparison(data,second,7)
 
     def test_fails_on_partial_trial(self):
         with self.assertRaisesRegex(RuntimeError, "Incomplete"):
