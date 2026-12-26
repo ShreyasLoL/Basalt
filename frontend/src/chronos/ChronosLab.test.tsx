@@ -53,6 +53,23 @@ it("does not automatically store drafts or runs after opt-out", async () => {
   expect(screen.getByText(/Project library · 0 local/)).toBeVisible();
 });
 
+it("uses the incoming receipt revision instead of a scheduled event ID to revisit a fill", async () => {
+  const tape = { ...sample, inspection:{ ...sample.inspection, fills:[{ ...sample.inspection.fills[0],revision:16 }] } };
+  const send = vi.fn().mockResolvedValueOnce(response(tape)).mockResolvedValueOnce(response({
+    ...tape, checkpoint:{ ...checkpoint, events:16 }, status:"event_limit",
+    trace:[{ event:37,time_ns:"130",phase:"settle",trades:1,round:0,entity:13 }],
+  }));
+  vi.stubGlobal("fetch",send);
+  render(<ChronosLab />);
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  click("Go to #16");
+  await screen.findByText("Showing the settlement at revision 16.");
+  expect(JSON.parse(send.mock.calls[1][1].body).max_events).toBe(16);
+  expect(screen.getByText("Revision 16")).toBeVisible();
+  expect(screen.getByText(/Event #37/)).toBeVisible();
+});
+
 it("rewinds a completed timeline and pauses on the next native fill", async () => {
   const send = vi.fn().mockResolvedValueOnce(response(sample))
     .mockResolvedValueOnce(response({ ...sample, status: "event_limit", checkpoint: { ...checkpoint, events: 0, time_ns: "1" } }))
