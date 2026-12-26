@@ -24,7 +24,13 @@ function bars(row: Trace, start: bigint, span: bigint) {
   </div>;
 }
 
-export function Execution({ result, jump, pending }: OutputProps & { jump?: (n:number) => void; pending?: boolean }) {
+export function Execution({ result, jump, pending, traceOrder }: OutputProps & {
+  jump?: (n:number) => void; pending?: boolean; traceOrder?: (id:string) => void;
+}) {
+  function reference(id:string) {
+    return id && traceOrder ? <button className="text-button" disabled={pending}
+      aria-label={"Trace order #" + id} onClick={() => traceOrder(id)}>#{id}</button> : id ? "#" + id : "—";
+  }
   const rows = result.trace.filter(r => r.phase === "settle" && r.instruction && r.slot).slice(0, 12);
   const end = rows.reduce((max, r) => {
     const t = BigInt(r.time_ns);
@@ -46,8 +52,8 @@ export function Execution({ result, jump, pending }: OutputProps & { jump?: (n:n
     <div className="ch-row"><h2>Latest trades</h2><span>{fills.length} of {result.summary.trades}</span></div>
     {fills.length ? <div className="table-scroll" tabIndex={0}><table aria-label="Latest trades">
       <thead><tr>{["Time (ns)", "Instrument", "Buyer", "Seller", "Price", "Units", "Incoming", "Replay"].map(x => <th key={x}>{x}</th>)}</tr></thead>
-      <tbody>{fills.map(f => <tr key={f.id}><td>{f.time_ns}</td><td>{f.market}</td><td>{f.buyer}<small>#{f.buy}</small></td>
-        <td>{f.seller}<small>#{f.sell}</small></td><td>{f.price}</td><td>{f.quantity}</td><td>{f.aggressor ?? "—"}</td>
+      <tbody>{fills.map(f => <tr key={f.id}><td>{f.time_ns}</td><td>{f.market}</td><td>{f.buyer}<small>{reference(f.buy)}</small></td>
+        <td>{f.seller}<small>{reference(f.sell)}</small></td><td>{f.price}</td><td>{f.quantity}</td><td>{f.aggressor ?? "—"}</td>
         <td>{jump && f.revision ? <button className="text-button" disabled={pending}
           onClick={() => f.revision && jump(f.revision)}>Go to #{f.revision}</button> : "—"}</td></tr>)}</tbody>
     </table></div> : <p>No matches yet. Check the working orders under Markets.</p>}

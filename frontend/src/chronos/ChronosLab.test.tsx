@@ -131,6 +131,23 @@ it("exports completed seed pairs including both native checkpoint identities", a
   expect(screen.getByText("Loaded the comparison for seed 7.")).toBeVisible();
 });
 
+it("traces a trade leg even when the user requested no initial trace", async () => {
+  const buy = "18446744073709551614";
+  const lookup = { by:"order", id:buy, after:0, count:1,
+    hits:[{ revision:16, event:17, time_ns:"130", phase:"settle", trades:1, entity:13 }] };
+  const inspection = { ...sample.inspection, fills:[{ ...sample.inspection.fills[0], buy, sell:"101" }] };
+  const send = vi.fn().mockResolvedValueOnce(response({ ...sample, inspection }))
+    .mockResolvedValueOnce(response({ ...sample, inspection:{ ...inspection, lookup } }));
+  vi.stubGlobal("fetch",send);
+  render(<ChronosLab />);
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  click("Trace order #" + buy);
+  await screen.findByText("Open #16");
+  expect(screen.getByLabelText("Lookup ID")).toHaveValue(buy);
+  expect(JSON.parse(send.mock.calls[1][1].body).lookup.id).toBe(buy);
+});
+
 it("follows a parent outside the trace page without moving the playback head", async () => {
   const child = { event:17, parent:15, phase:"settle", time_ns:"130", entity:13, round:0 };
   const parent = { event:15, parent:13, phase:"service", time_ns:"110", entity:13, round:0 };

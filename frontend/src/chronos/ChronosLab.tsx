@@ -22,6 +22,8 @@ import { Branch } from "./Branch";
 import { Shocks } from "./Shocks";
 import { StrategyEditor } from "./StrategyEditor";
 import { Events } from "./Events";
+import type { Matches } from "./model";
+import { lookupEvents } from "./lookup";
 import { preset, presets, type Preset } from "./plan";
 import { useSession, type Controller, type Session } from "./useSession";
 import "./chronos.css";
@@ -63,6 +65,17 @@ function Output({ session, control }: { session: Session; control: Controller })
   const { baseline, pin } = control;
   const { result } = session;
   const { checkpoint: cp, summary: s } = result;
+  const [found, setFound] = useState<{ digest:string; page:Matches }>();
+  function traceOrder(id:string) {
+    void control.work("Tracing order history…", async signal => {
+      const page = await lookupEvents(session,{ by:"order", id, after:0 },signal);
+      return () => {
+        setFound({ digest:cp.sha256, page });
+        show("Events");
+        control.inform("Found " + page.count + " events for order #" + id + ".");
+      };
+    });
+  }
   return <section className="panel ch-stack" aria-label="Simulation results">
     <div className="ch-row"><h2>Run results</h2>
       <button className="text-button" disabled={!!control.pending} onClick={() => pin(session)}>{baseline ? "Replace baseline" : "Pin baseline"}</button>
@@ -73,7 +86,7 @@ function Output({ session, control }: { session: Session; control: Controller })
     <Playback control={control} session={session} />
     <Branch control={control} session={session} compare={() => show("Compare")} />
     <div className="ch-switch" role="group" aria-label="Inspect run">
-      {["Execution", "Events", "Markets", "Charts", "Companies", "Participants", "Timing", "Compare", "Sweep"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
+      {["Execution", "Events", "Markets", "Charts", "Companies", "Participants", "Timing", "Compare", "Sweep"].map(v => <button key={v} aria-pressed={v === view} onClick={() => { setFound(undefined); show(v); }}>{v}</button>)}
     </div>
     {view === "Markets" && <Markets result={result} />}
     {view === "Charts" && <Charts result={result} />}
@@ -90,7 +103,7 @@ function Output({ session, control }: { session: Session; control: Controller })
     </div> : <p>Pin this run as the baseline, change one setting and run from start to compare results.</p>}
     </div>
     {view === "Timing" && <Timing result={result} />}
-    {view === "Execution" && <Execution result={result} pending={!!control.pending} jump={revision => {
+    {view === "Execution" && <Execution result={result} pending={!!control.pending} traceOrder={traceOrder} jump={revision => {
       void control.work("Replaying to settlement…", async signal => {
         const cut = await seek(session,revision,signal);
         const event = cut.result.trace.at(-1);
@@ -102,7 +115,8 @@ function Output({ session, control }: { session: Session; control: Controller })
         };
       });
     }} />}
-    {view === "Events" && <Events key={cp.sha256} control={control} session={session} />}
+    {view === "Events" && <Events key={cp.sha256} control={control} session={session}
+      initialPage={found?.digest === cp.sha256 ? found.page : undefined} />}
     <details><summary>Checkpoint · {cp.sha256.slice(0,12)}</summary><pre tabIndex={0}>{JSON.stringify(cp,null,2)}</pre></details>
   </section>;
 }
