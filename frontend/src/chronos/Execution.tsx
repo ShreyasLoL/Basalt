@@ -24,7 +24,7 @@ function bars(row: Trace, start: bigint, span: bigint) {
   </div>;
 }
 
-export function Execution({ result }: OutputProps) {
+export function Execution({ result, jump, pending }: OutputProps & { jump?: (n:number) => void; pending?: boolean }) {
   const rows = result.trace.filter(r => r.phase === "settle" && r.instruction && r.slot).slice(0, 12);
   const end = rows.reduce((max, r) => {
     const t = BigInt(r.time_ns);
@@ -45,9 +45,11 @@ export function Execution({ result }: OutputProps) {
     </div> : <p>This trace window contains no completed instructions. Open Events to load another window or advance the simulation.</p>}
     <div className="ch-row"><h2>Latest trades</h2><span>{fills.length} of {result.summary.trades}</span></div>
     {fills.length ? <div className="table-scroll" tabIndex={0}><table aria-label="Latest trades">
-      <thead><tr>{["Time (ns)", "Instrument", "Buyer", "Seller", "Price", "Units"].map(x => <th key={x}>{x}</th>)}</tr></thead>
+      <thead><tr>{["Time (ns)", "Instrument", "Buyer", "Seller", "Price", "Units", "Incoming", "Replay"].map(x => <th key={x}>{x}</th>)}</tr></thead>
       <tbody>{fills.map(f => <tr key={f.id}><td>{f.time_ns}</td><td>{f.market}</td><td>{f.buyer}<small>#{f.buy}</small></td>
-        <td>{f.seller}<small>#{f.sell}</small></td><td>{f.price}</td><td>{f.quantity}</td></tr>)}</tbody>
+        <td>{f.seller}<small>#{f.sell}</small></td><td>{f.price}</td><td>{f.quantity}</td><td>{f.aggressor ?? "—"}</td>
+        <td>{jump && f.revision ? <button className="text-button" disabled={pending}
+          onClick={() => f.revision && jump(f.revision)}>Go to #{f.revision}</button> : "—"}</td></tr>)}</tbody>
     </table></div> : <p>No matches yet. Check the working orders under Markets.</p>}
     <h2>Instruction outcomes</h2>
     <div className="ch-grid">{["sent", "admitted", "accepted", "cancelled", "rejected", "overloaded", "reports", "acks"].map(k =>

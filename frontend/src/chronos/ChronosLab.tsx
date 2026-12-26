@@ -17,6 +17,7 @@ import { Timing } from "./Timing";
 import { RunFiles } from "./RunFiles";
 import { Library } from "./Library";
 import { Playback } from "./Playback";
+import { seek } from "./timeline";
 import { Branch } from "./Branch";
 import { Shocks } from "./Shocks";
 import { StrategyEditor } from "./StrategyEditor";
@@ -89,7 +90,18 @@ function Output({ session, control }: { session: Session; control: Controller })
     </div> : <p>Pin this run as the baseline, change one setting and run from start to compare results.</p>}
     </div>
     {view === "Timing" && <Timing result={result} />}
-    {view === "Execution" && <Execution result={result} />}
+    {view === "Execution" && <Execution result={result} pending={!!control.pending} jump={revision => {
+      void control.work("Replaying to settlement…", async signal => {
+        const cut = await seek(session,revision,signal);
+        const event = cut.result.trace.at(-1);
+        if (!event?.trades || event.phase !== "settle") throw new Error("The target revision did not reproduce a fill.");
+        return () => {
+          control.display({ ...cut, offset:revision-1, result:{ ...cut.result, trace:[event] } });
+          show("Events");
+          control.inform("Showing the settlement at revision " + revision + ".");
+        };
+      });
+    }} />}
     {view === "Events" && <Events key={cp.sha256} control={control} session={session} />}
     <details><summary>Checkpoint · {cp.sha256.slice(0,12)}</summary><pre tabIndex={0}>{JSON.stringify(cp,null,2)}</pre></details>
   </section>;
