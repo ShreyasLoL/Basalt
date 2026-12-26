@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Ranking } from "./Ranking";
 import { Portfolio } from "./Portfolio";
-import type { OutputProps } from "./Execution";
+import type { Controller, Session } from "./useSession";
+import { Trajectory } from "./Trajectory";
 
-export function Participants({ result }: OutputProps) {
+export function Participants({ control, session }: { control: Controller; session: Session }) {
+  const { result } = session;
   const { actors, markets } = result.inspection;
   const [id, choose] = useState(1);
   const actor = actors.find(a => a.id === id) ?? actors[0];
@@ -27,6 +29,7 @@ export function Participants({ result }: OutputProps) {
       <span>{actor.busy ? "Decision or report pending" : "No pending strategy work"}</span>
     </div>
     <h2>{market?.name} · {actor.market}</h2>
+    <Trajectory key={result.checkpoint.sha256+"-"+actor.id} control={control} session={session} id={actor.id} />
     <p>Cash is in minor units. Differences show what the participant has yet to learn.</p>
     <div className="table-scroll" tabIndex={0}><table aria-label="Account and market beliefs">
       <thead><tr><th>Measure</th><th>Exchange</th><th>Actor {actor.id}</th><th>State</th></tr></thead>

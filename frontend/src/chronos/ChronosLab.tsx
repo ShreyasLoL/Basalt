@@ -75,7 +75,7 @@ function Output({ session, control }: { session: Session; control: Controller })
     {view === "Markets" && <Markets result={result} />}
     {view === "Charts" && <Charts result={result} />}
     {view === "Companies" && <Operations result={result} />}
-    {view === "Participants" && <Participants result={result} />}
+    {view === "Participants" && <Participants session={session} control={control} />}
     <div hidden={view !== "Compare"}>
     {baseline ? <div className="ch-stack">
       <Compare baseline={baseline} current={session} />
