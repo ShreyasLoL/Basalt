@@ -1,0 +1,59 @@
+"""Exercise the paired study runner and independent verification with real Chronos workers."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scripts.nexus_campaign import campaign, load
+from scripts.nexus_report import check, report
+
+
+class CampaignTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.a = load(ROOT / "experiments/chronos/race.json")
+        cls.b = load(ROOT / "experiments/chronos/halt.json")
+        cls.result = campaign(worker, cls.a, cls.b, 7, 4, "ties", 2)
+
+    def test_parallel_matches_serial(self):
+        record = json.loads(json.dumps(self.result))
+        result = check(record, second, jobs=1)
+        self.assertEqual([row["seed"] for row in result["rows"]], [7, 8, 9, 10])
+        self.assertEqual(result["baseline"]["config"]["tie_seed"], 42)
+        for row in result["rows"]:
+            self.assertEqual(row["baseline"]["summary"]["trades"], 1)
+            self.assertEqual(row["current"]["summary"]["trades"], 0)
+            self.assertEqual(row["current"]["summary"]["rejected"], 2)
+        self.assertIn("| trades | 4 | 0 | -1.000 | -1 | 0 | 4 | 0 |", list(report(record)))
+
+    def test_rejects_tampering(self):
+        changed = deepcopy(self.result)
+        changed["result"]["rows"][1]["current"]["summary"]["trades"] += 1
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            check(changed)
+
+    def test_host_independent_identity(self):
+        changed = deepcopy(self.result)
+        changed["host"]["median_trial_ns"] += 1
+        self.assertEqual(check(changed), self.result["result"])
+
+    def test_fails_on_partial_trial(self):
+        with self.assertRaisesRegex(RuntimeError, "Incomplete"):
+            campaign(worker, self.a, {**self.b, "max_events": 10}, 0, 1, "all", 1)
+
+    def test_bounds(self):
+        for args in [(0, 0, "ties", 1), (0, 1025, "ties", 1), (2**53-1, 2, "all", 1),
+                     (0, 1, "ties", 9), (-1, 1, "ties", 1), (0, 1, "unknown", 1)]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                campaign(worker, self.a, self.b, *args)
+        with self.assertRaisesRegex(ValueError, "Horizons"):
+            campaign(worker, self.a, {**self.b, "until_ns": "999"}, 0, 1, "all", 1)
+
+
+if __name__ == "__main__":
+    worker = Path(sys.argv[1])
+    second = Path(sys.argv[2]) if len(sys.argv) > 2 else worker
+    unittest.main(argv=sys.argv[:1])
