@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -64,6 +65,12 @@ class CampaignTests(unittest.TestCase):
     def test_fails_on_partial_trial(self):
         with self.assertRaisesRegex(RuntimeError, "Incomplete"):
             campaign(worker, self.a, {**self.b, "max_events": 10}, 0, 1, "all", 1)
+
+    def test_early_failure_bounds_future_dispatch(self):
+        with patch("scripts.nexus_campaign.run_one",side_effect=RuntimeError("interrupted")) as invoke:
+            with self.assertRaisesRegex(RuntimeError,"interrupted"):
+                campaign(worker,self.a,self.b,0,1024,"ties",2)
+            self.assertLessEqual(invoke.call_count,4)
 
     def test_bounds(self):
         for args in [(0, 0, "ties", 1), (0, 1025, "ties", 1), (2**53-1, 2, "all", 1),

@@ -1,5 +1,6 @@
 """Run matched Chronos plans with bounded parallel workers and reproducible seed order."""
 import argparse
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
@@ -79,6 +80,22 @@ def cached_trial(path, key, invoke):
     return result, duration
 
 
+def ordered_trials(pool, run, tasks, jobs):
+    # Keep a small prefetch window. A failed trial must not leave thousands
+    # of expensive subprocesses queued while the executor is shutting down.
+    pending = deque()
+    try:
+        for task in tasks:
+            pending.append(pool.submit(run,task))
+            if len(pending) >= 2*jobs:
+                yield pending.popleft().result()
+        while pending:
+            yield pending.popleft().result()
+    finally:
+        for future in pending:
+            future.cancel()
+
+
 def campaign(worker, a, b, first, count, mode, jobs, cache=None):
     if a["until_ns"] != b["until_ns"]:
         raise ValueError("Horizons must match")
@@ -104,7 +121,7 @@ def campaign(worker, a, b, first, count, mode, jobs, cache=None):
     tasks = [(plan,seed) for seed in range(first,first+count) for plan in plans]
     rows, timings = [], []
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        ordered = pool.map(run,tasks)
+        ordered = ordered_trials(pool,run,tasks,jobs)
         for seed in range(first,first+count):
             left, t1 = next(ordered)
             right, t2 = next(ordered)
@@ -129,6 +146,8 @@ def main():
     parser.add_argument("--mode",choices=("all","ties"),default="all")
     parser.add_argument("--cache",type=Path,help="Resume whole trials from a trusted local cache directory")
     args = parser.parse_args()
+    if args.output.exists():
+        parser.error("Choose a new campaign output file")
     result = campaign(args.worker,load(args.baseline),load(args.current),
                       args.first,args.pairs,args.mode,args.jobs,args.cache)
     with args.output.open("x",encoding="utf-8") as out:
