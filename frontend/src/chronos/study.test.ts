@@ -45,5 +45,5 @@ it("rejects mismatched horizons and oversized sweeps before dispatch", async () 
   const a = session("10");
   const signal = new AbortController().signal;
   await expect(study(a, { ...a, until: "5" }, 0, 1, "ties", signal, vi.fn())).rejects.toThrow(/horizon/);
-  await expect(study(a, a, 0, 9, "ties", signal, vi.fn())).rejects.toThrow(/seeds/);
+  await expect(study(a, a, 0, 25, "ties", signal, vi.fn())).rejects.toThrow(/seeds/);
 });

@@ -1,5 +1,6 @@
 import { execute, type Config, type Result } from "./model";
 import type { Session } from "./useSession";
+import { describePairs, correlation } from "./inference";
 
 export type PairMode = "ties" | "all";
 function record(result: Result) {
@@ -16,8 +17,8 @@ export async function study(baseline: Session, current: Session, first: number, 
   signal: AbortSignal, progress: (completed: number) => void) {
   if (baseline.until !== current.until || [baseline, current].some(s => s.result.status !== "horizon"))
     throw new Error("Complete both runs through the same horizon before pairing seeds.");
-  if (!Number.isSafeInteger(first) || first < 0 || !Number.isInteger(count) || count < 1 || count > 8 ||
-      first > Number.MAX_SAFE_INTEGER - (count-1)) throw new Error("Choose 1–8 seeds within the safe integer range.");
+  if (!Number.isSafeInteger(first) || first < 0 || !Number.isInteger(count) || count < 1 || count > 24 ||
+      first > Number.MAX_SAFE_INTEGER - (count-1)) throw new Error("Choose 1–24 seeds within the safe integer range.");
   const rows = [];
   let completed = 0;
   const run = async (config: Config, seed: number) => {
@@ -36,7 +37,12 @@ export async function study(baseline: Session, current: Session, first: number, 
     const seed = first + i;
     rows.push({ seed, baseline: await run(a, seed), current: await run(b, seed) });
   }
-  return { schema: 1, until_ns: baseline.until, mode, baseline: a, current: b, rows };
+  const metrics = (["trades","rejected","sent","decisions","skipped"] as const)
+    .map(name => ({ name, values:rows.map(r => r.current[name] - r.baseline[name]) }))
+    .filter(m => m.values.every(Number.isFinite));
+  const analysis = metrics.map(({name,values}) => ({ name, ...describePairs(values),
+    correlations: metrics.map(m => correlation(values,m.values)) }));
+  return { schema: 1, until_ns: baseline.until, mode, baseline: a, current: b, rows, analysis };
 }
 
 export type Study = Awaited<ReturnType<typeof study>>;
