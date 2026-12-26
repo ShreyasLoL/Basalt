@@ -7,6 +7,7 @@ import { WorldEditor } from "./WorldEditor";
 import { Execution } from "./Execution";
 import { Markets } from "./Markets";
 import { Charts } from "./Charts";
+import { Operations } from "./Operations";
 import { Participants } from "./Participants";
 import { Compare } from "./Compare";
 import { StudyPanel } from "./StudyPanel";
@@ -68,10 +69,11 @@ function Output({ session, control }: { session: Session; control: Controller })
     <Playback control={control} session={session} />
     <Branch control={control} session={session} compare={() => show("Compare")} />
     <div className="ch-switch" role="group" aria-label="Inspect run">
-      {["Execution", "Events", "Markets", "Charts", "Participants", "Timing", "Compare"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
+      {["Execution", "Events", "Markets", "Charts", "Companies", "Participants", "Timing", "Compare"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
     </div>
     {view === "Markets" && <Markets result={result} />}
     {view === "Charts" && <Charts result={result} />}
+    {view === "Companies" && <Operations result={result} />}
     {view === "Participants" && <Participants result={result} />}
     <div hidden={view !== "Compare"}>
     {baseline ? <div className="ch-stack">
