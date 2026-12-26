@@ -604,9 +604,15 @@ if(BASALT_ENABLE_PROCESS_TESTS)
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexus_campaign.py" "$<TARGET_FILE:basalt_chronos_worker>")
     add_test(NAME ChronosProcess.Statistics
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexus_stats.py")
+    # Instrumented replay can exceed the production HTTP deadline. Keep the
+    # full operating horizon and cover every issuer with a smaller population.
+    set(chronos_parity_options)
+    if(BASALT_ENABLE_SANITIZERS OR BASALT_ENABLE_TSAN)
+        list(APPEND chronos_parity_options --instrumented)
+    endif()
     add_test(NAME ChronosProcess.DesktopParity
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexus_desktop.py"
-            "$<TARGET_FILE:basalt_server>" "$<TARGET_FILE:basalt_chronos_worker>")
+            "$<TARGET_FILE:basalt_server>" "$<TARGET_FILE:basalt_chronos_worker>" ${chronos_parity_options})
     set_tests_properties(ChronosProcess.PairedCampaign ChronosProcess.Statistics ChronosProcess.DesktopParity
         PROPERTIES LABELS "integration;research" TIMEOUT 240)
 endif()

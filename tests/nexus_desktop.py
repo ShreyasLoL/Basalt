@@ -86,8 +86,10 @@ def check_accounts(result):
         raise AssertionError("Portfolio endpoint disagrees with trader account")
 
 
-def verify(origin, worker, name):
+def verify(origin, worker, name, instrumented=False):
     spec = json.loads((ROOT/"experiments"/"chronos"/(name+".json")).read_bytes())
+    if instrumented and name in ("operating","supply"):
+        spec["config"]["population"] = 36
     spec["trace_limit"] = 0
     reference = request(worker,spec)
     result = run(origin,{**spec,"track_actor":1,"max_events":reference["checkpoint"]["events"]})
@@ -127,10 +129,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("server",type=Path)
     parser.add_argument("worker",type=Path)
+    parser.add_argument("--instrumented",action="store_true",help="Use 36 traders under sanitizer overhead")
     args = parser.parse_args()
     with isolated_server(args.server) as origin:
         for name in ("race","halt","operating","supply"):
-            verify(origin,args.worker.resolve(strict=True),name)
+            verify(origin,args.worker.resolve(strict=True),name,args.instrumented)
         verify_comparison(origin,args.worker.resolve(strict=True))
 
 
