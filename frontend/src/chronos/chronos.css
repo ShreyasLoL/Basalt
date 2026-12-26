@@ -1,3 +1,5 @@
+.nx-player { padding: 12px; border-radius: 6px; background: var(--surface-inset); }
+.nx-player input[type=range] { accent-color: var(--amber); width: 100%; padding: 0; }
 .chronos { font-variant-numeric: tabular-nums; container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
 .chronos :is(fieldset, section, label, .ch-stack, .ch-grid, .ch-row) { min-width: 0; }
 .chronos fieldset { border: 0; margin: 0; padding: 0; }

@@ -12,6 +12,7 @@ import { StudyPanel } from "./StudyPanel";
 import { Timing } from "./Timing";
 import { RunFiles } from "./RunFiles";
 import { Library } from "./Library";
+import { Playback } from "./Playback";
 import { Events } from "./Events";
 import { preset, presets, type Preset } from "./plan";
 import { useSession, type Controller, type Session } from "./useSession";
@@ -57,10 +58,11 @@ function Output({ session, control }: { session: Session; control: Controller })
   return <section className="panel ch-stack" aria-label="Simulation results">
     <div className="ch-row"><h2>Run results</h2>
       <button className="text-button" disabled={!!control.pending} onClick={() => pin(session)}>{baseline ? "Replace baseline" : "Pin baseline"}</button>
-      <span className={result.status === "horizon" ? "positive" : "warning"}>{result.status === "horizon" ? "Horizon reached" : "Event budget reached"}</span>
+      <span className={result.status === "horizon" ? "positive" : "warning"}>{result.paused ? "Breakpoint reached" : result.status === "horizon" ? "Horizon reached" : "Event budget reached"}</span>
     </div>
     <div className="ch-totals">{[["Virtual time", cp.time_ns + " ns"], ["Events", cp.events], ["Trades", s.trades], ["Pending", s.pending]].map(([k, v]) =>
       <div key={k}><span>{k}</span><strong>{v !== undefined && v !== null ? v.toLocaleString() : "—"}</strong></div>)}</div>
+    <Playback control={control} session={session} />
     <div className="ch-switch" role="group" aria-label="Inspect run">
       {["Execution", "Events", "Markets", "Participants", "Timing", "Compare"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
     </div>
