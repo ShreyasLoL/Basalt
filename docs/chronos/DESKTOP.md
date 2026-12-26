@@ -50,16 +50,19 @@ Expect 2,383 baseline trades and 1,611 delayed-report trades across the eight pa
 
 ## Save before leaving
 
-The workspace keeps runs in memory. Open **Plans, checkpoints and exports** before switching workspaces or refreshing.
+**Project library** keeps the last valid draft and up to 12 recent runs in browser storage for this origin. After reload, choose **Restore** to verify and reopen a run. Select **Use as baseline** to compare it with a displayed run. Use **Keep draft** or **Bookmark run** for named records outside automatic rotation. Switch off **Autosave** to stop future automatic captures. Existing records remain until removed or site data is cleared.
+
+Switching port or browser profile changes which library is visible. Use **Plans, checkpoints and exports** for portable backups.
 
 - **Save plan** downloads the editor settings. Open the JSON and run from start to repeat them.
 - **Save checkpoint** captures the committed run. On import, the native engine replays and verifies the history before replacing the displayed result. Set the desired horizon to continue.
-- **Export result** includes the current trace window, account details and simulation output. **Export paired study** saves both configurations, seed choices and per-run measurements and digests. Export the study before replacing either run. These reports are for analysis. Only plans and checkpoints reopen in the workspace.
+- **Save comparison** downloads the pinned and current checkpoints with their original horizons. **Open comparison** replays both runs before replacing either displayed result.
+- **Export result** includes the current trace window, account details and simulation output. **Export paired study** saves both configurations, seed choices, measurements and digests for up to 24 pairs. These are analysis reports. Export a study before opening an individual seed or replacing either run.
 
 Keep exports private if you want to withhold other simulated accounts or future scheduled instructions.
 
 ## Desktop limits
 
-A run supports 12–256 traders, 256 scheduled instructions, 100,000 pending events and 100,000 committed events including replay. Responses show up to 1,024 trace rows per window, the latest 100 fills and up to 500 working orders. Desktop files are limited to 64 KiB with 48 KiB of configuration. Use whole-number seeds up to 9,007,199,254,740,991.
+A run supports 12–256 traders, 256 scheduled instructions, 100,000 pending events and 100,000 committed events including replay. Responses show up to 1,024 trace rows per window, the latest 100 fills and up to 500 working orders. A plan or checkpoint import can be up to 64 KiB with 48 KiB of configuration. A comparison file can be up to 144,000 bytes. Use whole-number seeds up to 9,007,199,254,740,991.
 
 The local server accepts one active Chronos request and up to 60 runs per minute. Paging, checkpoint verification and each side of a pair also use requests. If busy, let the current run finish. If a run hits the 20-second cooperative deadline, shorten the horizon or reduce the population. For larger offline studies see the [worker instructions](README.md).
