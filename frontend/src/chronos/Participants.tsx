@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Ranking } from "./Ranking";
+import { Portfolio } from "./Portfolio";
 import type { OutputProps } from "./Execution";
 
 export function Participants({ result }: OutputProps) {
@@ -17,6 +19,7 @@ export function Participants({ result }: OutputProps) {
     ["Best bid", market?.bid, quote.bid], ["Best ask", market?.ask, quote.ask], ["Last trade", market?.last, quote.last],
   ] as const;
   return <div className="ch-stack">
+    {actor.positions && <Ranking data={result.inspection} choose={choose} />}
     <div className="ch-row">
       <label>Participant<select value={actor.id} onChange={e => choose(+e.target.value)}>
         {actors.map(a => <option value={a.id} key={a.id}>Actor {a.id} · {a.market}</option>)}
@@ -33,6 +36,7 @@ export function Participants({ result }: OutputProps) {
     <p>Balance as of {balance.as_of_ns} ns · Received at {actor.local.account_received_ns} ns<br />
       Quote sequence {quote.seq} · Received at {actor.local.market_received_ns} ns<br />
       {actor.local.gaps} skipped quote sequences · {actor.local.stale} stale updates</p>
+    {actor.positions && <Portfolio actor={actor} result={result} />}
     <h3>Latest delivered financial statement</h3>
     {news ? <p>Period {news.period} · Profit {news.profit} · Dividends {news.dividends} · {news.failed ? "Failed" : "Operating"}
       <br />Received at {actor.local.news_received_ns} ns</p> : <p>No statement delivered to this actor yet.</p>}
