@@ -6,6 +6,7 @@ import { LatencyEditor } from "./LatencyEditor";
 import { WorldEditor } from "./WorldEditor";
 import { Execution } from "./Execution";
 import { Markets } from "./Markets";
+import { Charts } from "./Charts";
 import { Participants } from "./Participants";
 import { Compare } from "./Compare";
 import { StudyPanel } from "./StudyPanel";
@@ -64,9 +65,10 @@ function Output({ session, control }: { session: Session; control: Controller })
       <div key={k}><span>{k}</span><strong>{v !== undefined && v !== null ? v.toLocaleString() : "—"}</strong></div>)}</div>
     <Playback control={control} session={session} />
     <div className="ch-switch" role="group" aria-label="Inspect run">
-      {["Execution", "Events", "Markets", "Participants", "Timing", "Compare"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
+      {["Execution", "Events", "Markets", "Charts", "Participants", "Timing", "Compare"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
     </div>
     {view === "Markets" && <Markets result={result} />}
+    {view === "Charts" && <Charts result={result} />}
     {view === "Participants" && <Participants result={result} />}
     <div hidden={view !== "Compare"}>
     {baseline ? <div className="ch-stack">

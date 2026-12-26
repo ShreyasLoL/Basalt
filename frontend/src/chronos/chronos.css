@@ -1,3 +1,13 @@
+.nx-map { display: grid; gap: 4px; grid-template-columns: repeat(auto-fit,minmax(min(135px,100%),1fr)); }
+.nx-map button { display: grid; gap: 3px; color: var(--text-strong); border: 1px solid transparent; text-align: left; }
+.nx-map button[aria-pressed=true] { border-color: var(--amber); }
+.nx-chart { padding: 12px; background: var(--surface-inset); border-radius: 6px; }
+.nx-chart svg { display: block; width: 100%; overflow: visible; }
+.nx-chart text { font-size: 11px; fill: var(--muted); }
+.nx-chart input { width: 100%; accent-color: var(--amber); }
+.nx-level { position: relative; display: grid; grid-template-columns: repeat(3,1fr); text-align: right; padding: 6px; gap: 4px; }
+.nx-level i { position: absolute; right: 0; inset-block: 1px; opacity: .18; }
+@media (prefers-reduced-motion: no-preference) { .nx-level i { transition: width 200ms ease-out; } }
 .nx-player { padding: 12px; border-radius: 6px; background: var(--surface-inset); }
 .nx-player input[type=range] { accent-color: var(--amber); width: 100%; padding: 0; }
 .chronos { font-variant-numeric: tabular-nums; container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
