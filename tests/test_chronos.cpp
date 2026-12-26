@@ -50,6 +50,27 @@ TEST(Chronos, SkipEmptyTimeAndRespectCausalRounds) {
     EXPECT_EQ(q.revision().value, 5U);
 }
 
+TEST(Chronos, ScratchStorageReleasesRolledBackDescendantsBeforeRetry) {
+    Calendar<std::shared_ptr<int>> q(Instant(1), 3, 10);
+    q.seed(Instant(2), Phase::Wake, 1, 0, {});
+    std::weak_ptr<int> probe;
+    auto fail = [&](const auto&, auto& next) {
+        auto data = std::make_shared<int>(1);
+        probe = data;
+        next.add(Instant(3), Phase::Wake, 1, 0, data);
+        next.add(Instant(1), Phase::Wake, 1, 0, data);
+        return []() noexcept {};
+    };
+    EXPECT_THROW(q.step(fail), std::invalid_argument);
+    EXPECT_TRUE(probe.expired());
+    q.step([](const auto&, auto& next) {
+        next.add(Instant(3), Phase::Wake, 1, 0, std::make_shared<int>(2));
+        return []() noexcept {};
+    });
+    ASSERT_EQ(q.size(),1U);
+    EXPECT_EQ(*q.peek()->data,2);
+}
+
 TEST(Chronos, FailedPreparationPreservesHeadClockAndSequence) {
     Calendar<int> q(Instant(0), 1, 2);
     q.seed(Instant(8), Phase::Wake, 7, 0, 1);
