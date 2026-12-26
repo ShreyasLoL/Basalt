@@ -1,5 +1,6 @@
 #pragma once
 #include "basalt/chronos/protocol.hpp"
+#include "chronos_ledger.hpp"
 #include <stdexcept>
 
 namespace basalt::server::detail {
@@ -110,7 +111,8 @@ inline nlohmann::json inspect_chronos(const chronos::Simulation& sim) {
                 {"demand",firm.demand},{"produced",firm.produced},{"sales",firm.sales},{"profit",firm.profit},
                 {"dividends",firm.dividends},{"cash",firm.cash},{"payable",firm.payable},{"failed",firm.failed}});
     const auto* next = sim.calendar().peek();
-    return {{"reports",std::move(reports)},{"markets", std::move(markets)}, {"actors", std::move(actors)},
+    return {{"ledger",chronos_ledger(exchange)},{"reports",std::move(reports)},
+        {"markets", std::move(markets)}, {"actors", std::move(actors)},
         {"orders", std::move(orders)}, {"working", working.size()}, {"fills", std::move(fills)},
         {"next_ns", next ? Json(std::to_string(next->key.time.count())) : Json(nullptr)}};
 }
