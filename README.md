@@ -358,6 +358,12 @@ For a Ninja Release build:
 .\build\basalt_server.exe --port 8080
 ```
 
+For a Visual Studio 2022 Release build, run from the repository root:
+
+```powershell
+.\build\Release\basalt_server.exe --port 8080
+```
+
 Open:
 
 ```text
