@@ -17,6 +17,7 @@ import { Library } from "./Library";
 import { Playback } from "./Playback";
 import { Branch } from "./Branch";
 import { Shocks } from "./Shocks";
+import { StrategyEditor } from "./StrategyEditor";
 import { Events } from "./Events";
 import { preset, presets, type Preset } from "./plan";
 import { useSession, type Controller, type Session } from "./useSession";
@@ -107,12 +108,13 @@ export default function ChronosLab() {
             </select>
           </div>
           <div className="ch-switch" role="group" aria-label="Edit experiment">
-            {["World","Latency","Orders","Shocks"].map(v => <button key={v} aria-pressed={section === v} onClick={() => select(v)}>{v}</button>)}
+            {["World","Latency","Orders","Shocks","Strategies"].map(v => <button key={v} aria-pressed={section === v} onClick={() => select(v)}>{v}</button>)}
           </div>
           {section === "World" && <WorldEditor draft={draft} change={change} />}
           {section === "Latency" && <LatencyEditor draft={draft} change={change} />}
           {section === "Orders" && <CommandEditor draft={draft} change={change} />}
           {section === "Shocks" && <Shocks draft={draft} change={change} />}
+          {section === "Strategies" && <StrategyEditor draft={draft} change={change} />}
         </fieldset>
       </section>
       {session ? <Output session={session} control={control} /> : <section className="panel ch-stack">
