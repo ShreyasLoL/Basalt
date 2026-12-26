@@ -22,6 +22,7 @@
 #include "basalt_embedded_ui.hpp"
 #include "http_validation.hpp"
 #include "chronos_inspection.hpp"
+#include "chronos_path.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -749,6 +750,12 @@ void HttpServer::register_routes() {
             spec.erase("trace_skip");
             const auto pause = spec.contains("pause_on") ? spec.at("pause_on").get<std::string>() : "";
             spec.erase("pause_on");
+            const auto actor = spec.contains("track_actor") ? number(spec.at("track_actor"),256) : 0;
+            spec.erase("track_actor");
+            const auto sample_count = spec.contains("max_events") ? number(spec.at("max_events"),2000000) : 100000;
+            if (actor && (spec.contains("resume") ||
+                actor > (config.contains("population") ? number(config.at("population")) : 96)))
+                throw std::invalid_argument("invalid tracked actor");
             if (!pause.empty() && pause != "trade" && pause != "reject" && pause != "wait" &&
                 pause != "close" && pause != "decide" && pause != "drop")
                 throw std::invalid_argument("unsupported breakpoint");
@@ -764,10 +771,17 @@ void HttpServer::register_routes() {
             for (auto seed : {"economy_seed", "strategy_seed", "latency_seed", "tie_seed"})
                 if (config.contains(seed)) (void)number(config.at(seed), 9007199254740991ULL);
             chronos_requests_.push_back(start);
-            auto result = chronos::protocol::run(spec, {100000, [&] {
+            detail::ActorPath path(actor,sample_count);
+            RunLimits limits{100000, [&] {
                 if (Clock::now() - start >= std::chrono::seconds(20) || request.is_connection_closed())
                     throw Interrupted{};
-            }, detail::inspect_chronos, skip, detail::breakpoint(pause)});
+            }, [&](const chronos::Simulation& s) {
+                if (actor) path.sample(s,true);
+                return detail::inspect_chronos(s);
+            }, skip, detail::breakpoint(pause)};
+            if (actor) limits.sample = [&](const chronos::Simulation& s) { path.sample(s); };
+            auto result = chronos::protocol::run(spec, limits);
+            if (actor) result["inspection"]["path"] = path.take();
             detail::stringify_large_ids(result.at("trace"));
             detail::stringify_large_ids(result.at("inspection"));
             send_json(response, result);
