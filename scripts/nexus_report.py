@@ -7,8 +7,10 @@ from statistics import mean, median
 
 if __package__:
     from .nexus_campaign import campaign, digest, unique, valid_plan
+    from .nexus_stats import family
 else:
     from nexus_campaign import campaign, digest, unique, valid_plan
+    from nexus_stats import family
 
 
 METRICS = ("trades","accepted","rejected","cancelled","decisions","skipped","overloaded")
@@ -66,6 +68,26 @@ def report(data):
                f"{up} | {down} | {len(rows)-up-down} |")
     yield ""
     yield "Changes are current minus baseline. Counts refer to these simulated worlds only."
+    yield ""
+    yield "## Paired uncertainty and sensitivity"
+    yield ""
+    yield "| Metric | 95% median interval | Sign p | Holm p | Mean omitting one pair |"
+    yield "| --- | ---: | ---: | ---: | ---: |"
+    effects = family({key:[r["current"]["summary"][key]-r["baseline"]["summary"][key]
+                           for r in rows] for key in METRICS})
+    def span(bounds):
+        return "Insufficient pairs" if bounds is None else f"{bounds[0]:+.4g} to {bounds[1]:+.4g}"
+    def pvalue(value):
+        return "All tied" if value is None else f"{value:.4g}"
+    for key,row in effects.items():
+        yield (f'| {key} | {span(row["interval"])} | {pvalue(row["sign"])} | '
+               f'{pvalue(row["holm"])} | {span(row["omit_one"])} |')
+    yield ""
+    yield ("Two-sided sign tests exclude ties and assume independent pairs. Holm adjustment covers all "
+           "seven metrics. Order-statistic median intervals apply to each metric separately.")
+    yield ""
+    yield ("The last column gives the range of means across all ways of removing one pair. "
+           "It measures sensitivity to individual seeds.")
     yield ""
     yield "## Reproduction"
     yield ""
