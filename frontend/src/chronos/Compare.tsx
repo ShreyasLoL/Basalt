@@ -1,17 +1,15 @@
 import type { Session } from "./useSession";
 import { mean } from "./Timing";
 import { OutcomePanel } from "./OutcomePanel";
+import { settingsDiff } from "./settingsDiff";
 
 export interface CompareProps { baseline: Session; current: Session }
 
 export function Compare({ baseline, current }: CompareProps) {
   const a = baseline.result;
   const b = current.result;
-  const keys = new Set([...Object.keys(a.checkpoint.config), ...Object.keys(b.checkpoint.config)]);
-  const changed = [...keys].filter(key => {
-    const k = key as keyof typeof a.checkpoint.config;
-    return JSON.stringify(a.checkpoint.config[k]) !== JSON.stringify(b.checkpoint.config[k]);
-  });
+  const differences = settingsDiff(a.checkpoint.config, b.checkpoint.config);
+  const changed = [...new Set(differences.map(row => row.path.split(/[.\[]/)[0]))];
   const counts = ["trades", "sent", "accepted", "cancelled", "rejected", "overloaded", "decisions", "skipped", "deliveries", "peak_pending"];
   return <div className="ch-stack">
     <h2>Run comparison</h2>
@@ -20,6 +18,14 @@ export function Compare({ baseline, current }: CompareProps) {
       <p className="warning">The runs span different horizons or stopped on an event budget. Use matching completed horizons for a controlled comparison.</p> :
       <p>Both runs reached {current.until} ns.</p>}
     <p>{changed.length ? "Changed settings · " + changed.join(", ") : "Same configuration"} · {a.checkpoint.sha256 === b.checkpoint.sha256 ? "Identical checkpoints" : "Different checkpoints"}</p>
+    {!!differences.length && <details>
+      <summary>Inspect {differences.length} changed inputs</summary>
+      <p>Array positions start at zero. Absent settings may inherit a default.</p>
+      <div className="table-scroll" tabIndex={0}><table aria-label="Configuration changes">
+        <thead><tr><th>Input</th><th>Baseline</th><th>Current</th></tr></thead>
+        <tbody>{differences.map(d => <tr key={d.path}><td>{d.path}</td><td>{d.before}</td><td>{d.after}</td></tr>)}</tbody>
+      </table></div>
+    </details>}
     <div className="table-scroll" tabIndex={0}><table aria-label="Run comparison">
       <thead><tr><th>Measure</th><th>Baseline</th><th>Current</th><th>Change</th></tr></thead>
       <tbody>{counts.map(k => {
