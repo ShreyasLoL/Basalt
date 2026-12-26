@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Candles } from "./Candles";
 import { Depth } from "./Depth";
+import { LiquidityMap } from "./LiquidityMap";
 import { Flows } from "./Flows";
 import type { OutputProps } from "./Execution";
 
@@ -24,6 +25,7 @@ export function Charts({ result }: OutputProps) {
     })}</div>
     <Candles key={market.id} bars={market.candles ?? []}/>
     <Depth data={data} market={market.id} />
+    <LiquidityMap data={data} />
     <Flows data={data} market={market.id} />
   </div>;
 }
