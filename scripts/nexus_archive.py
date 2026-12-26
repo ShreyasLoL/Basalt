@@ -54,10 +54,20 @@ def reconcile(db, summary):
     bad = db.execute("""
       SELECT t.id FROM executions t JOIN orders b ON t.buyer_order=b.id JOIN orders s ON t.seller_order=s.id
        WHERE b.market<>t.market OR s.market<>t.market OR b.side<>'buy' OR s.side<>'sell'
-          OR t.price>b.price OR t.price<s.price LIMIT 1
+          OR t.price>b.price OR t.price<s.price
+          OR (t.incoming=b.id AND (b.revision<=s.revision OR t.price<>s.price))
+          OR (t.incoming=s.id AND (s.revision<=b.revision OR t.price<>b.price)) LIMIT 1
     """).fetchone()
     if bad:
         raise ValueError("Inconsistent settlement")
+    if db.execute("""
+      WITH sequence AS (
+        SELECT e.id, e.time_ns, o.revision, lag(e.time_ns) OVER (ORDER BY e.id) AS prior_time,
+               lag(o.revision) OVER (ORDER BY e.id) AS prior_revision
+          FROM executions e JOIN orders o ON e.incoming=o.id)
+      SELECT id FROM sequence WHERE id<=0 OR prior_time>time_ns OR prior_revision>revision LIMIT 1
+    """).fetchone():
+        raise ValueError("Noncausal execution sequence")
     missing = db.execute("""
       WITH legs AS (SELECT buyer_order AS oid,quantity FROM executions
                     UNION ALL SELECT seller_order,quantity FROM executions),
@@ -87,6 +97,10 @@ def create(path, result):
           (:id,:market,:incoming,:buyer_order,:seller_order,:price,:quantity,:time_ns)""",
                        inspection["executions"])
         reconcile(db, result["summary"])
+        if db.execute("SELECT id FROM orders WHERE revision<=0 OR revision>? LIMIT 1",(cp["events"],)).fetchone():
+            raise ValueError("Receipt outside checkpoint")
+        if db.execute("SELECT id FROM executions WHERE time_ns>? LIMIT 1",(int(cp["time_ns"]),)).fetchone():
+            raise ValueError("Execution beyond checkpoint")
         db.commit()
         payload = db.serialize()
         with path.open("xb") as stream:
