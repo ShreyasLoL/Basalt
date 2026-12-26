@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { findRows, namedPrefix } from "./archive";
+import { findRows, namedPrefix, type Row } from "./archive";
 import { download } from "./files";
 import { useLibrary } from "./useLibrary";
 import type { Controller } from "./useSession";
@@ -9,7 +9,7 @@ export function Library({ control }: { control: Controller }) {
   const [name, title] = useState("");
   const [query, filter] = useState("");
   const [named, toggle] = useState(false);
-  const [confirm, ask] = useState("");
+  const [confirm, ask] = useState<Row>();
   const matches = findRows(lib.rows, query).filter(r => !named || r.key.startsWith(namedPrefix));
   const size = Math.ceil(lib.rows.reduce((n,r) => n + r.bytes, 0) / 1024);
   return <>
@@ -43,10 +43,10 @@ export function Library({ control }: { control: Controller }) {
                   {cp && control.session && <button className="text-button" onClick={() => lib.open(entry, true)}>Use as baseline</button>}
                   <button className="text-button" onClick={() => download(cp ? "checkpoint" : "plan", cp ?? entry.plan)}>Download</button>
                 </>}
-                {confirm === key ? <>
-                  <button className="text-button" onClick={() => { lib.remove(row); ask(""); }}>Confirm removal</button>
-                  <button className="text-button" onClick={() => ask("")}>Keep</button>
-                </> : <button className="text-button" onClick={() => ask(key)}>Remove</button>}
+                {confirm === row ? <>
+                  <button className="text-button" onClick={() => { lib.remove(row); ask(undefined); }}>Confirm removal</button>
+                  <button className="text-button" onClick={() => ask(undefined)}>Keep</button>
+                </> : <button className="text-button" onClick={() => ask(row)}>Remove</button>}
               </fieldset></td></tr>;
           })}</tbody></table></div>}
       </div>

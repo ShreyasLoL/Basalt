@@ -53,6 +53,17 @@ it("does not automatically store drafts or runs after opt-out", async () => {
   expect(screen.getByText(/Project library · 0 local/)).toBeVisible();
 });
 
+it("requires fresh removal confirmation when a draft is replaced", () => {
+  render(<ChronosLab />);
+  fireEvent.click(screen.getByText(/Project library/));
+  fill("Traders", "48");
+  click("Remove");
+  expect(screen.getByText("Confirm removal")).toBeVisible();
+  fill("Traders", "36");
+  expect(screen.queryByText("Confirm removal")).toBeNull();
+  expect(screen.getByText("Latest draft")).toBeVisible();
+});
+
 it("uses the incoming receipt revision instead of a scheduled event ID to revisit a fill", async () => {
   const tape = { ...sample, inspection:{ ...sample.inspection, fills:[{ ...sample.inspection.fills[0],revision:16 }] } };
   const send = vi.fn().mockResolvedValueOnce(response(tape)).mockResolvedValueOnce(response({
