@@ -1,0 +1,37 @@
+import { draftKey, namedPrefix, parseEntry, prefix, recentPrefix, type Entry, type Row } from "./archive";
+
+export function listEntries(store: Storage): Row[] {
+  const rows: Row[] = [];
+  for (let i = 0; i < store.length; i++) {
+    const key = store.key(i);
+    if (!key?.startsWith(prefix)) continue;
+    const raw = store.getItem(key);
+    if (raw == null) continue;
+    const row: Row = { key, bytes: (key.length + raw.length) * 2 };
+    try { row.entry = parseEntry(raw); } catch { /* Leave damaged data available for removal. */ }
+    rows.push(row);
+  }
+  return rows.sort((a,b) => (b.entry?.saved ?? 0) - (a.entry?.saved ?? 0));
+}
+
+export function saveEntry(store: Storage, key: string, entry: Entry) {
+  const raw = JSON.stringify(entry);
+  parseEntry(raw);
+  if (key === draftKey || key.startsWith(namedPrefix)) {
+    store.setItem(key, raw);
+    return;
+  }
+  if (!entry.checkpoint || key !== recentPrefix + entry.checkpoint.sha256) throw new Error("Invalid run key.");
+  if (store.getItem(key)) return;
+  store.setItem(key, raw);
+  // Evict only successful automatic captures. Never trade a named save for free space.
+  const older = listEntries(store).filter(r => r.entry && r.key !== key && r.key.startsWith(recentPrefix));
+  for (const row of older.slice(11)) store.removeItem(row.key);
+}
+
+export function removeEntry(store: Storage, row: Row) {
+  if (!row.key.startsWith(prefix)) throw new Error("Unknown storage key.");
+  const raw = store.getItem(row.key);
+  if (raw !== null && row.entry && raw !== JSON.stringify(row.entry)) throw new Error("Entry changed in another tab.");
+  store.removeItem(row.key);
+}
