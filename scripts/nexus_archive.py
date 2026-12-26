@@ -28,6 +28,27 @@ CREATE INDEX buys ON executions(buyer_order);
 CREATE INDEX sells ON executions(seller_order);
 CREATE VIEW tape AS SELECT t.*, b.owner buyer, s.owner seller
  FROM executions t JOIN orders b ON t.buyer_order=b.id JOIN orders s ON t.seller_order=s.id;
+CREATE VIEW settlements AS
+ SELECT t.*, incoming_order.revision,
+        CASE WHEN t.incoming=t.buyer_order THEN 'buy' ELSE 'sell' END AS aggressor,
+        t.price*t.quantity AS notional
+ FROM tape t JOIN orders incoming_order ON incoming_order.id=t.incoming;
+CREATE VIEW postings AS
+ SELECT id,revision,time_ns,market,buyer AS actor,seller AS counterparty,
+        buyer_order AS order_id,quantity AS units,-notional AS gross_cash
+ FROM settlements
+ UNION ALL
+ SELECT id,revision,time_ns,market,seller,buyer,seller_order,-quantity,notional
+ FROM settlements;
+CREATE VIEW participant_flows AS
+ WITH transactions AS (
+   SELECT market,actor,count(*) AS fills,sum(units) AS units,sum(gross_cash) AS gross_cash
+   FROM postings GROUP BY market,actor
+ ), charges AS (
+   SELECT market,owner,sum(fees) AS fees FROM orders GROUP BY market,owner
+ )
+ SELECT t.*,c.fees,t.gross_cash-c.fees AS net_cash
+ FROM transactions t JOIN charges c ON t.market=c.market AND t.actor=c.owner;
 PRAGMA user_version=1;
 """
 

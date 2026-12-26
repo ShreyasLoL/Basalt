@@ -30,6 +30,11 @@ def test_archive(worker, root):
         reconcile(db, race["summary"])
         if db.execute("SELECT seller,buyer,price,quantity FROM tape").fetchall() != [(1,13,50,1)]:
             raise AssertionError("Incorrect counterparties")
+        if db.execute("SELECT revision,aggressor,notional FROM settlements").fetchall() != [(16,"buy",50)]:
+            raise AssertionError("Settlement revision does not match the desktop")
+        movements = db.execute("SELECT actor,units,net_cash FROM participant_flows ORDER BY actor").fetchall()
+        if movements != [(1,-1,50),(13,1,-50)]:
+            raise AssertionError("Incorrect settlement movements")
     damaged = root / "bad.db"
     for field, value in (("incoming","101"),("time_ns","9999")):
         incorrect = deepcopy(race)
