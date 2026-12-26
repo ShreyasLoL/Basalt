@@ -13,6 +13,8 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.nexus_replay import request
+from scripts.nexus_campaign import campaign, load
+from scripts.nexus_pair import comparison
 
 
 @contextmanager
@@ -93,7 +95,32 @@ def verify(origin, worker, name):
         if result[key] != reference[key]:
             raise AssertionError(f"{name} disagrees on {key}")
     check_accounts(result)
+    if name == "operating":
+        fill = result["inspection"]["fills"][0]
+        if int(fill["buy"]) <= 2**53:
+            raise AssertionError("Expected automatic order ID outside JS precision")
+        query = {"by":"order","id":fill["buy"],"after":0}
+        traced = run(origin,{**spec,"lookup":query})
+        if traced["checkpoint"] != result["checkpoint"] or traced["trace"]:
+            raise AssertionError("Order search changed checkpoint or trace policy")
+        hits = traced["inspection"]["lookup"]["hits"]
+        if not hits or hits[0]["phase"] != "send" or not any(h["phase"] == "settle" for h in hits):
+            raise AssertionError("Incomplete automatic order history")
     print(name,result["checkpoint"]["events"],result["summary"]["trades"],result["checkpoint"]["sha256"])
+
+
+def verify_comparison(origin,worker):
+    inputs = ROOT/"experiments"/"chronos"
+    study = campaign(worker,load(inputs/"race.json"),load(inputs/"halt.json"),6,2,"ties",2)
+    pair = comparison(study,worker,7)
+    for side, expected in (("baseline",1),("current",0)):
+        cp = pair[side]["checkpoint"]
+        replay = run(origin,{"schema":1,"config":cp["config"],"until_ns":pair[side]["until"],
+                             "max_events":cp["events"],"trace_limit":256})
+        if replay["checkpoint"] != cp or replay["summary"]["trades"] != expected:
+            raise AssertionError("Desktop failed to reproduce offline seed")
+        if replay["trace"][15]["outcome"] != ("" if expected else "TRADING_HALT"):
+            raise AssertionError("Unexpected settlement outcome at revision 16")
 
 
 def main():
@@ -104,6 +131,7 @@ def main():
     with isolated_server(args.server) as origin:
         for name in ("race","halt","operating","supply"):
             verify(origin,args.worker.resolve(strict=True),name)
+        verify_comparison(origin,args.worker.resolve(strict=True))
 
 
 if __name__ == "__main__":
