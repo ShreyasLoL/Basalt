@@ -4,6 +4,7 @@ import { execute, type Result, type Request } from "./model";
 import { buildPlan, controls, edit, preset, type Draft } from "./plan";
 
 export interface Session {
+  tip?: number;
   parent?: string;
   result: Result;
   offset: number;
@@ -55,7 +56,7 @@ export function useSession() {
     current.current?.abort();
     current.current = null;
     setPending("");
-    inform("Stopped. No new result was applied.");
+    inform("Stopped. The last completed result is retained.");
   }
 
   async function work(label: string, task: (signal: AbortSignal) => Promise<() => void>) {
@@ -98,6 +99,7 @@ export function useSession() {
         if (step && request.until_ns !== draft.until) change({ until: request.until_ns });
         if (!checkpoint) setEdited(false);
         setSession({ result, offset: checkpoint?.events ?? 0, until: request.until_ns,
+          tip: checkpoint ? Math.max(session?.tip ?? checkpoint.events, result.checkpoint.events) : undefined,
           parent: checkpoint ? session?.parent : undefined });
         if (checkpoint && checkpoint.events === result.checkpoint.events)
           inform("No event was due. Extend the horizon to the next event.");
@@ -117,7 +119,7 @@ export function useSession() {
     });
   }
 
-  return { draft, change, session, baseline, pin, openCheckpoint, edited, restoreSettings,
+  return { draft, change, session, baseline, pin, openCheckpoint, edited, restoreSettings, display: setSession,
     pending, error, notice, work, warn, inform, stop, run, windowAt };
 }
 

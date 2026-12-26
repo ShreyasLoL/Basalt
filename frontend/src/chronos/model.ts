@@ -43,6 +43,7 @@ export interface Actor extends Balances {
 }
 interface Interval { count: number; min_ns?: string; max_ns?: string; sum_ns?: string | null }
 export interface Result {
+  paused?: boolean;
   schema: 1; status: "horizon" | "event_limit"; checkpoint: Checkpoint; summary: Record<string, number>;
   observed: Record<Path | "waiting" | "sent_to_completion" | "quote_age" | "news_age", Interval> &
     { rejection_reasons: Record<string, number> };
@@ -54,7 +55,7 @@ export interface Result {
     fills: { id: number; market: number; price: number; quantity: number; buyer: number; seller: number; time_ns: string; buy: string; sell: string }[];
   };
 }
-export type Request = Omit<Plan, "config"> & ({ config: Config } | { resume: Checkpoint }) & { trace_skip?: number };
+export type Request = Omit<Plan, "config"> & ({ config: Config } | { resume: Checkpoint }) & { trace_skip?: number; pause_on?: string };
 
 export async function execute(request: Request, signal: AbortSignal) {
   const result = await fetchOptional<Result>("/api/v1/research/chronos/run", {
