@@ -63,6 +63,31 @@ def test_archive(worker, root):
             raise AssertionError("Published an unverified archive")
 
 
+def test_split_fill(worker,root):
+    plan = json.loads((ROOT/"experiments/chronos/race.json").read_bytes())
+    plan["config"]["commands"] = [
+        {"actor":1,"send_ns":"1","action":"sell","price":48,"quantity":1,"order":501},
+        {"actor":13,"send_ns":"2","action":"sell","price":50,"quantity":3,"order":502},
+        {"actor":25,"send_ns":"100","action":"buy","price":52,"quantity":3,"order":503},
+    ]
+    manifest = root/"sweep.json"
+    manifest.write_text(json.dumps(plan))
+    result = extract(worker,manifest)
+    path = root/"sweep.db"
+    create(path,result)
+    with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)) as db:
+        prices = db.execute("SELECT price,quantity,notional FROM settlements ORDER BY id").fetchall()
+        if prices != [(48,1,48),(50,2,100)]:
+            raise AssertionError("Multi-level pricing mismatch")
+        totals = db.execute("SELECT count(DISTINCT revision),sum(units),sum(gross_cash) FROM postings").fetchone()
+        if totals != (1,0,0):
+            raise AssertionError("Split fill does not conserve assets and currency")
+        buyer = db.execute("SELECT fills,units,net_cash FROM participant_flows WHERE actor=25").fetchone()
+        if buyer != (2,3,-148):
+            raise AssertionError("Split fill debited incorrect amount")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         test_archive(Path(sys.argv[1]), Path(temp).resolve())
+        test_split_fill(Path(sys.argv[1]), Path(temp).resolve())
