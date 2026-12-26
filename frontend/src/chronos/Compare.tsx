@@ -1,5 +1,6 @@
 import type { Session } from "./useSession";
 import { mean } from "./Timing";
+import { Impact } from "./Impact";
 
 export interface CompareProps { baseline: Session; current: Session }
 
@@ -33,6 +34,7 @@ export function Compare({ baseline, current }: CompareProps) {
       Mean send to completion (ns) · {mean(a.observed.sent_to_completion)} → {mean(b.observed.sent_to_completion)}</p>
     <h3>Most recent buyer</h3>
     <p>Actor {a.inspection.fills[0]?.buyer ?? "—"} → Actor {b.inspection.fills[0]?.buyer ?? "—"}</p>
+    <Impact baseline={baseline} current={current} />
     <details><summary>Baseline settings</summary><pre tabIndex={0}>{JSON.stringify(a.checkpoint.config,null,2)}</pre></details>
   </div>;
 }
