@@ -100,7 +100,7 @@ export default function ChronosLab() {
   const { draft, change, session, pending } = control;
   const [section, select] = useState("World");
   return <div className="chronos">
-    <PageHeader title="Chronos" subtitle="Run isolated market experiments on a virtual clock. Your Sandbox stays unchanged." />
+    <PageHeader title="Chronos" subtitle="Nexus market laboratory · Explore isolated timelines without changing your Sandbox." />
     <Controls control={control} />
     <div className="ch-layout">
       <section className="panel">
@@ -133,6 +133,12 @@ export default function ChronosLab() {
           "Add an instruction under Orders or enable autonomous strategies to start trading."}</p>
         <details open><summary>Try a latency experiment</summary>
           <p>Load Liquidity race, run from start and pin the baseline. In Latency, add an override for actor 25 and set Order transit to 9 ns. Run again to see who buys the last unit.</p>
+        </details>
+        <details><summary>Branch a race before the fill</summary>
+          <p>Load Liquidity race, set the event budget to 10 and run from start. Open Branch from revision 10 and run both futures. Find the first different event under Compare.</p>
+        </details>
+        <details><summary>Measure a supply interruption</summary>
+          <p>Run Autonomous economy and pin the baseline. Run Supply outage from the same horizon. Inspect Companies for the directly affected periods and Compare for changes at other firms.</p>
         </details>
       </section>}
     </div>
