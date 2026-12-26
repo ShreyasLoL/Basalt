@@ -34,6 +34,7 @@ export interface Trace {
 export interface Candle { time: string; open: number; high: number; low: number; close: number; volume: number; count: number }
 interface Balances { cash: number; assets: number; reserved_assets: number; reserved_cash: number }
 export interface Actor extends Balances {
+  strategy: number; risk: number; opening: number; positions: [number,number,number][];
   id: number; market: number; busy: boolean;
   local: {
     balance: Balances & { as_of_ns: string; revision: number };

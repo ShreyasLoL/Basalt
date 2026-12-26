@@ -49,6 +49,17 @@ inline nlohmann::json inspect_chronos(const chronos::Simulation& sim) {
             {"trades", totals.execution_count.value_or(0)}, {"volume", totals.volume.value_or(0)}});
     }
     const auto& accounts = exchange.ownership().accounts();
+    std::map<chronos::ActorId, economy::Allocation> opening;
+    std::map<chronos::ActorId, Json> positions;
+    for (const auto& a : g.allocations) {
+        opening.emplace(a.participant_id, a);
+        positions[a.participant_id] = Json::array();
+        positions[a.participant_id].push_back({g.instrument_id,a.asset_quantity,accounts.at(a.participant_id).asset_quantity});
+    }
+    for (const auto& instrument : g.additional_instruments)
+        for (const auto& a : instrument.allocations)
+            positions.at(a.participant_id).push_back({instrument.instrument_id,a.quantity,
+                accounts.at(a.participant_id).additional_assets.at(instrument.instrument_id).quantity});
     for (const auto& actor : g.participants) {
         const auto id = actor.participant_id;
         const auto account_it = accounts.find(id);
@@ -64,6 +75,8 @@ inline nlohmann::json inspect_chronos(const chronos::Simulation& sim) {
             holding = pos_it->second;
         }
         actors.push_back({{"id", id}, {"market", market}, {"busy", sim.busy(id)},
+            {"strategy", static_cast<unsigned>(actor.strategy)},{"risk",actor.mandate.risk_bps},
+            {"opening",opening.at(id).cash},{"positions",std::move(positions.at(id))},
             {"cash", account.cash}, {"reserved_cash", account.reserved_cash},
             {"assets", holding.quantity}, {"reserved_assets", holding.reserved},
             {"local", chronos::protocol::view_record(sim.local(id))}});
