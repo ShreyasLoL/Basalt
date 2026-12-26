@@ -3785,6 +3785,38 @@ TEST_F(HttpServerTest, ChronosActorSamplesAndBarsMatchPlaybackAndRejectInvalidTa
     EXPECT_EQ(bad->status,422);
 }
 
+TEST_F(HttpServerTest, ChronosLookupLinksOrdersToCausalEventsWithoutChangingTheRun) {
+    auto cli = client();
+    auto request = Json::parse(R"({"schema":1,"until_ns":"40","trace_limit":0,
+      "config":{"version":1,"population":24,"autonomous":false,"commands":[
+        {"actor":1,"action":"sell","price":45,"quantity":1,"order":1,"send_ns":"2"},
+        {"actor":13,"action":"buy","price":45,"quantity":1,"order":2,"send_ns":"8"}]}})");
+    const auto run = [&]() {
+        auto response = cli.Post("/api/v1/research/chronos/run",request.dump(),"application/json");
+        if (!response || response->status != 200) throw std::runtime_error("lookup failed");
+        return Json::parse(response->body);
+    };
+    const auto original = run();
+    EXPECT_FALSE(original.at("inspection").contains("lookup"));
+    request["lookup"] = {{"by","order"},{"id","2"}};
+    const auto result = run();
+    EXPECT_EQ(result.at("checkpoint"),original.at("checkpoint"));
+    EXPECT_TRUE(result.at("trace").empty());
+    const auto& hits = result.at("inspection").at("lookup").at("hits");
+    ASSERT_GE(hits.size(),5U);
+    EXPECT_EQ(hits.at(0).at("phase"),"send");
+    EXPECT_EQ(hits.at(3).at("phase"),"settle");
+    EXPECT_EQ(hits.at(3).at("revision"),result.at("inspection").at("fills").at(0).at("revision"));
+    request["lookup"]["after"] = hits.at(2).at("revision");
+    EXPECT_EQ(run().at("inspection").at("lookup").at("hits").at(0),hits.at(3));
+    request["lookup"] = {{"by","event"},{"id",hits.at(3).at("parent").dump()}};
+    EXPECT_EQ(run().at("inspection").at("lookup").at("hits"),Json::array({hits.at(2)}));
+    request["lookup"]["by"] = "parent";
+    EXPECT_EQ(run().at("inspection").at("lookup").at("hits").at(0),hits.at(3));
+    request["lookup"] = {{"by","order"},{"id","18446744073709551615"}};
+    EXPECT_EQ(run().at("inspection").at("lookup").at("count"),0);
+}
+
 TEST_F(HttpServerTest, ChronosRejectsForeignOriginsUnsafeNumbersAndOversizedInputs) {
     auto cli = client();
     const auto path = "/api/v1/research/chronos/run";
@@ -3798,6 +3830,11 @@ TEST_F(HttpServerTest, ChronosRejectsForeignOriginsUnsafeNumbersAndOversizedInpu
     for (const auto* body : {R"({"schema":1,"until_ns":"10","config":{"version":1,"population":257}})",
                              R"({"schema":1,"until_ns":"10","config":{"version":1,"tie_seed":9007199254740992}})",
                              R"({"schema":1,"until_ns":"10","config":{"version":1},"trace_limit":1025})",
+                             R"({"schema":1,"until_ns":"10","config":{"version":1},"lookup":{"by":"order","id":"18446744073709551616"}})",
+                             R"({"schema":1,"until_ns":"10","config":{"version":1},"lookup":{"by":"entity","id":"1"}})",
+                             R"({"schema":1,"until_ns":"10","config":{"version":1},"lookup":{"by":"event","id":"01"}})",
+                             R"({"schema":1,"until_ns":"10","config":{"version":1},"lookup":{"by":"event","id":"2","after":100001}})",
+                             R"({"schema":1,"until_ns":"10","config":{"version":1},"lookup":{"by":"event","id":"2"},"pause_on":"trade"})",
                              R"({"schema":1,"schema":1,"until_ns":"10","config":{"version":1}})"}) {
         const auto bad = cli.Post(path, std::string(body), "application/json");
         ASSERT_TRUE(bad);
