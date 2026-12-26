@@ -1,5 +1,6 @@
 """Exercise the paired study runner and independent verification with real Chronos workers."""
 from copy import deepcopy
+import csv
 import json
 from pathlib import Path
 import sys
@@ -10,7 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.nexus_campaign import campaign, digest, load
-from scripts.nexus_report import check, report
+from scripts.nexus_report import check, report, write_csv
 from scripts.nexus_pair import comparison
 
 
@@ -83,6 +84,20 @@ class CampaignTests(unittest.TestCase):
             self.assertEqual(pair[side]["checkpoint"]["sha256"],self.result["result"]["rows"][1][side]["digest"])
         with self.assertRaisesRegex(ValueError,"outside"):
             comparison(self.result,worker,4)
+
+    def test_paired_export(self):
+        data = check(self.result)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/"results.csv"
+            write_csv(data,path)
+            with path.open(newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual([r["seed"] for r in rows],["7","8","9","10"])
+            self.assertEqual(rows[0]["current_sha256"],data["rows"][0]["current"]["digest"])
+            self.assertEqual(rows[0]["trades_change"],"-1")
+            self.assertEqual(rows[0]["rejected_change"],"2")
+            with self.assertRaises(FileExistsError):
+                write_csv(data,path)
 
     def test_rechecks_both_arms_before_export(self):
         data = deepcopy(self.result)

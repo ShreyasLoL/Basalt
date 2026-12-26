@@ -1,5 +1,6 @@
 """Summarize a Nexus campaign or verify all trials against another build."""
 import argparse
+import csv
 import re
 import json
 from pathlib import Path
@@ -48,6 +49,23 @@ def check(data, worker=None, jobs=2):
         if rerun["sha256"] != data["sha256"]:
             raise ValueError("Reproduced campaign differs")
     return result
+
+
+def write_csv(result,path):
+    """Emit numeric outcomes in paired seed order with both checkpoint identifiers."""
+    header = ["seed","baseline_sha256","current_sha256"]
+    for metric in METRICS:
+        header.extend([metric+"_baseline",metric+"_current",metric+"_change"])
+    with path.open("x",encoding="utf-8",newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(header)
+        for pair in result["rows"]:
+            a,b = pair["baseline"],pair["current"]
+            row = [pair["seed"],a["digest"],b["digest"]]
+            for metric in METRICS:
+                left,right = a["summary"][metric],b["summary"][metric]
+                row.extend([left,right,right-left])
+            writer.writerow(row)
 
 
 def report(data):
@@ -102,10 +120,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--verify-worker", type=Path)
+    parser.add_argument("--csv",type=Path,help="Save one row per seed to a new CSV file")
     parser.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args()
     data = read_campaign(args.source)
-    check(data,args.verify_worker,args.jobs)
+    result = check(data,args.verify_worker,args.jobs)
+    if args.csv:
+        write_csv(result,args.csv)
     print("\n".join(report(data)))
 
 
