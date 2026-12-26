@@ -33,3 +33,17 @@ export function correlation(x: number[], y: number[]) {
   x.forEach((xi,i) => { xx += (xi-a)**2; yy += (y[i]-b)**2; xy += (xi-a)*(y[i]-b); });
   return xx && yy ? xy/Math.sqrt(xx*yy) : null;
 }
+
+// Keep all preselected metrics in the family. An all-ties metric consumes one
+// test slot, like p = 1, but remains undefined in the report.
+export function adjustHolm(values: (number | null)[]) {
+  const sorted = values.map((p,i) => ({ p, i })).sort((a,b) => (a.p ?? 1) - (b.p ?? 1));
+  let bound = 0;
+  const adjusted = [...values];
+  sorted.forEach(({ p,i }, rank) => {
+    if (p === null) return;
+    bound = Math.max(bound, Math.min(1, p * (values.length - rank)));
+    adjusted[i] = bound;
+  });
+  return adjusted;
+}
