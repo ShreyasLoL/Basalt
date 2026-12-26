@@ -2,13 +2,13 @@
 
 ## Clock and versions
 
-A single owner serializes all events for one Genesis 7 operating world. The world starts at 1 ns. Scheduled events advance it directly. An empty stretch produces no intervening ticks. The reported time is the last committed event time or origin. The requested horizon is inclusive and does not move the clock by itself.
+A single owner serializes all events for one operating world. Ordinary plans use Genesis 7. A production intervention uses Genesis 8. The world starts at 1 ns. Scheduled events advance it directly. An empty stretch produces no intervening ticks. The reported time is the last committed event time or origin. The requested horizon is inclusive and does not move the clock by itself.
 
 Instant and Delay use distinct checked signed 64-bit integers in [0, 9223372036854775807] ns. Resolution is 1 ns, with a horizon of roughly 292 years. The range fits existing start times and the unsigned trade timestamp after validation. A finer scale would shorten that horizon and require trade conversion. Addition, subtraction and integer scaling reject overflow, negative delays and backwards time. Canonical decimal strings cross the JSON boundary, with no leading zeros except `"0"`. Display uses seconds and nine fractional digits. No floating-point conversion or hardware timer determines priority. Wall time is for dates, steady time for host performance.
 
 The worker request, config, event order, randomness domains, path names, checkpoint and output use Chronos 1. Config version 1 selects these rules together. Inputs with unknown versions fail. Receipt IDs, trade IDs, schedule IDs, per-market quote sequences and world revisions have different meanings. A committed event advances one revision, including a rejected instruction. Its ordinal need not equal its event ID.
 
-Legacy WorldRuntime and Axiom remain fixed-step by default. One historical step is exactly 1,000,000,000 ns. Periods close every 30 legacy seconds and publish two seconds later. The configurable cadence unit only scales participant eligibility. Chronos replaces legacy participant feed and decision step delays with explicit paths. Even zero latency changes ordering, observation timing, random draws and quote replacement. An event run is a new experiment. The worker accepts the steady and equilibrium operating presets, excluding Genesis 8 trials and scripted reference shocks. Existing archives and live Sandbox commands continue using their own schemas.
+Legacy WorldRuntime and Axiom remain fixed-step by default. One historical step is exactly 1,000,000,000 ns. Periods close every 30 legacy seconds and publish two seconds later. The configurable cadence unit only scales participant eligibility. Chronos replaces legacy participant feed and decision step delays with explicit paths. Even zero latency changes ordering, observation timing, random draws and quote replacement. An event run is a new experiment. The worker accepts the steady and equilibrium operating presets, with optional production trials. Existing archives and live Sandbox commands continue using their own schemas.
 
 ## Event order
 
@@ -48,7 +48,15 @@ Order and cancellation delays can differ. Jitter can reorder two messages from o
 
 One server handles all markets. Start is the later of arrival and the preceding finish. Completion adds the sampled service delay. Waiting is start minus arrival. Excess simultaneous work receives `SERVICE_FULL` with no order or reservation. Service slots are FIFO by ranked arrival. Once admitted for matching at completion, the existing matching engine enforces price and time priority and self-trade rules. The existing receipt establishes the exchange order, cumulative fills and final state. Matching and financial settlement are indivisible. Prices and bars carry execution time.
 
-An early cancel of an unknown order fails and leaves a subsequent submit eligible. The owner may cancel a resting remainder exactly once. Duplicate, foreign and completed cancellations return `NOT_WORKING`. A later partial-fill report describes an earlier revision and cannot reinstate a released reservation. There is no priority-preserving amendment. Autonomous replacement consumes one cancellation cycle then a later decision with a fresh ID. Corporate failure can change valuation but does not delist or halt the instrument. Legacy maker withdrawal is distinct from a trading halt. A future halt or delisting requires its own status and outstanding-order rules.
+An early cancel of an unknown order fails and leaves a subsequent submit eligible. The owner may cancel a resting remainder exactly once. Duplicate, foreign and completed cancellations return `NOT_WORKING`. A later partial-fill report describes an earlier revision and cannot reinstate a released reservation. There is no priority-preserving amendment. Autonomous replacement consumes one cancellation cycle then a later decision with a fresh ID. Corporate failure can change valuation. It does not automatically delist or halt the instrument.
+
+### Intervention timing
+
+The engine checks the number of commits immediately before the event in progress. A window is active when `after ≤ commits < after + length`. Every event counts, including messages unrelated to the affected trader. A halted actor cannot submit a new order at settlement. The actor can cancel. Resting orders retain priority and remain available to other eligible incoming orders. A purchase freeze rejects only new bids. Either restriction may affect an instruction sent before the window opened.
+
+Withdrawal and liquidation change the autonomous action at decision time. An already scheduled instruction remains in flight. Service delays are fixed at admission. Quote and report delays are fixed when the corresponding delivery is scheduled. A production trial applies at the operating close, using period numbers rather than event revisions.
+
+A branch preserves the starting world and adds a future window. The full checkpoint identity includes the configuration, so the two identities may differ immediately. Prefix verification instead compares the committed history, clock, exchange, pending queue, actor views and service state. The first difference search compares cumulative event histories.
 
 ## Visibility and strategies
 

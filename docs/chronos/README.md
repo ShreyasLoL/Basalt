@@ -6,6 +6,8 @@ Chronos runs a deterministic event-driven market in the [desktop workspace](DESK
 
 Choose **Research Laboratory → Chronos**. Load **Liquidity race**, select **Run from start** and pin the result to compare an alternative. The [desktop guide](DESKTOP.md) covers event stepping, checkpoints, editing orders and running paired trials.
 
+The [Nexus walkthrough](NEXUS.md) adds persistent projects, playback, branching, whole-run event search, balance checks and a supply interruption. Follow the [research guide](RESEARCH.md) for strategy comparisons and the [offline guide](OFFLINE.md) for batch runs and complete receipt history.
+
 ## Run the offline worker
 
 Use a configured CMake build directory. The examples use Windows PowerShell with a single-configuration Release build. With Visual Studio add `--config Release` when building and use the executable under `Release`.
@@ -52,6 +54,11 @@ Only `version` is required. All keys are checked. Input is limited to 2 MiB, 24 
 | `defaults` | Nine paths, each defaulting to zero. |
 | `profiles` | Array of unique `actor` and `paths` objects. An override replaces only the paths named. |
 | `commands` | Sealed list of up to 10,000 timed commands. No commands by default. |
+| `windows` | Up to 16 event interventions. Required fields are `actor`, `after`, `length`, `effect` and `extra_ns`. See [halt.json](../../experiments/chronos/halt.json). |
+| `production` | One operating intervention. Set `firm` to 1–12 or 0 for all, `start` and `periods` to 1–10,000. The capacity, demand and overhead multipliers use 10,000 for unchanged. See [supply.json](../../experiments/chronos/supply.json). |
+| `rules` | At most one policy override per actor. Specify `actor`, `strategy` (0–7), `risk_bps` (0–10,000), `reports` (boolean), `horizon` (1–5), `sensitivity` (0–10) and `max_spread` (0 disables the filter). |
+
+The intervention types are `halt`, `buy_freeze`, `withdraw`, `liquidate`, `reports`, `quotes` and `service`. The final three require positive extra nanoseconds. The other four require `"0"`. Choose actor 0 to apply a window to all traders. An `after` value of 10 and a `length` of 5 applies to the next five committed events, revisions 11 through 15. The [timing rules](SEMANTICS.md) explain when each effect takes hold.
 
 Paths are `public`, `market`, `observe`, `compute`, `order`, `service`, `cancel`, `report` and `ack`. Each accepts a fixed duration such as `"10"`, inclusive jitter such as `{"min":"5","max":"15"}`, or a table such as `["5","5","20"]` with 1 to 256 entries. All units are virtual nanoseconds. `observed` counts completed intervals only. A null sum means the accumulated duration exceeded the unsigned 64-bit total. Quote and news age measure publication to observation at the start of a completed decision.
 
