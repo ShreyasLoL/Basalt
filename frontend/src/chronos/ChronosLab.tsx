@@ -14,6 +14,8 @@ import { Timing } from "./Timing";
 import { RunFiles } from "./RunFiles";
 import { Library } from "./Library";
 import { Playback } from "./Playback";
+import { Branch } from "./Branch";
+import { Shocks } from "./Shocks";
 import { Events } from "./Events";
 import { preset, presets, type Preset } from "./plan";
 import { useSession, type Controller, type Session } from "./useSession";
@@ -64,6 +66,7 @@ function Output({ session, control }: { session: Session; control: Controller })
     <div className="ch-totals">{[["Virtual time", cp.time_ns + " ns"], ["Events", cp.events], ["Trades", s.trades], ["Pending", s.pending]].map(([k, v]) =>
       <div key={k}><span>{k}</span><strong>{v !== undefined && v !== null ? v.toLocaleString() : "—"}</strong></div>)}</div>
     <Playback control={control} session={session} />
+    <Branch control={control} session={session} compare={() => show("Compare")} />
     <div className="ch-switch" role="group" aria-label="Inspect run">
       {["Execution", "Events", "Markets", "Charts", "Participants", "Timing", "Compare"].map(v => <button key={v} aria-pressed={v === view} onClick={() => show(v)}>{v}</button>)}
     </div>
@@ -102,11 +105,12 @@ export default function ChronosLab() {
             </select>
           </div>
           <div className="ch-switch" role="group" aria-label="Edit experiment">
-            {["World","Latency","Orders"].map(v => <button key={v} aria-pressed={section === v} onClick={() => select(v)}>{v}</button>)}
+            {["World","Latency","Orders","Shocks"].map(v => <button key={v} aria-pressed={section === v} onClick={() => select(v)}>{v}</button>)}
           </div>
           {section === "World" && <WorldEditor draft={draft} change={change} />}
           {section === "Latency" && <LatencyEditor draft={draft} change={change} />}
           {section === "Orders" && <CommandEditor draft={draft} change={change} />}
+          {section === "Shocks" && <Shocks draft={draft} change={change} />}
         </fieldset>
       </section>
       {session ? <Output session={session} control={control} /> : <section className="panel ch-stack">
