@@ -1,0 +1,41 @@
+# Designing a Nexus study
+
+## Compare strategies
+
+Run **Autonomous economy**. Under **Strategies**, use **Add strategy rule** to select one decision policy per actor. The eight choices are noise, value, market making, momentum, mean reversion, liquidity taking, institutional and retail. All use the native decision engine. Rules preserve the assigned instrument and wake schedule.
+
+- **Risk** controls the fraction of available cash supplied to the strategy. 3,000 basis points gives it 30%. The exchange independently enforces ownership and reservations.
+- **Report periods** and **Sensitivity** control the weighting of up to five trailing results when reports are enabled. A policy can ignore some inputs.
+- **Max spread** sets a gate on entries. Zero switches the gate off. A positive setting requires a two-sided quote within the threshold in the trader’s frozen observation. The trader can still cancel. Check for `SPREAD_FILTER` under **Events**.
+
+For one direct comparison, pin the original run, change one setting and run from start. Review **Compare** to confirm the changed inputs. If a run stopped on an event budget, use **Resume** until both arms reach the same horizon.
+
+## Sweep a parameter
+
+In **Sweep**, pick the participant and a strategy tournament, risk setting or latency path. A latency sweep changes the selected actor's override. For numeric parameters enter two to eight distinct whole numbers separated by commas. For example, compare report delays of `70000, 1000000000, 15000000000` ns. Leave other settings unchanged. **Run sweep** runs each variant with three common seeds.
+
+The first two seeds determine the order by summed actor P&L. The third is held out of ranking. One held-out observation provides little evidence of generalization. Choose fresh seeds after using a result to revise your settings. **Load** copies a variant to the editor with the original run's seeds. Use **Export sweep** to retain the individual trial seeds, configurations, P&L, trade and rejection counts and checkpoint identities.
+
+### Walk-forward evaluation
+
+Expand **Walk-forward evaluation** and choose **Test forward windows**. Each variant uses the original seed settings at four successive quarters of the requested horizon. At each of the first three cuts, the policy with the highest cumulative P&L is selected. A tie goes to the first input. The next quarter's change in the selected world's P&L is measured separately. The export includes every cut and checkpoint digest.
+
+The trials are independent economies. The procedure never transfers positions or cash between them. Summing quarter changes would misrepresent a portfolio that switched strategies.
+
+## Interpret matched pairs
+
+Under **Compare**, select 1–24 consecutive seeds. **Arrival ties** replaces only the tie seed. **All four** replaces economy, strategy, latency and tie seeds with the same integer within each pair. Check the other inputs first. Changing several settings between the arms makes it harder to attribute the effect.
+
+For each outcome, subtract the baseline count from the current count for each seed. A reported mean of +4.5 trades means 4.5 more trades per simulated economy on average. Some seeds may show fewer trades.
+
+| Statistic | Interpretation |
+| --- | --- |
+| Mean and median | Average and middle paired changes |
+| Median interval | Central order statistics with at least 95% binomial coverage under independent sampling. Fewer than six trials cannot give a finite interval with this method. |
+| Mean / SD | Mean paired change divided by the sample standard deviation. Undefined at zero variance. |
+| Sign p | Two-sided exact binomial test of equally likely positive and negative differences, conditional on nonzero pairs. All ties leave no test. |
+| Correlation | Pearson correlation between two series of changes. A constant series has no coefficient. |
+
+These are exploratory diagnostics. Seeds from one deterministic model do not establish external validity. The display leaves multiple comparisons unadjusted. Pick the primary outcome before running a study and check new seeds before drawing conclusions.
+
+Export the paired study before switching runs. **Save comparison** preserves the two checkpoints. The paired report separately records the study settings, statistics and trial digests. [Offline campaigns](OFFLINE.md) allow larger samples and independent verification.
