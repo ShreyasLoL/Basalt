@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Effects } from "./Effects";
 import { NumberField } from "./Fields";
 import { download } from "./files";
 import { study, type PairMode, type Study } from "./study";
@@ -33,7 +34,7 @@ export function StudyPanel({ baseline, current, control }: StudyProps) {
         <option value="ties">Arrival ties</option><option value="all">All four</option>
       </select></label>
       <NumberField label="First seed" value={first} onChange={start} />
-      <NumberField label="Pairs" value={count} min={1} max={8} onChange={size} />
+      <NumberField label="Pairs" value={count} min={1} max={24} onChange={size} />
       <button className="subtle-button" onClick={repeat}>Run pairs</button>
     </fieldset>
     {active && <div className="ch-row" role="status">Completed {completed} of {count*2} runs
@@ -47,6 +48,7 @@ export function StudyPanel({ baseline, current, control }: StudyProps) {
           <td>{a.rejected} → {b.rejected}</td><td>{a.skipped} → {b.skipped}</td>
         </tr>)}</tbody>
       </table></div>
+      <Effects analysis={output.analysis} />
       <button className="subtle-button" onClick={() => download("study", output)}>Export paired study</button>
     </>}
   </section>;
