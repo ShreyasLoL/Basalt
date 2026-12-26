@@ -12,6 +12,18 @@ Open **Research Laboratory → Chronos**. The [desktop setup](DESKTOP.md) explai
 
 A revision is a position in committed history. An event ID is assigned when a message enters the queue. A late delivery can have a lower ID than an earlier delivery. The event explorer shows both numbers.
 
+### Trace both legs
+
+Start the original race with a budget of 100,000. Under **Execution**, click the buyer’s order number **#102**. **Events** searches the full committed history, even with no trace rows loaded. The match at revision 16 is scheduled event 17. Open that revision and choose **Find parent #15**. Service began at 110 ns and settlement followed at 130 ns. **Children of #17** shows the subsequent deliveries. Search by order ID **101** to see the seller’s side.
+
+Order matches cover instructions, acknowledgements and private account changes that reference the order. The matching engine can fill a resting order during someone else’s settlement. Follow the parent of its fill report to see the incoming instruction. Searches read up to the displayed checkpoint and return up to 128 matches at a time. **Open** changes the trace window without moving the simulation. **Stop before event** changes the displayed checkpoint.
+
+### Balance the books
+
+Open **Ledger**. Actor 13 spent 50 minor units and actor 1 received 50. Actor 25's unmatched bid leaves 50 reserved. The investor pool still holds 1,000,000 minor units. Adding the household's 740,000 and the twelve treasuries' combined 240,000 gives the 1,980,000 issued at genesis. Counting reservations a second time would overstate the supply. Market 9001 still has 1,980 shares.
+
+The native exchange checks ownership, the order book and each reservation. The desktop separately adds all trader positions, treasury balances and locked resources. **Export ledger** records the totals and reconciliation results for the displayed revision. Marked wealth varies as prices move even if the currency supply stays fixed.
+
 ### What a fork guarantees
 
 The desktop adds an intervention to the original configuration and reconstructs the prefix. Before continuation it compares the event count, time, history, exchange, local views, pending queue and service state against the original checkpoint. The new full checkpoint digest changes because the configuration includes a future intervention. Both continuations run through the same absolute horizon, subject to desktop ceilings. If either request fails, the previous pair stays in place.
@@ -53,5 +65,7 @@ Under **Shocks**, add up to 16 windows. A start after revision N covers the next
 **Charts** combines a company map, up to 120 active one-minute OHLC candles, volume, depth, liquidity and cash flows. Inactive minutes are omitted. The map compares the first displayed open to the latest close. Depth uses at most 500 displayed working orders. The network shows up to 12 buyer–seller pairs within the latest 100 fills across the exchange. Edge width reflects gross cash transferred before fees.
 
 **Participants** marks every asset at the last traded price or its initial reference if no trade occurred. Opening wealth uses initial references. Reservations remain part of total wealth. The passive comparison holds the initial portfolio fixed at current prices without hypothetical dividends. Selecting **Load actor history** samples the portfolio in a single replay, with at most 162 observations. Brief changes can fall between samples. **Reported cash** is the last balance the trader received. Compare it with **Settled cash** to study delayed information.
+
+The chart identifies the largest observed decline in wealth from an earlier peak and the first later sample to regain it. Select the peak, low or recovery to move the chart cursor. **Reported minus settled cash** is positive when the trader believes it has more cash than the exchange records. The largest discrepancy is measured in absolute units. These indicators describe sampled points. Brief changes can occur between them.
 
 See [strategy and statistical workflows](RESEARCH.md) for sweeps, uncertainty and replication. See [offline operations](OFFLINE.md) for longer studies and complete receipt history.
