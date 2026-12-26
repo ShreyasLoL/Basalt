@@ -3,7 +3,7 @@ import type { CompareProps } from "./Compare";
 import { actorChanges, companyChanges } from "./impact";
 import { download } from "./files";
 
-export function Impact({ baseline, current }: CompareProps) {
+export function OutcomePanel({ baseline, current }: CompareProps) {
   const [filter, select] = useState("all");
   const [only, changed] = useState(true);
   const a = baseline.result, b = current.result;
