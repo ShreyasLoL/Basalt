@@ -30,6 +30,7 @@ struct Config {
     Profile defaults{};
     std::map<ActorId, Profile> profiles;
     std::vector<Command> commands;
+    std::optional<economy::Intervention> production;
 };
 
 struct Instruction {

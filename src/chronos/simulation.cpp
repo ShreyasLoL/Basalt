@@ -9,6 +9,11 @@ economy::World create_world(const Config& c) {
     if (!preset || c.version != 1 || !c.cadence_unit.count() || c.commands.size() > 10000)
         throw std::invalid_argument("invalid Chronos 1 configuration");
     preset->seed = c.economy_seed;
+    if (c.production) {
+        preset->version = 8;
+        preset->participant_model_version = 12;
+        preset->economy.trial = *c.production;
+    }
     auto world = economy::World::create(*preset);
     if (!world) throw std::invalid_argument(world.error().message);
     return std::move(world.value());
@@ -20,7 +25,7 @@ Simulation::Simulation(Config config)
       service_(config_.service_limit), exchange_(create_world(config_)) {
     const auto& g = exchange_.ownership().genesis();
     const auto origin = queue_.now();
-    if (Instant(g.start_time_ns) != origin || !g.events.empty() || g.version != 7)
+    if (Instant(g.start_time_ns) != origin || !g.events.empty() || g.version != (config_.production ? 8U : 7U))
         throw std::invalid_argument("unsupported operating preset");
     config_.defaults.validate();
     for (const auto& p : g.participants) {

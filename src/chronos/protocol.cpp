@@ -77,7 +77,7 @@ Command instruction(const Json& j) {
 Config configuration(const Json& j) {
     fields(j, {"version","scenario","population","economy_seed","latency_seed","tie_seed",
         "strategy_seed","autonomous","cadence_ns","capacity","cascade","service_limit",
-        "defaults","profiles","commands"});
+        "defaults","profiles","commands","production"});
     Config c;
     if (number(j.at("version")) != 1) throw std::invalid_argument("unknown temporal version");
     if (j.contains("scenario")) c.scenario = j.at("scenario").get<std::string>();
@@ -92,6 +92,18 @@ Config configuration(const Json& j) {
     if (j.contains("cascade")) c.cascade = number(j.at("cascade"), 1000000);
     if (j.contains("service_limit")) c.service_limit = number(j.at("service_limit"), 100000);
     if (j.contains("defaults")) c.defaults = profile(j.at("defaults"));
+    if (j.contains("production")) {
+        const auto& x = j.at("production");
+        fields(x, {"firm","start","periods","capacity_bps","demand_bps","overhead_bps"});
+        auto& shock = c.production.emplace();
+        shock.firm = number(x.at("firm"), 12);
+        shock.start = static_cast<std::uint32_t>(number(x.at("start"), 10000));
+        shock.periods = static_cast<std::uint32_t>(number(x.at("periods"), 10000));
+        shock.capacity_bps = static_cast<std::uint32_t>(number(x.at("capacity_bps"), 20000));
+        shock.demand_bps = static_cast<std::uint32_t>(number(x.at("demand_bps"), 20000));
+        shock.overhead_bps = static_cast<std::uint32_t>(number(x.at("overhead_bps"), 40000));
+        if (!shock.start || !shock.periods) throw std::invalid_argument("empty production window");
+    }
     if (j.contains("profiles")) {
         const auto& rows = j.at("profiles");
         if (!rows.is_array() || rows.size()>c.population) throw std::invalid_argument("invalid profiles");
