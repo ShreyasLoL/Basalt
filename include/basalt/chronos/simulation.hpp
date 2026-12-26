@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/chronos/calendar.hpp"
+#include "basalt/chronos/effects.hpp"
 #include "basalt/chronos/service.hpp"
 #include "basalt/chronos/view.hpp"
 #include "basalt/economy/exchange_world.hpp"
@@ -31,6 +32,7 @@ struct Config {
     std::map<ActorId, Profile> profiles;
     std::vector<Command> commands;
     std::optional<economy::Intervention> production;
+    std::vector<Window> windows;
 };
 
 struct Instruction {
@@ -112,6 +114,7 @@ private:
     std::map<MarketId, Market> markets_;
 
     Delay sample(Path, ActorId, std::uint64_t) const;
+    bool active(Effect kind, ActorId id) const noexcept;
     Snapshot<Balance> balance(const economy::ExchangeWorld&, ActorId, Instant, Revision,
                               const std::vector<OrderId>* working_orders = nullptr) const;
     using Next = Agenda::Successors;

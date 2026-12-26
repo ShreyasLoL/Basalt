@@ -61,10 +61,23 @@ Simulation::Simulation(Config config)
     stats_.peak_pending = queue_.size();
 }
 
+bool Simulation::active(Effect kind, ActorId id) const noexcept {
+    return std::any_of(config_.windows.begin(), config_.windows.end(), [&](const Window& window) {
+        return window.applies(kind,queue_.revision(),id);
+    });
+}
+
 Delay Simulation::sample(Path path, ActorId id, std::uint64_t serial) const {
     const auto found = config_.profiles.find(id);
     const auto& profile = found == config_.profiles.end() ? config_.defaults : found->second;
-    return profile.sample(path, config_.latency_seed, id, serial);
+    auto delay = profile.sample(path, config_.latency_seed, id, serial);
+    for (const auto& w : config_.windows) {
+        if ((path == Path::Market && w.applies(Effect::Quotes,queue_.revision(),id)) ||
+            (path == Path::Report && w.applies(Effect::Reports,queue_.revision(),id)) ||
+            (path == Path::Service && w.applies(Effect::Service,queue_.revision(),id)))
+            delay = extend_delay(delay,w.extra);
+    }
+    return delay;
 }
 
 Snapshot<Balance> Simulation::balance(const economy::ExchangeWorld& exchange, ActorId id,
@@ -159,6 +172,13 @@ void Simulation::settle(Trace& trace, Transition& t, Next& next) {
     const auto& c = m.command;
     const auto at = e.key.time;
     t.service.complete(m.slot, at);
+    if (!c.cancel && (active(Effect::Halt,c.actor) ||
+        (c.side == Side::Buy && active(Effect::BuyFreeze,c.actor)))) {
+        trace.outcome = active(Effect::Halt,c.actor) ? "TRADING_HALT" : "BUY_FREEZE";
+        ++t.stats.rejected;
+        notify(next, at, c.actor, m, trace.outcome, exchange_, {{c.actor, {}}});
+        return;
+    }
     auto result = c.cancel ? exchange_.preview_cancel(c.actor, c.order) :
         exchange_.preview_limit(t.actor.policy.instrument_id, c.actor, c.order, c.side, c.price,
             c.quantity, static_cast<TimestampNs>(at.count()), queue_.revision().value + 1,
@@ -285,6 +305,13 @@ void Simulation::participant(Trace& trace, Transition& t, Next& next) {
         const auto& working = frame.view.wallet->automatic_orders;
         if (!working.empty()) {
             for (auto order : working) issue(Command{at, id, order, true});
+        } else if (active(Effect::Withdraw,id)) {
+            trace.outcome = "WITHDRAW";
+        } else if (active(Effect::Liquidate,id)) {
+            const auto& wallet = *frame.view.wallet;
+            const auto free = wallet.assets - wallet.reserved_assets;
+            if (free) issue(Command{at,id,0,false,Side::Sell,a.tick,free});
+            trace.outcome = free ? "LIQUIDATE" : "NO_INVENTORY";
         } else {
             const auto seed = stream(config_.strategy_seed, 23, id, 0);
             const auto decisions = evaluate(policy, a.tick, exchange_.ownership().genesis().buyer_fee_bps, seed, frame);

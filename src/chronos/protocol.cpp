@@ -77,7 +77,7 @@ Command instruction(const Json& j) {
 Config configuration(const Json& j) {
     fields(j, {"version","scenario","population","economy_seed","latency_seed","tie_seed",
         "strategy_seed","autonomous","cadence_ns","capacity","cascade","service_limit",
-        "defaults","profiles","commands","production"});
+        "defaults","profiles","commands","production","windows"});
     Config c;
     if (number(j.at("version")) != 1) throw std::invalid_argument("unknown temporal version");
     if (j.contains("scenario")) c.scenario = j.at("scenario").get<std::string>();
@@ -92,6 +92,23 @@ Config configuration(const Json& j) {
     if (j.contains("cascade")) c.cascade = number(j.at("cascade"), 1000000);
     if (j.contains("service_limit")) c.service_limit = number(j.at("service_limit"), 100000);
     if (j.contains("defaults")) c.defaults = profile(j.at("defaults"));
+    if (j.contains("windows")) {
+        const auto& rows = j.at("windows");
+        if (!rows.is_array() || rows.size()>16) throw std::invalid_argument("invalid event windows");
+        for (const auto& x : rows) {
+            fields(x, {"effect","actor","after","length","extra_ns"});
+            const auto key = x.at("effect").get<std::string>();
+            static const std::map<std::string,Effect> names{
+                {"halt",Effect::Halt},{"withdraw",Effect::Withdraw},{"liquidate",Effect::Liquidate},
+                {"service",Effect::Service},{"quotes",Effect::Quotes},{"reports",Effect::Reports},
+                {"buy_freeze",Effect::BuyFreeze}};
+            Window w{names.at(key),number(x.at("after"),1999999),number(x.at("length"),2000000),
+                number(x.at("actor"),c.population),ns(x.at("extra_ns"))};
+            const bool lag = w.effect==Effect::Service || w.effect==Effect::Quotes || w.effect==Effect::Reports;
+            if (!w.length || (w.extra.count()>0) != lag) throw std::invalid_argument("invalid event window duration");
+            c.windows.push_back(w);
+        }
+    }
     if (j.contains("production")) {
         const auto& x = j.at("production");
         fields(x, {"firm","start","periods","capacity_bps","demand_bps","overhead_bps"});
