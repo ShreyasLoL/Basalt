@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { Controller, Session } from "./useSession";
-import type { Trace } from "./model";
+import type { Matches, Trace } from "./model";
 import { seek } from "./timeline";
+import { EventSearch } from "./EventSearch";
 
 function activity(row: Trace) {
   if (row.outcome) return row.outcome;
@@ -17,17 +18,18 @@ export interface EventsProps {
   control: Controller;
 }
 
-export function Events({ session, control }: EventsProps) {
+export function Events({ session, control, initialPage }: EventsProps & { initialPage?:Matches }) {
   const { result, offset } = session;
   const { trace, checkpoint } = result;
   const [phase, filter] = useState("");
   const [entity, focus] = useState("");
   const [selected, select] = useState<number>();
   const [jump, setJump] = useState(String(offset + 1));
+  const revisions = new Map(trace.map((row,index) => [row.event,offset + index + 1]));
   const visible = trace.filter(row => (!phase || row.phase === phase) && (!entity || String(row.entity) === entity));
   const active = visible.find(r => r.event === selected) ?? visible[0];
   // Event IDs are assigned at scheduling time. Only commit order identifies a cut.
-  const revision = active ? offset + trace.indexOf(active) + 1 : 0;
+  const revision = active ? revisions.get(active.event)! : 0;
   function replayTo(n: number) {
     void control.work("Replaying to event…", async signal => {
       const next = await seek(session,n,signal);
@@ -47,6 +49,11 @@ export function Events({ session, control }: EventsProps) {
     <div className="ch-row"><h2>Event log</h2>
       <span>{trace.length ? (offset+1) + "–" + next : "No rows loaded"} of {checkpoint.events.toLocaleString()}</span>
     </div>
+    <EventSearch session={session} control={control} initialPage={initialPage} active={active} jump={revision => {
+      if (revision === offset + 1 && trace.length) {
+        filter(""); focus(""); select(undefined);
+      } else load(revision-1);
+    }} />
     <div className="ch-row">
       <button className="subtle-button" disabled={!offset || !!control.pending} onClick={() => load(previous)}>Previous</button>
       <button className="subtle-button" disabled={next >= checkpoint.events || !!control.pending}
@@ -64,10 +71,10 @@ export function Events({ session, control }: EventsProps) {
     </div>
     {active ? <>
       <div className="table-scroll" tabIndex={0}><table aria-label="Chronos events">
-        <thead><tr>{["Event", "Time (ns)", "Phase", "Entity", "Parent", "Activity"].map(x => <th key={x}>{x}</th>)}</tr></thead>
+        <thead><tr>{["Event", "Revision", "Time (ns)", "Phase", "Entity", "Parent", "Activity"].map(x => <th key={x}>{x}</th>)}</tr></thead>
         <tbody>{visible.map(r => <tr key={r.event} className={active.event === r.event ? "ch-selected" : ""}>
           <td><button className="text-button" aria-pressed={active.event === r.event} onClick={() => select(r.event)}>#{r.event}</button></td>
-          <td>{r.time_ns}</td><td>{r.phase}</td><td>{r.entity}</td><td>{r.parent || "Root"}</td><td>{activity(r)}</td>
+          <td>{revisions.get(r.event)}</td><td>{r.time_ns}</td><td>{r.phase}</td><td>{r.entity}</td><td>{r.parent || "Root"}</td><td>{activity(r)}</td>
         </tr>)}</tbody>
       </table></div>
       <h3>Event #{active.event} · {active.phase} · Round {active.round}</h3>

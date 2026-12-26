@@ -131,6 +131,26 @@ it("exports completed seed pairs including both native checkpoint identities", a
   expect(screen.getByText("Loaded the comparison for seed 7.")).toBeVisible();
 });
 
+it("follows a parent outside the trace page without moving the playback head", async () => {
+  const child = { event:17, parent:15, phase:"settle", time_ns:"130", entity:13, round:0 };
+  const parent = { event:15, parent:13, phase:"service", time_ns:"110", entity:13, round:0 };
+  const lookup = { by:"event", id:"15", after:0, count:1, hits:[{ ...parent,revision:14 }] };
+  const send = vi.fn().mockResolvedValueOnce(response({ ...sample,trace:[child] }))
+    .mockResolvedValueOnce(response({ ...sample,inspection:{ ...sample.inspection,lookup } }))
+    .mockResolvedValueOnce(response({ ...sample,trace:[parent] }));
+  vi.stubGlobal("fetch",send);
+  render(<ChronosLab />);
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  click("Events");
+  click("Find parent #15");
+  await screen.findByText("Open #14");
+  click("Open #14");
+  await screen.findByText("Revision 14");
+  expect(JSON.parse(send.mock.calls[2][1].body)).toMatchObject({ max_events:28, trace_skip:13 });
+  expect(screen.getByText("Timeline · 28 / 28")).toBeVisible();
+});
+
 it("keeps the visible event when a trace page fails replay verification", async () => {
   const trace = [{ event: 1, phase: "send", time_ns: "1", entity: 1, round: 0 }];
   const send = vi.fn().mockResolvedValueOnce(response({ ...sample, trace }))
