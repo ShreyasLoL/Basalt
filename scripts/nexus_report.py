@@ -1,27 +1,46 @@
 """Summarize a Nexus campaign or verify all trials against another build."""
 import argparse
-from hashlib import sha256
+import re
 import json
 from pathlib import Path
 from statistics import mean, median
 
 if __package__:
-    from .nexus_campaign import campaign, unique
+    from .nexus_campaign import campaign, digest, unique, valid_plan
 else:
-    from nexus_campaign import campaign, unique
+    from nexus_campaign import campaign, digest, unique, valid_plan
+
+
+METRICS = ("trades","accepted","rejected","cancelled","decisions","skipped","overloaded")
+
+
+def read_campaign(path):
+    if path.stat().st_size > 64*1024*1024:
+        raise ValueError("Campaign exceeds 64 MiB")
+    return json.loads(path.read_bytes(), object_pairs_hook=unique)
 
 
 def check(data, worker=None, jobs=2):
     result = data["result"]
-    stable = json.dumps(result, sort_keys=True, separators=(",",":"), allow_nan=False).encode()
-    if sha256(stable).hexdigest() != data["sha256"]:
+    if digest(result) != data["sha256"]:
         raise ValueError("Campaign result checksum mismatch")
     rows = result["rows"]
-    if result["schema"] != 1 or not 1 <= len(rows) <= 1024:
+    if (type(result["schema"]) is not int or result["schema"] != 1 or result["mode"] not in ("ties","all")
+            or not isinstance(rows,list) or not 1 <= len(rows) <= 1024
+            or not re.fullmatch("[0-9a-f]{64}",data["host"]["worker_sha256"])):
         raise ValueError("Unsupported result")
+    if valid_plan(result["baseline"])["until_ns"] != valid_plan(result["current"])["until_ns"]:
+        raise ValueError("Campaign horizon mismatch")
     first = rows[0]["seed"]
-    if [r["seed"] for r in rows] != list(range(first,first+len(rows))):
+    if (any(type(r["seed"]) is not int for r in rows) or first < 0 or first+len(rows)>2**53
+            or [r["seed"] for r in rows] != list(range(first,first+len(rows)))):
         raise ValueError("Incomplete or unordered seed series")
+    for row in rows:
+        for trial in (row["baseline"],row["current"]):
+            if (not re.fullmatch("[0-9a-f]{64}",trial["digest"])
+                    or type(trial["events"]) is not int or not 0 <= trial["events"] <= 2000000
+                    or any(type(trial["summary"][k]) is not int or trial["summary"][k] < 0 for k in METRICS)):
+                raise ValueError("Invalid trial measurements")
     if worker:
         rerun = campaign(worker,result["baseline"],result["current"],first,len(rows),result["mode"],jobs)
         if rerun["sha256"] != data["sha256"]:
@@ -39,7 +58,7 @@ def report(data):
     yield ""
     yield "| Metric | Baseline sum | Current sum | Mean change | Median change | Higher | Lower | Tied |"
     yield "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
-    for key in ("trades","accepted","rejected","cancelled","decisions","skipped","overloaded"):
+    for key in METRICS:
         a,b = ([r[arm]["summary"][key] for r in rows] for arm in ("baseline","current"))
         delta = [y-x for x,y in zip(a,b)]
         up,down = sum(x>0 for x in delta),sum(x<0 for x in delta)
@@ -63,7 +82,7 @@ def main():
     parser.add_argument("--verify-worker", type=Path)
     parser.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args()
-    data = json.loads(args.source.read_bytes(), object_pairs_hook=unique)
+    data = read_campaign(args.source)
     check(data,args.verify_worker,args.jobs)
     print("\n".join(report(data)))
 

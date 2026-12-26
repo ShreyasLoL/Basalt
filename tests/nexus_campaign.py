@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.nexus_campaign import campaign, load
+from scripts.nexus_campaign import campaign, digest, load
 from scripts.nexus_report import check, report
 
 
@@ -41,6 +41,18 @@ class CampaignTests(unittest.TestCase):
         changed = deepcopy(self.result)
         changed["host"]["median_trial_ns"] += 1
         self.assertEqual(check(changed), self.result["result"])
+
+    def test_invalid_resealed_records(self):
+        for key,value in [("mode","unknown"),("schema",True),("until_ns","01"),("seed",False),("trades",-1)]:
+            with self.subTest(key=key):
+                data = deepcopy(self.result)
+                result = data["result"]
+                row = result["rows"][0]
+                target = {"seed":row,"until_ns":result["current"],"trades":row["current"]["summary"]}
+                target.get(key,result)[key] = value
+                data["sha256"] = digest(result)
+                with self.assertRaises(ValueError):
+                    check(data)
 
     def test_resume_changed_range_and_reject_corruption(self):
         with tempfile.TemporaryDirectory() as directory:

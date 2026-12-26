@@ -26,25 +26,35 @@ def digest(value):
 def load(path):
     if path.stat().st_size > 2*1024*1024:
         raise ValueError("Plan exceeds Chronos worker input limit")
-    doc = json.loads(path.read_bytes(), object_pairs_hook=unique)
+    return valid_plan(json.loads(path.read_bytes(), object_pairs_hook=unique))
+
+
+def valid_plan(doc):
     keys = {"config", "schema", "until_ns", "trace_limit", "max_events"}
     if (not isinstance(doc, dict) or not {"config", "schema", "until_ns"} <= doc.keys() <= keys
-            or doc["schema"] != 1 or not isinstance(doc["config"], dict)):
+            or type(doc["schema"]) is not int or doc["schema"] != 1 or not isinstance(doc["config"], dict)
+            or not isinstance(doc["until_ns"],str) or not doc["until_ns"].isascii()
+            or not doc["until_ns"].isdigit() or len(doc["until_ns"]) > 19
+            or str(int(doc["until_ns"])) != doc["until_ns"] or int(doc["until_ns"]) > 2**63-1):
         raise ValueError("Expected a Chronos 1 plan")
     return doc
 
 
-def run_one(worker, plan, seed, mode):
+def trial_plan(plan,seed,mode):
     config = plan["config"].copy()
     for stream in (["tie"] if mode == "ties" else ["economy", "strategy", "latency", "tie"]):
         config[stream + "_seed"] = seed
-    request = {**plan, "config":config, "trace_limit":0}
+    return {**plan, "config":config, "trace_limit":0}
+
+
+def run_one(worker, plan, seed, mode):
+    request = trial_plan(plan,seed,mode)
     start = time.perf_counter_ns()
     proc = subprocess.run([worker], input=json.dumps(request, allow_nan=False).encode(),
                           capture_output=True, check=True, timeout=420)
     elapsed = time.perf_counter_ns() - start
     result = json.loads(proc.stdout)
-    if result["status"] != "horizon" or result["checkpoint"]["config"] != config:
+    if result["status"] != "horizon" or result["checkpoint"]["config"] != request["config"]:
         raise RuntimeError("Incomplete trial or changed configuration")
     return {"digest":result["checkpoint"]["sha256"], "events":result["checkpoint"]["events"],
             "summary":result["summary"], "observed":result["observed"]}, elapsed
@@ -97,6 +107,8 @@ def ordered_trials(pool, run, tasks, jobs):
 
 
 def campaign(worker, a, b, first, count, mode, jobs, cache=None):
+    valid_plan(a)
+    valid_plan(b)
     if a["until_ns"] != b["until_ns"]:
         raise ValueError("Horizons must match")
     if not (1 <= jobs <= 8 and 1 <= count <= 1024 and first >= 0 and first+count <= 2**53):
