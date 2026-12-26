@@ -22,6 +22,24 @@ function click(name: string) { fireEvent.click(screen.getByRole("button", { name
 function fill(label: string, value: string) { fireEvent.change(screen.getByLabelText(label), { target: { value } }); }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+it("rewinds a completed timeline and pauses on the next native fill", async () => {
+  const send = vi.fn().mockResolvedValueOnce(response(sample))
+    .mockResolvedValueOnce(response({ ...sample, status: "event_limit", checkpoint: { ...checkpoint, events: 0, time_ns: "1" } }))
+    .mockResolvedValueOnce(response({ ...sample, paused: true, status: "event_limit", checkpoint: { ...checkpoint, events: 14 } }));
+  vi.stubGlobal("fetch", send);
+  render(<ChronosLab />);
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  click("Rewind");
+  await screen.findByText("Replayed to revision 0.");
+  expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({ max_events: 0, config: plan.config });
+  fireEvent.change(screen.getByRole("combobox", { name: "Pause on" }), { target: { value: "trade" } });
+  click("Play");
+  expect(await screen.findByText("Breakpoint at revision 14.")).toBeVisible();
+  expect(JSON.parse(send.mock.calls[2][1].body)).toMatchObject({ resume: { events: 0 }, pause_on: "trade" });
+  expect(screen.getByText("Timeline · 14 / 28")).toBeVisible();
+});
+
 it("exports completed seed pairs including both native checkpoint identities", async () => {
   const save = vi.spyOn(files, "download").mockImplementation(() => {});
   const treatment = { ...sample, checkpoint: { ...checkpoint, sha256: "b".repeat(64) } };
