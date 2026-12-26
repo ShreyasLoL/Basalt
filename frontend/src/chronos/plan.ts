@@ -1,5 +1,7 @@
 import race from "../../../experiments/chronos/race.json";
 import operating from "../../../experiments/chronos/operating.json";
+import supply from "../../../experiments/chronos/supply.json";
+import halted from "../../../experiments/chronos/halt.json";
 import { pathLabels, type Command, type Config, type Delays, type Path, type Plan } from "./model";
 
 export const paths = Object.keys(pathLabels) as Path[];
@@ -12,11 +14,13 @@ export interface Draft {
 }
 
 export const presets = {
-  race: "Liquidity race", operating: "Autonomous economy", slow: "Delayed reports", cancel: "Cancel vs fill", blank: "Custom session",
+  race: "Liquidity race", operating: "Autonomous economy", slow: "Delayed reports", cancel: "Cancel vs fill",
+  halt: "Halted race", supply: "Supply outage", blank: "Custom session",
 };
 export type Preset = keyof typeof presets;
 
 export function preset(key: Preset): Draft {
+  if (key === "supply" || key === "halt") return edit(structuredClone(key === "supply" ? supply : halted) as Plan);
   if (key === "operating") return edit({ ...operating, trace_limit: 256 });
   if (key === "slow") {
     const draft = preset("operating");
