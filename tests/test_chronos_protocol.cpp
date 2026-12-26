@@ -130,4 +130,55 @@ TEST(ChronosProtocol, PauseDoesNotTriggerOnReplayedEventsOrDependOnTraceSize) {
     EXPECT_EQ(resumed.at("checkpoint"), run(spec).at("checkpoint"));
 }
 
+TEST(ChronosProtocol, HaltForkPreservesPastAndAllowsCancellation) {
+    auto spec = decode(R"({"schema":1,"until_ns":"100","trace_limit":200,"config":{
+        "version":1,"population":24,"autonomous":false,"commands":[
+        {"actor":1,"action":"sell","price":45,"quantity":1,"order":1,"send_ns":"2"},
+        {"actor":13,"action":"buy","price":45,"quantity":1,"order":2,"send_ns":"40"},
+        {"actor":1,"action":"cancel","order":1,"send_ns":"70"}]}})");
+    const auto normal = run(spec);
+    EXPECT_EQ(normal.at("summary").at("trades"),1);
+    spec["until_ns"]="20";
+    const auto prefix = run(spec).at("checkpoint");
+    auto shock = decode(R"({"effect":"halt","actor":0,"after":1,"length":100,"extra_ns":"0"})");
+    shock["after"] = prefix.at("events");
+    spec["config"]["windows"] = Json::array({shock});
+    const auto fork = run(spec).at("checkpoint");
+    for (auto name : {"history_sha256","exchange_sha256","local_sha256","queue_sha256"})
+        EXPECT_EQ(prefix.at(name),fork.at(name));
+    spec["until_ns"]="100";
+    const auto changed = run(spec);
+    EXPECT_EQ(changed.at("summary").at("trades"),0);
+    EXPECT_EQ(changed.at("summary").at("cancelled"),1);
+    EXPECT_EQ(changed.at("summary").at("rejected"),1);
+    EXPECT_EQ(run(Json{{"schema",1U},{"until_ns","100"},{"resume",fork}}).at("checkpoint"),changed.at("checkpoint"));
+}
+
+TEST(ChronosProtocol, SupplyInterventionClosesOnlyTargetPeriodAndCompany) {
+    const auto config = decode(R"({"version":1,"population":24,"autonomous":false,"scenario":"steady",
+      "production":{"firm":1,"start":2,"periods":1,"capacity_bps":0,"demand_bps":10000,"overhead_bps":10000}})");
+    Simulation world(configuration(config));
+    while (world.exchange().operations().periods < 3) world.step();
+    const auto& reports = world.exchange().operations().reports;
+    EXPECT_GT(reports[0][0].capacity,0);
+    EXPECT_EQ(reports[1][0].capacity,0);
+    EXPECT_GT(reports[1][1].capacity,0);
+    EXPECT_GT(reports[2][0].capacity,0);
+    EXPECT_TRUE(world.exchange().verify_invariants());
+    const auto spec = Json{{"schema",1U},{"config",config},{"until_ns","90000000001"}};
+    const auto cp = run(spec).at("checkpoint");
+    EXPECT_EQ(run(Json{{"schema",1U},{"until_ns","90000000001"},{"resume",cp}}).at("checkpoint"), cp);
+}
+
+TEST(ChronosProtocol, ShockWindowsRespectBoundsActorAndRevision) {
+    const Window window{Effect::Reports,37,2,9,Delay(5)};
+    EXPECT_FALSE(window.applies(Effect::Reports,Revision{36},9));
+    EXPECT_TRUE(window.applies(Effect::Reports,Revision{37},9));
+    EXPECT_FALSE(window.applies(Effect::Reports,Revision{38},8));
+    EXPECT_FALSE(window.applies(Effect::Reports,Revision{39},9));
+    EXPECT_THROW((void)extend_delay(Delay(INT64_MAX),Delay(1)),std::overflow_error);
+    const auto bad = decode(R"({"version":1,"windows":[{"effect":"reports","actor":0,"after":0,"length":10,"extra_ns":"0"}]})");
+    EXPECT_ANY_THROW((void)configuration(bad));
+}
+
 } // namespace basalt::chronos::protocol
