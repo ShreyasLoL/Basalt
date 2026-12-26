@@ -2,6 +2,9 @@ import { useState } from "react";
 import { Effects } from "./Effects";
 import { NumberField } from "./Fields";
 import { download } from "./files";
+import { pack } from "./bundle";
+import { edit } from "./plan";
+import { replayPair, type VerifiedPair } from "./replayPair";
 import { study, type PairMode, type Study } from "./study";
 import type { Controller } from "./useSession";
 import type { CompareProps } from "./Compare";
@@ -14,12 +17,26 @@ export function StudyPanel({ baseline, current, control }: StudyProps) {
   const [mode, choose] = useState<PairMode>("ties");
   const [completed, progress] = useState(0);
   const [output, display] = useState<Study>();
+  const [pair, select] = useState<VerifiedPair>();
+  function verify(output: Study, seed: number) {
+    void control.work("Verifying seed " + seed + "…", async signal => {
+      const verified = await replayPair(output,seed,signal);
+      return () => { select(verified); control.inform("Verified both outcomes for seed " + seed + "."); };
+    });
+  }
+  function open(pair: VerifiedPair) {
+    control.pin(pair.baseline);
+    control.openCheckpoint(edit({ schema:1, config:pair.current.result.checkpoint.config,
+      until_ns:pair.current.until }),pair.current);
+    control.inform("Loaded the comparison for seed " + pair.seed + ".");
+  }
   const active = control.pending === "Running matched seeds…";
   function repeat() {
     progress(0);
     void control.work("Running matched seeds…", async signal => {
       const result = await study(baseline, current, first, count, mode, signal, progress);
       return () => {
+        select(undefined);
         display(result);
         control.inform("Completed " + result.rows.length + " paired trials.");
       };
@@ -42,12 +59,22 @@ export function StudyPanel({ baseline, current, control }: StudyProps) {
     {output && <>
       <p>Last completed study · {output.mode === "all" ? "All four streams" : "Arrival ties"} · {output.rows.length} pairs · Total trades {trades("baseline")} → {trades("current")}</p>
       <div className="table-scroll" tabIndex={0}><table aria-label="Paired seed results">
-        <thead><tr>{["Seed","Trades","Latest buyer","Rejected","Skipped wakes"].map(s => <th key={s}>{s}</th>)}</tr></thead>
+        <thead><tr>{["Seed","Trades","Latest buyer","Rejected","Skipped wakes","Reproduce"].map(s => <th key={s}>{s}</th>)}</tr></thead>
         <tbody>{output.rows.map(({ seed, baseline: a, current: b }) => <tr key={seed}>
           <td>{seed}</td><td>{a.trades} → {b.trades}</td><td>{a.latestBuyer ?? "—"} → {b.latestBuyer ?? "—"}</td>
           <td>{a.rejected} → {b.rejected}</td><td>{a.skipped} → {b.skipped}</td>
+          <td><button className="text-button" disabled={!!control.pending}
+            onClick={() => verify(output,seed)}>Verify seed {seed}</button></td>
         </tr>)}</tbody>
       </table></div>
+      {pair && <div className="ch-stack">
+        <p>Verified seed {pair.seed} · {pair.baseline.result.checkpoint.sha256.slice(0,12)} → {pair.current.result.checkpoint.sha256.slice(0,12)}.
+          Opening the pair replaces your editor and comparison. Export this study first to keep the other seeds.</p>
+        <div className="ch-row">
+          <button className="subtle-button" disabled={!!control.pending} onClick={() => open(pair)}>Open seed {pair.seed}</button>
+          <button className="subtle-button" onClick={() => download("seed-" + pair.seed,pack(pair.baseline,pair.current))}>Save verified comparison</button>
+        </div>
+      </div>}
       <Effects analysis={output.analysis} />
       <button className="subtle-button" onClick={() => download("study", output)}>Export paired study</button>
     </>}

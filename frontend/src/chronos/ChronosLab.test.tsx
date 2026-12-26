@@ -122,6 +122,13 @@ it("exports completed seed pairs including both native checkpoint identities", a
     mode: "all", rows: [{ seed: 7, baseline: expect.objectContaining({ digest: checkpoint.sha256 }),
       current: expect.objectContaining({ digest: treatment.checkpoint.sha256 }) }],
   }));
+  send.mockResolvedValueOnce(response(sample)).mockResolvedValueOnce(response(treatment));
+  click("Verify seed 7");
+  await screen.findByText("Verified both outcomes for seed 7.");
+  click("Save verified comparison");
+  expect(save).toHaveBeenCalledWith("seed-7",expect.objectContaining({ format:"basalt-comparison-1" }));
+  click("Open seed 7");
+  expect(screen.getByText("Loaded the comparison for seed 7.")).toBeVisible();
 });
 
 it("keeps the visible event when a trace page fails replay verification", async () => {
