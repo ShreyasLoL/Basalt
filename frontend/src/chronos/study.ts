@@ -3,6 +3,11 @@ import type { Session } from "./useSession";
 import { adjustHolm, describePairs, correlation } from "./inference";
 
 export type PairMode = "ties" | "all";
+
+export function pairedConfig(config: Config, seed: number, mode: PairMode): Config {
+  return mode === "ties" ? { ...config, tie_seed: seed } :
+    { ...config, economy_seed: seed, latency_seed: seed, strategy_seed: seed, tie_seed: seed };
+}
 function record(result: Result) {
   if (result.status !== "horizon") throw new Error("A study run reached the event ceiling. Shorten the horizon and retry.");
   return {
@@ -24,10 +29,8 @@ export async function study(baseline: Session, current: Session, first: number, 
   let completed = 0;
   const run = async (config: Config, seed: number) => {
     signal.throwIfAborted();
-    const overrides = mode === "ties" ? { tie_seed: seed } :
-      { economy_seed: seed, latency_seed: seed, strategy_seed: seed, tie_seed: seed };
     const result = record(await execute({ schema: 1, until_ns: baseline.until,
-      trace_limit: 0, config: { ...config, ...overrides } }, signal));
+      trace_limit: 0, config: pairedConfig(config,seed,mode) }, signal));
     signal.throwIfAborted();
     progress(++completed);
     return result;
