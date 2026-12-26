@@ -100,8 +100,14 @@ inline nlohmann::json inspect_chronos(const chronos::Simulation& sim) {
             {"market", order.instrument_id}, {"side", order.side == Side::Buy ? "Buy" : "Sell"},
             {"price", order.price}, {"remaining", order.remaining_quantity}});
     }
+    Json reports = Json::array();
+    for (const auto& period : exchange.operations().reports)
+        for (const auto& firm : period)
+            reports.push_back({{"period",firm.period},{"company",firm.company_id},{"capacity",firm.capacity},
+                {"demand",firm.demand},{"produced",firm.produced},{"sales",firm.sales},{"profit",firm.profit},
+                {"dividends",firm.dividends},{"cash",firm.cash},{"payable",firm.payable},{"failed",firm.failed}});
     const auto* next = sim.calendar().peek();
-    return {{"markets", std::move(markets)}, {"actors", std::move(actors)},
+    return {{"reports",std::move(reports)},{"markets", std::move(markets)}, {"actors", std::move(actors)},
         {"orders", std::move(orders)}, {"working", working.size()}, {"fills", std::move(fills)},
         {"next_ns", next ? Json(std::to_string(next->key.time.count())) : Json(nullptr)}};
 }

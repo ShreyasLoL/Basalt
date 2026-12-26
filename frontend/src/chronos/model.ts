@@ -52,6 +52,10 @@ export interface Actor extends Balances {
   };
 }
 interface Interval { count: number; min_ns?: string; max_ns?: string; sum_ns?: string | null }
+export interface Statement {
+  company: number; period: number; capacity: number; demand: number; produced: number; sales: number;
+  profit: number; dividends: number; cash: number; payable: number; failed: boolean;
+}
 export interface Result {
   paused?: boolean;
   schema: 1; status: "horizon" | "event_limit"; checkpoint: Checkpoint; summary: Record<string, number>;
@@ -59,6 +63,7 @@ export interface Result {
     { rejection_reasons: Record<string, number> };
   trace: Trace[];
   inspection: {
+    reports?: Statement[];
     markets: { id: number; name: string; bid: number | null; ask: number | null; last: number | null; trades: number; volume: number;
       sector: string; company: number; candles: Candle[]; reference: number }[];
     actors: Actor[]; next_ns: string | null; working: number;
