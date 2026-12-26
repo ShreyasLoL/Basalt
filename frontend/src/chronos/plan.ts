@@ -90,6 +90,26 @@ export function controls(draft: Draft) {
 export function buildPlan(d: Draft): Plan {
   const config: Config = { ...d.world };
   const count = integer(config.population ?? 96, "Population", 12, 256);
+  if (config.windows && config.windows.length > 16) throw new Error("Use at most 16 event windows.");
+  for (const window of config.windows ?? []) {
+    integer(window.actor, "Affected actor", 0, count);
+    integer(window.after, "Window start", 0, 99999);
+    integer(window.length, "Window length", 1, 100000);
+    const delay = ["service","quotes","reports"].includes(window.effect);
+    ns(window.extra_ns, "Additional delay", delay);
+    if (!delay && window.extra_ns !== "0") throw new Error("Only transport and service delays take extra time.");
+  }
+  if (config.production) {
+    const p = config.production;
+    integer(p.firm,"Company",0,12);
+    integer(p.start,"Starting period",1,10000);
+    integer(p.periods,"Periods",1,10000);
+    integer(p.capacity_bps,"Capacity",0,20000);
+    integer(p.demand_bps,"Demand",0,20000);
+    integer(p.overhead_bps,"Overhead",0,40000);
+    if ([p.capacity_bps,p.demand_bps,p.overhead_bps].every(x => x === 10000))
+      throw new Error("Adjust at least one production factor or remove the intervention.");
+  }
   ns(config.cadence_ns ?? "1000000000", "Cadence", true);
   for (const seed of seeds) integer(config[seed] ?? 42, seed, 0, Number.MAX_SAFE_INTEGER);
   for (const k of ["capacity", "cascade", "service_limit"] as const)

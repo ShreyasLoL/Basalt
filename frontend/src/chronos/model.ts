@@ -9,7 +9,15 @@ export type Delays = Partial<Record<Path, string | { min: string; max: string } 
 export interface Command {
   actor: number; send_ns: string; order: number; action: "buy" | "sell" | "cancel"; price?: number; quantity?: number;
 }
+export interface Production {
+  firm: number; start: number; periods: number; capacity_bps: number; demand_bps: number; overhead_bps: number;
+}
+export interface Intervention {
+  effect: "halt"|"quotes"|"reports"|"service"|"liquidate"|"withdraw"|"buy_freeze";
+  after: number; length: number; actor: number; extra_ns: string;
+}
 export interface Config {
+  windows?: Intervention[]; production?: Production;
   version: number; population?: number; autonomous?: boolean; scenario?: string;
   defaults?: Delays; profiles?: { actor: number; paths: Delays }[]; commands?: Command[];
   tie_seed?: number; economy_seed?: number; latency_seed?: number; strategy_seed?: number;
