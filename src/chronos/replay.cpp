@@ -91,6 +91,7 @@ Json run(const Json& request, const RunLimits& limits) {
     const auto& config = source.at("config");
     if (config.dump().size() > input_limit / 2) throw std::length_error("checkpoint config exceeds budget");
     Simulation s(configuration(config));
+    if (limits.sample) limits.sample(s);
     Digest history;
     Measurements metrics;
     if (resume) {
@@ -106,6 +107,7 @@ Json run(const Json& request, const RunLimits& limits) {
         for (std::uint64_t i=0; i<count; ++i) {
             check(i);
             step(s, history, metrics);
+            if (limits.sample) limits.sample(s);
         }
         if (checkpoint(s, config, history) != source) throw std::invalid_argument("replay mismatch");
     }
@@ -117,6 +119,7 @@ Json run(const Json& request, const RunLimits& limits) {
     for (std::uint64_t i=0; i<max_events && due() && s.calendar().revision().value<ceiling; ++i) {
         check(i);
         auto row = step(s, history, metrics);
+        if (limits.sample) limits.sample(s);
         paused = limits.pause && limits.pause(s, row);
         if (i >= limits.trace_skip && trace.size() < trace_limit && trace_bytes < 8*1024*1024) {
             trace_bytes += row.dump().size();

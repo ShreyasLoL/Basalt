@@ -22,6 +22,8 @@ struct RunLimits {
     std::uint64_t trace_skip{};
     // Invoked only after a new committed event, never during prefix verification.
     std::function<bool(const Simulation&, const Json&)> pause{};
+    // Read-only sampling includes the initial state and verified prefix.
+    std::function<void(const Simulation&)> sample{};
 };
 [[nodiscard]] Json run(const Json& request, const RunLimits& limits = {});
 
