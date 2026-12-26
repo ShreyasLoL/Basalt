@@ -600,6 +600,15 @@ if(BASALT_ENABLE_PROCESS_TESTS)
     add_test(NAME ChronosProcess.Archive
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexus_archive.py" "$<TARGET_FILE:basalt_chronos_worker>")
     set_tests_properties(ChronosProcess.Archive PROPERTIES LABELS "integration;research" TIMEOUT 180)
+    add_test(NAME ChronosProcess.PairedCampaign
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexus_campaign.py" "$<TARGET_FILE:basalt_chronos_worker>")
+    add_test(NAME ChronosProcess.Statistics
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexus_stats.py")
+    add_test(NAME ChronosProcess.DesktopParity
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexus_desktop.py"
+            "$<TARGET_FILE:basalt_server>" "$<TARGET_FILE:basalt_chronos_worker>")
+    set_tests_properties(ChronosProcess.PairedCampaign ChronosProcess.Statistics ChronosProcess.DesktopParity
+        PROPERTIES LABELS "integration;research" TIMEOUT 240)
 endif()
 
 add_executable(basalt_chronos_queue EXCLUDE_FROM_ALL bench/chronos_queue.cpp)
