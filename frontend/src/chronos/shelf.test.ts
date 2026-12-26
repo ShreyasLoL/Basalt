@@ -36,6 +36,20 @@ it("rejects stale deletes and refuses invalid drafts without destroying recovery
   expect(listEntries(localStorage)[0].entry?.saved).toBe(2);
 });
 
+it("reuses unchanged bookmarks and invalidates replacements and deletions", () => {
+  saveEntry(localStorage, namedPrefix + "1", draft);
+  const first = listEntries(localStorage);
+  saveEntry(localStorage, draftKey, { ...draft, saved: 2 });
+  const second = listEntries(localStorage, first);
+  expect(second[1]).toBe(first[0]);
+  localStorage.setItem(namedPrefix + "1", "damaged");
+  localStorage.removeItem(draftKey);
+  const third = listEntries(localStorage, second);
+  expect(third).toHaveLength(1);
+  expect(third[0].entry).toBeUndefined();
+  expect(third[0].raw).toBe("damaged");
+});
+
 it("fails closed on a different replay digest", async () => {
   const checkpoint = { config: plan.config, sha256: "a".repeat(64), events: 8 } as Checkpoint;
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({

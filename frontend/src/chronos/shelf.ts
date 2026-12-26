@@ -1,12 +1,18 @@
 import { draftKey, namedPrefix, parseEntry, prefix, recentPrefix, type Entry, type Row } from "./archive";
 
-export function listEntries(store: Storage): Row[] {
+export function listEntries(store: Storage, previous: Row[] = []): Row[] {
+  const cache = new Map(previous.map(row => [row.key, row]));
   const rows: Row[] = [];
   for (let i = 0; i < store.length; i++) {
     const key = store.key(i);
     if (!key?.startsWith(prefix)) continue;
     const raw = store.getItem(key);
     if (raw == null) continue;
+    const saved = cache.get(key);
+    if (saved?.raw === raw) {
+      rows.push(saved);
+      continue;
+    }
     const row: Row = { key, raw, bytes: (key.length + raw.length) * 2 };
     try { row.entry = parseEntry(raw); } catch { /* Leave damaged data available for removal. */ }
     rows.push(row);
@@ -14,7 +20,7 @@ export function listEntries(store: Storage): Row[] {
   return rows.sort((a,b) => (b.entry?.saved ?? 0) - (a.entry?.saved ?? 0));
 }
 
-export function saveEntry(store: Storage, key: string, entry: Entry) {
+export function saveEntry(store: Storage, key: string, entry: Entry, previous: Row[] = []) {
   const raw = JSON.stringify(entry);
   parseEntry(raw);
   if (key === draftKey || key.startsWith(namedPrefix)) {
@@ -29,7 +35,7 @@ export function saveEntry(store: Storage, key: string, entry: Entry) {
   }
   store.setItem(key, raw);
   // Evict only successful automatic captures. Never trade a named save for free space.
-  const older = listEntries(store).filter(r => r.entry && r.key !== key && r.key.startsWith(recentPrefix));
+  const older = listEntries(store, previous).filter(r => r.entry && r.key !== key && r.key.startsWith(recentPrefix));
   for (const row of older.slice(11)) store.removeItem(row.key);
 }
 

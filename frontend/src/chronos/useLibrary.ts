@@ -14,6 +14,7 @@ function runEntry(session: Session, name: string): Entry {
 export function useLibrary(control: Controller) {
   const { draft, session } = control;
   const [rows, show] = useState<Row[]>([]);
+  const cache = useRef<Row[]>([]);
   const [error, fail] = useState("");
   const [auto, enable] = useState(() => {
     try { return localStorage.getItem(preference) !== "off"; } catch { return false; }
@@ -23,7 +24,8 @@ export function useLibrary(control: Controller) {
   function update(mutate?: (store: Storage) => void) {
     try {
       mutate?.(localStorage);
-      show(listEntries(localStorage));
+      cache.current = listEntries(localStorage, cache.current);
+      show(cache.current);
       fail("");
     } catch { fail("Browser storage is unavailable, full or changed. Export a file to keep this experiment."); }
   }
@@ -49,11 +51,11 @@ export function useLibrary(control: Controller) {
   useEffect(() => {
     if (!auto || !pinned) return;
     update(store => saveEntry(store, recentPrefix + pinned.result.checkpoint.sha256,
-      runEntry(pinned, pinned.parent ? "Original future" : "Pinned baseline")));
+      runEntry(pinned, pinned.parent ? "Original future" : "Pinned baseline"), cache.current));
   }, [auto, pinned]);
   useEffect(() => {
     if (!auto || !session || !cp) return;
-    update(store => saveEntry(store, recentPrefix + cp.sha256, runEntry(session, "Run · " + cp.events + " events")));
+    update(store => saveEntry(store, recentPrefix + cp.sha256, runEntry(session, "Run · " + cp.events + " events"), cache.current));
   }, [auto, cp]);
   function save(name: string, asPlan: boolean) {
     try {
