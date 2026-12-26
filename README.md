@@ -9,6 +9,12 @@ It combines a deterministic exchange simulator with a growing research infrastru
 
 **BASALT is simulation-first. It does not place live brokerage orders.**
 
+## Project Nexus
+
+The **Nexus market laboratory** is part of **Research Laboratory → Chronos**. Run a race, branch it before settlement and follow the first different event back to the original order. Inspect the complete ownership ledger, reopen verified comparisons or compare strategies across matched seeds.
+
+[Try the two demonstrations](docs/chronos/NEXUS.md) · [Design a study](docs/chronos/RESEARCH.md) · [Reproduce a campaign offline](docs/chronos/OFFLINE.md) · [Check the results](docs/chronos/VERIFICATION.md)
+
 ## Project Chronos
 
 Give two buyers the same order and change just one transmission delay. Choose **Research Laboratory → Chronos** to run the experiment in the desktop app. The native engine simulates market data, decisions, exchange service and private reports on a deterministic virtual clock. Inspect a race event by event or resume an autonomous economy from a recorded checkpoint. Existing Sandbox and Axiom experiments keep their fixed-step behavior.
