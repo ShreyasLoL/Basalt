@@ -20,6 +20,13 @@ struct Command {
     Quantity quantity{};
 };
 
+struct StrategyRule {
+    economy::ParticipantStrategy style{};
+    std::uint32_t risk_bps{}, horizon{}, sensitivity{};
+    bool reports{};
+    std::uint64_t max_spread{};
+};
+
 struct Config {
     std::uint32_t version{1};
     std::string scenario{"equilibrium"};
@@ -33,6 +40,7 @@ struct Config {
     std::vector<Command> commands;
     std::optional<economy::Intervention> production;
     std::vector<Window> windows;
+    std::map<ActorId,StrategyRule> rules;
 };
 
 struct Instruction {

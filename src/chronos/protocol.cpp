@@ -77,7 +77,7 @@ Command instruction(const Json& j) {
 Config configuration(const Json& j) {
     fields(j, {"version","scenario","population","economy_seed","latency_seed","tie_seed",
         "strategy_seed","autonomous","cadence_ns","capacity","cascade","service_limit",
-        "defaults","profiles","commands","production","windows"});
+        "defaults","profiles","commands","production","windows","rules"});
     Config c;
     if (number(j.at("version")) != 1) throw std::invalid_argument("unknown temporal version");
     if (j.contains("scenario")) c.scenario = j.at("scenario").get<std::string>();
@@ -92,6 +92,22 @@ Config configuration(const Json& j) {
     if (j.contains("cascade")) c.cascade = number(j.at("cascade"), 1000000);
     if (j.contains("service_limit")) c.service_limit = number(j.at("service_limit"), 100000);
     if (j.contains("defaults")) c.defaults = profile(j.at("defaults"));
+    if (j.contains("rules")) {
+        const auto& rules = j.at("rules");
+        if (!rules.is_array() || rules.size() > c.population) throw std::invalid_argument("invalid policy list");
+        for (const auto& row : rules) {
+            fields(row,{"actor","strategy","risk_bps","horizon","sensitivity","reports","max_spread"});
+            const auto id = number(row.at("actor"),c.population);
+            StrategyRule rule{
+                static_cast<economy::ParticipantStrategy>(number(row.at("strategy"),7)),
+                static_cast<std::uint32_t>(number(row.at("risk_bps"),10000)),
+                static_cast<std::uint32_t>(number(row.at("horizon"),5)),
+                static_cast<std::uint32_t>(number(row.at("sensitivity"),10)),
+                row.at("reports").get<bool>(), number(row.at("max_spread"),MAX_ORDER_PRICE)};
+            if (!id || !rule.horizon || !c.rules.emplace(id,rule).second)
+                throw std::invalid_argument("invalid or duplicate strategy actor");
+        }
+    }
     if (j.contains("windows")) {
         const auto& rows = j.at("windows");
         if (!rows.is_array() || rows.size()>16) throw std::invalid_argument("invalid event windows");

@@ -9,6 +9,16 @@ economy::World create_world(const Config& c) {
     if (!preset || c.version != 1 || !c.cadence_unit.count() || c.commands.size() > 10000)
         throw std::invalid_argument("invalid Chronos 1 configuration");
     preset->seed = c.economy_seed;
+    for (const auto& [id,rule] : c.rules) {
+        if (!id || id > preset->participants.size()) throw std::invalid_argument("invalid policy owner");
+        auto& p = preset->participants.at(id-1);
+        if (p.participant_id != id) throw std::logic_error("unexpected participant ordering");
+        p.strategy = rule.style;
+        p.mandate.risk_bps = rule.risk_bps;
+        p.mandate.horizon = rule.horizon;
+        p.mandate.sensitivity = rule.sensitivity;
+        p.mandate.reports = rule.reports;
+    }
     if (c.production) {
         preset->version = 8;
         preset->participant_model_version = 12;
@@ -313,6 +323,16 @@ void Simulation::participant(Trace& trace, Transition& t, Next& next) {
             if (free) issue(Command{at,id,0,false,Side::Sell,a.tick,free});
             trace.outcome = free ? "LIQUIDATE" : "NO_INVENTORY";
         } else {
+            const auto rule = config_.rules.find(id);
+            if (rule != config_.rules.end() && rule->second.max_spread) {
+                // Only the quote available when observation began may gate entry.
+                const auto& quote = *frame.view.quote;
+                if (!quote.bid || !quote.ask || *quote.ask < *quote.bid ||
+                    static_cast<std::uint64_t>(*quote.ask - *quote.bid) > rule->second.max_spread) {
+                    trace.outcome = "SPREAD_FILTER";
+                    break;
+                }
+            }
             const auto seed = stream(config_.strategy_seed, 23, id, 0);
             const auto decisions = evaluate(policy, a.tick, exchange_.ownership().genesis().buyer_fee_bps, seed, frame);
             for (const auto& d : decisions)
