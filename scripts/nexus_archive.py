@@ -57,6 +57,10 @@ def extract(worker, path):
     if path.stat().st_size > 2*1024*1024:
         raise ValueError("Chronos input exceeds 2 MiB")
     payload = path.read_bytes()
+    return native_archive(worker,payload)
+
+
+def native_archive(worker,payload):
     # Keep input tokens intact. Only the native decoder validates user files.
     if b'"sha256"' in payload and b'"resume"' not in payload:
         payload = (b'{"schema":1,"max_events":0,"until_ns":"9223372036854775807","resume":'
@@ -134,6 +138,8 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
+    if args.destination.exists():
+        parser.error("Choose a new archive destination")
     result = extract(args.worker, args.source)
     create(args.destination, result)
     print(json.dumps({"checkpoint": result["checkpoint"]["sha256"], "summary": result["summary"]}))

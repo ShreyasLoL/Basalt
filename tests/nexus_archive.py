@@ -10,6 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.nexus_archive import extract, create, reconcile
+from scripts.nexus_audit import audit
 
 
 def test_archive(worker, root):
@@ -36,6 +37,19 @@ def test_archive(worker, root):
         if movements != [(1,-1,50),(13,1,-50)]:
             raise AssertionError("Incorrect settlement movements")
     damaged = root / "bad.db"
+    if audit(worker,output)["fills"] != 1:
+        raise AssertionError("Missing replayed fill")
+    # An ownership swap leaves prices, volumes and foreign keys intact.
+    with closing(sqlite3.connect(output)) as db:
+        db.execute("UPDATE orders SET owner=25 WHERE id='102'")
+        db.commit()
+        reconcile(db,race["summary"])
+    try:
+        audit(worker,output)
+        raise AssertionError("Accepted incorrect owner")
+    except ValueError as error:
+        if "Replay mismatch in orders" not in str(error):
+            raise
     for field, value in (("incoming","101"),("time_ns","9999")):
         incorrect = deepcopy(race)
         incorrect["inspection"]["executions"][0][field] = value
