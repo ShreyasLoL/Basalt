@@ -28,7 +28,10 @@ export function useLibrary(control: Controller) {
     } catch { fail("Browser storage is unavailable, full or changed. Export a file to keep this experiment."); }
   }
   useEffect(() => {
-    const refresh = () => update();
+    const refresh = () => {
+      update();
+      try { enable(localStorage.getItem(preference) !== "off"); } catch { enable(false); }
+    };
     refresh();
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
@@ -42,6 +45,12 @@ export function useLibrary(control: Controller) {
     update(store => saveEntry(store, draftKey, entry));
   }, [draft, auto]);
   const cp = session?.result.checkpoint;
+  const pinned = control.baseline;
+  useEffect(() => {
+    if (!auto || !pinned) return;
+    update(store => saveEntry(store, recentPrefix + pinned.result.checkpoint.sha256,
+      runEntry(pinned, pinned.parent ? "Original future" : "Pinned baseline")));
+  }, [auto, pinned]);
   useEffect(() => {
     if (!auto || !session || !cp) return;
     update(store => saveEntry(store, recentPrefix + cp.sha256, runEntry(session, "Run · " + cp.events + " events")));
