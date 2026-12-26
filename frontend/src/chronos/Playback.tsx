@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { controls } from "./plan";
 import { advanceFrame, breakpoints, seek, waitFrame } from "./timeline";
 import type { Controller, Session } from "./useSession";
@@ -8,6 +8,7 @@ export function Playback({ control, session }: { control: Controller; session: S
   const [pause, choose] = useState("");
   const [target, move] = useState<number>();
   const { checkpoint: cp } = session.result;
+  useEffect(() => move(undefined), [cp.sha256]);
   const tip = Math.max(cp.events, session.tip ?? 0);
   const playing = control.pending === "Playing timeline…";
   function jump(n: number) {
@@ -44,7 +45,8 @@ export function Playback({ control, session }: { control: Controller; session: S
         <button className="subtle-button" disabled={!cp.events} onClick={() => jump(cp.events-1)}>Back one</button>
         <label>Recorded revision<input type="range" min={0} max={tip} value={target ?? cp.events}
           onChange={e => move(e.target.valueAsNumber)} /></label>
-        <button className="subtle-button" disabled={target === undefined || target > tip} onClick={() => jump(target!)}>Seek {target ?? cp.events}</button>
+        <button className="subtle-button" disabled={target === undefined || target > tip}
+          onClick={() => target !== undefined && jump(target)}>Seek {target ?? cp.events}</button>
       </div>
       <div className="ch-row">
         <label>Events per frame<select value={speed} onChange={e => pace(Number(e.target.value))}>

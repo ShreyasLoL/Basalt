@@ -99,7 +99,8 @@ export function useSession() {
         if (step && request.until_ns !== draft.until) change({ until: request.until_ns });
         if (!checkpoint) setEdited(false);
         setSession({ result, offset: checkpoint?.events ?? 0, until: request.until_ns,
-          tip: checkpoint ? Math.max(session?.tip ?? checkpoint.events, result.checkpoint.events) : undefined,
+          tip: checkpoint && session?.until === request.until_ns
+            ? Math.max(session.tip ?? checkpoint.events, result.checkpoint.events) : undefined,
           parent: checkpoint ? session?.parent : undefined });
         if (checkpoint && checkpoint.events === result.checkpoint.events)
           inform("No event was due. Extend the horizon to the next event.");
