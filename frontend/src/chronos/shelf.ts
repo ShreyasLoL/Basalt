@@ -7,7 +7,7 @@ export function listEntries(store: Storage): Row[] {
     if (!key?.startsWith(prefix)) continue;
     const raw = store.getItem(key);
     if (raw == null) continue;
-    const row: Row = { key, bytes: (key.length + raw.length) * 2 };
+    const row: Row = { key, raw, bytes: (key.length + raw.length) * 2 };
     try { row.entry = parseEntry(raw); } catch { /* Leave damaged data available for removal. */ }
     rows.push(row);
   }
@@ -22,7 +22,11 @@ export function saveEntry(store: Storage, key: string, entry: Entry) {
     return;
   }
   if (!entry.checkpoint || key !== recentPrefix + entry.checkpoint.sha256) throw new Error("Invalid run key.");
-  if (store.getItem(key)) return;
+  const prior = store.getItem(key);
+  if (prior) {
+    const existing = parseEntry(prior);
+    if (existing.until === entry.until && (!entry.parent || existing.parent === entry.parent)) return;
+  }
   store.setItem(key, raw);
   // Evict only successful automatic captures. Never trade a named save for free space.
   const older = listEntries(store).filter(r => r.entry && r.key !== key && r.key.startsWith(recentPrefix));
@@ -32,6 +36,6 @@ export function saveEntry(store: Storage, key: string, entry: Entry) {
 export function removeEntry(store: Storage, row: Row) {
   if (!row.key.startsWith(prefix)) throw new Error("Unknown storage key.");
   const raw = store.getItem(row.key);
-  if (raw !== null && row.entry && raw !== JSON.stringify(row.entry)) throw new Error("Entry changed in another tab.");
+  if (raw !== null && raw !== row.raw) throw new Error("Entry changed in another tab.");
   store.removeItem(row.key);
 }

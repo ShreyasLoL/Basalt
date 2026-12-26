@@ -11,7 +11,7 @@ export interface Entry {
   checkpoint?: Checkpoint;
   parent?: string;
 }
-export interface Row { key: string; bytes: number; entry?: Entry }
+export interface Row { key: string; raw: string; bytes: number; entry?: Entry }
 export const prefix = "basalt.nexus.v1.";
 export const draftKey = prefix + "draft";
 export const recentPrefix = prefix + "run.";
@@ -23,7 +23,7 @@ export function parseEntry(raw: string): Entry {
   const entry = checkedJson(raw,72000) as unknown as Entry;
   if (entry.version !== 1 || typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 96 ||
       !Number.isSafeInteger(entry.saved) || typeof entry.until !== "string" ||
-      (entry.parent !== undefined && !digest.test(entry.parent)) ||
+      (entry.parent !== undefined && (typeof entry.parent !== "string" || !digest.test(entry.parent))) ||
       !!entry.plan === !!entry.checkpoint) throw new Error("Invalid local project.");
   ns(entry.until, "Saved horizon");
   const file = readFile(JSON.stringify(entry.plan || entry.checkpoint));
