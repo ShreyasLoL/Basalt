@@ -61,6 +61,13 @@ export interface Actor extends Balances {
 }
 interface Interval { count: number; min_ns?: string; max_ns?: string; sum_ns?: string | null }
 export interface PathPoint { time: string; revision: number; wealth: string; cash: number; known: number; reserved: number }
+interface CashPool { opening:number; held:number; reserved:number }
+export interface Ledger {
+  currency:string; issued:number; reservations:number;
+  investors:CashPool; household:CashPool; firms:CashPool;
+  treasuries:{ company:number; opening:number; held:number }[];
+  assets:{ market:number; issued:number; held:number; reserved:number }[];
+}
 export interface Statement {
   company: number; period: number; capacity: number; demand: number; produced: number; sales: number;
   profit: number; dividends: number; cash: number; payable: number; failed: boolean;
@@ -73,6 +80,7 @@ export interface Result {
   trace: Trace[];
   inspection: {
     lookup?: Matches;
+    ledger?: Ledger;
     path?: PathPoint[];
     reports?: Statement[];
     markets: { id: number; name: string; bid: number | null; ask: number | null; last: number | null; trades: number; volume: number;
