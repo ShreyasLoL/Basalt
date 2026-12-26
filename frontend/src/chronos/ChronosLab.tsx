@@ -6,6 +6,7 @@ import { LatencyEditor } from "./LatencyEditor";
 import { WorldEditor } from "./WorldEditor";
 import { Execution } from "./Execution";
 import { Markets } from "./Markets";
+import { LedgerPanel } from "./LedgerPanel";
 import { Charts } from "./Charts";
 import { Operations } from "./Operations";
 import { Tournament } from "./Tournament";
@@ -86,11 +87,12 @@ function Output({ session, control }: { session: Session; control: Controller })
     <Playback control={control} session={session} />
     <Branch control={control} session={session} compare={() => show("Compare")} />
     <div className="ch-switch" role="group" aria-label="Inspect run">
-      {["Execution", "Events", "Markets", "Charts", "Companies", "Participants", "Timing", "Compare", "Sweep"].map(v => <button key={v} aria-pressed={v === view} onClick={() => { setFound(undefined); show(v); }}>{v}</button>)}
+      {["Execution", "Events", "Markets", "Charts", "Companies", "Participants", "Ledger", "Timing", "Compare", "Sweep"].map(v => <button key={v} aria-pressed={v === view} onClick={() => { setFound(undefined); show(v); }}>{v}</button>)}
     </div>
     {view === "Markets" && <Markets result={result} traceOrder={traceOrder} pending={!!control.pending} />}
     {view === "Charts" && <Charts result={result} />}
     {view === "Companies" && <Operations result={result} />}
+    {view === "Ledger" && <LedgerPanel result={result} />}
     <div hidden={view !== "Sweep"}><Tournament key={cp.sha256} control={control} session={session} /></div>
     {view === "Participants" && <Participants session={session} control={control} />}
     <div hidden={view !== "Compare"}>
