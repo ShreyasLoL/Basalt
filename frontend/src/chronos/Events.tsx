@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Controller, Session } from "./useSession";
 import type { Trace } from "./model";
+import { seek } from "./timeline";
 
 function activity(row: Trace) {
   if (row.outcome) return row.outcome;
@@ -25,6 +26,14 @@ export function Events({ session, control }: EventsProps) {
   const [jump, setJump] = useState(String(offset + 1));
   const visible = trace.filter(row => (!phase || row.phase === phase) && (!entity || String(row.entity) === entity));
   const active = visible.find(r => r.event === selected) ?? visible[0];
+  // Event IDs are assigned at scheduling time. Only commit order identifies a cut.
+  const revision = active ? offset + trace.indexOf(active) + 1 : 0;
+  function replayTo(n: number) {
+    void control.work("Replaying to event…", async signal => {
+      const next = await seek(session,n,signal);
+      return () => { control.display(next); control.inform("Timeline moved to revision " + n + "."); };
+    });
+  }
   const count = control.draft.rows || 256;
   const previous = Math.max(0, offset - count);
   const next = offset + trace.length;
@@ -62,6 +71,11 @@ export function Events({ session, control }: EventsProps) {
         </tr>)}</tbody>
       </table></div>
       <h3>Event #{active.event} · {active.phase} · Round {active.round}</h3>
+      <div className="ch-row">
+        <span>Revision {revision}</span>
+        <button className="subtle-button" disabled={!!control.pending} onClick={() => replayTo(revision-1)}>Stop before event</button>
+        <button className="subtle-button" disabled={!!control.pending} onClick={() => replayTo(revision)}>Stop after event</button>
+      </div>
       <pre tabIndex={0}>{JSON.stringify(active, null, 2)}</pre>
     </> : <p>{trace.length ? "No matching events. Clear the filters or try another window." : "Load a trace or advance the simulation to inspect events."}</p>}
   </div>;
