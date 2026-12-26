@@ -11,6 +11,7 @@ import { Operations } from "./Operations";
 import { Tournament } from "./Tournament";
 import { Participants } from "./Participants";
 import { Compare } from "./Compare";
+import { DifferencePanel } from "./DifferencePanel";
 import { StudyPanel } from "./StudyPanel";
 import { Timing } from "./Timing";
 import { RunFiles } from "./RunFiles";
@@ -81,6 +82,7 @@ function Output({ session, control }: { session: Session; control: Controller })
     <div hidden={view !== "Compare"}>
     {baseline ? <div className="ch-stack">
       <Compare baseline={baseline} current={session} />
+      <DifferencePanel key={"diff"+baseline.result.checkpoint.sha256+cp.sha256} control={control} baseline={baseline} current={session} />
       {baseline.until === session.until && baseline.result.status === "horizon" && result.status === "horizon" &&
         <StudyPanel key={baseline.result.checkpoint.sha256 + cp.sha256} baseline={baseline} current={session} control={control} />}
       <button className="subtle-button" disabled={!!control.pending} onClick={() => pin(undefined)}>Clear baseline</button>
