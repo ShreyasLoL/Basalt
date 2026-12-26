@@ -70,12 +70,22 @@ public:
 
     class Successors {
         friend class Calendar;
-        const Calendar& calendar_;
+        Calendar& calendar_;
         const Key parent_;
         std::vector<Item> staged_;
-        explicit Successors(const Calendar& calendar)
-            : calendar_(calendar), parent_(calendar.peek()->key) {}
+        explicit Successors(Calendar& calendar)
+            : calendar_(calendar), parent_(calendar.peek()->key) {
+            staged_.swap(calendar_.scratch_);
+        }
     public:
+        Successors(const Successors&) = delete;
+        Successors& operator=(const Successors&) = delete;
+        ~Successors() {
+            // Never retain a message (including on rollback). Keep only the
+            // allocation for typical bursts, not the largest possible fanout.
+            staged_.clear();
+            if (staged_.capacity() <= 1024) staged_.swap(calendar_.scratch_);
+        }
         EventId add(Instant at, Phase phase, std::uint64_t entity, std::uint64_t rank, Payload value) {
             if (at < parent_.time) throw std::invalid_argument("child precedes causal parent");
             if (staged_.size() >= calendar_.capacity_ - calendar_.size() + 1)
@@ -135,6 +145,7 @@ private:
     Instant now_;
     std::size_t capacity_, simultaneous_limit_, simultaneous_{};
     std::vector<Item> heap_;
+    std::vector<Item> scratch_;
     EventId last_;
     Revision revision_;
     bool dispatching_{};
