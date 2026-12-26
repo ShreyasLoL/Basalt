@@ -28,3 +28,22 @@ it("rejects duplicate comparison keys before starting native work", async () => 
   await expect(unpack(raw,new AbortController().signal)).rejects.toThrow();
   expect(send).not.toHaveBeenCalled();
 });
+
+it("checks replay metadata even when the supplied digest matches", async () => {
+  const a = run("a"), b = run("b");
+  const data = JSON.parse(JSON.stringify(pack(a,b)));
+  data.current.checkpoint.time_ns = "120";
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(a.result))
+    .mockResolvedValueOnce(Response.json(b.result)));
+  await expect(unpack(JSON.stringify(data),new AbortController().signal)).rejects.toThrow(/diverged/);
+});
+
+it("accepts reordered object members in a portable comparison", async () => {
+  const a = run("a"), b = run("b");
+  const data = JSON.parse(JSON.stringify(pack(a,b)));
+  data.current.checkpoint.config = Object.fromEntries(Object.entries(b.result.checkpoint.config).reverse());
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(a.result))
+    .mockResolvedValueOnce(Response.json(b.result)));
+  const restored = await unpack(JSON.stringify(data),new AbortController().signal);
+  expect(restored.current.result.checkpoint).toEqual(b.result.checkpoint);
+});
