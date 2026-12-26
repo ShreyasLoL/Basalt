@@ -16,7 +16,11 @@ export interface Intervention {
   effect: "halt"|"quotes"|"reports"|"service"|"liquidate"|"withdraw"|"buy_freeze";
   after: number; length: number; actor: number; extra_ns: string;
 }
+export interface StrategyRule {
+  actor:number; strategy:number; risk_bps:number; horizon:number; reports:boolean; sensitivity:number; max_spread:number;
+}
 export interface Config {
+  rules?: StrategyRule[];
   windows?: Intervention[]; production?: Production;
   version: number; population?: number; autonomous?: boolean; scenario?: string;
   defaults?: Delays; profiles?: { actor: number; paths: Delays }[]; commands?: Command[];

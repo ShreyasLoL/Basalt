@@ -90,6 +90,17 @@ export function controls(draft: Draft) {
 export function buildPlan(d: Draft): Plan {
   const config: Config = { ...d.world };
   const count = integer(config.population ?? 96, "Population", 12, 256);
+  const policies = new Set<number>();
+  for (const rule of config.rules ?? []) {
+    integer(rule.actor,"Strategy actor",1,count);
+    if (policies.has(rule.actor)) throw new Error("Use only one strategy per participant.");
+    policies.add(rule.actor);
+    integer(rule.strategy,"Strategy",0,7);
+    integer(rule.risk_bps,"Risk budget",0,10000);
+    integer(rule.horizon,"Report horizon",1,5);
+    integer(rule.sensitivity,"Report sensitivity",0,10);
+    integer(rule.max_spread,"Maximum spread",0,1000000000000);
+  }
   if (config.windows && config.windows.length > 16) throw new Error("Use at most 16 event windows.");
   for (const window of config.windows ?? []) {
     integer(window.actor, "Affected actor", 0, count);
