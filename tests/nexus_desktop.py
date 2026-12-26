@@ -1,0 +1,110 @@
+"""Compare live Chronos HTTP projections against an independent native worker."""
+import argparse
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scripts.nexus_replay import request
+
+
+@contextmanager
+def isolated_server(exe):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0))
+        port = sock.getsockname()[1]
+    origin = f"http://127.0.0.1:{port}"
+    with tempfile.TemporaryDirectory(prefix="nexus-desktop-") as directory:
+        proc = subprocess.Popen([exe.resolve(strict=True), "--sandbox-volatile", "--sandbox-warmup", "0",
+            "--port", str(port)], cwd=directory, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        try:
+            for _ in range(150):
+                if proc.poll() is not None:
+                    raise RuntimeError(proc.stderr.read().decode())
+                try:
+                    with urllib.request.urlopen(origin+"/api/v1/sandbox/worlds",timeout=1):
+                        break
+                except OSError:
+                    time.sleep(.05)
+            else:
+                raise RuntimeError("Local server startup timeout")
+            yield origin
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=10)
+            proc.stderr.close()
+
+
+def run(origin, spec):
+    req = urllib.request.Request(origin+"/api/v1/research/chronos/run",json.dumps(spec).encode(),
+                                 {"Content-Type":"application/json","Origin":origin})
+    with urllib.request.urlopen(req,timeout=30) as response:
+        if response.headers["Cache-Control"] != "no-store":
+            raise AssertionError("Unexpected cache policy")
+        return json.load(response)
+
+
+def check_accounts(result):
+    inspection = result["inspection"]
+    actors, ledger = inspection["actors"], inspection["ledger"]
+    pools = [ledger[key] for key in ("investors","household","firms")]
+    if any(sum(p[key] for p in pools) != ledger["issued"] for key in ("opening","held")):
+        raise AssertionError("Currency supply mismatch")
+    if sum(a["cash"] for a in actors) != ledger["investors"]["held"]:
+        raise AssertionError("Actor cash mismatch")
+    if sum(t["held"] for t in ledger["treasuries"]) != ledger["firms"]["held"]:
+        raise AssertionError("Treasury mismatch")
+    markets = {m["id"]:m for m in inspection["markets"]}
+    if len(ledger["assets"]) != 12 or ledger["reservations"] != inspection["working"]:
+        raise AssertionError("Unexpected ledger dimensions")
+    for row in ledger["assets"]:
+        held = sum(units for a in actors for market,_,units in a["positions"] if market == row["market"])
+        locked = sum(a["reserved_assets"] for a in actors if a["market"] == row["market"])
+        if held != row["issued"] or held != row["held"] or locked != row["reserved"]:
+            raise AssertionError(f"Inventory mismatch for {row['market']}")
+    actor = next(a for a in actors if a["id"] == 1)
+    price = lambda market: markets[market]["last"] or markets[market]["reference"]
+    wealth = actor["cash"] + sum(price(market)*n for market,_,n in actor["positions"])
+    path = inspection["path"]
+    if not 1 <= len(path) <= 162 or path[0]["revision"] != 0:
+        raise AssertionError("Unexpected sampling range")
+    end = path[-1]
+    if (int(end["wealth"]) != wealth or end["known"] != actor["local"]["balance"]["cash"]
+            or end["cash"] != actor["cash"] or end["reserved"] != actor["reserved_cash"]
+            or end["revision"] != result["checkpoint"]["events"] or end["time"] != result["checkpoint"]["time_ns"]):
+        raise AssertionError("Portfolio endpoint disagrees with trader account")
+
+
+def verify(origin, worker, name):
+    spec = json.loads((ROOT/"experiments"/"chronos"/(name+".json")).read_bytes())
+    spec["trace_limit"] = 0
+    reference = request(worker,spec)
+    result = run(origin,{**spec,"track_actor":1,"max_events":reference["checkpoint"]["events"]})
+    for key in ("status","checkpoint","summary","observed"):
+        if result[key] != reference[key]:
+            raise AssertionError(f"{name} disagrees on {key}")
+    check_accounts(result)
+    print(name,result["checkpoint"]["events"],result["summary"]["trades"],result["checkpoint"]["sha256"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("server",type=Path)
+    parser.add_argument("worker",type=Path)
+    args = parser.parse_args()
+    with isolated_server(args.server) as origin:
+        for name in ("race","halt","operating","supply"):
+            verify(origin,args.worker.resolve(strict=True),name)
+
+
+if __name__ == "__main__":
+    main()
