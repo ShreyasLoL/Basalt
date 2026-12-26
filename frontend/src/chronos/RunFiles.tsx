@@ -57,6 +57,6 @@ export function RunFiles({ control }: FileProps) {
           if (file) void open(file);
         }} /></label>
     </div>
-    <p>Save a checkpoint before leaving this workspace. Result exports include private simulated accounts and the current trace window. Only plans and checkpoints can be reopened.</p>
+    <p>Export a checkpoint for a portable backup. Results include private simulated accounts and the current trace window. Only plans and checkpoints can be reopened.</p>
   </details>;
 }

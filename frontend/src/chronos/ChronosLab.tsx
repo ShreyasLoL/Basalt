@@ -11,6 +11,7 @@ import { Compare } from "./Compare";
 import { StudyPanel } from "./StudyPanel";
 import { Timing } from "./Timing";
 import { RunFiles } from "./RunFiles";
+import { Library } from "./Library";
 import { Events } from "./Events";
 import { preset, presets, type Preset } from "./plan";
 import { useSession, type Controller, type Session } from "./useSession";
@@ -44,6 +45,7 @@ function Controls({ control }: { control: Controller }) {
         onClick={() => change({ until: next })}>Set horizon to next event · {next} ns</button>}
     </div>}
     <RunFiles control={control} />
+    <Library control={control} />
   </div>;
 }
 
