@@ -44,6 +44,9 @@ export interface Trace {
   changes?: { order: string; status: string; cumulative: number }[];
 }
 export interface Candle { time: string; open: number; high: number; low: number; close: number; volume: number; count: number }
+export interface Lookup { by:"order"|"event"|"parent"; id:string; after:number }
+export type Hit = Pick<Trace,"event"|"parent"|"entity"|"time_ns"|"phase"|"outcome"|"trades"> & { revision:number };
+export interface Matches extends Lookup { count:number; hits:Hit[] }
 interface Balances { cash: number; assets: number; reserved_assets: number; reserved_cash: number }
 export interface Actor extends Balances {
   reports: boolean; sensitivity: number; horizon: number;
@@ -69,6 +72,7 @@ export interface Result {
     { rejection_reasons: Record<string, number> };
   trace: Trace[];
   inspection: {
+    lookup?: Matches;
     path?: PathPoint[];
     reports?: Statement[];
     markets: { id: number; name: string; bid: number | null; ask: number | null; last: number | null; trades: number; volume: number;
@@ -80,7 +84,7 @@ export interface Result {
   };
 }
 export type Request = Omit<Plan, "config"> & ({ config: Config } | { resume: Checkpoint }) & {
-  trace_skip?: number; pause_on?: string; track_actor?: number;
+  trace_skip?: number; pause_on?: string; track_actor?: number; lookup?: Lookup;
 };
 
 export async function execute(request: Request, signal: AbortSignal) {
