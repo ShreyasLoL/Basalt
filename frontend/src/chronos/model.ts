@@ -75,7 +75,8 @@ export interface Result {
       sector: string; company: number; candles: Candle[]; reference: number }[];
     actors: Actor[]; next_ns: string | null; working: number;
     orders: { id: string; actor: number; market: number; price: number; remaining: number; side: string }[];
-    fills: { id: number; market: number; price: number; quantity: number; buyer: number; seller: number; time_ns: string; buy: string; sell: string }[];
+    fills: { id: number; market: number; price: number; quantity: number; buyer: number; seller: number; time_ns: string;
+      buy: string; sell: string; revision?: number; aggressor?: "buy"|"sell" }[];
   };
 }
 export type Request = Omit<Plan, "config"> & ({ config: Config } | { resume: Checkpoint }) & {

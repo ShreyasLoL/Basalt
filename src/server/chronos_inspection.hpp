@@ -89,6 +89,8 @@ inline nlohmann::json inspect_chronos(const chronos::Simulation& sim) {
         const auto* sell_receipt = exchange.receipt(t.sell_order_id);
         if (buy_receipt == nullptr || sell_receipt == nullptr) throw std::logic_error("chronos execution receipt missing");
         fills.push_back({{"id", t.trade_id}, {"market", it->instrument_id},
+            {"revision", (t.aggressor_order_id == t.buy_order_id ? buy_receipt : sell_receipt)->accepted_revision},
+            {"aggressor", t.aggressor_order_id == t.buy_order_id ? "buy" : "sell"},
             {"time_ns", std::to_string(t.timestamp_ns)}, {"price", t.price}, {"quantity", t.quantity},
             {"buyer", buy_receipt->participant},
             {"seller", sell_receipt->participant},
