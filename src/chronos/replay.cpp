@@ -112,19 +112,23 @@ Json run(const Json& request, const RunLimits& limits) {
     if (until < s.calendar().now()) throw std::invalid_argument("horizon before committed time");
     auto trace = Json::array();
     std::size_t trace_bytes{};
+    bool paused = false;
     const auto due = [&] { return s.calendar().peek() && s.calendar().peek()->key.time <= until; };
     for (std::uint64_t i=0; i<max_events && due() && s.calendar().revision().value<ceiling; ++i) {
         check(i);
         auto row = step(s, history, metrics);
+        paused = limits.pause && limits.pause(s, row);
         if (i >= limits.trace_skip && trace.size() < trace_limit && trace_bytes < 8*1024*1024) {
             trace_bytes += row.dump().size();
             trace.push_back(std::move(row));
         }
+        if (paused) break;
     }
     check(0);
     Json result{{"schema",1U},{"status",due() ? "event_limit" : "horizon"},
         {"checkpoint",checkpoint(s,config,history)},{"summary",summary(s)},
         {"observed",measured(metrics)},{"trace",std::move(trace)}};
+    if (paused) result["paused"] = true;
     if (limits.inspect) result["inspection"] = limits.inspect(s);
     return result;
 }
