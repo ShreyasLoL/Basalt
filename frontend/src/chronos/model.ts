@@ -31,6 +31,7 @@ export interface Trace {
   quote?: { market: number; seq: number };
   changes?: { order: string; status: string; cumulative: number }[];
 }
+export interface Candle { time: string; open: number; high: number; low: number; close: number; volume: number; count: number }
 interface Balances { cash: number; assets: number; reserved_assets: number; reserved_cash: number }
 export interface Actor extends Balances {
   id: number; market: number; busy: boolean;
@@ -49,7 +50,8 @@ export interface Result {
     { rejection_reasons: Record<string, number> };
   trace: Trace[];
   inspection: {
-    markets: { id: number; name: string; bid: number | null; ask: number | null; last: number | null; trades: number; volume: number }[];
+    markets: { id: number; name: string; bid: number | null; ask: number | null; last: number | null; trades: number; volume: number;
+      sector: string; company: number; candles: Candle[]; reference: number }[];
     actors: Actor[]; next_ns: string | null; working: number;
     orders: { id: string; actor: number; market: number; price: number; remaining: number; side: string }[];
     fills: { id: number; market: number; price: number; quantity: number; buyer: number; seller: number; time_ns: string; buy: string; sell: string }[];

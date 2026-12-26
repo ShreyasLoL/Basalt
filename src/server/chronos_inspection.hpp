@@ -34,7 +34,15 @@ inline nlohmann::json inspect_chronos(const chronos::Simulation& sim) {
         const auto book = exchange.best_prices(id);
         const auto last = exchange.recent_trade_prices(id)[0];
         const auto totals = exchange.market_totals(id);
-        markets.push_back({{"id", id}, {"name", company.name},
+        auto candles = Json::array();
+        const auto bars = exchange.bars(id);
+        for (std::size_t i = bars.size() > 120 ? bars.size()-120 : 0; i < bars.size(); ++i) {
+            const auto& b = bars[i];
+            candles.push_back({{"time",std::to_string(b.start_ns)},{"open",b.open},{"high",b.high},
+                {"low",b.low},{"close",b.close},{"volume",b.volume},{"count",b.trade_count}});
+        }
+        markets.push_back({{"id", id}, {"name", company.name}, {"sector", company.sector},
+            {"company",company.company_id},{"candles",std::move(candles)},{"reference",company.fundamental_ticks},
             {"bid", book.bid ? Json(*book.bid) : Json(nullptr)},
             {"ask", book.ask ? Json(*book.ask) : Json(nullptr)},
             {"last", last ? Json(*last) : Json(nullptr)},
