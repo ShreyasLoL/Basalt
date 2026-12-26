@@ -23,6 +23,7 @@
 #include "http_validation.hpp"
 #include "chronos_inspection.hpp"
 #include "chronos_path.hpp"
+#include "chronos_lookup.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -752,6 +753,13 @@ void HttpServer::register_routes() {
             spec.erase("pause_on");
             const auto actor = spec.contains("track_actor") ? number(spec.at("track_actor"),256) : 0;
             spec.erase("track_actor");
+            std::optional<detail::ChronosLookup> lookup;
+            if (spec.contains("lookup")) {
+                if (spec.contains("resume") || !pause.empty())
+                    throw std::invalid_argument("lookup requires an uninterrupted replay");
+                lookup.emplace(spec.at("lookup"));
+                spec.erase("lookup");
+            }
             const auto sample_count = spec.contains("max_events") ? number(spec.at("max_events"),2000000) : 100000;
             if (actor && (spec.contains("resume") ||
                 actor > (config.contains("population") ? number(config.at("population")) : 96)))
@@ -780,8 +788,13 @@ void HttpServer::register_routes() {
                 return detail::inspect_chronos(s);
             }, skip, detail::breakpoint(pause)};
             if (actor) limits.sample = [&](const chronos::Simulation& s) { path.sample(s); };
+            if (lookup) limits.pause = [&](const chronos::Simulation& s, const Json& row) {
+                lookup->observe(s.calendar().revision().value,row);
+                return false;
+            };
             auto result = chronos::protocol::run(spec, limits);
             if (actor) result["inspection"]["path"] = path.take();
+            if (lookup) result["inspection"]["lookup"] = lookup->take();
             detail::stringify_large_ids(result.at("trace"));
             detail::stringify_large_ids(result.at("inspection"));
             send_json(response, result);
