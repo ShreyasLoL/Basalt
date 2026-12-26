@@ -3737,6 +3737,17 @@ TEST_F(HttpServerTest, ChronosExecutesAndResumesWithoutTouchingSandbox) {
     EXPECT_EQ(inspection.at("actors").size(), 24U);
     EXPECT_EQ(inspection.at("fills").at(0).at("buyer"), 13);
     EXPECT_EQ(inspection.at("orders").at(0).at("remaining"), 1);
+    const auto& ledger = inspection.at("ledger");
+    EXPECT_EQ(ledger.at("issued"),1980000);
+    EXPECT_EQ(ledger.at("investors").at("held"),1000000);
+    EXPECT_EQ(ledger.at("investors").at("reserved"),0);
+    EXPECT_EQ(ledger.at("reservations"),1);
+    EXPECT_EQ(ledger.at("assets").at(0).at("reserved"),1);
+    EXPECT_EQ(ledger.at("assets").at(0).at("held"),1980);
+    const auto& buyer_now = inspection.at("actors").at(12);
+    const auto& seller_now = inspection.at("actors").at(0);
+    EXPECT_EQ(buyer_now.at("cash").get<int>(),buyer_now.at("opening").get<int>() - 50);
+    EXPECT_EQ(seller_now.at("cash").get<int>(),seller_now.at("opening").get<int>() + 50);
     spec["until_ns"] = "3";
     const auto cut = cli.Post(path, spec.dump(), "application/json");
     ASSERT_TRUE(cut);
@@ -3783,6 +3794,34 @@ TEST_F(HttpServerTest, ChronosActorSamplesAndBarsMatchPlaybackAndRejectInvalidTa
     const auto bad = cli.Post(path,body.dump(),"application/json");
     ASSERT_TRUE(bad);
     EXPECT_EQ(bad->status,422);
+}
+
+TEST_F(HttpServerTest, ChronosConservesCashAndEveryShareAcrossAnOperatingClose) {
+    auto cli = client();
+    const auto result = cli.Post("/api/v1/research/chronos/run",
+        R"({"schema":1,"until_ns":"30000000001","config":{"version":1,"population":24,"autonomous":false,
+          "commands":[{"actor":2,"order":5,"action":"buy","price":40,"quantity":2,"send_ns":"2"}]}})",
+        "application/json");
+    ASSERT_TRUE(result);
+    ASSERT_EQ(result->status,200) << result->body;
+    const auto inspection = Json::parse(result->body).at("inspection");
+    const auto& ledger = inspection.at("ledger");
+    EXPECT_EQ(ledger.at("investors").at("reserved"),80);
+    EXPECT_EQ(ledger.at("reservations"),inspection.at("working"));
+    ASSERT_EQ(ledger.at("assets").size(),12U);
+    for (const auto& row : ledger.at("assets")) EXPECT_EQ(row.at("issued"),row.at("held"));
+    ASSERT_EQ(ledger.at("treasuries").size(),12U);
+    ASSERT_EQ(inspection.at("reports").size(),12U);
+    int treasury = 0, before = 0, after = 0;
+    for (const auto& firm : ledger.at("treasuries")) treasury += firm.at("held").get<int>();
+    EXPECT_EQ(treasury,ledger.at("firms").at("held"));
+    for (const auto* key : {"investors","household","firms"}) {
+        before += ledger.at(key).at("opening").get<int>();
+        after += ledger.at(key).at("held").get<int>();
+    }
+    EXPECT_NE(ledger.at("household").at("held"),ledger.at("household").at("opening"));
+    EXPECT_EQ(before,ledger.at("issued"));
+    EXPECT_EQ(before,after);
 }
 
 TEST_F(HttpServerTest, ChronosLookupLinksOrdersToCausalEventsWithoutChangingTheRun) {
