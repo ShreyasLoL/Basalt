@@ -3776,6 +3776,8 @@ TEST_F(HttpServerTest, ChronosActorSamplesAndBarsMatchPlaybackAndRejectInvalidTa
     ASSERT_TRUE(cut);
     const auto paused = Json::parse(cut->body);
     EXPECT_TRUE(paused.at("paused"));
+    EXPECT_EQ(inspection.at("fills").at(0).at("revision"),paused.at("checkpoint").at("events"));
+    EXPECT_EQ(inspection.at("fills").at(0).at("aggressor"),"buy");
     EXPECT_LT(paused.at("checkpoint").at("events"),data.at("checkpoint").at("events"));
     body["track_actor"]=25;
     const auto bad = cli.Post(path,body.dump(),"application/json");
