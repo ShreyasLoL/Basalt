@@ -4,6 +4,24 @@
 
 namespace basalt::server::detail {
 
+inline std::function<bool(const chronos::Simulation&, const nlohmann::json&)>
+breakpoint(const std::string& mode) {
+    if (mode.empty()) return {};
+    return [mode](const chronos::Simulation& sim, const nlohmann::json& event) {
+        if (mode == "trade") return event.at("trades") != 0;
+        if (mode == "wait") return event.at("wait_ns") != "0";
+        if (mode == "reject") return event.at("outcome") != "" &&
+            (event.at("phase") == "settle" || event.at("phase") == "arrival");
+        if (mode == "drop") {
+            if (event.at("trades") == 0) return false;
+            const auto market = sim.local(event.at("entity").get<chronos::ActorId>()).quote->market;
+            const auto prices = sim.exchange().recent_trade_prices(market);
+            return prices[0] && prices[1] && *prices[0] * 10 <= *prices[1] * 9;
+        }
+        return event.at("phase") == mode;
+    };
+}
+
 // Read only the independent experiment owned by this request. This record
 // is for the researcher and never enters a strategy frame or replay hash.
 inline nlohmann::json inspect_chronos(const chronos::Simulation& sim) {

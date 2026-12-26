@@ -747,6 +747,11 @@ void HttpServer::register_routes() {
             const auto& config = source.at("config");
             const auto skip = spec.contains("trace_skip") ? number(spec.at("trace_skip"), 100000) : 0;
             spec.erase("trace_skip");
+            const auto pause = spec.contains("pause_on") ? spec.at("pause_on").get<std::string>() : "";
+            spec.erase("pause_on");
+            if (!pause.empty() && pause != "trade" && pause != "reject" && pause != "wait" &&
+                pause != "close" && pause != "decide" && pause != "drop")
+                throw std::invalid_argument("unsupported breakpoint");
             if (config.dump().size() > 48 * 1024 ||
                 (config.contains("population") && number(config.at("population")) > 256) ||
                 (config.contains("commands") && config.at("commands").size() > 256) ||
@@ -762,7 +767,7 @@ void HttpServer::register_routes() {
             auto result = chronos::protocol::run(spec, {100000, [&] {
                 if (Clock::now() - start >= std::chrono::seconds(20) || request.is_connection_closed())
                     throw Interrupted{};
-            }, detail::inspect_chronos, skip});
+            }, detail::inspect_chronos, skip, detail::breakpoint(pause)});
             detail::stringify_large_ids(result.at("trace"));
             detail::stringify_large_ids(result.at("inspection"));
             send_json(response, result);
