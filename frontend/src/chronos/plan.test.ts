@@ -4,6 +4,27 @@ import race from "../../../experiments/chronos/race.json";
 import operating from "../../../experiments/chronos/operating.json";
 
 describe("Chronos plans", () => {
+  it("isolates the two Nexus preset treatments and preserves editable windows", () => {
+    const outage = buildPlan(preset("supply"));
+    const halted = buildPlan(preset("halt"));
+    expect(outage.config.production).toMatchObject({start:2,periods:2,capacity_bps:0});
+    expect(halted.config.windows?.[0]).toMatchObject({after:10,effect:"halt"});
+    expect(buildPlan(edit(outage))).toEqual(outage);
+    expect(buildPlan(edit(halted))).toEqual(halted);
+    delete outage.config.production;
+    delete halted.config.windows;
+    expect(outage).toEqual(buildPlan(preset("operating")));
+    expect(halted).toEqual(buildPlan(preset("race")));
+  });
+  it("rejects zero-duration windows and duplicate actor rules", () => {
+    const plan = preset("halt");
+    plan.world.windows![0].length=0;
+    expect(() => buildPlan(plan)).toThrow(/length/);
+    const draft = preset("operating");
+    const rule = {actor:1, strategy:3, reports:false, sensitivity:1,horizon:1,risk_bps:10,max_spread:0};
+    draft.world.rules=[rule,rule];
+    expect(() => buildPlan(draft)).toThrow(/one strategy/);
+  });
   it("preserves the two native reference configurations", () => {
     expect(buildPlan(preset("race")).config).toEqual(race.config);
     expect(buildPlan(preset("operating")).config).toEqual(operating.config);
