@@ -181,4 +181,29 @@ TEST(ChronosProtocol, ShockWindowsRespectBoundsActorAndRevision) {
     EXPECT_ANY_THROW((void)configuration(bad));
 }
 
+TEST(ChronosProtocol, PolicySpreadGateUsesFrozenQuotesAndRetainsWakeSchedule) {
+    auto config = decode(R"({"version":1,"population":24,"rules":[{"actor":1,"strategy":2,"risk_bps":3000,
+        "horizon":3,"sensitivity":2,"reports":true,"max_spread":3}]})");
+    Simulation s(configuration(config));
+    const auto& actor = s.exchange().ownership().genesis().participants.front();
+    EXPECT_EQ(actor.mandate.risk_bps,3000);
+    EXPECT_EQ(actor.interval_steps,6);
+    EXPECT_EQ(actor.mandate.horizon,3);
+    config["rules"].push_back(config.at("rules").front());
+    EXPECT_ANY_THROW((void)configuration(config));
+    config["rules"].erase(1);
+    config["rules"][0]["strategy"] = 8U;
+    EXPECT_ANY_THROW((void)configuration(config));
+    Config solo;
+    solo.population = 12;
+    solo.rules.emplace(1,StrategyRule{economy::ParticipantStrategy::MarketMaker,3000,3,2,true,3});
+    Simulation first(solo);
+    bool filtered = false;
+    for (int i=0;i<300 && !filtered;++i) {
+        const auto event = first.step();
+        filtered = event.event.entity == 1 && event.outcome == "SPREAD_FILTER";
+    }
+    EXPECT_TRUE(filtered);
+}
+
 } // namespace basalt::chronos::protocol
