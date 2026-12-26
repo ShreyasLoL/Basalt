@@ -19,7 +19,8 @@ export async function study(baseline: Session, current: Session, first: number, 
     throw new Error("Complete both runs through the same horizon before pairing seeds.");
   if (!Number.isSafeInteger(first) || first < 0 || !Number.isInteger(count) || count < 1 || count > 24 ||
       first > Number.MAX_SAFE_INTEGER - (count-1)) throw new Error("Choose 1–24 seeds within the safe integer range.");
-  const rows = [];
+  type Arm = ReturnType<typeof record>;
+  const rows: { seed:number; baseline: Arm; current: Arm }[] = [];
   let completed = 0;
   const run = async (config: Config, seed: number) => {
     signal.throwIfAborted();
