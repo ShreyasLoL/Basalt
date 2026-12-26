@@ -116,4 +116,18 @@ TEST(ChronosProtocol, DividendCloseWithWorkingOrdersMatchesAcrossGroupedBalanceL
     EXPECT_GT(res.at("summary").at("reports").get<std::uint64_t>(), 0U);
 }
 
+TEST(ChronosProtocol, PauseDoesNotTriggerOnReplayedEventsOrDependOnTraceSize) {
+    auto spec = decode(R"({"schema":1,"until_ns":"90","config":{"version":1,"population":24,
+        "autonomous":false,"commands":[{"actor":1,"order":1,"action":"sell","send_ns":"2","price":45,"quantity":3},
+        {"actor":13,"order":2,"action":"buy","send_ns":"3","price":46,"quantity":2}]}})");
+    RunLimits host;
+    host.pause = [](const Simulation&, const Json& row) { return row.at("trades") != 0; };
+    const auto paused = run(spec, host);
+    ASSERT_TRUE(paused.at("paused"));
+    EXPECT_TRUE(paused.at("trace").empty());
+    const auto resumed = run(Json{{"schema",1U},{"until_ns","90"},{"resume",paused.at("checkpoint")}}, host);
+    EXPECT_FALSE(resumed.contains("paused"));
+    EXPECT_EQ(resumed.at("checkpoint"), run(spec).at("checkpoint"));
+}
+
 } // namespace basalt::chronos::protocol
