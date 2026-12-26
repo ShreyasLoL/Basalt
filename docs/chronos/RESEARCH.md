@@ -34,8 +34,15 @@ For each outcome, subtract the baseline count from the current count for each se
 | Median interval | Central order statistics with at least 95% binomial coverage under independent sampling. Fewer than six trials cannot give a finite interval with this method. |
 | Mean / SD | Mean paired change divided by the sample standard deviation. Undefined at zero variance. |
 | Sign p | Two-sided exact binomial test of equally likely positive and negative differences, conditional on nonzero pairs. All ties leave no test. |
+| Holm p | Adjusted sign-test probability for the family of displayed metrics. All-tied metrics still count toward the family size. |
 | Correlation | Pearson correlation between two series of changes. A constant series has no coefficient. |
 
-These are exploratory diagnostics. Seeds from one deterministic model do not establish external validity. The display leaves multiple comparisons unadjusted. Pick the primary outcome before running a study and check new seeds before drawing conclusions.
+These are exploratory diagnostics. Seeds from one deterministic model do not establish external validity. Pick the primary outcome before running a study and check fresh seeds before drawing conclusions. The Holm correction covers the metrics in one report. It does not account for repeated studies or model selection. The offline report uses a different family of seven metrics, so its adjusted values may differ.
+
+### Investigate a single seed
+
+Use **Verify seed** beside a trial. The desktop reconstructs both arms from the original configurations and the selected streams. It checks both digests and requires completed horizons. **Save verified comparison** preserves that pair while retaining the study on screen. **Open seed** replaces both displayed runs and the editor settings. Export your study first.
+
+Under **Compare**, expand **Inspect changed inputs**. Paths use zero-based list positions. An absent setting may inherit a default. Select **Find first different event** and compare both raw event records. A change in outcomes can begin well after a changed parameter first takes effect.
 
 Export the paired study before switching runs. **Save comparison** preserves the two checkpoints. The paired report separately records the study settings, statistics and trial digests. [Offline campaigns](OFFLINE.md) allow larger samples and independent verification.
