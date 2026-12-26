@@ -1,0 +1,30 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { pack, unpack } from "./bundle";
+import type { Session } from "./useSession";
+
+function run(digit:string) {
+  const checkpoint = { schema:1, sha256:digit.repeat(64), time_ns:"188", events:28,
+    config:{ version:1,population:36,autonomous:false } };
+  const result = { schema:1, status:"horizon", checkpoint, summary:{}, trace:[],
+    observed:{ waiting:{} }, inspection:{ actors:[{}], markets:[], orders:[], fills:[] } };
+  return { result, offset:0, until:"1000" } as unknown as Session;
+}
+afterEach(() => vi.unstubAllGlobals());
+it("restores only after both comparison checkpoints reproduce", async () => {
+  const a = run("a"), b = run("b");
+  const raw = JSON.stringify(pack(a,b));
+  const send = vi.fn().mockResolvedValueOnce(Response.json(a.result)).mockResolvedValueOnce(Response.json(a.result))
+    .mockResolvedValueOnce(Response.json(a.result)).mockResolvedValueOnce(Response.json(b.result));
+  vi.stubGlobal("fetch",send);
+  await expect(unpack(raw,new AbortController().signal)).rejects.toThrow(/diverged/);
+  const restored = await unpack(raw,new AbortController().signal);
+  expect(restored.baseline.result.checkpoint).toEqual(a.result.checkpoint);
+  expect(restored.current.result.checkpoint).toEqual(b.result.checkpoint);
+});
+it("rejects duplicate comparison keys before starting native work", async () => {
+  const send = vi.fn();
+  vi.stubGlobal("fetch",send);
+  const raw = JSON.stringify(pack(run("a"),run("b"))).replace('"baseline":','"baseline":0,"baseline":');
+  await expect(unpack(raw,new AbortController().signal)).rejects.toThrow();
+  expect(send).not.toHaveBeenCalled();
+});
