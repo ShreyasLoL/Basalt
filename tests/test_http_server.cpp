@@ -3751,6 +3751,38 @@ TEST_F(HttpServerTest, ChronosExecutesAndResumesWithoutTouchingSandbox) {
     EXPECT_EQ(sandbox->status().revision, initial);
 }
 
+TEST_F(HttpServerTest, ChronosActorSamplesAndBarsMatchPlaybackAndRejectInvalidTargets) {
+    auto cli = client();
+    const auto path = "/api/v1/research/chronos/run";
+    auto body = Json::parse(R"({"schema":1,"until_ns":"40","max_events":100,"track_actor":1,
+      "config":{"version":1,"population":24,"autonomous":false,"commands":[
+        {"actor":1,"action":"sell","price":45,"quantity":1,"order":1,"send_ns":"2"},
+        {"actor":13,"action":"buy","price":45,"quantity":1,"order":2,"send_ns":"8"}]}})");
+    const auto run = cli.Post(path,body.dump(),"application/json");
+    ASSERT_TRUE(run);
+    ASSERT_EQ(run->status,200) << run->body;
+    const auto data = Json::parse(run->body);
+    const auto& inspection = data.at("inspection");
+    const auto& series = inspection.at("path");
+    ASSERT_GE(series.size(),2U);
+    EXPECT_EQ(series.front().at("revision"),0);
+    EXPECT_EQ(series.back().at("revision"),data.at("checkpoint").at("events"));
+    EXPECT_EQ(series.back().at("cash"),inspection.at("actors").at(0).at("cash"));
+    EXPECT_EQ(inspection.at("actors").at(0).at("positions").size(),12U);
+    EXPECT_EQ(inspection.at("markets").at(0).at("candles").at(0).at("open"),45);
+    body.erase("track_actor");
+    body["pause_on"]="trade";
+    const auto cut = cli.Post(path,body.dump(),"application/json");
+    ASSERT_TRUE(cut);
+    const auto paused = Json::parse(cut->body);
+    EXPECT_TRUE(paused.at("paused"));
+    EXPECT_LT(paused.at("checkpoint").at("events"),data.at("checkpoint").at("events"));
+    body["track_actor"]=25;
+    const auto bad = cli.Post(path,body.dump(),"application/json");
+    ASSERT_TRUE(bad);
+    EXPECT_EQ(bad->status,422);
+}
+
 TEST_F(HttpServerTest, ChronosRejectsForeignOriginsUnsafeNumbersAndOversizedInputs) {
     auto cli = client();
     const auto path = "/api/v1/research/chronos/run";
