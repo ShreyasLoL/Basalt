@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { download } from "./files";
 import { checkPath, pathRisk } from "./pathRisk";
+import { mark } from "./wealth";
 import { execute, type PathPoint } from "./model";
 import type { Controller, Session } from "./useSession";
 
@@ -17,6 +18,13 @@ export function Trajectory({ session, control, id }: { session: Session; control
       if (result.checkpoint.sha256 !== cp.sha256 || !path?.length || path.at(-1)?.revision !== cp.events)
         throw new Error("Could not verify the actor history.");
       checkPath(path,cp.events);
+      const { actors, markets } = session.result.inspection;
+      const actor = actors.find(a => a.id === id);
+      const end = path.at(-1)!;
+      if (!actor || end.cash !== actor.cash || end.reserved !== actor.reserved_cash ||
+          end.known !== actor.local.balance.cash || end.time !== cp.time_ns ||
+          BigInt(end.wealth) !== mark(actor,markets).value)
+        throw new Error("Portfolio history does not reconcile to the displayed account.");
       return () => { set(path); cursor(path.length-1); control.inform("Verified " + path.length + " portfolio samples."); };
     });
   }
