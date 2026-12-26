@@ -88,7 +88,7 @@ function Output({ session, control }: { session: Session; control: Controller })
     <div className="ch-switch" role="group" aria-label="Inspect run">
       {["Execution", "Events", "Markets", "Charts", "Companies", "Participants", "Timing", "Compare", "Sweep"].map(v => <button key={v} aria-pressed={v === view} onClick={() => { setFound(undefined); show(v); }}>{v}</button>)}
     </div>
-    {view === "Markets" && <Markets result={result} />}
+    {view === "Markets" && <Markets result={result} traceOrder={traceOrder} pending={!!control.pending} />}
     {view === "Charts" && <Charts result={result} />}
     {view === "Companies" && <Operations result={result} />}
     <div hidden={view !== "Sweep"}><Tournament key={cp.sha256} control={control} session={session} /></div>
