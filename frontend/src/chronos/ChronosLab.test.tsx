@@ -20,7 +20,38 @@ function response(body: unknown, status = 200) {
 }
 function click(name: string) { fireEvent.click(screen.getByRole("button", { name })); }
 function fill(label: string, value: string) { fireEvent.change(screen.getByLabelText(label), { target: { value } }); }
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it("finds a named bookmark after remount and verifies it on explicit restore", async () => {
+  const send = vi.fn().mockResolvedValueOnce(response(sample)).mockResolvedValueOnce(response(sample));
+  vi.stubGlobal("fetch",send);
+  const first = render(<ChronosLab />);
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  fireEvent.click(screen.getByText(/Project library/));
+  fill("Save as","Race cut");
+  click("Bookmark run");
+  expect(screen.getByText("Race cut")).toBeVisible();
+  first.unmount();
+  render(<ChronosLab />);
+  fireEvent.click(screen.getByText(/Project library/));
+  fill("Search projects","Race cut");
+  expect(send).toHaveBeenCalledTimes(1);
+  click("Restore");
+  await screen.findByText("Restored verified run.");
+  expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({max_events:28,until_ns:"1000"});
+});
+
+it("does not automatically store drafts or runs after opt-out", async () => {
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce(response(sample)));
+  render(<ChronosLab />);
+  fireEvent.click(screen.getByText(/Project library/));
+  fireEvent.click(screen.getByLabelText("Autosave"));
+  fill("Traders","48");
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  expect(screen.getByText(/Project library · 0 local/)).toBeVisible();
+});
 
 it("rewinds a completed timeline and pauses on the next native fill", async () => {
   const send = vi.fn().mockResolvedValueOnce(response(sample))
