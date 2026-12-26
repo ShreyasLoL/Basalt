@@ -666,6 +666,10 @@ common::Result<AdvancedOrderResult> ExchangeWorld::apply_order(Boundary boundary
 ExchangeWorld::Preview ExchangeWorld::preview_limit(std::uint64_t instrument, std::uint64_t participant,
     OrderId id, Side side, Price limit, Quantity quantity, TimestampNs time,
     std::uint64_t revision, bool autonomous) const {
+    // Reject stale or unaffordable instructions before cloning the exchange.
+    // The unpublished transaction still validates its own reservation.
+    const auto checked = validate_submission(instrument,participant,id,side,limit,quantity);
+    if (!checked) return Preview::failure(checked.error());
     auto candidate = std::make_unique<ExchangeWorld>(*this);
     const auto result = candidate->apply_order(Boundary::Cycle, instrument, participant, id,
         side, limit, quantity, time, revision, autonomous, false);
@@ -674,6 +678,8 @@ ExchangeWorld::Preview ExchangeWorld::preview_limit(std::uint64_t instrument, st
 }
 
 ExchangeWorld::Preview ExchangeWorld::preview_cancel(std::uint64_t participant, OrderId id) const {
+    if (!can_cancel(participant, id))
+        return Preview::failure(error("Order not owned or not working"));
     auto candidate = std::make_unique<ExchangeWorld>(*this);
     const auto result = candidate->apply_cancel(Boundary::Cycle, participant, id);
     if (!result) return Preview::failure(result.error());
