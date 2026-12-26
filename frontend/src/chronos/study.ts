@@ -1,6 +1,6 @@
 import { execute, type Config, type Result } from "./model";
 import type { Session } from "./useSession";
-import { describePairs, correlation } from "./inference";
+import { adjustHolm, describePairs, correlation } from "./inference";
 
 export type PairMode = "ties" | "all";
 function record(result: Result) {
@@ -41,8 +41,10 @@ export async function study(baseline: Session, current: Session, first: number, 
   const metrics = (["trades","rejected","sent","decisions","skipped"] as const)
     .map(name => ({ name, values:rows.map(r => r.current[name] - r.baseline[name]) }))
     .filter(m => m.values.every(Number.isFinite));
-  const analysis = metrics.map(({name,values}) => ({ name, ...describePairs(values),
+  const raw = metrics.map(({name,values}) => ({ name, ...describePairs(values),
     correlations: metrics.map(m => correlation(values,m.values)) }));
+  const corrected = adjustHolm(raw.map(row => row.p));
+  const analysis = raw.map((row,i) => ({ ...row, holm:corrected[i] }));
   return { schema: 1, until_ns: baseline.until, mode, baseline: a, current: b, rows, analysis };
 }
 
