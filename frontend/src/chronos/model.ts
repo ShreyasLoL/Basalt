@@ -56,6 +56,7 @@ export interface Actor extends Balances {
   };
 }
 interface Interval { count: number; min_ns?: string; max_ns?: string; sum_ns?: string | null }
+export interface PathPoint { time: string; revision: number; wealth: string; cash: number; known: number; reserved: number }
 export interface Statement {
   company: number; period: number; capacity: number; demand: number; produced: number; sales: number;
   profit: number; dividends: number; cash: number; payable: number; failed: boolean;
@@ -67,6 +68,7 @@ export interface Result {
     { rejection_reasons: Record<string, number> };
   trace: Trace[];
   inspection: {
+    path?: PathPoint[];
     reports?: Statement[];
     markets: { id: number; name: string; bid: number | null; ask: number | null; last: number | null; trades: number; volume: number;
       sector: string; company: number; candles: Candle[]; reference: number }[];
@@ -75,7 +77,9 @@ export interface Result {
     fills: { id: number; market: number; price: number; quantity: number; buyer: number; seller: number; time_ns: string; buy: string; sell: string }[];
   };
 }
-export type Request = Omit<Plan, "config"> & ({ config: Config } | { resume: Checkpoint }) & { trace_skip?: number; pause_on?: string };
+export type Request = Omit<Plan, "config"> & ({ config: Config } | { resume: Checkpoint }) & {
+  trace_skip?: number; pause_on?: string; track_actor?: number;
+};
 
 export async function execute(request: Request, signal: AbortSignal) {
   const result = await fetchOptional<Result>("/api/v1/research/chronos/run", {
