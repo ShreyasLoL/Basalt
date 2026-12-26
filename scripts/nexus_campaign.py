@@ -3,9 +3,11 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import statistics
 import subprocess
+import tempfile
 import time
 
 
@@ -14,6 +16,10 @@ def unique(pairs):
     if len(pairs) != len(obj):
         raise ValueError("Repeated JSON key")
     return obj
+
+
+def digest(value):
+    return sha256(json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
 
 
 def load(path):
@@ -43,7 +49,37 @@ def run_one(worker, plan, seed, mode):
             "summary":result["summary"], "observed":result["observed"]}, elapsed
 
 
-def campaign(worker, a, b, first, count, mode, jobs):
+def cached_trial(path, key, invoke):
+    """Publish a whole verified trial without replacing another writer's result."""
+    def read():
+        if path.stat().st_size > 1024*1024:
+            raise ValueError("Oversized cached trial")
+        record = json.loads(path.read_bytes(),object_pairs_hook=unique)
+        if record["key"] != key or digest([key,record["result"]]) != record["checksum"]:
+            raise ValueError(f"Invalid cached trial {path.name}")
+        return record["result"]
+
+    if path.exists():
+        return read(), None
+    result, duration = invoke()
+    record = {"key":key, "result":result, "checksum":digest([key,result])}
+    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+        complete = Path(folder) / "trial.json"
+        complete.write_text(json.dumps(record,allow_nan=False),encoding="utf-8")
+        try:
+            # Windows rename fails on an existing destination. POSIX rename
+            # replaces it, so use an exclusive hard link there instead.
+            if os.name == "nt":
+                complete.rename(path)
+            else:
+                os.link(complete,path)
+        except FileExistsError:
+            if read() != result:
+                raise ValueError("Concurrent trials disagree")
+    return result, duration
+
+
+def campaign(worker, a, b, first, count, mode, jobs, cache=None):
     if a["until_ns"] != b["until_ns"]:
         raise ValueError("Horizons must match")
     if not (1 <= jobs <= 8 and 1 <= count <= 1024 and first >= 0 and first+count <= 2**53):
@@ -51,12 +87,21 @@ def campaign(worker, a, b, first, count, mode, jobs):
     if mode not in ("ties", "all"):
         raise ValueError("Unknown seed mode")
     worker = worker.resolve(strict=True)
+    worker_hash = sha256(worker.read_bytes()).hexdigest()
+    if cache is not None:
+        cache.mkdir(parents=True,exist_ok=True)
+    plans = [(plan,digest([1,worker_hash,mode,plan])) for plan in (a,b)]
 
     def run(task):
-        plan, seed = task
-        return run_one(worker, plan, seed, mode)
+        (plan, identity), seed = task
+        def execute():
+            return run_one(worker, plan, seed, mode)
+        if cache is None:
+            return execute()
+        key = digest([identity,seed])
+        return cached_trial(cache / (key+".json"),key,execute)
 
-    tasks = [(plan,seed) for seed in range(first,first+count) for plan in (a,b)]
+    tasks = [(plan,seed) for seed in range(first,first+count) for plan in plans]
     rows, timings = [], []
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         ordered = pool.map(run,tasks)
@@ -64,12 +109,14 @@ def campaign(worker, a, b, first, count, mode, jobs):
             left, t1 = next(ordered)
             right, t2 = next(ordered)
             rows.append({"seed":seed, "baseline":left, "current":right})
-            timings.extend([t1,t2])
+            timings.extend(t for t in (t1,t2) if t is not None)
     result = {"schema":1, "baseline":a, "current":b, "mode":mode, "rows":rows}
-    stable = json.dumps(result, sort_keys=True, separators=(",",":")).encode()
-    return {"result":result, "sha256":sha256(stable).hexdigest(),
-            "host":{"worker_sha256":sha256(worker.read_bytes()).hexdigest(), "jobs":jobs,
-                    "median_trial_ns":statistics.median(timings), "max_trial_ns":max(timings)}}
+    if sha256(worker.read_bytes()).hexdigest() != worker_hash:
+        raise ValueError("Worker binary changed during collection")
+    return {"result":result, "sha256":digest(result),
+            "host":{"worker_sha256":worker_hash, "jobs":jobs, "reused":len(tasks)-len(timings),
+                    "median_trial_ns":statistics.median(timings) if timings else None,
+                    "max_trial_ns":max(timings,default=None)}}
 
 
 def main():
@@ -80,9 +127,10 @@ def main():
     parser.add_argument("--pairs",type=int,default=8)
     parser.add_argument("--jobs",type=int,default=2)
     parser.add_argument("--mode",choices=("all","ties"),default="all")
+    parser.add_argument("--cache",type=Path,help="Resume whole trials from a trusted local cache directory")
     args = parser.parse_args()
     result = campaign(args.worker,load(args.baseline),load(args.current),
-                      args.first,args.pairs,args.mode,args.jobs)
+                      args.first,args.pairs,args.mode,args.jobs,args.cache)
     with args.output.open("x",encoding="utf-8") as out:
         json.dump(result,out,sort_keys=True,allow_nan=False)
     print(result["sha256"])

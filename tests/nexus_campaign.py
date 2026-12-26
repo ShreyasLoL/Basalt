@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +40,26 @@ class CampaignTests(unittest.TestCase):
         changed = deepcopy(self.result)
         changed["host"]["median_trial_ns"] += 1
         self.assertEqual(check(changed), self.result["result"])
+
+    def test_resume_changed_range_and_reject_corruption(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            campaign(worker,self.a,self.b,7,2,"ties",2,cache)
+            extended = campaign(worker,self.a,self.b,7,4,"ties",3,cache)
+            self.assertEqual(extended["host"]["reused"],4)
+            self.assertEqual(extended["sha256"],self.result["sha256"])
+            repeated = campaign(worker,self.a,self.b,7,4,"ties",1,cache)
+            self.assertEqual(repeated["host"]["reused"],8)
+            self.assertIsNone(repeated["host"]["median_trial_ns"])
+            different = campaign(worker,self.a,self.b,7,1,"all",1,cache)
+            self.assertEqual(different["host"]["reused"],0)
+            for path in cache.glob("*.json"):
+                data = json.loads(path.read_bytes())
+                data["result"]["events"] += 1
+                path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError,"Invalid cached trial"):
+                campaign(worker,self.a,self.b,7,1,"ties",1,cache)
+            self.assertEqual(campaign(worker,self.a,self.b,7,4,"ties",2)["sha256"],self.result["sha256"])
 
     def test_fails_on_partial_trial(self):
         with self.assertRaisesRegex(RuntimeError, "Incomplete"):
