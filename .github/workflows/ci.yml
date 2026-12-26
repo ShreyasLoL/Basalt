@@ -85,6 +85,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: fb72cf218b0f68a0b0813546ab364e12d46d4429
+      - name: Verify exact main merge commit
+        run: test "$(git rev-parse HEAD)" = "fb72cf218b0f68a0b0813546ab364e12d46d4429"
       - name: Install Clang
         run: sudo apt-get update && sudo apt-get install -y clang
       # The glibc async resolver worker crashes in the TSan allocator (see #5).

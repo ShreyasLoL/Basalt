@@ -427,6 +427,23 @@ else()
 endif()
 gtest_discover_tests(basalt_http_tests)
 basalt_enable_sanitizers(basalt_http_tests)
+if(BASALT_ENABLE_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_compile_definitions(basalt_http_tests PRIVATE BASALT_TSAN_CLIENT_PROBES)
+    find_program(BASALT_GDB gdb)
+    foreach(probe IN ITEMS TSanDiagnostic.ClientConstruction TSanDiagnostic.RefusedConnection
+                           HttpServerTest.DiagnosticHealth LegacyWorldIdHttpTest.SafeRoutePreservesIdentityAndSupportsOrders)
+        if(BASALT_GDB)
+            add_test(NAME Trace.${probe} COMMAND "${BASALT_GDB}" -nx -batch --return-child-result
+                -ex "set disable-randomization off" -ex "set debuginfod enabled off"
+                -ex "set print frame-arguments none" -ex "run" -ex "thread apply all bt 32"
+                --args $<TARGET_FILE:basalt_http_tests> "--gtest_filter=${probe}")
+        else()
+            add_test(NAME Trace.${probe} COMMAND ${CMAKE_COMMAND} -E env
+                TSAN_OPTIONS=handle_segv=2 $<TARGET_FILE:basalt_http_tests> "--gtest_filter=${probe}")
+        endif()
+        set_tests_properties(Trace.${probe} PROPERTIES TIMEOUT 60)
+    endforeach()
+endif()
 
 if(BASALT_ENABLE_FUZZERS)
     function(basalt_add_fuzzer target source)
