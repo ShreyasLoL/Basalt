@@ -76,6 +76,7 @@ inline nlohmann::json inspect_chronos(const chronos::Simulation& sim) {
         }
         actors.push_back({{"id", id}, {"market", market}, {"busy", sim.busy(id)},
             {"strategy", static_cast<unsigned>(actor.strategy)},{"risk",actor.mandate.risk_bps},
+            {"reports",actor.mandate.reports},{"sensitivity",actor.mandate.sensitivity},{"horizon",actor.mandate.horizon},
             {"opening",opening.at(id).cash},{"positions",std::move(positions.at(id))},
             {"cash", account.cash}, {"reserved_cash", account.reserved_cash},
             {"assets", holding.quantity}, {"reserved_assets", holding.reserved},
