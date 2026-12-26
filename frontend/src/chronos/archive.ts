@@ -1,4 +1,4 @@
-import { readFile } from "./files";
+import { checkedJson, readFile } from "./files";
 import type { Checkpoint, Plan } from "./model";
 import { buildPlan, edit, ns } from "./plan";
 
@@ -20,7 +20,7 @@ export const digest = /^[a-f0-9]{64}$/;
 
 export function parseEntry(raw: string): Entry {
   if (raw.length > 72000) throw new Error("Oversized project.");
-  const entry: Entry = JSON.parse(raw);
+  const entry = checkedJson(raw,72000) as unknown as Entry;
   if (entry.version !== 1 || typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 96 ||
       !Number.isSafeInteger(entry.saved) || typeof entry.until !== "string" ||
       (entry.parent !== undefined && !digest.test(entry.parent)) ||

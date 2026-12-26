@@ -14,9 +14,9 @@ export function download(name: string, value: unknown) {
 
 // JSON.parse would silently round large numbers and collapse repeated keys.
 // Validate tokens before sending the original values to the native decoder.
-export function readFile(text: string): { plan: Plan } | { checkpoint: Checkpoint } {
-  const fail = () => new Error("Choose an original Chronos 1 plan or checkpoint with integer fields and unique keys.");
-  if (text.length > 65536) throw fail();
+const fail = () => new Error("Choose an original Chronos 1 plan or checkpoint with integer fields and unique keys.");
+export function checkedJson(text: string, limit: number): Record<string,unknown> {
+  if (text.length > limit) throw fail();
   const depth: Set<string>[] = [];
   try {
     for (const token of text.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\]]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
@@ -44,7 +44,13 @@ export function readFile(text: string): { plan: Plan } | { checkpoint: Checkpoin
   } catch {
     throw fail();
   }
-  if (!data || typeof data !== "object" || Array.isArray(data) || data.schema !== 1 ||
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw fail();
+  return data;
+}
+
+export function readFile(text: string): { plan: Plan } | { checkpoint: Checkpoint } {
+  const data = checkedJson(text,65536);
+  if (data.schema !== 1 ||
       !data.config || typeof data.config !== "object" || Array.isArray(data.config)) throw fail();
   if (typeof data.sha256 === "string" && typeof data.time_ns === "string") return { checkpoint: data as unknown as Checkpoint };
   if (typeof data.until_ns === "string" && Object.keys(data).every(k =>
