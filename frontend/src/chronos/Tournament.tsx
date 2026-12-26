@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { NumberField } from "./Fields";
+import { ForwardPanel } from "./ForwardPanel";
 import { download } from "./files";
 import { edit } from "./plan";
 import { axes, sweep, type Axis, type Campaign } from "./sweep";
@@ -36,6 +37,7 @@ export function Tournament({ control, session }: { control: Controller; session:
     </fieldset>
     {control.pending === "Running sweep…" && <div className="ch-row"><span>Completed {progress || "0"}</span>
       <button className="text-button" onClick={control.stop}>Cancel sweep</button></div>}
+    {session.result.status === "horizon" && <ForwardPanel control={control} session={session} actor={actor} axis={axis} points={points} />}
     {last && <>
       <h3>{axes[last.axis]} · Actor {last.actor} · Seeds {last.rows[0].samples.map(s => s.seed).join(", ")}</h3>
       <div className="table-scroll" tabIndex={0}><table aria-label="Sweep rankings">
