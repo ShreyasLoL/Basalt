@@ -49,7 +49,7 @@ function Controls({ control }: { control: Controller }) {
 
 function Output({ session, control }: { session: Session; control: Controller }) {
   const [view, show] = useState("Execution");
-  const [baseline, pin] = useState<Session>();
+  const { baseline, pin } = control;
   const { result } = session;
   const { checkpoint: cp, summary: s } = result;
   return <section className="panel ch-stack" aria-label="Simulation results">

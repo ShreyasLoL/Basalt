@@ -4,6 +4,7 @@ import { execute, type Result, type Request } from "./model";
 import { buildPlan, controls, edit, preset, type Draft } from "./plan";
 
 export interface Session {
+  parent?: string;
   result: Result;
   offset: number;
   until: string;
@@ -12,6 +13,7 @@ export interface Session {
 export function useSession() {
   const [draft, setDraft] = useState<Draft>(() => preset("race"));
   const [session, setSession] = useState<Session>();
+  const [baseline, pin] = useState<Session>();
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState("");
   const [error, warn] = useState("");
@@ -95,7 +97,8 @@ export function useSession() {
       return () => {
         if (step && request.until_ns !== draft.until) change({ until: request.until_ns });
         if (!checkpoint) setEdited(false);
-        setSession({ result, offset: checkpoint?.events ?? 0, until: request.until_ns });
+        setSession({ result, offset: checkpoint?.events ?? 0, until: request.until_ns,
+          parent: checkpoint ? session?.parent : undefined });
         if (checkpoint && checkpoint.events === result.checkpoint.events)
           inform("No event was due. Extend the horizon to the next event.");
         else inform("Committed " + result.checkpoint.events.toLocaleString() + " events.");
@@ -114,7 +117,7 @@ export function useSession() {
     });
   }
 
-  return { draft, change, session, openCheckpoint, edited, restoreSettings,
+  return { draft, change, session, baseline, pin, openCheckpoint, edited, restoreSettings,
     pending, error, notice, work, warn, inform, stop, run, windowAt };
 }
 
