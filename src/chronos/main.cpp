@@ -1,8 +1,12 @@
 #include "basalt/chronos/protocol.hpp"
+#include "archive.hpp"
 #include <iostream>
 
-int main() try {
+int main(int argc, char** argv) try {
     using namespace basalt::chronos::protocol;
+    RunLimits limits;
+    if (argc == 2 && std::string_view(argv[1]) == "--archive") limits.inspect = archive;
+    else if (argc != 1) throw std::invalid_argument("expected no arguments or --archive");
     std::string bytes;
     char ch;
     while (std::cin.get(ch)) {
@@ -10,7 +14,7 @@ int main() try {
         bytes += ch;
     }
     if (!std::cin.eof()) throw std::runtime_error("Chronos input failed");
-    const auto output = run(decode(bytes)).dump();
+    const auto output = run(decode(bytes),limits).dump();
     std::cout << output << '\n';
     return std::cout ? 0 : 1;
 } catch (const nlohmann::json::exception&) {
