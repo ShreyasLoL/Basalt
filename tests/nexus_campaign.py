@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.nexus_campaign import campaign, digest, load
+from scripts.nexus_campaign import campaign, digest, load, valid_plan
 from scripts.nexus_report import check, report, write_csv
 from scripts.nexus_pair import comparison
 
@@ -21,6 +21,29 @@ class CampaignTests(unittest.TestCase):
         cls.a = load(ROOT / "experiments/chronos/race.json")
         cls.b = load(ROOT / "experiments/chronos/halt.json")
         cls.result = campaign(worker, cls.a, cls.b, 7, 4, "ties", 2)
+
+    def test_original_plan_limits_are_checked_before_trial_overrides(self):
+        bounds = {"trace_limit":4096,"max_events":2000000,
+                  **{name+"_seed":2**64-1 for name in ("tie","strategy","economy","latency")}}
+        with patch("scripts.nexus_campaign.run_one") as invoke:
+            for field,maximum in bounds.items():
+                plan = deepcopy(self.a)
+                target = plan["config"] if field.endswith("_seed") else plan
+                for value in (0,maximum):
+                    target[field] = value
+                    valid_plan(plan)
+                for value in (-1,maximum+1,False,1.0,"1",None):
+                    target[field] = value
+                    with self.subTest(field=field,value=value), self.assertRaisesRegex(ValueError,field):
+                        campaign(worker,self.a,plan,7,1,"all",1)
+            invoke.assert_not_called()
+
+    def test_loader_rejects_signed_zero_before_normalization(self):
+        with tempfile.TemporaryDirectory() as directory:
+            plan = Path(directory)/"plan.json"
+            plan.write_text('{"schema":1,"config":{"version":1,"tie_seed":-0},"until_ns":"1"}')
+            with self.assertRaisesRegex(ValueError,"unsigned"):
+                load(plan)
 
     def test_parallel_matches_serial(self):
         record = json.loads(json.dumps(self.result))

@@ -26,7 +26,12 @@ def digest(value):
 def load(path):
     if path.stat().st_size > 2*1024*1024:
         raise ValueError("Plan exceeds Chronos worker input limit")
-    return valid_plan(json.loads(path.read_bytes(), object_pairs_hook=unique))
+    def unsigned(token):
+        # Python's int("-0") loses the sign that the native decoder rejects.
+        if token.startswith("-"):
+            raise ValueError("Expected unsigned plan integer")
+        return int(token)
+    return valid_plan(json.loads(path.read_bytes(), object_pairs_hook=unique, parse_int=unsigned))
 
 
 def valid_plan(doc):
@@ -37,6 +42,16 @@ def valid_plan(doc):
             or not doc["until_ns"].isdigit() or len(doc["until_ns"]) > 19
             or str(int(doc["until_ns"])) != doc["until_ns"] or int(doc["until_ns"]) > 2**63-1):
         raise ValueError("Expected a Chronos 1 plan")
+    # trial_plan replaces trace collection and seed fields. Check the original
+    # controls first so an invalid input cannot be recorded as a valid study.
+    def bounded(source,key,maximum):
+        value = source.get(key,0)
+        if type(value) is not int or not 0 <= value <= maximum:
+            raise ValueError(f"Invalid Chronos plan field {key}")
+    bounded(doc,"trace_limit",4096)
+    bounded(doc,"max_events",2000000)
+    for stream in ("tie","strategy","economy","latency"):
+        bounded(doc["config"],stream+"_seed",2**64-1)
     return doc
 
 
