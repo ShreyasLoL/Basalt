@@ -1,4 +1,4 @@
-import { execute } from "./model";
+import { execute, type Result } from "./model";
 import type { Session } from "./useSession";
 
 export const breakpoints = { "": "End of horizon", trade: "Next fill", reject: "Order rejection", wait: "Service wait",
@@ -15,13 +15,25 @@ export async function seek(session: Session, revision: number, signal: AbortSign
   return { ...session, tip, result, offset };
 }
 
+export function continuedSession(session: Session, result: Result, until: string): Session {
+  const cp = session.result.checkpoint;
+  const count = result.checkpoint.events;
+  const unchanged = count === cp.events;
+  if (!Number.isSafeInteger(count) || count < cp.events || (unchanged && cp.sha256 !== result.checkpoint.sha256))
+    throw new Error("Checkpoint replay diverged. The displayed result is unchanged.");
+  // Native resumes return only new trace rows. No new commits means the
+  // previously selected window still describes the verified checkpoint.
+  return { ...session, until, offset: unchanged ? session.offset : cp.events,
+    result: unchanged ? { ...result, trace: session.result.trace } : result,
+    tip: Math.max(count, until === session.until ? (session.tip ?? cp.events) : cp.events) };
+}
+
 export async function advanceFrame(session: Session, until: string, speed: number, pause: string, signal: AbortSignal): Promise<Session> {
   const cp = session.result.checkpoint;
   if (BigInt(until) < BigInt(cp.time_ns)) throw new Error("Extend the horizon past the current event.");
   const result = await execute({ schema: 1, resume: cp, until_ns: until, max_events: speed,
     trace_limit: Math.min(speed, 1024), pause_on: pause }, signal);
-  return { ...session, offset: cp.events, result, until,
-    tip: Math.max(result.checkpoint.events, until === session.until ? (session.tip ?? cp.events) : cp.events) };
+  return continuedSession(session, result, until);
 }
 
 // Pace local requests independently of the deterministic simulation clock.

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api";
 import { execute, type Result, type Request } from "./model";
 import { buildPlan, controls, edit, preset, type Draft } from "./plan";
+import { continuedSession } from "./timeline";
 
 export interface Session {
   tip?: number;
@@ -95,13 +96,12 @@ export function useSession() {
       if (checkpoint && BigInt(request.until_ns) < BigInt(checkpoint.time_ns))
         throw new Error("Choose a horizon at or after the checkpoint time.");
       const result = await execute(request, signal);
+      const nextSession = session && checkpoint ? continuedSession(session, result, request.until_ns)
+        : { result, offset: 0, until: request.until_ns };
       return () => {
         if (step && request.until_ns !== draft.until) change({ until: request.until_ns });
         if (!checkpoint) setEdited(false);
-        setSession({ result, offset: checkpoint?.events ?? 0, until: request.until_ns,
-          tip: checkpoint && session?.until === request.until_ns
-            ? Math.max(session.tip ?? checkpoint.events, result.checkpoint.events) : undefined,
-          parent: checkpoint ? session?.parent : undefined });
+        setSession(nextSession);
         if (checkpoint && checkpoint.events === result.checkpoint.events)
           inform("No event was due. Extend the horizon to the next event.");
         else inform("Committed " + result.checkpoint.events.toLocaleString() + " events.");
