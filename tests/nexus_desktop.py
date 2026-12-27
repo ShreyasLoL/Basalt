@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.nexus_replay import request
 from scripts.nexus_campaign import campaign, load
 from scripts.nexus_pair import comparison
+from scripts.chronos_verify import CASES
 
 
 @contextmanager
@@ -92,6 +93,8 @@ def verify(origin, worker, name, instrumented=False):
         spec["config"]["population"] = 36
     spec["trace_limit"] = 0
     reference = request(worker,spec)
+    if (not instrumented or name in ("race","halt")) and reference["checkpoint"]["sha256"] != CASES[name][0]:
+        raise AssertionError(f"{name} departed from its recorded reference on both paths")
     result = run(origin,{**spec,"track_actor":1,"max_events":reference["checkpoint"]["events"]})
     for key in ("status","checkpoint","summary","observed"):
         if result[key] != reference[key]:
@@ -125,6 +128,33 @@ def verify_comparison(origin,worker):
             raise AssertionError("Unexpected settlement outcome at revision 16")
 
 
+def verify_lookup_pages(origin):
+    commands = [{"actor":1,"send_ns":"1","order":1,"price":50,"quantity":1,"action":"sell"}]
+    commands.extend({"actor":1,"send_ns":str(t),"order":1,"action":"cancel"} for t in range(2,65))
+    plan = {"schema":1,"until_ns":"1000","config":{"version":1,"population":24,
+            "autonomous":False,"commands":commands},"trace_limit":1024}
+    result = run(origin,plan)
+    trace = result["trace"]
+    if len(trace) != result["checkpoint"]["events"]:
+        raise AssertionError("Lookup fixture must fit a single reference window")
+    expected = [(i,event["event"]) for i,event in enumerate(trace,1)
+                if any(ref.get("order") == "1" for ref in
+                       [event.get("instruction",{}),event.get("response",{}),*event.get("changes",[])])]
+    if len(expected) <= 256:
+        raise AssertionError("Need at least three pages of matches")
+    seen = []
+    while len(seen) < len(expected):
+        query = {"by":"order","id":"1","after":seen[-1][0] if seen else 0}
+        page = run(origin,{**plan,"trace_limit":0,"lookup":query})
+        rows = page["inspection"]["lookup"]
+        if (page["checkpoint"] != result["checkpoint"] or rows["count"] != len(expected)-len(seen)
+                or len(rows["hits"]) != min(128,rows["count"])):
+            raise AssertionError("Inconsistent search cursor or result count")
+        seen.extend((row["revision"],row["event"]) for row in rows["hits"])
+    if seen != expected:
+        raise AssertionError("Missing, duplicate or misplaced order matches")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("server",type=Path)
@@ -135,6 +165,7 @@ def main():
         for name in ("race","halt","operating","supply"):
             verify(origin,args.worker.resolve(strict=True),name,args.instrumented)
         verify_comparison(origin,args.worker.resolve(strict=True))
+        verify_lookup_pages(origin)
 
 
 if __name__ == "__main__":
