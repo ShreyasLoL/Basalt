@@ -1,6 +1,21 @@
 # Chronos 1 experiment record
 
-All times in the following two experiments are simulated. The original economic presets and matching engine are unchanged. The [worker guide](README.md) explains how to run each input.
+All times in these experiments are simulated. The original economic presets and matching engine are unchanged. The [worker guide](README.md) explains how to run each input.
+
+## Nexus replication record
+
+Use the [offline campaign commands](OFFLINE.md) to reproduce these synthetic experiments. The host fingerprint and runtimes are separate from the campaign digest. Independent Clang and MSVC Release workers agreed on every outcome.
+
+| Inputs | Seed range | Matched streams | Baseline trades | Treatment trades | Pairs higher / lower / tied |
+| --- | --- | --- | ---: | ---: | --- |
+| [Race](../../experiments/chronos/race.json) and [halt](../../experiments/chronos/halt.json) | 0–63 | Arrival ties | 64 | 0 | 0 / 64 / 0 |
+| [Operating](../../experiments/chronos/operating.json) and [supply outage](../../experiments/chronos/supply.json) | 0–15 | All four | 4,799 | 4,871 | 13 / 3 / 0 |
+
+The halt applied after revision 10. It left the resting offer intact. Both new bids reached settlement during the halt and were rejected. The first differing event was revision 16 in the default race. The paired study recorded 128 additional rejections across 64 races. Its digest was `7f8db3cc6d1f3ffde4d4fe27542eb58dbff59fe2c150ec4153fb651075137c8b`.
+
+The outage removed capacity at company 1 in periods 2 and 3. The mean paired change was +4.5 trades and the median was +5.5. The individual 95% median interval was +2 to +7. Removing each seed in turn gave means from +4.00 to +5.13. The two-sided sign test gave p = 0.02127, rising to 0.1276 with Holm adjustment across the seven offline outcomes. The experiment measures trading activity, which by itself says little about output, profits or welfare. Its digest was `ff0fe5f7d8117588808ab8578b716367b12a24902d275d0c9c249c99ded11207`.
+
+The supplied single-run plans retain their original seeds. Those two runs generated 292 and 307 trades respectively. The campaign replaces the seeds in each plan, which explains why the totals differ.
 
 ## Who gets the last unit?
 
