@@ -144,79 +144,82 @@ common::Result<void> write_archive(const std::filesystem::path& path, const Json
         return fail<void>("RESEARCH_ARCHIVE_TEMP", "Research archive temporary file already exists or cannot be inspected");
     return persistence::detail::atomic_replace(path, bytes);
 }
+
+// Keep both locks alive until a read finishes or the replacement is durable.
+template<class T, class Operation>
+common::Result<T> with_archive(const std::filesystem::path& configured, Operation operation) {
+    std::lock_guard guard(process_mutex);
+    auto directory = configured.empty() ? economy::default_world_directory()
+                                        : common::Result<std::filesystem::path>::success(configured);
+    if (!directory) return common::Result<T>::failure(directory.error());
+    ArchiveLock lock(directory.value() / "research-runs-v1.lock");
+    if (!lock.acquired()) return fail<T>("RESEARCH_ARCHIVE_BUSY", "Research archive is unavailable or locked");
+    const auto path = directory.value() / "research-runs-v1.json";
+    auto archive = read_archive(path);
+    if (!archive) return common::Result<T>::failure(archive.error());
+    return operation(archive.value(), path);
 }
+
+Json::iterator lower_bound_id(Json& items, std::string_view id) {
+    return std::lower_bound(items.begin(), items.end(), id, [](const Json& item, std::string_view target) {
+        return item.at("id").get_ref<const std::string&>() < target;
+    });
+}
+
+Json::iterator find_id(Json& items, std::string_view id) {
+    const auto pos = lower_bound_id(items, id);
+    if (pos != items.end() && pos->at("id").get_ref<const std::string&>() == id) return pos;
+    return items.end();
+}
+} // namespace
 
 ResearchArchive::ResearchArchive(std::filesystem::path directory) : directory_(std::move(directory)) {}
 
 common::Result<std::string> ResearchArchive::save(std::string_view bundle) {
-    if (bundle.empty() || bundle.size() > max_bundle) return fail<std::string>("RESEARCH_BUNDLE_SIZE", "Research bundle exceeds its size limit");
-    std::lock_guard guard(process_mutex);
-    auto directory = directory_.empty() ? economy::default_world_directory() : common::Result<std::filesystem::path>::success(directory_);
-    if (!directory) return common::Result<std::string>::failure(directory.error());
-    ArchiveLock lock(directory.value() / "research-runs-v1.lock");
-    if (!lock.acquired()) return fail<std::string>("RESEARCH_ARCHIVE_BUSY", "Research archive is unavailable or locked");
-    const auto path = directory.value() / "research-runs-v1.json";
-    auto archive = read_archive(path);
-    if (!archive) return common::Result<std::string>::failure(archive.error());
+    if (bundle.empty() || bundle.size() > max_bundle)
+        return fail<std::string>("RESEARCH_BUNDLE_SIZE", "Research bundle exceeds its size limit");
     const auto id = persistence::HistoryStore::sha256(bundle);
-    auto& items = archive.value();
-    const auto insert_pos = std::lower_bound(items.begin(), items.end(), id,
-        [](const Json& item, const std::string& target) {
-            return item["id"].get_ref<const std::string&>() < target;
-        });
-    if (insert_pos != items.end() && (*insert_pos)["id"].get_ref<const std::string&>() == id)
+    return with_archive<std::string>(directory_, [&](Json& items, const std::filesystem::path& path) {
+        const auto pos = lower_bound_id(items, id);
+        if (pos != items.end() && pos->at("id") == id) return common::Result<std::string>::success(id);
+        if (items.size() >= max_runs)
+            return fail<std::string>("RESEARCH_ARCHIVE_FULL", "Research archive has reached its run limit");
+        items.insert(pos, Json{{"id", id}, {"bundle", std::string(bundle)}});
+        auto written = write_archive(path, items);
+        if (!written) return common::Result<std::string>::failure(written.error());
         return common::Result<std::string>::success(id);
-    if (items.size() >= max_runs) return fail<std::string>("RESEARCH_ARCHIVE_FULL", "Research archive has reached its run limit");
-    items.insert(insert_pos, Json{{"id", id}, {"bundle", std::string(bundle)}});
-    auto written = write_archive(path, items);
-    if (!written) return common::Result<std::string>::failure(written.error());
-    return common::Result<std::string>::success(id);
+    });
 }
 
 common::Result<std::vector<ResearchArchiveEntry>> ResearchArchive::list() {
-    std::lock_guard guard(process_mutex);
-    auto directory = directory_.empty() ? economy::default_world_directory() : common::Result<std::filesystem::path>::success(directory_);
-    if (!directory) return common::Result<std::vector<ResearchArchiveEntry>>::failure(directory.error());
-    ArchiveLock lock(directory.value() / "research-runs-v1.lock");
-    if (!lock.acquired()) return fail<std::vector<ResearchArchiveEntry>>("RESEARCH_ARCHIVE_BUSY", "Research archive is unavailable or locked");
-    auto archive = read_archive(directory.value() / "research-runs-v1.json");
-    if (!archive) return common::Result<std::vector<ResearchArchiveEntry>>::failure(archive.error());
-    std::vector<ResearchArchiveEntry> entries;
-    entries.reserve(archive.value().size());
-    for (auto& item : archive.value()) {
-        entries.push_back({std::move(item["id"].get_ref<std::string&>()),
-                           std::move(item["bundle"].get_ref<std::string&>())});
-    }
-    return common::Result<std::vector<ResearchArchiveEntry>>::success(std::move(entries));
+    using Entries = std::vector<ResearchArchiveEntry>;
+    return with_archive<Entries>(directory_, [](Json& items, const std::filesystem::path&) {
+        Entries entries;
+        entries.reserve(items.size());
+        for (auto& item : items) {
+            entries.push_back({std::move(item.at("id").get_ref<std::string&>()),
+                               std::move(item.at("bundle").get_ref<std::string&>())});
+        }
+        return common::Result<Entries>::success(std::move(entries));
+    });
 }
 
 common::Result<std::string> ResearchArchive::load(std::string_view id) {
     if (!valid_id(id)) return fail<std::string>("RESEARCH_ID", "Invalid research run ID");
-    std::lock_guard guard(process_mutex);
-    auto directory = directory_.empty() ? economy::default_world_directory() : common::Result<std::filesystem::path>::success(directory_);
-    if (!directory) return common::Result<std::string>::failure(directory.error());
-    ArchiveLock lock(directory.value() / "research-runs-v1.lock");
-    if (!lock.acquired()) return fail<std::string>("RESEARCH_ARCHIVE_BUSY", "Research archive is unavailable or locked");
-    auto archive = read_archive(directory.value() / "research-runs-v1.json");
-    if (!archive) return common::Result<std::string>::failure(archive.error());
-    for (const auto& item : archive.value()) if (item["id"].get_ref<const std::string&>() == id) return common::Result<std::string>::success(item["bundle"].get<std::string>());
-    return fail<std::string>("RESEARCH_NOT_FOUND", "Research run was not found");
+    return with_archive<std::string>(directory_, [&](Json& items, const std::filesystem::path&) {
+        const auto found = find_id(items, id);
+        if (found == items.end()) return fail<std::string>("RESEARCH_NOT_FOUND", "Research run was not found");
+        return common::Result<std::string>::success(std::move(found->at("bundle").get_ref<std::string&>()));
+    });
 }
+
 common::Result<void> ResearchArchive::remove(std::string_view id) {
     if (!valid_id(id)) return fail<void>("RESEARCH_ID", "Invalid research run ID");
-    std::lock_guard guard(process_mutex);
-    auto directory = directory_.empty() ? economy::default_world_directory() : common::Result<std::filesystem::path>::success(directory_);
-    if (!directory) return common::Result<void>::failure(directory.error());
-    ArchiveLock lock(directory.value() / "research-runs-v1.lock");
-    if (!lock.acquired()) return fail<void>("RESEARCH_ARCHIVE_BUSY", "Research archive is unavailable or locked");
-    const auto path = directory.value() / "research-runs-v1.json";
-    auto archive = read_archive(path);
-    if (!archive) return common::Result<void>::failure(archive.error());
-    const auto found = std::find_if(archive.value().begin(), archive.value().end(), [&](const Json& item) {
-        return item["id"].get_ref<const std::string&>() == id;
+    return with_archive<void>(directory_, [&](Json& items, const std::filesystem::path& path) {
+        const auto found = find_id(items, id);
+        if (found == items.end()) return fail<void>("RESEARCH_NOT_FOUND", "Research run was not found");
+        items.erase(found);
+        return write_archive(path, items);
     });
-    if (found == archive.value().end()) return fail<void>("RESEARCH_NOT_FOUND", "Research run was not found");
-    archive.value().erase(found);
-    return write_archive(path, archive.value());
 }
 } // namespace basalt::server
