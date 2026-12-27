@@ -112,6 +112,7 @@ interface V1HealthResponse {
   storage?: string;
   message?: string;
   websocket_available?: boolean;
+  paper_trading_writable?: boolean;
 }
 
 export interface OrderCommand {
@@ -279,6 +280,7 @@ export async function getDashboardSnapshot(options: SnapshotOptions = {}): Promi
       storage: health.storage ?? null,
       message: health.message ?? "REST v1 connected",
       websocketAvailable: health.websocket_available ?? null,
+      paperTradingWritable: health.paper_trading_writable ?? null,
     },
     probedV1: true,
     data: {

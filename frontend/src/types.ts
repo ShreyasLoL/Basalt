@@ -91,6 +91,7 @@ export interface SystemHealth {
   storage: string | null;
   message: string;
   websocketAvailable?: boolean | null;
+  paperTradingWritable?: boolean | null;
 }
 
 export interface StrategySummary {

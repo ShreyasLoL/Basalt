@@ -305,6 +305,10 @@ const MarketWatch = memo(function MarketWatch({
   );
 });
 
+function useReadOnlyPaperAccount() {
+  return useWorkstation(state => state.mode === "v1" && state.health?.paperTradingWritable === false);
+}
+
 function parseDecimalMicro(value: string): number | null {
   const match = /^(\d{1,11})(?:\.(\d{1,4}))?$/.exec(value.trim());
   if (!match) return null;
@@ -331,7 +335,8 @@ const OrderTicket = memo(function OrderTicket({
   const [quantity, setQuantity] = useState("1");
   const [busy, setBusy] = useState(false);
   const legacy = mode !== "v1";
-  const canSubmit = !busy && (mode === "legacy" || (mode === "v1" && Boolean(instrumentId)));
+  const readOnly = useReadOnlyPaperAccount();
+  const canSubmit = !readOnly && !busy && (mode === "legacy" || (mode === "v1" && Boolean(instrumentId)));
   const [fieldError, setFieldError] = useState<{ field: string; message: string } | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -396,6 +401,13 @@ const OrderTicket = memo(function OrderTicket({
       setBusy(false);
     }
   }
+
+  if (readOnly) return (
+    <section className="panel order-ticket">
+      <h2>Read-only paper account</h2>
+      <p className="body-copy">This gateway provides market and account snapshots. To place simulated orders, open Sandbox Exchange in the Economy Sandbox. It has a separate book and balances.</p>
+    </section>
+  );
 
   return (
     <section className="panel order-ticket">
@@ -624,6 +636,8 @@ function CancelOrderButton({
   onMessage: (message: string, error?: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const readOnly = useReadOnlyPaperAccount();
+  if (readOnly) return <span className="quiet-label">Read only</span>;
   async function cancel() {
     setBusy(true);
     try {
@@ -917,6 +931,7 @@ const PortfolioRisk = memo(function PortfolioRisk({
   const risk = useWorkstation((state) => state.risk);
   const mode = useWorkstation((state) => state.mode);
   const riskStatus = useWorkstation((state) => state.optionalStatus.risk);
+  const readOnly = useReadOnlyPaperAccount();
   const portfolioStatus = useWorkstation((state) => state.optionalStatus.portfolio);
   const [busy, setBusy] = useState(false);
 
@@ -938,7 +953,9 @@ const PortfolioRisk = memo(function PortfolioRisk({
   }
   return (
     <>
-      <PageHeader title="Portfolio & Risk" subtitle="Account state uses ledger postings and conservative bid/ask marks." action={<button className="danger-button primary-button" onClick={() => void killSwitch()} disabled={busy || mode !== "v1" || risk?.killSwitch === true}>{risk?.killSwitch ? "Kill switch latched" : "Emergency kill switch"}</button>} />
+      <PageHeader title="Portfolio & Risk" subtitle="Account state uses ledger postings and conservative bid/ask marks." action={readOnly
+        ? <span className="quiet-label">Read-only paper account</span>
+        : <button className="danger-button primary-button" onClick={() => void killSwitch()} disabled={busy || mode !== "v1" || risk?.killSwitch === true}>{risk?.killSwitch ? "Kill switch latched" : "Emergency kill switch"}</button>} />
       {risk?.killSwitch && <div className="inline-notice" role="status">The paper kill switch is latched. New simulated orders are blocked.</div>}
       {!portfolio && portfolioStatus === "unavailable" && <EndpointNotice endpoint="/api/v1/portfolio/1" />}
       {!risk && riskStatus === "unavailable" && <EndpointNotice endpoint="/api/v1/risk/1" />}

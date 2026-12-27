@@ -218,6 +218,31 @@ describe("BASALT workstation", () => {
     expect(screen.queryByText("12,500")).not.toBeInTheDocument();
   });
 
+  it("keeps snapshots visible without offering writes on the bundled paper gateway", async () => {
+    const api = v1ApiFetch();
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/health")) return jsonResponse({ state: "OK", websocket_available: false, paper_trading_writable: false });
+      if (url.endsWith("/watch")) return jsonResponse({ instruments: [{ instrumentId: "9001" }] });
+      if (url.includes("/9001/snapshot")) return jsonResponse({
+        book: { instrumentId: "9001", priceUnit: "MICRO_INR", bids: [], asks: [],
+          restingOrders: [{ id: 73, side: "BUY", type: "LIMIT", price: 10000, remainingQuantity: 1, sequence: 1 }] },
+        trades: [], activity: [],
+      });
+      return api(input, init);
+    });
+    vi.stubGlobal("fetch", fetcher);
+    window.history.replaceState(null, "", "/?workspace=paper-trading");
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Read-only paper account" })).toBeVisible();
+    expect(screen.getByRole("rowheader", { name: "73" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Submit paper order|Cancel order/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Portfolio & Risk" }));
+    expect(await screen.findByText("KILL SWITCH OFF")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Emergency kill switch" })).toBeNull();
+    expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
+  });
+
   it("uses tick prices and limits the legacy order ticket to supported choices", async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText("BASALT-SIM")).toBeInTheDocument());
