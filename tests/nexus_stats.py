@@ -9,6 +9,14 @@ from scripts.nexus_bench import compare
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_exact_decimal_tolerance_accepts_boundary_and_rejects_half_nanosecond_overrun(self):
+        def sample(median):
+            return {"cases":{"race":{"runs":4,"sha256":"a"*64,"events":28,
+                                     "median_ns":median,"min_ns":50,"max_ns":180}}}
+        compare(sample(115),sample(100),.15)
+        with self.assertRaisesRegex(ValueError,"regression"):
+            compare(sample(115.5),sample(100),.15)
+
     def test_performance_gate_requires_valid_measurements_and_same_work(self):
         def sample(**changes):
             return {"cases":{"race":{"runs":5, "sha256":"a"*64, "events":28, "median_ns":100,

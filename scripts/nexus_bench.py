@@ -1,5 +1,6 @@
 """Reproducible whole-run host timings with optional same-machine regression checks."""
 import argparse
+from fractions import Fraction
 from hashlib import sha256
 import json
 import math
@@ -33,6 +34,9 @@ def compare(data, previous, tolerance):
         raise ValueError("Invalid benchmark tolerance")
     if data["cases"].keys() != previous["cases"].keys():
         raise ValueError("Different benchmark sets")
+    # Preserve decimal tolerances at the inclusive boundary. For example,
+    # binary floating point rounds 100 * (1 + 0.15) just below 115.
+    limit = 1 + Fraction(str(tolerance))
     for name, row in data["cases"].items():
         prior = previous["cases"][name]
         for sample in (prior,row):
@@ -43,7 +47,7 @@ def compare(data, previous, tolerance):
                 raise ValueError(f"Invalid benchmark measurements in {name}")
         if row["sha256"] != prior["sha256"] or row["events"] != prior["events"]:
             raise ValueError(f"Output divergence in {name}")
-        if row["median_ns"] > prior["median_ns"] * (1+tolerance):
+        if Fraction(row["median_ns"]) > Fraction(prior["median_ns"]) * limit:
             raise ValueError(f"Median runtime regression in {name}")
 
 
