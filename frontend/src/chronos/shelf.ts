@@ -29,10 +29,10 @@ export function saveEntry(store: Storage, key: string, entry: Entry, previous: R
   }
   if (!entry.checkpoint || key !== recentPrefix + entry.checkpoint.sha256) throw new Error("Invalid run key.");
   const prior = store.getItem(key);
-  if (prior) {
-    const existing = parseEntry(prior);
-    if (existing.until === entry.until && (!entry.parent || existing.parent === entry.parent)) return;
-  }
+  if (prior === raw) return;
+  // A revisit can update the recency, display name or parent without changing
+  // the checkpoint. Leave unreadable records for explicit removal.
+  if (prior !== null) parseEntry(prior);
   store.setItem(key, raw);
   // Evict only successful automatic captures. Never trade a named save for free space.
   const older = listEntries(store, previous).filter(r => r.entry && r.key !== key && r.key.startsWith(recentPrefix));

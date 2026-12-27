@@ -36,6 +36,27 @@ it("rejects stale deletes and refuses invalid drafts without destroying recovery
   expect(listEntries(localStorage)[0].entry?.saved).toBe(2);
 });
 
+it("refreshes recency and clears obsolete fork metadata when revisiting an automatic save", () => {
+  function capture(digit:string,saved:number,parent?:string) {
+    const sha256 = digit.repeat(64);
+    const checkpoint = { schema:1,config:plan.config,sha256,time_ns:"1",events:12 } as unknown as Checkpoint;
+    saveEntry(localStorage,recentPrefix+sha256,{ ...draft,plan:undefined,checkpoint,saved,parent,
+      name:parent ? "Original future" : "Reopened run" });
+  }
+  capture("0",1,"d".repeat(64));
+  for (let i=1; i<12; i++) capture(i.toString(16),i+1);
+  capture("0",13);
+  const latest = listEntries(localStorage)[0].entry;
+  expect(latest?.name).toBe("Reopened run");
+  expect(latest?.saved).toBe(13);
+  expect(latest?.parent).toBeUndefined();
+  capture("c",14);
+  const remaining = listEntries(localStorage).map(r => r.entry?.checkpoint?.sha256);
+  expect(remaining).toHaveLength(12);
+  expect(remaining).toContain("0".repeat(64));
+  expect(remaining).not.toContain("1".repeat(64));
+});
+
 it("reuses unchanged bookmarks and invalidates replacements and deletions", () => {
   saveEntry(localStorage, namedPrefix + "1", draft);
   const first = listEntries(localStorage);
