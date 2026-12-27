@@ -145,6 +145,9 @@ jobs:
       - name: Verify FetchContent pins and CycloneDX SBOM
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python scripts/dependency_sbom.py --check
+      - name: Test CycloneDX inventory generation
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: python -B -m unittest discover -s tests -p "test_dependency_sbom.py"
       - name: OSV dependency scan
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: >-
