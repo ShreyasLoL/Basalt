@@ -117,16 +117,27 @@ def campaign(worker, a, b, first, count, mode, jobs, cache=None):
         raise ValueError("Unknown seed mode")
     worker = worker.resolve(strict=True)
     worker_hash = sha256(worker.read_bytes()).hexdigest()
+
+    def verify_worker():
+        if sha256(worker.read_bytes()).hexdigest() != worker_hash:
+            raise ValueError("Worker binary changed during collection")
+
     if cache is not None:
         cache.mkdir(parents=True,exist_ok=True)
     plans = [(plan,digest([1,worker_hash,mode,plan])) for plan in (a,b)]
 
     def run(task):
         (plan, identity), seed = task
-        def execute():
-            return run_one(worker, plan, seed, mode)
         if cache is None:
-            return execute()
+            return run_one(worker,plan,seed,mode)
+
+        def execute():
+            result = run_one(worker,plan,seed,mode)
+            # A failed campaign leaves completed trials available for reuse.
+            # Check the build before publishing under its original cache key.
+            verify_worker()
+            return result
+
         key = digest([identity,seed])
         return cached_trial(cache / (key+".json"),key,execute)
 
@@ -140,8 +151,7 @@ def campaign(worker, a, b, first, count, mode, jobs, cache=None):
             rows.append({"seed":seed, "baseline":left, "current":right})
             timings.extend(t for t in (t1,t2) if t is not None)
     result = {"schema":1, "baseline":a, "current":b, "mode":mode, "rows":rows}
-    if sha256(worker.read_bytes()).hexdigest() != worker_hash:
-        raise ValueError("Worker binary changed during collection")
+    verify_worker()
     return {"result":result, "sha256":digest(result),
             "host":{"worker_sha256":worker_hash, "jobs":jobs, "reused":len(tasks)-len(timings),
                     "median_trial_ns":statistics.median(timings) if timings else None,

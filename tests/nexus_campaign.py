@@ -76,6 +76,27 @@ class CampaignTests(unittest.TestCase):
                 campaign(worker,self.a,self.b,7,1,"ties",1,cache)
             self.assertEqual(campaign(worker,self.a,self.b,7,4,"ties",2)["sha256"],self.result["sha256"])
 
+    def test_changed_worker_cannot_publish_under_old_build_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)/"trials"
+            executable = Path(directory)/"worker"
+            executable.write_bytes(b"original")
+            trial = self.result["result"]["rows"][0]["baseline"]
+
+            def replace_build(*_):
+                executable.write_bytes(b"replacement")
+                return trial,1
+
+            with patch("scripts.nexus_campaign.run_one",side_effect=replace_build):
+                with self.assertRaisesRegex(ValueError,"Worker binary changed"):
+                    campaign(executable,self.a,self.a,7,1,"ties",1,cache)
+            self.assertEqual(list(cache.glob("*.json")),[])
+            executable.write_bytes(b"original")
+            with patch("scripts.nexus_campaign.run_one",return_value=(trial,1)) as invoke:
+                retried = campaign(executable,self.a,self.a,7,1,"ties",1,cache)
+            invoke.assert_called_once()
+            self.assertEqual(retried["host"]["reused"],1)
+
     def test_desktop_export_replays_only_the_requested_seed(self):
         pair = comparison(self.result,second,8)
         self.assertEqual(pair["format"],"basalt-comparison-1")
