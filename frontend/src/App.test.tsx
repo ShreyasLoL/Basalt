@@ -223,7 +223,9 @@ describe("BASALT workstation", () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/health")) return jsonResponse({ state: "OK", websocket_available: false, paper_trading_writable: false });
-      if (url.endsWith("/watch")) return jsonResponse({ instruments: [{ instrumentId: "9001" }] });
+      if (url.endsWith("/watch")) return jsonResponse({ instruments: [{
+        instrumentId: "9001", priceUnit: "MICRO_INR", symbol: "SIM", exchange: "SIM", quality: "OK",
+      }] });
       if (url.includes("/9001/snapshot")) return jsonResponse({
         book: { instrumentId: "9001", priceUnit: "MICRO_INR", bids: [], asks: [],
           restingOrders: [{ id: 73, side: "BUY", type: "LIMIT", price: 10000, remainingQuantity: 1, sequence: 1 }] },

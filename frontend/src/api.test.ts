@@ -75,10 +75,14 @@ describe("WebSocket v1 stream client", () => {
   });
 });
 
+function marketRow(instrumentId: string) {
+  return { instrumentId, symbol: "SIM" + instrumentId, exchange: "SIM", priceUnit: "MICRO_INR", quality: "OK" };
+}
+
 it.each(["health", "watch", "snapshot"])("keeps a failing %s request out of the independent legacy book", async stage => {
   const fetcher = vi.fn(async (url: string) => {
     if (url.endsWith("/health") && stage !== "health") return Response.json({ state: "OK" });
-    if (url.endsWith("/watch") && stage === "snapshot") return Response.json({ instruments: [{ instrumentId: "1" }] });
+    if (url.endsWith("/watch") && stage === "snapshot") return Response.json({ instruments: [marketRow("1")] });
     return Response.json({ message: "Market data unavailable" }, { status: 503 });
   });
   vi.stubGlobal("fetch", fetcher);
@@ -93,8 +97,8 @@ it.each(["health", "watch", "snapshot"])("keeps a failing %s request out of the 
 it("loads depth and fills for the selected instrument", async () => {
   const fetch = vi.fn(async (url: string) => {
     const body = url.endsWith("/health") ? { state: "OK" }
-      : url.endsWith("/watch") ? { instruments: [{ instrumentId: "1" }, { instrumentId: "2" }] }
-      : { book: { instrumentId: "2" }, trades: [], activity: [] };
+      : url.endsWith("/watch") ? { instruments: [marketRow("1"), marketRow("2")] }
+      : { book: { instrumentId: "2", priceUnit: "MICRO_INR", bids: [], asks: [], restingOrders: [] }, trades: [], activity: [] };
     return new Response(JSON.stringify(body));
   });
   vi.stubGlobal("fetch", fetch);
@@ -151,12 +155,25 @@ it("closes cleanly when WebSocket send throws during subscribe", () => {
   }
 });
 
-it("preserves caller-supplied Idempotency-Key and rejects malformed watch/legacy payloads", async () => {
+it.each([[null], [marketRow("1"), marketRow("1")], [{ ...marketRow("2"), quality: {} }]])(
+  "rejects invalid or ambiguous market rows before selecting a book", async (...instruments) => {
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ state: "OK" }))
+      .mockResolvedValueOnce(Response.json({ instruments }));
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      await expect(getDashboardSnapshot()).rejects.toThrow(/market watch payload/i);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it("preserves caller-supplied Idempotency-Key and rejects a malformed watch payload", async () => {
   const fetcher = vi.fn()
     .mockResolvedValueOnce(Response.json({ ok: true }))
     .mockResolvedValueOnce(Response.json({ state: "OK" }))
-    .mockResolvedValueOnce(Response.json({ instruments: null }))
-    .mockResolvedValueOnce(Response.json({ market: {} }));
+    .mockResolvedValueOnce(Response.json({ instruments: null }));
   vi.stubGlobal("fetch", fetcher);
   vi.stubGlobal("crypto", { randomUUID: () => "generated-id" });
   try {

@@ -245,6 +245,19 @@ async function legacySnapshot(probedV1: boolean): Promise<DashboardSnapshot> {
   };
 }
 
+function validateMarketWatch(rows: MarketRow[]) {
+  const ids = new Set<string>();
+  if (!Array.isArray(rows) || rows.some(row => {
+    if (typeof row?.instrumentId !== "string" || !row.instrumentId.trim() || ids.has(row.instrumentId)) return true;
+    ids.add(row.instrumentId);
+    return typeof row.symbol !== "string" || typeof row.exchange !== "string" || typeof row.quality !== "string" ||
+      (row.source != null && typeof row.source !== "string") ||
+      (row.priceUnit !== "MICRO_INR" && row.priceUnit !== "TICKS");
+  })) {
+    throw new ApiError("The gateway returned an unexpected market watch payload.", 502);
+  }
+}
+
 export async function getDashboardSnapshot(options: SnapshotOptions = {}): Promise<DashboardSnapshot> {
   if (options.skipV1Probe) return legacySnapshot(false);
 
@@ -260,9 +273,7 @@ export async function getDashboardSnapshot(options: SnapshotOptions = {}): Promi
     throw error;
   }
   const watch = await request<{ instruments: MarketRow[] }>("/api/v1/market/watch");
-  if (!Array.isArray(watch.instruments)) {
-    throw new ApiError("The gateway returned an unexpected market watch payload.", 502);
-  }
+  validateMarketWatch(watch?.instruments);
   const instrumentId = watch.instruments.find(row => row.instrumentId === options.instrumentId)?.instrumentId
     ?? watch.instruments[0]?.instrumentId ?? null;
   const snapshot = instrumentId
