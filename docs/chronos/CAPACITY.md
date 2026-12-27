@@ -1,5 +1,7 @@
 # Why the cycle at 20,108 fails
 
+The [Nexus archive](OFFLINE.md) can index every retained execution in a verified SQLite file. Creating the file leaves live capacity unchanged. A new run still reserves space for all accepted order receipts.
+
 The original Axiom worker with digest prefix 6fb6d5 reproduced the registered ORDER_CAPACITY marker in 45.36 seconds wall. A second, independent regression builds the same 96-trader equilibrium preset, seed 42, and inspects the entire world before and after the rejected step.
 
 ```powershell

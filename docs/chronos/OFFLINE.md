@@ -13,7 +13,7 @@ New-Item -ItemType Directory -Force out/nexus
 ```powershell
 python -B scripts/nexus_campaign.py $worker experiments/chronos/race.json experiments/chronos/halt.json out/nexus/race.json --mode ties --pairs 64 --jobs 4
 python -B scripts/nexus_campaign.py $worker experiments/chronos/operating.json experiments/chronos/supply.json out/nexus/supply.json --pairs 16 --jobs 3
-python -B scripts/nexus_report.py out/nexus/supply.json --verify-worker $worker --jobs 2
+python -B scripts/nexus_report.py out/nexus/supply.json --verify-worker $worker --jobs 2 --csv out/nexus/supply.csv
 python -B scripts/nexus_pair.py $worker out/nexus/supply.json 0 out/nexus/seed-0.json
 ```
 
@@ -23,7 +23,7 @@ Supply two complete Chronos 1 plans with a common absolute horizon. **--first** 
 
 **Open one pair on the desktop.** The `nexus_pair.py` command above replays seed 0 and checks both native checkpoints, summaries and timings against the campaign. In Chronos choose **Plans, checkpoints and exports → Open comparison** and select `seed-0.json`. The desktop verifies both arms again. Oversized campaigns can still be studied offline when individual runs exceed desktop limits.
 
-**Read the report.** Changes are current minus baseline. The seven sign tests use a Holm adjustment across the report. The final column recomputes the mean after removing each seed in turn and shows the smallest and largest resulting means. A change of sign within this range means one pair can reverse the direction of the mean.
+**Read the report.** Changes are current minus baseline. The seven sign tests use a Holm adjustment across the report. The final column recomputes the mean after removing each seed in turn and shows the smallest and largest resulting means. A change of sign within this range means one pair can reverse the direction of the mean. The optional CSV has one row per seed, with both checkpoint digests, original counts and signed changes.
 
 ## Archive receipts
 
