@@ -29,6 +29,16 @@ it("rejects duplicate comparison keys before starting native work", async () => 
   expect(send).not.toHaveBeenCalled();
 });
 
+it("reports missing arms as file errors before contacting the server", async () => {
+  const send = vi.fn();
+  vi.stubGlobal("fetch",send);
+  for (const field of ["baseline","current"]) {
+    const input = { ...pack(run("a"),run("b")), [field]:undefined };
+    await expect(unpack(JSON.stringify(input),new AbortController().signal)).rejects.toThrow(/requires both/);
+  }
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("checks replay metadata even when the supplied digest matches", async () => {
   const a = run("a"), b = run("b");
   const data = JSON.parse(JSON.stringify(pack(a,b)));
