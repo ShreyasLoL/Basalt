@@ -1,4 +1,5 @@
-import { execute, type Config, type StrategyRule } from "./model";
+import type { Config, StrategyRule } from "./model";
+import { runTrial, type Waiting } from "./trial";
 import type { Session } from "./useSession";
 import { mark, styles } from "./wealth";
 
@@ -38,7 +39,7 @@ export function variants(session: Session, actor: number, axis: Axis, text: stri
 }
 
 export async function sweep(session: Session, actor: number, axis: Axis, text: string, first: number,
-  signal: AbortSignal, report: (n:number,total:number) => void) {
+  signal: AbortSignal, report: (n:number,total:number) => void, waiting?:Waiting) {
   const arms = variants(session,actor,axis,text);
   if (!Number.isSafeInteger(first) || first < 0 || first > Number.MAX_SAFE_INTEGER-2) throw new Error("Choose three consecutive safe seeds.");
   const rows = [];
@@ -47,8 +48,8 @@ export async function sweep(session: Session, actor: number, axis: Axis, text: s
     for (let i=0;i<3;i++) {
       signal.throwIfAborted();
       const seed = first+i;
-      const result = await execute({ schema:1, until_ns: session.until, trace_limit:0,
-        config:{ ...arm.config, economy_seed:seed, strategy_seed:seed, latency_seed:seed, tie_seed:seed } },signal);
+      const result = await runTrial({ schema:1, until_ns: session.until, trace_limit:0,
+        config:{ ...arm.config, economy_seed:seed, strategy_seed:seed, latency_seed:seed, tie_seed:seed } },signal,waiting);
       signal.throwIfAborted();
       if (result.status !== "horizon") throw new Error("A variant hit the event ceiling. Choose a shorter horizon.");
       const participant = result.inspection.actors.find(t => t.id === actor);

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { NumberField } from "./Fields";
+import { waitMessage } from "./trial";
 import { ForwardPanel } from "./ForwardPanel";
 import { download } from "./files";
 import { edit } from "./plan";
@@ -12,11 +13,12 @@ export function Tournament({ control, session }: { control: Controller; session:
   const [points, values] = useState("1000, 3000, 6000");
   const [seed, first] = useState(0);
   const [progress, update] = useState("");
+  const [waiting, setWaiting] = useState(false);
   const [last, show] = useState<Campaign>();
   function run() {
     update("");
     void control.work("Running sweep…", async signal => {
-      const study = await sweep(session,actor,axis,points,seed,signal,(n,total) => update(n+" of "+total));
+      const study = await sweep(session,actor,axis,points,seed,signal,(n,total) => update(n+" of "+total),setWaiting);
       return () => { show(study); control.inform("Completed " + study.rows.length + " variants."); };
     });
   }
@@ -36,6 +38,7 @@ export function Tournament({ control, session }: { control: Controller; session:
         <button className="primary-button" onClick={run}>Run sweep</button>}
     </fieldset>
     {control.pending === "Running sweep…" && <div className="ch-row"><span>Completed {progress || "0"}</span>
+      {waiting && <span role="status">{waitMessage}</span>}
       <button className="text-button" onClick={control.stop}>Cancel sweep</button></div>}
     {session.result.status === "horizon" && <ForwardPanel control={control} session={session} actor={actor} axis={axis} points={points} />}
     {last && <>

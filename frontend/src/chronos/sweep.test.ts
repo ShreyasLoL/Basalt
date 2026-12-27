@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { sweep, variants } from "./sweep";
+import { walkForward } from "./forward";
 import { mark } from "./wealth";
 import type { Session } from "./useSession";
 const trader = { id:1, strategy:2, risk:3500, cash:100, opening:100, reports:true, sensitivity:2, horizon:3, positions:[] };
@@ -7,7 +8,26 @@ const result = { schema:1,status:"horizon",checkpoint:{ config:{ version:1, prof
   sha256:"a".repeat(64) }, observed:{waiting:{}}, summary:{trades:2,rejected:0},
   trace:[],inspection:{actors:[trader],markets:[],orders:[],fills:[]} };
 const session = { result, until:"400", offset:0 } as unknown as Session;
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it.each(["forward","sweep"])("continues a %s study after one rate refusal without double counting",async kind => {
+  vi.useFakeTimers();
+  const send = vi.fn(() => Response.json(result))
+    .mockReturnValueOnce(Response.json(result))
+    .mockReturnValueOnce(Response.json({ code:"CHRONOS_RATE" },{status:429}));
+  vi.stubGlobal("fetch",send);
+  const signal = new AbortController().signal;
+  const update = vi.fn(), waiting = vi.fn();
+  const task = kind === "forward" ? walkForward(session,1,"order","1,3",signal,update,waiting) :
+    sweep(session,1,"order","1,3",0,signal,update,waiting);
+  await vi.advanceTimersByTimeAsync(60000);
+  await task;
+  const total = kind === "forward" ? 8 : 6;
+  expect(waiting.mock.calls).toEqual([[true],[false]]);
+  expect(send).toHaveBeenCalledTimes(total+1);
+  expect(update).toHaveBeenCalledTimes(total);
+  expect(update).toHaveBeenLastCalledWith(total,total);
+});
 
 it("preserves non-varied rules and latency overrides", () => {
   const arms = variants(session,1,"strategy","");

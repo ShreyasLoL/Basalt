@@ -1,4 +1,4 @@
-import { execute } from "./model";
+import { runTrial, type Waiting } from "./trial";
 import { variants, type Axis } from "./sweep";
 import type { Session } from "./useSession";
 import { mark } from "./wealth";
@@ -16,7 +16,7 @@ export function evaluateWindows(arms: { label:string; samples:{ time:string; pnl
 }
 
 export async function walkForward(session: Session, actor:number, axis:Axis, text:string,
-  signal:AbortSignal, progress:(n:number,total:number) => void) {
+  signal:AbortSignal, progress:(n:number,total:number) => void, waiting?:Waiting) {
   const configs = variants(session,actor,axis,text);
   const end = BigInt(session.until);
   if (end < 4n) throw new Error("Choose a horizon of at least 4 ns.");
@@ -26,7 +26,7 @@ export async function walkForward(session: Session, actor:number, axis:Axis, tex
     for (let i=1;i<=4;i++) {
       signal.throwIfAborted();
       const time = String(end*BigInt(i)/4n);
-      const result = await execute({ schema:1, config:variant.config, until_ns:time, trace_limit:0 },signal);
+      const result = await runTrial({ schema:1, config:variant.config, until_ns:time, trace_limit:0 },signal,waiting);
       if (result.status !== "horizon") throw new Error("Incomplete walk-forward window. Shorten the horizon.");
       const trader = result.inspection.actors.find(t => t.id===actor);
       if (!trader) throw new Error("Missing participant.");
