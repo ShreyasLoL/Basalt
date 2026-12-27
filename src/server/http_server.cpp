@@ -21,9 +21,7 @@
 
 #include "basalt_embedded_ui.hpp"
 #include "http_validation.hpp"
-#include "chronos_inspection.hpp"
-#include "chronos_path.hpp"
-#include "chronos_lookup.hpp"
+#include "http_wire.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -56,6 +54,9 @@ namespace basalt::server {
 namespace {
 
 using json = nlohmann::json;
+using http::parse_unsigned_path;
+using http::send_json;
+using http::send_v1_error;
 
 bool valid_genesis_transfer_id(const json& value) {
     if (!value.is_string()) return false;
@@ -143,11 +144,6 @@ void set_preflight_headers(httplib::Response& response) {
     response.set_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     response.set_header("Access-Control-Allow-Headers", "Content-Type, X-Request-ID, Idempotency-Key, X-Basalt-Instance");
     response.set_header("Access-Control-Max-Age", "600");
-}
-
-void send_json(httplib::Response& response, const json& value, const int status = 200) {
-    response.status = status;
-    response.set_content(value.dump(), "application/json; charset=utf-8");
 }
 
 std::uint64_t elapsed_steps(const std::int64_t virtual_time_ns, const std::int64_t start_time_ns) noexcept {
@@ -320,11 +316,6 @@ json to_json_array(const Range& values, Convert convert) {
     return result;
 }
 
-bool parse_unsigned_path(const std::string& text, std::uint64_t& value) {
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-    return error == std::errc{} && end == text.data() + text.size();
-}
-
 bool sandbox_identifier_value(const json& value, std::uint64_t& output) {
     if (!value.is_string()) return json_unsigned_value(value, output);
     const auto& text = value.get_ref<const std::string&>();
@@ -413,26 +404,6 @@ common::Result<json> replay_saved_research(const json& bundle, const std::string
             {"original_manifest_sha256", manifest_hash}, {"replay_manifest_sha256", result.manifest_sha256},
             {"valid", result.valid}, {"invalid_reason", result.invalid_reason}});
     } catch (const std::exception&) { return invalid(); }
-}
-
-std::string request_id(const httplib::Request& request) {
-    constexpr std::size_t max_request_id_length = 128;
-    std::string value;
-    if (request.has_header("X-Request-ID")) value = request.get_header_value("X-Request-ID");
-    else if (request.has_param("request_id")) value = request.get_param_value("request_id");
-    else return {};
-    if (value.size() > max_request_id_length ||
-        !std::all_of(value.begin(), value.end(), [](unsigned char ch) { return ch >= 0x20 && ch <= 0x7e; })) {
-        return {};
-    }
-    return value;
-}
-
-void send_v1_error(httplib::Response& response, const httplib::Request& request,
-                   const int status, const std::string& code, const std::string& message,
-                   json details = json::object()) {
-    send_json(response, json{{"schema_version", 1}, {"code", code}, {"message", message},
-                             {"request_id", request_id(request)}, {"details", std::move(details)}}, status);
 }
 
 void send_sandbox_command_error(httplib::Response& response, const httplib::Request& request,
@@ -740,94 +711,6 @@ void HttpServer::register_routes() {
     register_benchmark_routes();
     // The catch-all must follow every concrete v1 route.
     register_unsupported_v1_routes();
-}
-
-void HttpServer::register_chronos_routes() {
-    server_.Post("/api/v1/research/chronos/run", [this](const httplib::Request& request, httplib::Response& response) {
-        if (!guard_request(request, response)) return;
-        response.set_header("Cache-Control", "no-store");
-        using Clock = std::chrono::steady_clock;
-        std::unique_lock lease(chronos_mutex_, std::try_to_lock);
-        if (!lease.owns_lock()) {
-            send_v1_error(response, request, 409, "CHRONOS_BUSY", "Another Chronos run is active. Retry when it finishes.");
-            return;
-        }
-        const auto start = Clock::now();
-        while (!chronos_requests_.empty() && chronos_requests_.front() <= start - std::chrono::minutes(1))
-            chronos_requests_.pop_front();
-        if (chronos_requests_.size() >= 60) {
-            response.set_header("Retry-After", "60");
-            send_v1_error(response, request, 429, "CHRONOS_RATE", "Please wait a minute before running Chronos again.");
-            return;
-        }
-        struct Interrupted {};
-        try {
-            using namespace chronos::protocol;
-            auto spec = decode(request.body);
-            const auto& source = spec.contains("resume") ? spec.at("resume") : spec;
-            const auto& config = source.at("config");
-            const auto skip = spec.contains("trace_skip") ? number(spec.at("trace_skip"), 100000) : 0;
-            spec.erase("trace_skip");
-            const auto pause = spec.contains("pause_on") ? spec.at("pause_on").get<std::string>() : "";
-            spec.erase("pause_on");
-            const auto actor = spec.contains("track_actor") ? number(spec.at("track_actor"),256) : 0;
-            spec.erase("track_actor");
-            std::optional<detail::ChronosLookup> lookup;
-            if (spec.contains("lookup")) {
-                if (spec.contains("resume") || !pause.empty())
-                    throw std::invalid_argument("lookup requires an uninterrupted replay");
-                lookup.emplace(spec.at("lookup"));
-                spec.erase("lookup");
-            }
-            const auto sample_count = spec.contains("max_events") ? number(spec.at("max_events"),2000000) : 100000;
-            if (actor && (spec.contains("resume") ||
-                actor > (config.contains("population") ? number(config.at("population")) : 96)))
-                throw std::invalid_argument("invalid tracked actor");
-            if (!pause.empty() && pause != "trade" && pause != "reject" && pause != "wait" &&
-                pause != "close" && pause != "decide" && pause != "drop")
-                throw std::invalid_argument("unsupported breakpoint");
-            if (config.dump().size() > 48 * 1024 ||
-                (config.contains("population") && number(config.at("population")) > 256) ||
-                (config.contains("commands") && config.at("commands").size() > 256) ||
-                (config.contains("capacity") && number(config.at("capacity")) > 100000) ||
-                (spec.contains("trace_limit") && number(spec.at("trace_limit")) > 1024)) {
-                send_v1_error(response, request, 422, "CHRONOS_LIMIT",
-                    "Desktop limits are 256 traders, 256 commands, 100000 pending events, 1024 trace rows and 48 KiB of configuration.");
-                return;
-            }
-            for (auto seed : {"economy_seed", "strategy_seed", "latency_seed", "tie_seed"})
-                if (config.contains(seed)) (void)number(config.at(seed), 9007199254740991ULL);
-            chronos_requests_.push_back(start);
-            detail::ActorPath path(actor,sample_count);
-            RunLimits limits{100000, [&] {
-                if (Clock::now() - start >= std::chrono::seconds(20) || request.is_connection_closed())
-                    throw Interrupted{};
-            }, [&](const chronos::Simulation& s) {
-                if (actor) path.sample(s,true);
-                return detail::inspect_chronos(s);
-            }, skip, detail::breakpoint(pause)};
-            if (actor) limits.sample = [&](const chronos::Simulation& s) { path.sample(s); };
-            if (lookup) limits.pause = [&](const chronos::Simulation& s, const Json& row) {
-                lookup->observe(s.calendar().revision().value,row);
-                return false;
-            };
-            auto result = chronos::protocol::run(spec, limits);
-            if (actor) result["inspection"]["path"] = path.take();
-            if (lookup) result["inspection"]["lookup"] = lookup->take();
-            detail::stringify_large_ids(result.at("trace"));
-            detail::stringify_large_ids(result.at("inspection"));
-            send_json(response, result);
-        } catch (const Interrupted&) {
-            send_v1_error(response, request, 408, "CHRONOS_STOP", "Run interrupted. Try fewer events or a smaller population.");
-        } catch (const json::exception&) {
-            send_v1_error(response, request, 400, "CHRONOS_JSON", "Invalid Chronos JSON. Check required fields and their types.");
-        } catch (const std::bad_alloc&) {
-            send_v1_error(response, request, 503, "CHRONOS_MEMORY", "Insufficient resources for this run.");
-        } catch (const std::exception&) {
-            send_v1_error(response, request, 422, "CHRONOS_INVALID",
-                "Unable to run Chronos. Check the configuration, checkpoint integrity, time range and event budgets.");
-        }
-    });
 }
 
 void HttpServer::register_world_registry_routes() {
