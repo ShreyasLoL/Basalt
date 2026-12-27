@@ -168,8 +168,8 @@ const emptyOptional = { strategies: [], datasets: [], portfolio: null, risk: nul
 let refreshing = false;
 let followUp: RefreshOptions | undefined;
 let gapGeneration = 0;
-let modeGeneration = 0;
-let lastOptionalProbe = 0;
+let optionalGeneration = 0;
+let lastOptionalProbe = Number.NEGATIVE_INFINITY;
 
 export const useWorkstation = create<WorkstationStore>((set, get) => ({
   ...EMPTY_DASHBOARD,
@@ -210,7 +210,7 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
       const validSelection =
         current.selectedInstrumentId !== null &&
         snapshot.data.marketWatch.some((row) => row.instrumentId === current.selectedInstrumentId);
-      if (snapshot.mode !== current.mode) modeGeneration++;
+      if (snapshot.mode !== current.mode) optionalGeneration++;
 
       set({
         marketWatch: preserveStreamState
@@ -240,7 +240,7 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
       if (snapshot.mode === "v1") await get().refreshOptional(Boolean(options?.forceV1Probe || initialState.mode !== "v1"));
     } catch (error) {
       if (get().selectedInstrumentId !== initialState.selectedInstrumentId) return;
-      modeGeneration++;
+      optionalGeneration++;
       set({
         ...emptyOptional, optionalStatus: {},
         marketWatch: get().marketWatch.map(row => ({ ...row, quality: "DISCONNECTED" })),
@@ -259,7 +259,8 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
   },
   refreshOptional: async (force = false) => {
     if (get().mode !== "v1") return;
-    const startingModeGeneration = modeGeneration;
+    // A command-triggered refresh can overtake a poll in the same session.
+    const generation = ++optionalGeneration;
     const endpoints = [
       ["strategies", "/api/v1/strategies"],
       ["portfolio", "/api/v1/portfolio/1"],
@@ -269,8 +270,9 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
     ] as const;
     const statuses = { ...get().optionalStatus };
     const patch: Partial<WorkstationStore> = {};
-    const probeMissing = force || Date.now() - lastOptionalProbe >= V1_REPROBE_INTERVAL_MS;
-    if (probeMissing) lastOptionalProbe = Date.now();
+    // A superseding poll must inherit a requested retry until one batch commits.
+    if (force) lastOptionalProbe = Number.NEGATIVE_INFINITY;
+    const probeMissing = Date.now() - lastOptionalProbe >= V1_REPROBE_INTERVAL_MS;
     await Promise.all(endpoints.map(async ([key, path]) => {
       if (statuses[key] === "unavailable" && !probeMissing) return;
       try {
@@ -308,7 +310,8 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
         statuses[key] = "unavailable";
       }
     }));
-    if (get().mode !== "v1" || modeGeneration !== startingModeGeneration) return;
+    if (get().mode !== "v1" || optionalGeneration !== generation) return;
+    if (probeMissing) lastOptionalProbe = Date.now();
     set({ ...patch, optionalStatus: statuses });
   },
   setStreamConnected: (streamConnected) => set({ streamConnected }),

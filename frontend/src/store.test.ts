@@ -282,6 +282,51 @@ describe("bounded WebSocket event store", () => {
     }
   });
 
+  it("keeps the newer risk state when a slow poll finishes after a forced refresh", async () => {
+    useWorkstation.setState({ ...EMPTY_DASHBOARD, mode: "v1", optionalStatus: {} });
+    let release!: (response: Response) => void;
+    const older = new Promise<Response>(resolve => { release = resolve; });
+    let reads = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (!String(input).endsWith("/risk/1")) return Response.json({}, { status: 404 });
+      if (++reads === 1) return older;
+      return Response.json({ killSwitch: true, limits: [], rejections: [] });
+    });
+    try {
+      const poll = useWorkstation.getState().refreshOptional();
+      await useWorkstation.getState().refreshOptional(true);
+      expect(useWorkstation.getState().risk?.killSwitch).toBe(true);
+      release(Response.json({ killSwitch: false, limits: [], rejections: [] }));
+      await poll;
+      expect(useWorkstation.getState().risk?.killSwitch).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("carries a forced retry into an overlapping poll until a result is published", async () => {
+    useWorkstation.setState({ ...EMPTY_DASHBOARD, mode: "v1", optionalStatus: { risk: "unavailable" } });
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { release = resolve; });
+    let reads = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (!String(input).endsWith("/risk/1")) return Response.json({}, { status: 404 });
+      if (++reads === 1) return pending;
+      return Response.json({ killSwitch: false, limits: [], rejections: [] });
+    });
+    try {
+      const retry = useWorkstation.getState().refreshOptional(true);
+      await useWorkstation.getState().refreshOptional();
+      release(Response.json({}, { status: 503 }));
+      await retry;
+      expect(reads).toBe(2);
+      expect(useWorkstation.getState().optionalStatus.risk).toBe("ready");
+      expect(useWorkstation.getState().risk?.killSwitch).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("batches refreshOptional into one store update and ignores responses after leaving v1", async () => {
     useWorkstation.setState({ ...EMPTY_DASHBOARD, mode: "v1", optionalStatus: {} });
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
