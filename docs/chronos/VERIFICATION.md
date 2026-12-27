@@ -1,6 +1,37 @@
 # Chronos 1 verification
 
-## Desktop integration
+## Nexus desktop and offline release
+
+The current [Nexus workflows](NEXUS.md) use the same execution and inspection boundary as the original Chronos desktop integration. Local Windows x64 verification used process-enabled builds.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Clang Release | 510/510 | Full native and process suite |
+| MSVC Release | 47/47 | Chronos and Chronos HTTP subset |
+| Clang ASan and UBSan | 47/47 | Same subset, 36 traders in the instrumented desktop parity scenarios |
+| Frontend Vitest | 303/303 | 35 files |
+| TypeScript and Vite production build | Passed | Desktop frontend |
+| Randomized intervention schedules | 32/32 | Uninterrupted, restored and cross-compiler comparisons |
+
+The 96-trader parity workload reached the HTTP 20-second deadline under instrumentation. The instrumented process test uses 36 traders over all eight operating periods, exercising the same twelve markets. Both Release process tests retain the original 96 traders. The production timeout remains unchanged.
+
+The HTTP parity test starts a volatile local server and compares race, halt, operating and supply checkpoints, counters and measured delays against a worker. It also revalues a trader portfolio, totals every share supply, reconciles all cash pools, finds a 64-bit automatic order and imports a matched seed pair. The Clang desktop server and MSVC worker also passed this check together.
+
+The archive test exercises a multi-level trade for three shares at prices 48 and 50. The buyer spent 148 minor units. Both opposite postings net to zero in cash and assets. An ownership change that still balanced the totals was rejected by native replay. An independent audit also reproduced all 914 orders and 292 fills from the original operating plan.
+
+During interactive testing, a halt after revision 10 preserved the first 15 committed events and changed settlement at revision 16. Reloading and restoring the cut allowed playback to pause at the original fill. The autonomous plan produced 161 actor samples and completed the eight-policy tournament. The [campaign results](RESULTS.md) and [host benchmarks](PERFORMANCE.md) include separate reproduction instructions.
+
+```powershell
+ctest --test-dir build-genesis-msvc -C Release -R "^(Chronos|HttpServerTest.Chronos)" --output-on-failure
+ctest --test-dir build-asan -R "^(Chronos|HttpServerTest.Chronos)" --output-on-failure
+$clang = '.\build\basalt_chronos_worker.exe'
+$msvc = '.\build-genesis-msvc\Release\basalt_chronos_worker.exe'
+python -B tests/nexus_desktop.py .\build\basalt_server.exe $msvc
+python -B tests/nexus_campaign.py $clang $msvc
+python -B scripts/nexus_replay.py $clang $msvc --cases 32
+```
+
+## Original desktop integration
 
 The [desktop walkthrough](DESKTOP.md) uses the same native simulation as the worker through `POST /api/v1/research/chronos/run`. Each request runs in memory. The server validates input, enforces a work budget during replay and forward execution, and constructs an inspection snapshot outside the checkpoint identity.
 
@@ -58,7 +89,7 @@ python -B tests/chronos_schedules.py $clang
 python -B tests/chronos_schedules.py $msvc
 ```
 
-[Reference verification](../../scripts/chronos_verify.py) checks both the final identity and recovery of the 28-event race at event 14 and the 24,338-event autonomous economy at event 13,042. It compares summaries and measured intervals across workers. Native tests separately checkpoint every possible cut of a two-order timeline and compare the remaining trace record by record.
+[Reference verification](../../scripts/chronos_verify.py) checks both the final identity and recovery of the 28-event race and 21-event halted race at revision 14, the 24,338-event autonomous economy at revision 13,042 and the 24,439-event supply case at revision 6,300. It compares summaries and measured intervals across workers. Native tests separately checkpoint every possible cut of a two-order timeline and compare the remaining trace record by record.
 
 [Generated schedules](../../tests/chronos_schedules.py) combine zero and positive delays, cancellations before and after transmission, duplicate cancels, late fills, out-of-order reports and variable queue sizes. The checker recomputes service timing, checks causal parents, compares subscriber snapshots, matches every response to a send and totals the recipients' latest cash and asset snapshots against genesis. It also restores a different prefix per seed and compares the final checkpoint, summary and intervals. Failures emit the request and timestamped trace for direct reproduction.
 
@@ -74,4 +105,4 @@ The Axiom runner can resume prior collections. Select a fresh output directory f
 
 ## Scope
 
-The original release exposed only the offline worker. The desktop integration adds a local HTTP research route and workspace while keeping the live Sandbox, MCP, registry and archived Axiom contracts separate. Checkpoints use deterministic prefix replay with a bounded event count. Static participants, assigned-instrument top-of-book snapshots and a single exchange server are explicit modeling choices. The current presets have no delisting or exchange-halt commands. No automatic calibration changes were made.
+The original release exposed only the offline worker. The desktop integration adds a local HTTP research route and workspace while keeping the live Sandbox, MCP, registry and archived Axiom contracts separate. Checkpoints use deterministic prefix replay with a bounded event count. Static participants, assigned-instrument top-of-book snapshots and a single exchange server are explicit modeling choices. Nexus can temporarily reject new orders at settlement. It does not delist instruments or automatically recalibrate the economy.
