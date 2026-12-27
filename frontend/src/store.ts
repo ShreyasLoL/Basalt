@@ -7,6 +7,7 @@ import {
   type DataSourceType,
   type FeedQualityState,
   type MarketRow,
+  type RiskSummary,
   type StreamEvent,
   type SystemMetrics,
   type TradeRecord,
@@ -28,6 +29,18 @@ function objectValue(value: unknown): Record<string, unknown> | null {
 
 function numberValue(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function isRiskSummary(input: unknown): input is RiskSummary {
+  const value = objectValue(input);
+  const measurement = (item: unknown) => item === null || Number.isFinite(item);
+  return typeof value?.killSwitch === "boolean" &&
+    Array.isArray(value.limits) && value.limits.every(row =>
+      typeof row?.name === "string" && typeof row.unit === "string" &&
+      measurement(row.used) && measurement(row.limit)) &&
+    Array.isArray(value.rejections) && value.rejections.every(row =>
+      typeof row?.code === "string" && typeof row.message === "string" &&
+      Number.isSafeInteger(row.eventSeq) && row.eventSeq >= 0);
 }
 
 function idValue(value: unknown): string | null {
@@ -290,11 +303,8 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
           }
           patch.portfolio = value as unknown as WorkstationStore["portfolio"];
         } else if (key === "risk") {
-          if (!Array.isArray(value.limits) || !value.limits.every(row => typeof row?.name === "string") ||
-              !Array.isArray(value.rejections) || !value.rejections.every(row => typeof row?.code === "string")) {
-            throw new Error("Missing risk snapshot");
-          }
-          patch.risk = value as unknown as WorkstationStore["risk"];
+          if (!isRiskSummary(value)) throw new Error("Invalid risk snapshot");
+          patch.risk = value;
         } else {
           const systemMetrics = parseSystemMetrics(value);
           if (!systemMetrics) throw new Error("Missing telemetry");

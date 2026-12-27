@@ -85,6 +85,19 @@ describe("bounded WebSocket event store", () => {
     expect(Object.values(state.optionalStatus)).toEqual(Array(5).fill("unavailable"));
   });
 
+  it.each([
+    { killSwitch: "false" },
+    { killSwitch: null },
+    { limits: [{ name: "Cash", used: "500", limit: 600, unit: "micro-INR" }] },
+    { rejections: [{ code: "LIMIT", message: {}, eventSeq: 1 }] },
+  ])("does not publish malformed limit or kill-switch data %j", async patch => {
+    useWorkstation.setState({ mode: "v1", optionalStatus: {} });
+    vi.stubGlobal("fetch", async () => Response.json({ killSwitch: true, limits: [], rejections: [], ...patch }));
+    await useWorkstation.getState().refreshOptional(true);
+    expect(useWorkstation.getState().risk).toBeNull();
+    expect(useWorkstation.getState().optionalStatus.risk).toBe("unavailable");
+  });
+
   it("reconciles a gap reported while a snapshot request is in flight", async () => {
     let release!: (response: Response) => void;
     const first = new Promise<Response>(resolve => { release = resolve; });
