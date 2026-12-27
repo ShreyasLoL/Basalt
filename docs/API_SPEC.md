@@ -2,6 +2,10 @@
 
 The gateway binds to 127.0.0.1 by default. Every JSON request and response includes schema_version: 1. Errors use {code,message,request_id,details}; secrets and provider payloads are excluded. Unknown fields are ignored only when forward-compatible; invalid enum values, over-limit payloads and missing required values return 400. State-changing calls require an idempotency/request ID and pass the same application validators as UI/MCP commands. The v1 gateway supports paper/simulation operations only.
 
+## Paper trading availability
+
+Check `GET /api/v1/health` before offering paper account changes. The bundled server returns `paper_trading_writable: false`. Portfolio, risk, and instrument snapshots are read models. The documented v1 order and kill-switch writes below return HTTP 501 in this build. The legacy `/api/orders` book and the Sandbox exchange each own separate state. Neither is a fallback destination for a v1 command.
+
 ## REST resources
 
 | Method/path | Contract |

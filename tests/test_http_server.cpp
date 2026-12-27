@@ -3587,6 +3587,7 @@ TEST_F(HttpServerTest, V1ReadRoutesReturnSchemaVersionedFrontendShapes) {
     EXPECT_EQ(health_json.at("schema_version"), 1);
     EXPECT_EQ(health_json.at("state"), "OK");
     EXPECT_FALSE(health_json.at("websocket_available").get<bool>());
+    EXPECT_FALSE(health_json.at("paper_trading_writable").get<bool>());
 
     const auto watch = cli.Get("/api/v1/market/watch");
     ASSERT_TRUE(watch);
@@ -3627,6 +3628,23 @@ TEST_F(HttpServerTest, V1ReadRoutesReturnSchemaVersionedFrontendShapes) {
         ASSERT_EQ(response->status, 200) << path;
         EXPECT_EQ(Json::parse(response->body).at("schema_version"), 1) << path;
     }
+}
+
+TEST_F(HttpServerTest, PaperWritesAreUnavailableAndNeverRoutedToTheLegacyBook) {
+    auto cli = client();
+    const auto before = cli.Get("/api/state");
+    ASSERT_TRUE(before && before->status == 200);
+    const auto create = cli.Post("/api/v1/orders", R"({"side":"BUY","type":"LIMIT","quantity":1,"price":10})", "application/json");
+    const auto cancel = cli.Delete("/api/v1/orders/1", httplib::Headers{{"Content-Type", "application/json"}});
+    const auto stop = cli.Post("/api/v1/kill-switch", "{}", "application/json");
+    for (const auto* result : {&create, &cancel, &stop}) {
+        ASSERT_TRUE(*result);
+        EXPECT_EQ((*result)->status, 501);
+        EXPECT_EQ(Json::parse((*result)->body).at("code"), "NOT_IMPLEMENTED");
+    }
+    const auto after = cli.Get("/api/state");
+    ASSERT_TRUE(after && after->status == 200);
+    EXPECT_EQ(Json::parse(before->body).at("book"), Json::parse(after->body).at("book"));
 }
 
 TEST_F(HttpServerTest, V1ValidationUnsupportedRoutesAndPayloadLimitAreStructured) {

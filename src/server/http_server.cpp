@@ -2439,6 +2439,7 @@ void HttpServer::register_routes() {
                                  {"uptime_seconds", std::max<std::int64_t>(0, uptime)},
                                  {"storage", "in_memory_session"},
                                  {"websocket_available", false},
+                                 {"paper_trading_writable", false},
                                  {"message", connected
                                      ? "REST v1 connected; WebSocket streaming is unavailable in this server build"
                                      : "HTTP server is running without a platform read model"}});
