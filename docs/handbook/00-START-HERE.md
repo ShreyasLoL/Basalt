@@ -9,6 +9,7 @@ The Axiom chapters build from a household budget to repeatable systems experimen
 11. [Did the trader actually do well?](04-MEASURE-WEALTH.md)
 12. [How would you know whether the change helped?](05-EXPERIMENTS.md)
 13. [Can someone reproduce your evidence?](06-REPLAY.md)
+14. [Which code runs when I place an order?](07-SOURCE-MAP.md)
 
 BASALT runs a local artificial economy. Genesis defines what exists at the opening revision. Participants and manual orders create exchange activity. Market prices are observed when an actual trade commits. The Laboratory can replay finalized synthetic market data in a separate backtest.
 

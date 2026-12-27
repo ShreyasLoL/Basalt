@@ -9,6 +9,8 @@ It combines a deterministic exchange simulator with a growing research infrastru
 
 **BASALT is simulation-first. It does not place live brokerage orders.**
 
+New to the code? [Trace a partial fill from the screen to settlement](docs/handbook/07-SOURCE-MAP.md) and see which parts of the application share state.
+
 ## Project Nexus
 
 The **Nexus market laboratory** is part of **Research Laboratory → Chronos**. Run a race, branch it before settlement and follow the first different event back to the original order. Inspect the complete ownership ledger, reopen verified comparisons or compare strategies across matched seeds.

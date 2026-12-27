@@ -1,0 +1,60 @@
+# Which code runs when I place an order?
+
+Start with a question you can answer on paper. A buyer has 1,000 cash. A seller owns 10 shares. If three shares trade at 80 each, which balances change? Then ask a harder question. How much can each person still offer on another order?
+
+## Read one test before opening the server
+
+In [test_economy.cpp](../../tests/test_economy.cpp), find `EconomySettlement.PartialFillsTransferBothSidesAndRetainReservations`. It calls the ownership layer directly, so you can ignore networking, matching and simulation time during your first pass. This example has no fees.
+
+| Action | Buyer cash | Cash held for order | Buyer shares | Seller cash | Seller shares | Shares held for order |
+|---|---:|---:|---:|---:|---:|---:|
+| Opening allocation | 1,000 | 0 | 0 | 0 | 10 | 0 |
+| Reserve 800 cash and 8 shares | 1,000 | 800 | 0 | 0 | 10 | 8 |
+| Trade 3 at 80 | 760 | 560 | 3 | 240 | 7 | 5 |
+| Trade 5 at 100 | 260 | 60 | 8 | 740 | 2 | 0 |
+| Release the remaining cash | 260 | 0 | 8 | 740 | 2 | 0 |
+
+After the first trade the buyer can spend 200 elsewhere. The seller can offer two more shares. Held amounts are already included in the totals. Adding them again would count the same money or shares twice.
+
+Open [world.cpp](../../src/economy/world.cpp) and follow `reserve`, `settle`, `release` and `verify_invariants`. Next, read `EconomySettlement.RejectionCannotPartiallyMoveOwnership`. Why must the seller still own all 10 shares after the buyer tries to spend 101 against a reservation of 100?
+
+## Walk back up to the desktop
+
+The example above calls settlement explicitly. A real Sandbox order goes through several more decisions before any cash changes hands.
+
+1. [navigation.ts](../../frontend/src/navigation.ts) turns a URL into a workspace and operating environment. [App.tsx](../../frontend/src/App.tsx) chooses the screen. Find `Sandbox Exchange` in both.
+2. [Sandbox.tsx](../../frontend/src/Sandbox.tsx) builds a request with a participant, order ID, side, quantity and price. [sandboxApi.ts](../../frontend/src/sandboxApi.ts) carries the world instance identity. A restored world can reuse a route, so matching the route alone is insufficient.
+3. In [http_server.cpp](../../src/server/http_server.cpp), start at `register_routes`. Follow `register_sandbox_command_routes` for writes and `register_sandbox_snapshot_routes` for the state shown afterwards. Look for the request guard, world selection and input checks before following the command.
+4. [main_server.cpp](../../src/server/main_server.cpp) shows which runtime the server received. The pacing layer coordinates commands with the running world. For a saved world, follow `DurableWorld::submit_instrument` in [durable_world.cpp](../../src/economy/durable_world.cpp). Pay attention to when a staged change becomes visible.
+5. [exchange_world.cpp](../../src/economy/exchange_world.cpp) joins an order to its owner. Find `ExchangeWorld::apply_order`, then follow the call into [multi_instrument_engine.cpp](../../src/core/multi_instrument_engine.cpp). The engine decides which orders matched. The ownership layer transfers the resulting quantities and cash.
+
+Try drawing the same path for a cancellation. Find the test `EconomyOrders.LifecycleSurvivesPartialFillCancellationAndReplay`. Identify what survives in a receipt after a working order disappears.
+
+## Keep the books separate
+
+| Starting point | What the screen is reading | Where to look next |
+|---|---|---|
+| Economy Sandbox | Accounts and instructions in the selected world | [World selection](../../frontend/src/SandboxWorldSelection.tsx), [exchange](../../src/economy/exchange_world.cpp) |
+| Real Markets on the bundled v1 gateway | Platform market and paper-account snapshots. The gateway advertises read-only paper access. | [Dashboard requests](../../frontend/src/api.ts), [platform runner](../../src/platform/platform_runner.cpp) |
+| Legacy compatibility mode | A separate single-instrument simulation with integer ticks | [Simulation facade](../../src/server/simulation_facade.cpp), [matching engine](../../src/core/matching_engine.cpp) |
+| Research Laboratory → Chronos | A run with its own event queue, simulated exchange and participant observations | [Desktop request](../../frontend/src/chronos/model.ts), [simulation](../../src/chronos/simulation.cpp) |
+
+The name “order” appears in several rows. Always establish who owns the state before changing a handler. For example, a failed v1 snapshot should leave the operator disconnected. Retrying their request against the legacy simulation would change the book and potentially the price unit.
+
+## Go deeper
+
+In Chronos, compare `Simulation::settle` with `Simulation::notify`. The exchange can have completed a fill while a trader still sees an earlier balance. Read `Chronos.ExchangeActsOnlyAtCompletionAndParticipantsLearnLater` in [test_chronos.cpp](../../tests/test_chronos.cpp) and mark the instants when the exchange, seller and market observers learn about the trade.
+
+For the native build, use [CMakeLists.txt](../../CMakeLists.txt) to find which library owns a source file. [BasaltTests.cmake](../../cmake/BasaltTests.cmake) lists test executables, linked libraries and process checks. From a checkout already built in `build`, run a focused selection with
+
+```sh
+ctest --test-dir build -C Release --output-on-failure -R "EconomySettlement|Chronos.ExchangeActsOnlyAtCompletion"
+```
+
+For the desktop, read [navigation.test.ts](../../frontend/src/navigation.test.ts), [api.test.ts](../../frontend/src/api.test.ts) and [PaperOrders.test.tsx](../../frontend/src/PaperOrders.test.tsx). Run them from the repository root with
+
+```sh
+npm --prefix frontend test -- src/navigation.test.ts src/api.test.ts src/PaperOrders.test.tsx
+```
+
+When you can trace a successful fill, a rejected order, and a delayed report without losing track of who owns each balance, move on to [branching and comparing runs](../chronos/NEXUS.md).
