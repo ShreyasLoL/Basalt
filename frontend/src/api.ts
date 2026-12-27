@@ -221,89 +221,74 @@ export interface SnapshotOptions {
   instrumentId?: string | null;
 }
 
-export async function getDashboardSnapshot(options: SnapshotOptions = {}): Promise<{
-  mode: Exclude<ApiMode, "connecting" | "disconnected">;
-  health: DashboardState["health"];
-  legacy: boolean;
+interface DashboardSnapshot {
+  mode: "legacy" | "v1";
+  health: NonNullable<DashboardState["health"]>;
   probedV1: boolean;
-  data: Pick<DashboardState, "marketWatch" | "book" | "trades" | "activity" | "selectedInstrumentId">;
-}> {
-  if (options.skipV1Probe) {
-    try {
-      const legacyState = await fetchLegacyState();
-      return {
-        mode: "legacy",
-        health: {
-          state: "DEGRADED",
-          version: null,
-          storage: null,
-          message: "Legacy CLOB API; canonical feed metadata is unavailable",
-          websocketAvailable: false,
-        },
-        legacy: true,
-        probedV1: false,
-        data: mapLegacyState(legacyState),
-      };
-    } catch {
-      throw new Error("BASALT API is unavailable. Check the local server and reconnect.");
-    }
-  }
+  data: ReturnType<typeof mapLegacyState>;
+}
 
+async function legacySnapshot(probedV1: boolean): Promise<DashboardSnapshot> {
+  const data = mapLegacyState(await fetchLegacyState());
+  return {
+    mode: "legacy",
+    health: {
+      state: "DEGRADED",
+      version: null,
+      storage: null,
+      message: "Legacy CLOB API; canonical feed metadata is unavailable",
+      websocketAvailable: false,
+    },
+    probedV1,
+    data,
+  };
+}
+
+export async function getDashboardSnapshot(options: SnapshotOptions = {}): Promise<DashboardSnapshot> {
+  if (options.skipV1Probe) return legacySnapshot(false);
+
+  let health: V1HealthResponse;
   try {
-    const health = await fetchV1Health();
-    const watch = await request<{ instruments: MarketRow[] }>("/api/v1/market/watch");
-    if (!Array.isArray(watch.instruments)) {
-      throw new ApiError("The gateway returned an unexpected market watch payload.", 502);
+    health = await fetchV1Health();
+  } catch (error) {
+    // Only an absent v1 API identifies a legacy server. A market-data failure
+    // must never switch the operator to a different order book.
+    if (error instanceof ApiError && (error.status === 404 || error.status === 501)) {
+      return legacySnapshot(true);
     }
-    const instrumentId = watch.instruments.find(row => row.instrumentId === options.instrumentId)?.instrumentId
-      ?? watch.instruments[0]?.instrumentId ?? null;
-    const snapshot = instrumentId
-      ? await request<{
-          book: BookSnapshot;
-          trades: TradeRecord[];
-          activity: ActivityRecord[];
-        }>("/api/v1/instruments/" + encodeURIComponent(instrumentId) + "/snapshot?depth=20")
-      : null;
-    return {
-      mode: "v1",
-      health: {
-        state: health.state === "OK" ? "OK" : health.state === "DEGRADED" || health.state === "ERROR" ? health.state : "UNKNOWN",
-        version: health.version ?? null,
-        storage: health.storage ?? null,
-        message: health.message ?? "REST v1 connected",
-        websocketAvailable: health.websocket_available ?? null,
-      },
-      legacy: false,
-      probedV1: true,
-      data: {
-        marketWatch: watch.instruments,
-        selectedInstrumentId: instrumentId,
-        book: snapshot?.book ?? null,
-        trades: snapshot?.trades ?? [],
-        activity: snapshot?.activity ?? [],
-      },
-    };
-  } catch (v1Error) {
-    try {
-      const legacyState = await fetchLegacyState();
-      return {
-        mode: "legacy",
-        health: {
-          state: "DEGRADED",
-          version: null,
-          storage: null,
-          message: "Legacy CLOB API; canonical feed metadata is unavailable",
-          websocketAvailable: false,
-        },
-        legacy: true,
-        probedV1: true,
-        data: mapLegacyState(legacyState),
-      };
-    } catch {
-      if (v1Error instanceof ApiError && v1Error.status !== 404) throw v1Error;
-      throw new Error("BASALT API is unavailable. Check the local server and reconnect.");
-    }
+    throw error;
   }
+  const watch = await request<{ instruments: MarketRow[] }>("/api/v1/market/watch");
+  if (!Array.isArray(watch.instruments)) {
+    throw new ApiError("The gateway returned an unexpected market watch payload.", 502);
+  }
+  const instrumentId = watch.instruments.find(row => row.instrumentId === options.instrumentId)?.instrumentId
+    ?? watch.instruments[0]?.instrumentId ?? null;
+  const snapshot = instrumentId
+    ? await request<{
+        book: BookSnapshot;
+        trades: TradeRecord[];
+        activity: ActivityRecord[];
+      }>("/api/v1/instruments/" + encodeURIComponent(instrumentId) + "/snapshot?depth=20")
+    : null;
+  return {
+    mode: "v1",
+    health: {
+      state: health.state === "OK" ? "OK" : health.state === "DEGRADED" || health.state === "ERROR" ? health.state : "UNKNOWN",
+      version: health.version ?? null,
+      storage: health.storage ?? null,
+      message: health.message ?? "REST v1 connected",
+      websocketAvailable: health.websocket_available ?? null,
+    },
+    probedV1: true,
+    data: {
+      marketWatch: watch.instruments,
+      selectedInstrumentId: instrumentId,
+      book: snapshot?.book ?? null,
+      trades: snapshot?.trades ?? [],
+      activity: snapshot?.activity ?? [],
+    },
+  };
 }
 
 export async function submitOrder(command: OrderCommand, mode: ApiMode): Promise<{ message: string }> {

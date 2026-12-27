@@ -75,6 +75,21 @@ describe("WebSocket v1 stream client", () => {
   });
 });
 
+it.each(["health", "watch", "snapshot"])("keeps a failing %s request out of the independent legacy book", async stage => {
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.endsWith("/health") && stage !== "health") return Response.json({ state: "OK" });
+    if (url.endsWith("/watch") && stage === "snapshot") return Response.json({ instruments: [{ instrumentId: "1" }] });
+    return Response.json({ message: "Market data unavailable" }, { status: 503 });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    await expect(getDashboardSnapshot()).rejects.toThrow("Market data unavailable");
+    expect(fetcher.mock.calls.some(([url]) => url.startsWith("/api/state"))).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("loads depth and fills for the selected instrument", async () => {
   const fetch = vi.fn(async (url: string) => {
     const body = url.endsWith("/health") ? { state: "OK" }
