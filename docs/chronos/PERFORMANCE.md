@@ -8,6 +8,17 @@ cmake --build build-genesis-verify --target basalt_chronos_queue basalt_chronos_
 1..3 | ForEach-Object { .\build-genesis-verify\basalt_chronos_fanout.exe }
 ```
 
+## Nexus whole-process benchmark
+
+The [offline benchmark](OFFLINE.md) starts a fresh Release worker for each sample. It runs one warmup and five timed repetitions per case. The full output, including measurements, must equal the warmup. Trace collection is disabled. Times include process startup, simulation, checkpoint construction and JSON transfer.
+
+| Scenario | Committed events | Minimum ms | Median ms | Maximum ms |
+| --- | ---: | ---: | ---: | ---: |
+| Operating economy | 24,338 | 606.122 | 664.955 | 679.324 |
+| Supply outage | 24,439 | 583.516 | 611.743 | 639.701 |
+
+These numbers describe one Windows x64 host and worker `6371359a9a8355869f65cff5786972e158dd4ab244cf19c5abf8ac3f279083a2`. The observed timing difference is insufficient to infer that an outage generally speeds up simulation. A desktop request also builds operator projections. Playback and seeking reconstruct prefixes, so repeated small steps cost more than one long run.
+
 ## Calendar selection
 
 [Queue benchmark](../../bench/chronos_queue.cpp) holds the population of pending events fixed and performs 200,000 pop-and-insert pairs with integer gaps of 0 to 63 ns. Initial construction is excluded. Both candidate queues use the same event payload and key. Each run checks an order-sensitive checksum.
