@@ -5,6 +5,22 @@ import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from scripts.nexus_stats import family, paired
+from scripts.nexus_bench import compare
+
+
+class BenchmarkTests(unittest.TestCase):
+    def test_performance_gate_requires_valid_measurements_and_same_work(self):
+        def sample(**changes):
+            return {"cases":{"race":{"runs":5, "sha256":"a"*64, "events":28, "median_ns":100,
+                                     "min_ns":50, "max_ns":180, **changes}}}
+        compare(sample(median_ns=125),sample(),.25)
+        with self.assertRaisesRegex(ValueError,"regression"):
+            compare(sample(median_ns=126),sample(),.25)
+        with self.assertRaisesRegex(ValueError,"divergence"):
+            compare(sample(events=27),sample(),.25)
+        for bad in ({"median_ns":float("nan")},{"max_ns":90},{"min_ns":-5},{"runs":1}):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError,"measurements"):
+                compare(sample(),sample(**bad),.25)
 
 
 class StatisticsTests(unittest.TestCase):

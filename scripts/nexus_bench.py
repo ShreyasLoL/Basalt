@@ -29,11 +29,19 @@ def bench(worker, plan, count):
 
 
 def compare(data, previous, tolerance):
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise ValueError("Invalid benchmark tolerance")
     if data["cases"].keys() != previous["cases"].keys():
         raise ValueError("Different benchmark sets")
     for name, row in data["cases"].items():
         prior = previous["cases"][name]
-        if row["sha256"] != prior["sha256"]:
+        for sample in (prior,row):
+            times = [sample[key] for key in ("min_ns","median_ns","max_ns")]
+            if (not all(type(t) in (int,float) and math.isfinite(t) and t > 0 for t in times)
+                    or times != sorted(times) or type(sample["runs"]) is not int
+                    or not 3 <= sample["runs"] <= 100):
+                raise ValueError(f"Invalid benchmark measurements in {name}")
+        if row["sha256"] != prior["sha256"] or row["events"] != prior["events"]:
             raise ValueError(f"Output divergence in {name}")
         if row["median_ns"] > prior["median_ns"] * (1+tolerance):
             raise ValueError(f"Median runtime regression in {name}")
@@ -49,6 +57,9 @@ def main():
     args = parser.parse_args()
     if not 3 <= args.runs <= 100 or not math.isfinite(args.tolerance) or args.tolerance < 0:
         parser.error("Use 3–100 runs and nonnegative tolerance")
+    if args.output.exists():
+        parser.error("Choose a new benchmark output file")
+    previous = json.loads(args.baseline.read_bytes()) if args.baseline else None
     root = Path(__file__).resolve().parents[1] / "experiments" / "chronos"
     worker = args.worker.resolve(strict=True)
     data = {"worker":sha256(worker.read_bytes()).hexdigest(),"cases":{}}
@@ -60,7 +71,7 @@ def main():
         json.dump(data,stream,sort_keys=True)
     print(json.dumps(data))
     if args.baseline:
-        compare(data,json.loads(args.baseline.read_bytes()),args.tolerance)
+        compare(data,previous,args.tolerance)
 
 
 if __name__ == "__main__":
