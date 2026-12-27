@@ -94,6 +94,28 @@ it.each(["health", "watch", "snapshot"])("keeps a failing %s request out of the 
   }
 });
 
+it.each([
+  { book: { instrumentId: "2" } },
+  { book: { priceUnit: "TICKS" } },
+  { book: { asks: null } },
+  { book: { restingOrders: [{ side: "BUY", id: 0 }] } },
+  { trades: [{ instrumentId: "2", priceUnit: "MICRO_INR", aggressorSide: "BUY" }] },
+  { activity: [null] },
+])("rejects inconsistent or unusable instrument data %j", async patch => {
+  const book = { instrumentId: "1", priceUnit: "MICRO_INR", bids: [], asks: [], restingOrders: [] };
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ state: "OK" }))
+    .mockResolvedValueOnce(Response.json({ instruments: [marketRow("1")] }))
+    .mockResolvedValueOnce(Response.json({ trades: [], activity: [], ...patch, book: { ...book, ...patch.book } }));
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    await expect(getDashboardSnapshot()).rejects.toThrow(/instrument snapshot/i);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("loads depth and fills for the selected instrument", async () => {
   const fetch = vi.fn(async (url: string) => {
     const body = url.endsWith("/health") ? { state: "OK" }

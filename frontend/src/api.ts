@@ -258,6 +258,26 @@ function validateMarketWatch(rows: MarketRow[]) {
   }
 }
 
+type InstrumentSnapshot = { book: BookSnapshot; trades: TradeRecord[]; activity: ActivityRecord[] };
+
+async function fetchInstrumentSnapshot(row: MarketRow) {
+  const path = "/api/v1/instruments/" + encodeURIComponent(row.instrumentId) + "/snapshot?depth=20";
+  const snapshot = await request<InstrumentSnapshot>(path);
+  const book = snapshot?.book;
+  if (!book || book.instrumentId !== row.instrumentId || book.priceUnit !== row.priceUnit ||
+      !Array.isArray(book.bids) || !book.bids.every(level => level?.side === "BUY") ||
+      !Array.isArray(book.asks) || !book.asks.every(level => level?.side === "SELL") ||
+      !Array.isArray(book.restingOrders) || !book.restingOrders.every(order =>
+        (order?.side === "BUY" || order?.side === "SELL") && Number.isSafeInteger(order.id) && order.id > 0) ||
+      !Array.isArray(snapshot.trades) || !snapshot.trades.every(trade =>
+        trade?.instrumentId === row.instrumentId && trade.priceUnit === row.priceUnit &&
+        (trade.aggressorSide === "BUY" || trade.aggressorSide === "SELL")) ||
+      !Array.isArray(snapshot.activity) || !snapshot.activity.every(event => Number.isSafeInteger(event?.eventSeq))) {
+    throw new ApiError("The gateway returned an inconsistent instrument snapshot.", 502);
+  }
+  return snapshot;
+}
+
 export async function getDashboardSnapshot(options: SnapshotOptions = {}): Promise<DashboardSnapshot> {
   if (options.skipV1Probe) return legacySnapshot(false);
 
@@ -274,15 +294,8 @@ export async function getDashboardSnapshot(options: SnapshotOptions = {}): Promi
   }
   const watch = await request<{ instruments: MarketRow[] }>("/api/v1/market/watch");
   validateMarketWatch(watch?.instruments);
-  const instrumentId = watch.instruments.find(row => row.instrumentId === options.instrumentId)?.instrumentId
-    ?? watch.instruments[0]?.instrumentId ?? null;
-  const snapshot = instrumentId
-    ? await request<{
-        book: BookSnapshot;
-        trades: TradeRecord[];
-        activity: ActivityRecord[];
-      }>("/api/v1/instruments/" + encodeURIComponent(instrumentId) + "/snapshot?depth=20")
-    : null;
+  const selected = watch.instruments.find(row => row.instrumentId === options.instrumentId) ?? watch.instruments[0];
+  const snapshot = selected ? await fetchInstrumentSnapshot(selected) : null;
   return {
     mode: "v1",
     health: {
@@ -296,7 +309,7 @@ export async function getDashboardSnapshot(options: SnapshotOptions = {}): Promi
     probedV1: true,
     data: {
       marketWatch: watch.instruments,
-      selectedInstrumentId: instrumentId,
+      selectedInstrumentId: selected?.instrumentId ?? null,
       book: snapshot?.book ?? null,
       trades: snapshot?.trades ?? [],
       activity: snapshot?.activity ?? [],
