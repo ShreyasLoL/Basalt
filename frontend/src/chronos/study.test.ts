@@ -8,9 +8,9 @@ function session(transit: string) {
   draft.defaults.order = transit;
   return { until: draft.until, result: { status: "horizon", checkpoint: { config: buildPlan(draft).config } } } as Session;
 }
-function reply() {
+function reply(skipped:unknown = 0) {
   return new Response(JSON.stringify({ schema: 1, status: "horizon", checkpoint: { config: {}, sha256: "a".repeat(64) },
-    summary: { trades: 1 }, trace: [], inspection: { actors: [{}], fills: [{ buyer: 13 }], orders: [], markets: [] },
+    summary: { trades:1, sent:3, rejected:0, skipped, decisions:0 }, trace: [], inspection: { actors: [{}], fills: [{ buyer: 13 }], orders: [], markets: [] },
     observed: { waiting: { count: 1, sum_ns: "3" } } }));
 }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -74,12 +74,13 @@ it("pairs seeds and preserves independently configured routes", async () => {
   expect(calls[0]).toMatchObject({ defaults: { order: "10" } });
   expect(calls[1]).toMatchObject({ defaults: { order: "9" } });
   expect(comparison.baseline.tie_seed).toBe(42);
+  expect(comparison.analysis.map(row => row.name)).toEqual(["trades","rejected","sent","decisions","skipped"]);
   expect(progress).toHaveBeenLastCalledWith(4);
 });
 
 it("does not launch subsequent trials after cancellation", async () => {
   const controller = new AbortController();
-  const send = vi.fn(reply);
+  const send = vi.fn(() => reply());
   vi.stubGlobal("fetch", send);
   await expect(study(session("10"), session("9"), 0, 8, "all", controller.signal,
     () => controller.abort())).rejects.toThrow();
@@ -91,4 +92,14 @@ it("rejects mismatched horizons and oversized sweeps before dispatch", async () 
   const signal = new AbortController().signal;
   await expect(study(a, { ...a, until: "5" }, 0, 1, "ties", signal, vi.fn())).rejects.toThrow(/horizon/);
   await expect(study(a, a, 0, 25, "ties", signal, vi.fn())).rejects.toThrow(/seeds/);
+});
+
+it.each([null,-1,1.5,"0"])("never shrinks the tested outcome family for invalid skipped=%s",async skipped => {
+  const send = vi.fn().mockResolvedValueOnce(reply()).mockResolvedValueOnce(reply(skipped));
+  vi.stubGlobal("fetch",send);
+  const progress = vi.fn();
+  await expect(study(session("10"),session("9"),0,2,"all",new AbortController().signal,progress))
+    .rejects.toThrow(/Incomplete trial measurements/);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(progress).toHaveBeenCalledOnce();
 });

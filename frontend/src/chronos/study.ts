@@ -4,6 +4,7 @@ import type { Session } from "./useSession";
 import { adjustHolm, describePairs, correlation } from "./inference";
 
 export type PairMode = "ties" | "all";
+const outcomes = ["trades","rejected","sent","decisions","skipped"] as const;
 
 export function pairedConfig(config: Config, seed: number, mode: PairMode): Config {
   return mode === "ties" ? { ...config, tie_seed: seed } :
@@ -11,6 +12,9 @@ export function pairedConfig(config: Config, seed: number, mode: PairMode): Conf
 }
 function record(result: Result) {
   if (result.status !== "horizon") throw new Error("A study run reached the event ceiling. Shorten the horizon and retry.");
+  // Dropping a missing outcome silently changes the family of Holm tests.
+  if (outcomes.some(key => !Number.isSafeInteger(result.summary[key]) || result.summary[key] < 0))
+    throw new Error("Incomplete trial measurements. Check the local Chronos server and rerun this study.");
   return {
     digest: result.checkpoint.sha256, trades: result.summary.trades, rejected: result.summary.rejected,
     skipped: result.summary.skipped, decisions: result.summary.decisions, sent: result.summary.sent,
@@ -42,9 +46,7 @@ export async function study(baseline: Session, current: Session, first: number, 
     const seed = first + i;
     rows.push({ seed, baseline: await run(a, seed), current: await run(b, seed) });
   }
-  const metrics = (["trades","rejected","sent","decisions","skipped"] as const)
-    .map(name => ({ name, values:rows.map(r => r.current[name] - r.baseline[name]) }))
-    .filter(m => m.values.every(Number.isFinite));
+  const metrics = outcomes.map(name => ({ name, values:rows.map(r => r.current[name] - r.baseline[name]) }));
   const raw = metrics.map(({name,values}) => ({ name, ...describePairs(values),
     correlations: metrics.map(m => correlation(values,m.values)) }));
   const corrected = adjustHolm(raw.map(row => row.p));
