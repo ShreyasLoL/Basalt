@@ -49,7 +49,7 @@ export const OrderTicket = memo(function OrderTicket({
       if (input instanceof HTMLInputElement) input.focus();
     }
     const amount = Number(quantity);
-    if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1_000_000_000) {
+    if (!/^\d+$/.test(quantity) || amount < 1 || amount > 1_000_000_000) {
       reject("quantity", "Quantity must be a whole number between 1 and 1,000,000,000.");
       return;
     }
@@ -76,8 +76,8 @@ export const OrderTicket = memo(function OrderTicket({
     }
     let stopPriceValue: number | undefined;
     if (type === "STOP_MARKET" || type === "STOP_LIMIT") {
-      stopPriceValue = legacy ? Number(stopPrice) : parseDecimalMicro(stopPrice) ?? undefined;
-      if (stopPriceValue === undefined || !Number.isSafeInteger(stopPriceValue) || stopPriceValue <= 0) {
+      stopPriceValue = parseDecimalMicro(stopPrice) ?? undefined;
+      if (stopPriceValue === undefined) {
         reject("stopPrice", "Enter a valid stop trigger price.");
         return;
       }
