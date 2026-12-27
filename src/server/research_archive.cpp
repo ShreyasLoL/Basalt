@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <fstream>
 #include <mutex>
+#include <stdexcept>
 #include <system_error>
 
 #ifdef _WIN32
@@ -92,7 +93,28 @@ common::Result<Json> read_archive(const std::filesystem::path& path) {
     if (!input || (size && !input.read(bytes.data(), static_cast<std::streamsize>(size))))
         return fail<Json>("RESEARCH_ARCHIVE_READ", "Could not read research archive");
     try {
-        auto items = Json::parse(bytes);
+        // Check shape and key uniqueness before building a map can hide duplicates.
+        if (bytes.find('\0') != std::string::npos) throw std::runtime_error("embedded null");
+        std::size_t records = 0;
+        bool has_id = false;
+        bool has_bundle = false;
+        const auto check_record = [&](int depth, Json::parse_event_t event, Json& value) {
+            using Event = Json::parse_event_t;
+            if (event == Event::array_start) {
+                if (depth != 0) throw std::runtime_error("nested array");
+            } else if (event == Event::object_start) {
+                if (depth != 1 || ++records > max_runs) throw std::runtime_error("unexpected record");
+                has_id = has_bundle = false;
+            } else if (event == Event::key) {
+                if (value == "id" && !has_id) has_id = true;
+                else if (value == "bundle" && !has_bundle) has_bundle = true;
+                else throw std::runtime_error("unexpected or repeated field");
+            } else if (event == Event::value && (depth != 2 || !value.is_string())) {
+                throw std::runtime_error("invalid field");
+            }
+            return true;
+        };
+        auto items = Json::parse(bytes, check_record);
         if (!items.is_array() || items.size() > max_runs) throw std::runtime_error("invalid archive");
         std::string previous;
         for (const auto& item : items) {
@@ -100,7 +122,7 @@ common::Result<Json> read_archive(const std::filesystem::path& path) {
                 !item["id"].is_string() || !item["bundle"].is_string()) throw std::runtime_error("invalid record");
             const auto& id = item["id"].get_ref<const std::string&>();
             const auto& bundle = item["bundle"].get_ref<const std::string&>();
-            if (!valid_id(id) || bundle.size() > max_bundle || id <= previous ||
+            if (!valid_id(id) || bundle.empty() || bundle.size() > max_bundle || id <= previous ||
                 persistence::HistoryStore::sha256(bundle) != id) throw std::runtime_error("invalid record hash");
             previous = id;
         }
@@ -108,7 +130,12 @@ common::Result<Json> read_archive(const std::filesystem::path& path) {
     } catch (const std::exception&) { return fail<Json>("RESEARCH_ARCHIVE_CORRUPT", "Research archive failed integrity validation"); }
 }
 common::Result<void> write_archive(const std::filesystem::path& path, const Json& archive) {
-    const auto bytes = archive.dump();
+    std::string bytes;
+    try {
+        bytes = archive.dump();
+    } catch (const Json::type_error&) {
+        return fail<void>("RESEARCH_BUNDLE_ENCODING", "Research bundle must be valid UTF-8 text");
+    }
     if (bytes.size() > max_archive) return fail<void>("RESEARCH_ARCHIVE_FULL", "Research archive has reached its size limit");
     auto temporary = path; temporary += ".tmp";
     std::error_code ec;

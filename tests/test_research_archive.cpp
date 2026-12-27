@@ -9,12 +9,59 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <system_error>
 
 namespace {
 
 using Json = nlohmann::json;
+
+class ResearchArchiveStorageTest : public ::testing::Test {
+protected:
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() /
+        ("basalt-storage-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const std::filesystem::path path = dir / "research-runs-v1.json";
+    basalt::server::ResearchArchive archive{dir};
+    bool created{};
+
+    void SetUp() override {
+        created = std::filesystem::create_directory(dir);
+        ASSERT_TRUE(created);
+    }
+    void TearDown() override {
+        if (created) std::filesystem::remove_all(dir);
+    }
+    std::string read_bytes() const {
+        std::ifstream in(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
+};
+
+TEST_F(ResearchArchiveStorageTest, RefusesAmbiguousRecordsWithoutRewritingThem) {
+    const auto saved = archive.save("original");
+    ASSERT_TRUE(saved);
+    const auto valid = read_bytes();
+    auto repeated = valid;
+    repeated.insert(repeated.find('{') + 1, R"("bundle":"different",)");
+    for (const auto& invalid : {repeated, valid + '\0' + "extra"}) {
+        { std::ofstream out(path, std::ios::binary | std::ios::trunc); out << invalid; }
+        EXPECT_FALSE(archive.list());
+        EXPECT_FALSE(archive.load(saved.value()));
+        EXPECT_FALSE(archive.save("added"));
+        EXPECT_FALSE(archive.remove(saved.value()));
+        EXPECT_EQ(read_bytes(), invalid);
+    }
+}
+
+TEST_F(ResearchArchiveStorageTest, ReportsInvalidTextWithoutThrowingOrChangingPreviousRuns) {
+    ASSERT_TRUE(archive.save("original"));
+    const auto original = read_bytes();
+    const auto result = archive.save(std::string(1, static_cast<char>(0xff)));
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, "RESEARCH_BUNDLE_ENCODING");
+    EXPECT_EQ(read_bytes(), original);
+}
 
 TEST(ResearchImportTest, RejectsOutOfOrderAlteredAndCorruptChunks) {
     basalt::server::ResearchImportBuffer upload;
