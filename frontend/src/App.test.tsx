@@ -571,6 +571,19 @@ describe("BASALT workstation", () => {
     expect(screen.queryByText("private-fixture-token")).not.toBeInTheDocument();
   });
 
+  it.each([{ state: {} }, { source: ["invalid"] }, { quality: "unknown" }, { subscriptions: -1 }])(
+    "offers a retry for malformed provider fields %j", async patch => {
+      const api = v1ApiFetch();
+      const provider = { id: "p", name: "Adapter", state: "READY", quality: "OK", source: "CACHED", ...patch };
+      vi.stubGlobal("fetch", (url: RequestInfo | URL) => String(url).endsWith("/data-sources")
+        ? Promise.resolve(jsonResponse({ providers: [provider] })) : api(url));
+      render(<App />);
+      fireEvent.click(screen.getByRole("button", { name: "Data Sources" }));
+      expect(await screen.findByRole("button", { name: "Retry providers" })).toBeEnabled();
+      expect(screen.queryByText("Adapter")).toBeNull();
+    },
+  );
+
   it("distinguishes loading providers from a confirmed empty inventory", async () => {
     let release!: (response: Response) => void;
     const providers = new Promise<Response>(resolve => { release = resolve; });

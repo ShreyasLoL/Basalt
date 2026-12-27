@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { fetchOptional, getDashboardSnapshot, V1_REPROBE_INTERVAL_MS } from "./api";
 import {
   EMPTY_DASHBOARD,
+  isFeedQuality,
   type ActivityRecord,
   type DashboardState,
   type DataSourceType,
@@ -19,7 +20,6 @@ const ACTIVITY_CAPACITY = 200;
 const SOURCE_TYPES = new Set<DataSourceType>([
   "LIVE_PROVIDER", "DELAYED_PROVIDER", "HISTORICAL", "CACHED", "SYNTHETIC", "REPLAYED", "DERIVED",
 ]);
-const QUALITY_STATES = new Set<FeedQualityState>(["OK", "STALE", "DEGRADED", "DISCONNECTED"]);
 
 function objectValue(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -55,9 +55,7 @@ function sourceValue(value: unknown): DataSourceType | null {
 }
 
 function qualityValue(value: unknown): FeedQualityState | null {
-  return typeof value === "string" && QUALITY_STATES.has(value as FeedQualityState)
-    ? value as FeedQualityState
-    : null;
+  return isFeedQuality(value) ? value : null;
 }
 
 function streamEvent(frame: Record<string, unknown>): StreamEvent | null {

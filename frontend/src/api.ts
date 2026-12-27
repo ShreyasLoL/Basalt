@@ -1,3 +1,4 @@
+import { isFeedQuality } from "./types";
 import type {
   ActivityRecord,
   ApiMode,
@@ -250,7 +251,7 @@ function validateMarketWatch(rows: MarketRow[]) {
   if (!Array.isArray(rows) || rows.some(row => {
     if (typeof row?.instrumentId !== "string" || !row.instrumentId.trim() || ids.has(row.instrumentId)) return true;
     ids.add(row.instrumentId);
-    return typeof row.symbol !== "string" || typeof row.exchange !== "string" || typeof row.quality !== "string" ||
+    return typeof row.symbol !== "string" || typeof row.exchange !== "string" || !isFeedQuality(row.quality) ||
       (row.source != null && typeof row.source !== "string") ||
       (row.priceUnit !== "MICRO_INR" && row.priceUnit !== "TICKS");
   })) {

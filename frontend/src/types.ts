@@ -6,7 +6,13 @@ export type DataSourceType =
   | "SYNTHETIC"
   | "REPLAYED"
   | "DERIVED";
-export type FeedQualityState = "OK" | "STALE" | "DEGRADED" | "DISCONNECTED";
+const FEED_QUALITIES = ["OK", "STALE", "DEGRADED", "DISCONNECTED"] as const;
+export type FeedQualityState = (typeof FEED_QUALITIES)[number];
+
+export function isFeedQuality(value: unknown): value is FeedQualityState {
+  return FEED_QUALITIES.some(quality => quality === value);
+}
+
 export type PriceUnit = "MICRO_INR" | "TICKS";
 export type ApiMode = "connecting" | "v1" | "legacy" | "disconnected";
 

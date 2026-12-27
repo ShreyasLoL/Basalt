@@ -4,13 +4,38 @@ import { formatEventTime, formatNumber } from "./format";
 import { memo, useEffect, useState } from "react";
 import { fetchOptional } from "./api";
 import { STREAM_EVENT_CAPACITY, useWorkstation } from "./store";
-import type { FeedQualityState } from "./types";
+import { isFeedQuality, type FeedQualityState } from "./types";
 import { sourceLabel, StatusDot, QualityBadge, EndpointNotice, LoadingState } from "./GatewayStatus";
+
+interface Provider {
+  id: string;
+  name: string;
+  state: string;
+  source: string;
+  quality: FeedQualityState;
+  subscriptions?: number;
+}
+
+function providerInventory(rows: unknown): Provider[] {
+  if (!Array.isArray(rows)) throw new Error("Provider inventory unavailable");
+  const ids = new Set<string>();
+  return rows.map(row => {
+    const { id, name, state, source, quality, subscriptions } = row ?? {};
+    if (typeof id !== "string" || !id.trim() || ids.has(id) || typeof name !== "string" ||
+        typeof state !== "string" || typeof source !== "string" || !isFeedQuality(quality) ||
+        (subscriptions != null && (!Number.isSafeInteger(subscriptions) || subscriptions < 0))) {
+      throw new Error("Invalid provider inventory");
+    }
+    ids.add(id);
+    // Keep only display fields in component state, even if a gateway returns extra data.
+    return { id, name, state, source, quality, subscriptions: subscriptions ?? undefined };
+  });
+}
 
 export const DataSources = memo(function DataSources() {
   const rows = useWorkstation(state => state.marketWatch);
   const mode = useWorkstation((state) => state.mode);
-  const [sources, setSources] = useState<Array<{ id: string; name: string; state: string; source: string; quality: string; subscriptions?: number }>>([]);
+  const [sources, setSources] = useState<Provider[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">("loading");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -21,13 +46,9 @@ export const DataSources = memo(function DataSources() {
     }
     setStatus("loading");
     const controller = new AbortController();
-    void fetchOptional<{ providers: typeof sources }>("/api/v1/data-sources", { signal: controller.signal }).then((response) => {
-      if (!Array.isArray(response?.providers) || !response.providers.every(provider =>
-        typeof provider?.id === "string" && typeof provider.name === "string" && typeof provider.quality === "string")) {
-        throw new Error("Provider inventory unavailable");
-      }
+    void fetchOptional<{ providers: unknown }>("/api/v1/data-sources", { signal: controller.signal }).then((response) => {
       if (!controller.signal.aborted) {
-        setSources(response.providers);
+        setSources(providerInventory(response?.providers));
         setStatus("ready");
       }
     }).catch(() => {
@@ -42,7 +63,7 @@ export const DataSources = memo(function DataSources() {
         : status === "unavailable" ? <section className="panel"><EndpointNotice endpoint="/api/v1/data-sources" />
           {mode === "v1" && <button className="subtle-button" onClick={() => setAttempt(value => value + 1)}>Retry providers</button>}</section>
         : sources.length === 0 ? <EmptyState title="No provider adapters connected" detail="Synthetic and recorded data remain available offline; provider credentials are never displayed." /> : (
-        <section className="panel table-panel"><div className="table-scroll" role="region" aria-label="Provider inventory" tabIndex={0}><table><thead><tr><th>Provider</th><th>State</th><th>Source type</th><th>Quality</th><th>Subscriptions</th></tr></thead><tbody>{sources.map((source) => <tr key={source.id}><td>{source.name}</td><td>{source.state}</td><td>{source.source}</td><td><QualityBadge quality={source.quality as FeedQualityState} /></td><td>{formatNumber(source.subscriptions)}</td></tr>)}</tbody></table></div></section>
+        <section className="panel table-panel"><div className="table-scroll" role="region" aria-label="Provider inventory" tabIndex={0}><table><thead><tr><th>Provider</th><th>State</th><th>Source type</th><th>Quality</th><th>Subscriptions</th></tr></thead><tbody>{sources.map((source) => <tr key={source.id}><td>{source.name}</td><td>{source.state}</td><td>{source.source}</td><td><QualityBadge quality={source.quality} /></td><td>{formatNumber(source.subscriptions)}</td></tr>)}</tbody></table></div></section>
       )}
       <section className="panel table-panel">
         <div className="section-heading"><h2>Quote provenance</h2><span className="quiet-label">{mode === "disconnected" ? "Last recorded snapshot" : "Market snapshot"}</span></div>
