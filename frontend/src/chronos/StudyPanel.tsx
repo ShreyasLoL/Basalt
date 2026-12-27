@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Effects } from "./Effects";
+import { waitMessage } from "./trial";
 import { NumberField } from "./Fields";
 import { download } from "./files";
 import { pack } from "./bundle";
@@ -16,6 +17,7 @@ export function StudyPanel({ baseline, current, control }: StudyProps) {
   const [count, size] = useState(4);
   const [mode, choose] = useState<PairMode>("ties");
   const [completed, progress] = useState(0);
+  const [waiting, setWaiting] = useState(false);
   const [output, display] = useState<Study>();
   const [pair, select] = useState<VerifiedPair>();
   function verify(output: Study, seed: number) {
@@ -34,7 +36,7 @@ export function StudyPanel({ baseline, current, control }: StudyProps) {
   function repeat() {
     progress(0);
     void control.work("Running matched seeds…", async signal => {
-      const result = await study(baseline, current, first, count, mode, signal, progress);
+      const result = await study(baseline, current, first, count, mode, signal, progress, setWaiting);
       return () => {
         select(undefined);
         display(result);
@@ -55,6 +57,7 @@ export function StudyPanel({ baseline, current, control }: StudyProps) {
       <button className="subtle-button" onClick={repeat}>Run pairs</button>
     </fieldset>
     {active && <div className="ch-row" role="status">Completed {completed} of {count*2} runs
+      {waiting && <span>{waitMessage}</span>}
       <button className="text-button" onClick={control.stop}>Stop study</button></div>}
     {output && <>
       <p>Last completed study · {output.mode === "all" ? "All four streams" : "Arrival ties"} · {output.rows.length} pairs · Total trades {trades("baseline")} → {trades("current")}</p>

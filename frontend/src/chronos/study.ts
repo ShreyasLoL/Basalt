@@ -1,4 +1,5 @@
-import { execute, type Config, type Result } from "./model";
+import type { Config, Result } from "./model";
+import { runTrial, type Waiting } from "./trial";
 import type { Session } from "./useSession";
 import { adjustHolm, describePairs, correlation } from "./inference";
 
@@ -19,7 +20,7 @@ function record(result: Result) {
 }
 
 export async function study(baseline: Session, current: Session, first: number, count: number, mode: PairMode,
-  signal: AbortSignal, progress: (completed: number) => void) {
+  signal: AbortSignal, progress: (completed: number) => void, waiting?:Waiting) {
   if (baseline.until !== current.until || [baseline, current].some(s => s.result.status !== "horizon"))
     throw new Error("Complete both runs through the same horizon before pairing seeds.");
   if (!Number.isSafeInteger(first) || first < 0 || !Number.isInteger(count) || count < 1 || count > 24 ||
@@ -29,8 +30,8 @@ export async function study(baseline: Session, current: Session, first: number, 
   let completed = 0;
   const run = async (config: Config, seed: number) => {
     signal.throwIfAborted();
-    const result = record(await execute({ schema: 1, until_ns: baseline.until,
-      trace_limit: 0, config: pairedConfig(config,seed,mode) }, signal));
+    const result = record(await runTrial({ schema: 1, until_ns: baseline.until,
+      trace_limit: 0, config: pairedConfig(config,seed,mode) }, signal,waiting));
     signal.throwIfAborted();
     progress(++completed);
     return result;

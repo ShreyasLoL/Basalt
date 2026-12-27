@@ -13,7 +13,52 @@ function reply() {
     summary: { trades: 1 }, trace: [], inspection: { actors: [{}], fills: [{ buyer: 13 }], orders: [], markets: [] },
     observed: { waiting: { count: 1, sum_ns: "3" } } }));
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+const limited = () => Response.json({ code:"CHRONOS_RATE" },{ status:429 });
+
+it("retains a completed arm and retries only the rate-limited arm after one minute", async () => {
+  vi.useFakeTimers();
+  const send = vi.fn().mockResolvedValueOnce(reply()).mockResolvedValueOnce(limited()).mockResolvedValueOnce(reply());
+  vi.stubGlobal("fetch",send);
+  const progress = vi.fn(), waiting = vi.fn();
+  const work = study(session("10"),session("9"),1,1,"all",new AbortController().signal,progress,waiting);
+  await vi.advanceTimersByTimeAsync(59999);
+  expect(waiting).toHaveBeenLastCalledWith(true);
+  expect(send).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect((await work).rows).toHaveLength(1);
+  expect(progress.mock.calls).toEqual([[1],[2]]);
+  expect(send.mock.calls[1][1].body).toEqual(send.mock.calls[2][1].body);
+  expect(waiting).toHaveBeenLastCalledWith(false);
+});
+
+it("cancels pending rate waits immediately and leaves no timer", async () => {
+  vi.useFakeTimers();
+  const send = vi.fn(limited);
+  vi.stubGlobal("fetch",send);
+  const controller = new AbortController();
+  const work = study(session("10"),session("9"),1,1,"all",controller.signal,vi.fn());
+  await vi.advanceTimersByTimeAsync(100);
+  controller.abort();
+  await expect(work).rejects.toMatchObject({ name:"AbortError" });
+  expect(vi.getTimerCount()).toBe(0);
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it("keeps a second rate refusal and other failures visible", async () => {
+  vi.useFakeTimers();
+  const send = vi.fn(limited);
+  vi.stubGlobal("fetch",send);
+  const run = () => study(session("10"),session("9"),1,1,"ties",new AbortController().signal,vi.fn());
+  const check = expect(run()).rejects.toMatchObject({ status:429 });
+  await vi.advanceTimersByTimeAsync(60000);
+  await check;
+  expect(send).toHaveBeenCalledTimes(2);
+  send.mockReturnValueOnce(Response.json({ code:"CHRONOS_BUSY" },{status:409}));
+  await expect(run()).rejects.toMatchObject({ status:409 });
+  expect(send).toHaveBeenCalledTimes(3);
+});
 
 it("pairs seeds and preserves independently configured routes", async () => {
   const calls: Record<string, unknown>[] = [];
