@@ -35,10 +35,10 @@ export function useSession() {
   function restoreSettings() {
     if (!session) return;
     try {
-      const { world, defaults, profiles, commands } = edit({
+      const restored = edit({
         schema: 1, config: session.result.checkpoint.config, until_ns: session.until,
       });
-      setDraft(old => ({ ...old, world, defaults, profiles, commands }));
+      setDraft(({ until, budget, rows }) => ({ ...restored, until, budget, rows }));
       setEdited(false);
       warn("");
       inform("Restored the experiment settings. Horizon, budget and trace controls are unchanged.");

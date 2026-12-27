@@ -10,6 +10,8 @@ type Fields = Partial<Record<Path, string>>;
 type Settings = Omit<Config, "defaults" | "profiles" | "commands">;
 export interface Draft {
   world: Settings; defaults: Fields; profiles: { actor: number; paths: Fields }[]; commands: Command[];
+  // The checkpoint hashes the original config, including explicitly empty sections.
+  keepEmpty: { defaults:boolean; profiles:boolean; commands:boolean };
   until: string; budget: number; rows: number;
 }
 
@@ -48,6 +50,8 @@ function describe(delays: Delays = {}) {
 export function edit(plan: Plan): Draft {
   const { defaults, profiles, commands, ...world } = plan.config;
   return { world, defaults: describe(defaults), commands: commands ?? [],
+    keepEmpty: { defaults:defaults !== undefined && !Object.keys(defaults).length,
+      profiles:profiles?.length === 0, commands:commands?.length === 0 },
     profiles: (profiles ?? []).map(p => ({ actor: p.actor, paths: describe(p.paths) })),
     until: plan.until_ns, budget: plan.max_events ?? 100000, rows: plan.trace_limit ?? 256 };
 }
@@ -130,9 +134,9 @@ export function buildPlan(d: Draft): Plan {
   for (const k of ["capacity", "cascade", "service_limit"] as const)
     integer(config[k] ?? 1, k, 1, k === "cascade" ? 1000000 : 100000);
   const defaults = delays(d.defaults);
-  if (Object.keys(defaults).length) config.defaults = defaults;
+  if (Object.keys(defaults).length || d.keepEmpty.defaults) config.defaults = defaults;
   const actors = new Set<number>();
-  if (d.profiles.length) config.profiles = d.profiles.map(p => {
+  if (d.profiles.length || d.keepEmpty.profiles) config.profiles = d.profiles.map(p => {
     const actor = integer(p.actor, "Override actor", 1, count);
     if (actors.has(actor)) throw new Error("Only one latency override per actor is allowed.");
     actors.add(actor);
@@ -140,7 +144,7 @@ export function buildPlan(d: Draft): Plan {
   });
   const ids = new Set<number>();
   if (d.commands.length > 256) throw new Error("Desktop sessions allow up to 256 instructions.");
-  if (d.commands.length) config.commands = d.commands.map((c, i) => {
+  if (d.commands.length || d.keepEmpty.commands) config.commands = d.commands.map((c, i) => {
     const label = "Instruction " + (i + 1);
     ns(c.send_ns, label + " send time", true);
     integer(c.actor, label + " actor", 1, count);
