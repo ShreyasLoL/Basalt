@@ -64,6 +64,11 @@ if(BASALT_ENABLE_PROCESS_TESTS)
     add_test(NAME GenesisProcess.WorldRegistryAndResearch
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/genesis_world_registry_check.py"
             --server "$<TARGET_FILE:basalt_server>")
+    add_test(NAME GenesisProcess.ResearchArchiveRestart
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/research_archive_startup_check.py"
+            --server "$<TARGET_FILE:basalt_server>")
+    set_tests_properties(GenesisProcess.ResearchArchiveRestart PROPERTIES
+        LABELS "integration;sandbox;research" TIMEOUT 240)
     set_tests_properties(GenesisProcess.StartupAndRecovery GenesisProcess.WorldRegistryAndResearch PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         LABELS "integration;sandbox"
