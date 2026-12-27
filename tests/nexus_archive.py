@@ -4,6 +4,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import tempfile
 
@@ -20,6 +21,20 @@ def test_archive(worker, root):
     resumed = extract(worker, checkpoint)
     if resumed["inspection"] != race["inspection"] or resumed["checkpoint"] != race["checkpoint"]:
         raise AssertionError("Recovery altered receipt history")
+    raw = json.dumps(race["checkpoint"])
+    escaped = raw.replace('"sha256"', r'"sha\u003256"')
+    wrapped = json.dumps({"schema":1,"resume":race["checkpoint"],"until_ns":"1000","max_events":0})
+    for text in (escaped, "\ufeff"+escaped, wrapped.replace('"resume"',r'"res\u0075me"')):
+        checkpoint.write_bytes(text.encode("utf-8"))
+        if extract(worker,checkpoint)["checkpoint"] != race["checkpoint"]:
+            raise AssertionError("Escaped key changed the archived checkpoint")
+    checkpoint.write_text('{"sha256":"duplicate",'+escaped[1:])
+    try:
+        extract(worker,checkpoint)
+        raise AssertionError("Archive dispatch silently dropped a duplicate checkpoint key")
+    except subprocess.CalledProcessError as error:
+        if b"duplicate key" not in error.stderr:
+            raise
     output = root / "race.db"
     create(output, resumed)
     try:

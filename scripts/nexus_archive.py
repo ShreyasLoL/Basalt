@@ -61,10 +61,12 @@ def extract(worker, path):
 
 
 def native_archive(worker,payload):
-    # Keep input tokens intact. Only the native decoder validates user files.
-    if b'"sha256"' in payload and b'"resume"' not in payload:
+    # Inspect decoded top-level keys to recognize escaped names. Forward the
+    # original tokens so the native decoder still sees duplicate fields.
+    document = json.loads(payload)
+    if isinstance(document,dict) and "sha256" in document and "resume" not in document:
         payload = (b'{"schema":1,"max_events":0,"until_ns":"9223372036854775807","resume":'
-                   + payload + b'}')
+                   + payload.removeprefix(b'\xef\xbb\xbf') + b'}')
     result = subprocess.run([worker.resolve(strict=True), "--archive"], input=payload,
                             check=True, capture_output=True, timeout=420)
     return json.loads(result.stdout)
