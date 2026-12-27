@@ -95,7 +95,16 @@ export function useSession() {
       }
       if (checkpoint && BigInt(request.until_ns) < BigInt(checkpoint.time_ns))
         throw new Error("Choose a horizon at or after the checkpoint time.");
-      const result = await execute(request, signal);
+      let result = await execute(request, signal);
+      // Before the first checkpoint, only the native calendar knows the next
+      // event time. Keep an empty prefix private until the step commits.
+      const first = result.inspection.next_ns;
+      if (step && !checkpoint && result.checkpoint.events === 0 && first && BigInt(first) > BigInt(request.until_ns)) {
+        signal.throwIfAborted();
+        request.until_ns = first;
+        result = await execute({ schema:1, resume:result.checkpoint, until_ns:first,
+          max_events:1, trace_limit:request.trace_limit }, signal);
+      }
       const nextSession = session && checkpoint ? continuedSession(session, result, request.until_ns)
         : { result, offset: 0, until: request.until_ns };
       return () => {
