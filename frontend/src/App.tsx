@@ -15,26 +15,13 @@ import { connectWebSocket, fetchOptional, resetSimulation } from "./api";
 import { STREAM_EVENT_CAPACITY, useWorkstation } from "./store";
 import type { ActivityRecord, BookSnapshot, FeedQualityState, MarketRow, PriceLevel, PriceUnit, TradeRecord } from "./types";
 import { OrderTicket, ActiveOrders, useReadOnlyPaperAccount } from "./PaperOrders";
+import { sourceLabel, StatusDot, QualityBadge, EndpointNotice, LoadingState } from "./GatewayStatus";
 
 const ChronosLab = lazy(() => import("./chronos/ChronosLab")
   .catch(() => ({ default: () => <p role="alert">Chronos files unavailable. Reconnect to the local server and reload.</p> })));
 
 const AxiomLab = lazy(() => import("./AxiomLab").then(module => ({ default: module.AxiomLab }))
   .catch(() => ({ default: () => <p role="alert">Research files unavailable. Reconnect to the local server and reload.</p> })));
-
-function sourceLabel(source: string | null): string {
-  if (!source) return "SOURCE UNAVAILABLE";
-  return source.replaceAll("_", " ");
-}
-
-function StatusDot({ state }: { state: FeedQualityState | "OK" | "ERROR" | "UNKNOWN" }) {
-  const color = state === "OK" ? "green" : state === "STALE" || state === "DEGRADED" ? "amber" : state === "ERROR" || state === "DISCONNECTED" ? "red" : "neutral";
-  return <span className={"status-dot " + color} aria-hidden="true" />;
-}
-
-function QualityBadge({ quality }: { quality: FeedQualityState }) {
-  return <span className={"quality-badge " + quality.toLowerCase()}>{quality}</span>;
-}
 
 const BookLadder = memo(function BookLadder({
   levels,
@@ -600,16 +587,6 @@ function TradingRecords({ workspace, onMessage }: {
 function pnlTone(value?: number | null) {
   if (!value) return "neutral";
   return value < 0 ? "negative" : "positive";
-}
-
-function EndpointNotice({ endpoint }: { endpoint: string }) {
-  return <div className="inline-notice">Data unavailable from <code>{endpoint}</code>.</div>;
-}
-
-function LoadingState({ label }: { label: string }) {
-  return <div className="loading-state" role="status">
-    <span>{label}</span><div className="loading-lines" aria-hidden="true"><i /><i /><i /></div>
-  </div>;
 }
 
 const PortfolioRisk = memo(function PortfolioRisk({
