@@ -242,6 +242,37 @@ TEST(Chronos, ExchangeActsOnlyAtCompletionAndParticipantsLearnLater) {
     EXPECT_FALSE(s.local(2).quote->last);
     EXPECT_EQ(s.statistics().trades, 1U);
 }
+
+TEST(Chronos, FillReportsKeepTheIncomingOrderAndTransmissionPrivateToTheSender) {
+    auto c = manual();
+    c.commands = {{Instant(1), 1, 41, false, Side::Sell, 50, 3},
+                  {Instant(2), 13, 42, false, Side::Buy, 50, 2}};
+    Simulation s(c);
+    through(s, 1);
+    EventId sent{};
+    Snapshot<Notification> maker, taker;
+    for (const auto& t : through(s, 2)) {
+        const auto& event = t.event;
+        if (event.key.phase == Phase::Send) sent = event.key.id;
+        if (event.key.phase != Phase::Report) continue;
+        auto& report = event.entity == 1 ? maker : taker;
+        ASSERT_FALSE(report);
+        report = std::get<Snapshot<Notification>>(event.data);
+        ASSERT_TRUE(report && report->balance);
+        EXPECT_EQ(report->balance->owner, event.entity);
+        ASSERT_EQ(report->changes.size(), 1U);
+        EXPECT_EQ(report->changes.front().filled, 2U);
+    }
+    ASSERT_TRUE(maker && taker);
+    ASSERT_NE(sent, EventId{});
+    EXPECT_EQ(maker->changes.front().order, 41U);
+    EXPECT_EQ(maker->order, 0U);
+    EXPECT_EQ(maker->transmission, EventId{});
+    EXPECT_EQ(taker->changes.front().order, 42U);
+    EXPECT_EQ(taker->order, 42U);
+    EXPECT_EQ(taker->transmission, sent);
+}
+
 std::string timeline(const std::vector<Trace>& events) {
     std::string output;
     for (const auto& row : events) {

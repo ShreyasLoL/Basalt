@@ -124,12 +124,17 @@ void Simulation::notify(Next& next, Instant at, ActorId sender, const Instructio
     next.add(advance(at, sample(Path::Ack, sender, request.ordinal)), Phase::Acknowledge, sender, 0, ack);
     const Revision revision{queue_.revision().value + 1};
     for (const auto& [id, updates] : changes) {
-        const bool own = id == sender;
-        const auto report = std::make_shared<const Notification>(Notification{
-            balance(exchange, id, at, revision), updates, own ? request.transmission : EventId{},
-            own ? request.decision : EventId{}, own ? request.command.order : 0, ack->error});
+        auto report = std::make_shared<Notification>();
+        report->balance = balance(exchange, id, at, revision);
+        report->changes = updates;
+        report->error = ack->error;
+        if (id == sender) {
+            report->transmission = request.transmission;
+            report->decision = request.decision;
+            report->order = request.command.order;
+        }
         const auto serial = stream(request.ordinal, 21, sender, 0);
-        next.add(advance(at, sample(Path::Report, id, serial)), Phase::Report, id, 0, report);
+        next.add(advance(at, sample(Path::Report, id, serial)), Phase::Report, id, 0, std::move(report));
     }
 }
 
