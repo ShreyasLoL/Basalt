@@ -1,4 +1,5 @@
 #include "http_validation.hpp"
+#include "http_numbers.hpp"
 
 #include "basalt/bench/workload_generator.hpp"
 #include "basalt/core/types.hpp"
@@ -7,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <charconv>
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
@@ -64,45 +64,6 @@ bool fields_valid(const Json& body, const std::span<const std::string_view> requ
     return true;
 }
 
-bool unsigned_value(const Json& value, std::uint64_t& output) {
-    if (value.type() == Json::value_t::number_unsigned) {
-        output = value.get<std::uint64_t>();
-        return true;
-    }
-    if (value.type() != Json::value_t::number_integer) return false;
-    const auto signed_value = value.get<std::int64_t>();
-    if (signed_value < 0) return false;
-    output = static_cast<std::uint64_t>(signed_value);
-    return true;
-}
-
-bool unsigned_range(const Json& value, const std::uint64_t minimum,
-                    const std::uint64_t maximum, std::uint64_t& output) {
-    return unsigned_value(value, output) && output >= minimum && output <= maximum;
-}
-
-bool sandbox_identifier(const Json& value, std::uint64_t& output) {
-    if (!value.is_string()) return unsigned_value(value, output);
-    const auto& text = value.get_ref<const std::string&>();
-    if (text.empty() || text.size() > 20 || (text.size() > 1 && text.front() == '0')) return false;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), output);
-    return error == std::errc{} && end == text.data() + text.size();
-}
-
-bool signed_range(const Json& value, const std::int64_t minimum,
-                  const std::int64_t maximum, std::int64_t& output) {
-    if (value.type() == Json::value_t::number_integer) {
-        output = value.get<std::int64_t>();
-    } else if (value.type() == Json::value_t::number_unsigned) {
-        const auto unsigned_number = value.get<std::uint64_t>();
-        if (unsigned_number > static_cast<std::uint64_t>(maximum)) return false;
-        output = static_cast<std::int64_t>(unsigned_number);
-    } else {
-        return false;
-    }
-    return output >= minimum && output <= maximum;
-}
-
 bool equals_ascii_case_insensitive(const std::string_view value, const std::string_view expected) {
     if (value.size() != expected.size()) return false;
     for (std::size_t index = 0; index < value.size(); ++index) {
@@ -127,15 +88,15 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
         if (schema == MutationBodySchema::SandboxOrder) {
             std::uint64_t participant = 0, id = 0;
             std::uint64_t instrument = 0;
-            if (body.contains("instrument_id") && (!sandbox_identifier(body.at("instrument_id"), instrument) || instrument == 0))
+            if (body.contains("instrument_id") && (!sandbox_identifier_value(body.at("instrument_id"), instrument) || instrument == 0))
                 return invalid("INVALID_FIELD", "instrument_id must be positive");
-            if (!sandbox_identifier(body.at("participant_id"), participant) || participant == 0 ||
-                !sandbox_identifier(body.at("id"), id) || id == 0 || !body.contains("price") ||
+            if (!sandbox_identifier_value(body.at("participant_id"), participant) || participant == 0 ||
+                !sandbox_identifier_value(body.at("id"), id) || id == 0 || !body.contains("price") ||
                 !body.at("type").is_string() || (body.at("type") != "LIMIT" && body.at("type") != "MARKET"))
                 return invalid("INVALID_FIELD", "Sandbox requires participant_id, id and a LIMIT price or MARKET protection price");
         } else if (body.contains("id")) {
             std::uint64_t id = 0;
-            if (!unsigned_value(body.at("id"), id))
+            if (!json_unsigned_value(body.at("id"), id))
                 return invalid("INVALID_FIELD", "id must be an unsigned integer");
         }
         const auto& side = body.at("side");
@@ -149,34 +110,34 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
              !equals_ascii_case_insensitive(type.get_ref<const std::string&>(), "MARKET")))
             return invalid("INVALID_FIELD", "type must be LIMIT or MARKET");
         std::uint64_t quantity = 0;
-        if (!unsigned_range(body.at("quantity"), 1, basalt::MAX_ORDER_QUANTITY, quantity))
+        if (!json_unsigned_range(body.at("quantity"), 1, basalt::MAX_ORDER_QUANTITY, quantity))
             return invalid("INVALID_FIELD", "quantity must be an integer between 1 and 1000000000");
         if (equals_ascii_case_insensitive(type.get_ref<const std::string&>(), "LIMIT")) {
             if (!body.contains("price"))
                 return invalid("INVALID_FIELD", "LIMIT orders require an integer price");
             std::int64_t price = 0;
-            if (!signed_range(body.at("price"), 1, basalt::MAX_ORDER_PRICE, price))
+            if (!json_signed_range(body.at("price"), 1, basalt::MAX_ORDER_PRICE, price))
                 return invalid("INVALID_FIELD", "price must be an integer between 1 and 1000000000000");
         } else if (schema == MutationBodySchema::SandboxOrder) {
             std::int64_t price = 0;
-            if (!signed_range(body.at("price"), 1, basalt::MAX_ORDER_PRICE, price))
+            if (!json_signed_range(body.at("price"), 1, basalt::MAX_ORDER_PRICE, price))
                 return invalid("INVALID_FIELD", "MARKET orders require a positive protection price");
         } else if (body.contains("price")) {
             std::int64_t price = 0;
-            if (!signed_range(body.at("price"), 0, 0, price))
+            if (!json_signed_range(body.at("price"), 0, 0, price))
                 return invalid("INVALID_FIELD", "MARKET order price, when present, must be zero");
         }
         break;
     }
     case MutationBodySchema::SandboxCancel: {
         std::uint64_t participant = 0;
-        if (!sandbox_identifier(body.at("participant_id"), participant) || participant == 0)
+        if (!sandbox_identifier_value(body.at("participant_id"), participant) || participant == 0)
             return invalid("INVALID_FIELD", "participant_id must be positive");
         break;
     }
     case MutationBodySchema::SandboxPlay: {
         std::uint64_t speed = 0;
-        if (!unsigned_value(body.at("speed"), speed) || (speed != 1 && speed != 10 && speed != 100))
+        if (!json_unsigned_value(body.at("speed"), speed) || (speed != 1 && speed != 10 && speed != 100))
             return invalid("INVALID_FIELD", "speed must be 1, 10 or 100");
         break;
     }
@@ -191,8 +152,8 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
             return invalid("INVALID_FIELD", "sha256 must be a lowercase SHA-256 digest");
         if (schema == MutationBodySchema::SandboxImportChunk || schema == MutationBodySchema::SandboxHistoryChunk) {
             std::uint64_t total = 0, offset = 0;
-            if (!unsigned_range(body.at("total"), 1, 4U * 1024U * 1024U, total) ||
-                !unsigned_range(body.at("offset"), 0, total, offset))
+            if (!json_unsigned_range(body.at("total"), 1, 4U * 1024U * 1024U, total) ||
+                !json_unsigned_range(body.at("offset"), 0, total, offset))
                 return invalid("INVALID_FIELD", "Invalid import size or offset");
             const auto& hex = body.at("hex");
             if (!hex.is_string()) return invalid("INVALID_FIELD", "Invalid import chunk");
@@ -212,34 +173,34 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
         if (body.contains("save") && !body.at("save").is_boolean())
             return invalid("INVALID_FIELD", "save must be a boolean");
         std::uint64_t fast = 1, slow = 2;
-        if ((body.contains("fast_period") && !unsigned_range(body.at("fast_period"), 1, 999, fast)) ||
-            (body.contains("slow_period") && !unsigned_range(body.at("slow_period"), 2, 1000, slow)) || fast >= slow)
+        if ((body.contains("fast_period") && !json_unsigned_range(body.at("fast_period"), 1, 999, fast)) ||
+            (body.contains("slow_period") && !json_unsigned_range(body.at("slow_period"), 2, 1000, slow)) || fast >= slow)
             return invalid("INVALID_FIELD", "SMA periods must be integers with 1 <= fast < slow <= 1000");
         std::uint64_t quantity = 0;
-        if (body.contains("order_quantity") && !unsigned_range(body.at("order_quantity"), 1, 100, quantity))
+        if (body.contains("order_quantity") && !json_unsigned_range(body.at("order_quantity"), 1, 100, quantity))
             return invalid("INVALID_FIELD", "order_quantity must be an integer between 1 and 100");
         std::uint64_t slippage = 0;
-        if (body.contains("slippage_ticks") && !unsigned_range(body.at("slippage_ticks"), 0, 10, slippage))
+        if (body.contains("slippage_ticks") && !json_unsigned_range(body.at("slippage_ticks"), 0, 10, slippage))
             return invalid("INVALID_FIELD", "slippage_ticks must be an integer between 0 and 10");
         std::uint64_t fee = 0;
-        if (body.contains("fee_basis_points") && !unsigned_range(body.at("fee_basis_points"), 0, 1000, fee))
+        if (body.contains("fee_basis_points") && !json_unsigned_range(body.at("fee_basis_points"), 0, 1000, fee))
             return invalid("INVALID_FIELD", "fee_basis_points must be an integer between 0 and 1000");
         std::uint64_t initial_cash = 0;
-        if (body.contains("initial_cash_units") && !unsigned_range(body.at("initial_cash_units"), 1, 1'000'000, initial_cash))
+        if (body.contains("initial_cash_units") && !json_unsigned_range(body.at("initial_cash_units"), 1, 1'000'000, initial_cash))
             return invalid("INVALID_FIELD", "initial_cash_units must be an integer between 1 and 1000000");
         break;
     }
     case MutationBodySchema::SandboxStep:
         if (body.contains("expected_revision")) {
             std::uint64_t revision = 0;
-            if (!unsigned_range(body.at("expected_revision"), 0, 899'000'000'000ULL, revision))
+            if (!json_unsigned_range(body.at("expected_revision"), 0, 899'000'000'000ULL, revision))
                 return invalid("INVALID_FIELD", "expected_revision must be a supported nonnegative revision");
         }
         [[fallthrough]];
     case MutationBodySchema::Step:
         if (body.contains("count")) {
             std::uint64_t count = 0;
-            if (!unsigned_range(body.at("count"), 1, 500, count))
+            if (!json_unsigned_range(body.at("count"), 1, 500, count))
                 return invalid("INVALID_FIELD", "count must be an integer between 1 and 500");
         }
         break;
@@ -259,7 +220,7 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
         }
         if (body.contains("order_count")) {
             std::uint64_t count = 0;
-            if (!unsigned_range(body.at("order_count"), 1,
+            if (!json_unsigned_range(body.at("order_count"), 1,
                                 MAX_HTTP_BENCHMARK_ORDER_COUNT, count))
                 return invalid("INVALID_FIELD", "order_count must be an integer between 1 and 10000");
         }

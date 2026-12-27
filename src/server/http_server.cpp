@@ -21,6 +21,7 @@
 
 #include "basalt_embedded_ui.hpp"
 #include "http_validation.hpp"
+#include "http_numbers.hpp"
 #include "http_wire.hpp"
 
 #include <nlohmann/json.hpp>
@@ -57,6 +58,11 @@ using json = nlohmann::json;
 using http::parse_unsigned_path;
 using http::send_json;
 using http::send_v1_error;
+using detail::json_signed_range;
+using detail::json_unsigned_range;
+using detail::json_unsigned_value;
+using detail::sandbox_exact_integer;
+using detail::sandbox_identifier_value;
 
 bool valid_genesis_transfer_id(const json& value) {
     if (!value.is_string()) return false;
@@ -124,13 +130,6 @@ const char* lifecycle_state(bool running, bool storage_uncertain, const std::str
     if (storage_uncertain) return "RECOVERY_REQUIRED";
     if (!pacing_error.empty()) return "PAUSED_ERROR";
     return running ? "RUNNING" : "PAUSED";
-}
-
-// Preserve the numeric form when exact in JavaScript; larger nonnegative
-// Sandbox quantities use decimal strings to avoid rounding.
-json sandbox_exact_integer(std::uint64_t value) {
-    constexpr std::uint64_t max_exact = 9'007'199'254'740'991ULL;
-    return value <= max_exact ? json(value) : json(std::to_string(value));
 }
 
 common::Logger& http_logger() {
@@ -224,37 +223,6 @@ void send_request_error(httplib::Response& response, const char* code,
                              {"message", message}}, 400);
 }
 
-bool json_unsigned_value(const json& value, std::uint64_t& output) {
-    if (value.type() == json::value_t::number_unsigned) {
-        output = value.get<std::uint64_t>();
-        return true;
-    }
-    if (value.type() != json::value_t::number_integer) return false;
-    const auto signed_value = value.get<std::int64_t>();
-    if (signed_value < 0) return false;
-    output = static_cast<std::uint64_t>(signed_value);
-    return true;
-}
-
-bool json_unsigned_range(const json& value, const std::uint64_t minimum,
-                         const std::uint64_t maximum, std::uint64_t& output) {
-    return json_unsigned_value(value, output) && output >= minimum && output <= maximum;
-}
-
-bool json_signed_range(const json& value, const std::int64_t minimum,
-                       const std::int64_t maximum, std::int64_t& output) {
-    if (value.type() == json::value_t::number_integer) {
-        output = value.get<std::int64_t>();
-    } else if (value.type() == json::value_t::number_unsigned) {
-        const auto unsigned_value = value.get<std::uint64_t>();
-        if (unsigned_value > static_cast<std::uint64_t>(maximum)) return false;
-        output = static_cast<std::int64_t>(unsigned_value);
-    } else {
-        return false;
-    }
-    return output >= minimum && output <= maximum;
-}
-
 std::string uppercase(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
                    [](const unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
@@ -314,12 +282,6 @@ json to_json_array(const Range& values, Convert convert) {
     json result = json::array();
     for (const auto& value : values) result.push_back(convert(value));
     return result;
-}
-
-bool sandbox_identifier_value(const json& value, std::uint64_t& output) {
-    if (!value.is_string()) return json_unsigned_value(value, output);
-    const auto& text = value.get_ref<const std::string&>();
-    return !text.empty() && text.size() <= 20 && (text.size() == 1 || text.front() != '0') && parse_unsigned_path(text, output);
 }
 
 common::Result<json> replay_saved_research(const json& bundle, const std::string& world_id) {
