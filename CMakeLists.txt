@@ -222,63 +222,6 @@ target_compile_features(basalt_platform PUBLIC cxx_std_20)
 basalt_strict_warnings(basalt_platform)
 basalt_enable_sanitizers(basalt_platform)
 
-enable_testing()
-add_executable(basalt_tests tests/test_matching_engine.cpp)
-target_link_libraries(basalt_tests PRIVATE basalt_core GTest::gtest_main)
-basalt_strict_warnings(basalt_tests)
-include(GoogleTest)
-gtest_discover_tests(basalt_tests)
-basalt_enable_sanitizers(basalt_tests)
-
-add_executable(basalt_common_tests tests/test_common.cpp)
-target_link_libraries(basalt_common_tests PRIVATE basalt_common GTest::gtest_main)
-basalt_strict_warnings(basalt_common_tests)
-gtest_discover_tests(basalt_common_tests)
-basalt_enable_sanitizers(basalt_common_tests)
-
-add_executable(basalt_market_data_tests tests/test_market_data.cpp)
-target_link_libraries(basalt_market_data_tests PRIVATE basalt_market_data GTest::gtest_main)
-basalt_strict_warnings(basalt_market_data_tests)
-gtest_discover_tests(basalt_market_data_tests)
-basalt_enable_sanitizers(basalt_market_data_tests)
-
-add_executable(basalt_persistence_tests tests/test_persistence.cpp)
-target_link_libraries(basalt_persistence_tests PRIVATE basalt_persistence GTest::gtest_main)
-basalt_strict_warnings(basalt_persistence_tests)
-gtest_discover_tests(basalt_persistence_tests)
-basalt_enable_sanitizers(basalt_persistence_tests)
-
-add_executable(basalt_trading_tests tests/test_trading.cpp)
-target_link_libraries(basalt_trading_tests PRIVATE basalt_trading GTest::gtest_main)
-target_compile_definitions(basalt_trading_tests PRIVATE BASALT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-basalt_strict_warnings(basalt_trading_tests)
-gtest_discover_tests(basalt_trading_tests)
-basalt_enable_sanitizers(basalt_trading_tests)
-
-add_executable(basalt_strategy_tests tests/test_strategy.cpp)
-target_link_libraries(basalt_strategy_tests PRIVATE basalt_strategy GTest::gtest_main)
-basalt_strict_warnings(basalt_strategy_tests)
-gtest_discover_tests(basalt_strategy_tests)
-basalt_enable_sanitizers(basalt_strategy_tests)
-
-add_executable(basalt_multi_instrument_tests tests/test_multi_instrument_engine.cpp)
-target_link_libraries(basalt_multi_instrument_tests PRIVATE basalt_core GTest::gtest_main)
-basalt_strict_warnings(basalt_multi_instrument_tests)
-gtest_discover_tests(basalt_multi_instrument_tests)
-basalt_enable_sanitizers(basalt_multi_instrument_tests)
-
-add_executable(basalt_bench_tests tests/test_bench.cpp)
-target_link_libraries(basalt_bench_tests PRIVATE basalt_core GTest::gtest_main)
-basalt_strict_warnings(basalt_bench_tests)
-gtest_discover_tests(basalt_bench_tests)
-basalt_enable_sanitizers(basalt_bench_tests)
-
-add_executable(basalt_backtest_tests tests/test_backtest.cpp)
-target_link_libraries(basalt_backtest_tests PRIVATE basalt_backtest GTest::gtest_main)
-basalt_strict_warnings(basalt_backtest_tests)
-gtest_discover_tests(basalt_backtest_tests)
-basalt_enable_sanitizers(basalt_backtest_tests)
-
 add_library(basalt_app STATIC src/server/simulation_facade.cpp src/server/request_guard.cpp)
 target_include_directories(basalt_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(basalt_app PUBLIC basalt_core)
@@ -301,12 +244,6 @@ target_compile_definitions(basalt_mcp PRIVATE
 target_compile_features(basalt_mcp PUBLIC cxx_std_20)
 basalt_strict_warnings(basalt_mcp)
 basalt_enable_sanitizers(basalt_mcp)
-
-add_executable(basalt_mcp_tests tests/test_mcp.cpp)
-target_link_libraries(basalt_mcp_tests PRIVATE basalt_mcp nlohmann_json::nlohmann_json GTest::gtest_main)
-basalt_strict_warnings(basalt_mcp_tests)
-gtest_discover_tests(basalt_mcp_tests)
-basalt_enable_sanitizers(basalt_mcp_tests)
 
 add_executable(basalt_bench src/bench/main_bench.cpp)
 target_link_libraries(basalt_bench PRIVATE basalt_core basalt_persistence)
@@ -342,12 +279,6 @@ target_compile_features(basalt_http PUBLIC cxx_std_20)
 basalt_strict_warnings(basalt_http)
 basalt_enable_sanitizers(basalt_http)
 
-add_executable(basalt_http_tests tests/test_http_server.cpp)
-target_link_libraries(basalt_http_tests PRIVATE basalt_http nlohmann_json::nlohmann_json GTest::gtest_main)
-basalt_strict_warnings(basalt_http_tests)
-gtest_discover_tests(basalt_http_tests)
-basalt_enable_sanitizers(basalt_http_tests)
-
 if(BASALT_ENABLE_FUZZERS)
     function(basalt_add_fuzzer target source)
         add_executable(${target} ${source})
@@ -377,12 +308,6 @@ if(BASALT_ENABLE_FUZZERS)
     target_link_libraries(basalt_fuzz_http_validation PRIVATE basalt_http nlohmann_json::nlohmann_json)
 endif()
 
-add_executable(basalt_platform_tests tests/test_platform_runner.cpp)
-target_link_libraries(basalt_platform_tests PRIVATE basalt_platform basalt_http nlohmann_json::nlohmann_json GTest::gtest_main)
-basalt_strict_warnings(basalt_platform_tests)
-gtest_discover_tests(basalt_platform_tests)
-basalt_enable_sanitizers(basalt_platform_tests)
-
 add_executable(basalt_server src/server/main_server.cpp)
 target_compile_definitions(basalt_server PRIVATE
     BASALT_GIT_REVISION="${BASALT_GIT_REVISION}"
@@ -393,20 +318,6 @@ if(WIN32)
 endif()
 basalt_strict_warnings(basalt_server)
 basalt_enable_sanitizers(basalt_server)
-
-if(BASALT_ENABLE_PROCESS_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    add_test(NAME GenesisProcess.StartupAndRecovery
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/genesis_startup_check.py"
-            --server "$<TARGET_FILE:basalt_server>")
-    add_test(NAME GenesisProcess.WorldRegistryAndResearch
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/genesis_world_registry_check.py"
-            --server "$<TARGET_FILE:basalt_server>")
-    set_tests_properties(GenesisProcess.StartupAndRecovery GenesisProcess.WorldRegistryAndResearch PROPERTIES
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        LABELS "integration;sandbox"
-        TIMEOUT 180)
-endif()
 
 add_executable(basalt_demo examples/platform_demo.cpp)
 target_link_libraries(basalt_demo PRIVATE basalt_platform)
@@ -441,27 +352,13 @@ target_compile_definitions(basalt_axiom PRIVATE
     AXIOM_BUILD="${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}-$<CONFIG>-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
 basalt_strict_warnings(basalt_axiom)
 basalt_enable_sanitizers(basalt_axiom)
-if(BASALT_ENABLE_PROCESS_TESTS)
-    add_test(NAME AxiomProcess.Collection
-        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/axiom_process.py" "$<TARGET_FILE:basalt_axiom>")
-    add_test(NAME AxiomResearch.Analysis
-        COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover -s tests -p "test_axiom*.py")
-    set_tests_properties(AxiomProcess.Collection AxiomResearch.Analysis PROPERTIES
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" LABELS "integration;research" TIMEOUT 480)
-endif()
 target_link_libraries(basalt_http PUBLIC basalt_economy PRIVATE basalt_backtest)
-target_link_libraries(basalt_backtest_tests PRIVATE basalt_economy)
 if(WIN32)
     target_link_libraries(basalt_economy PRIVATE advapi32)
     target_link_libraries(basalt_axiom PRIVATE psapi)
 endif()
 target_compile_features(basalt_economy PUBLIC cxx_std_20)
 basalt_enable_sanitizers(basalt_economy)
-add_executable(basalt_economy_tests tests/test_economy.cpp tests/test_equilibrium.cpp)
-target_link_libraries(basalt_economy_tests PRIVATE basalt_economy nlohmann_json::nlohmann_json GTest::gtest_main)
-gtest_discover_tests(basalt_economy_tests)
-basalt_enable_sanitizers(basalt_economy_tests)
-
 # The full receipt-ceiling regression is deliberately invoked separately.
 add_executable(basalt_chronos_capacity EXCLUDE_FROM_ALL tests/chronos_capacity.cpp)
 target_link_libraries(basalt_chronos_capacity PRIVATE basalt_economy)
@@ -477,30 +374,6 @@ basalt_enable_sanitizers(basalt_chronos)
 add_executable(basalt_chronos_worker src/chronos/main.cpp)
 target_link_libraries(basalt_chronos_worker PRIVATE basalt_chronos)
 basalt_enable_sanitizers(basalt_chronos_worker)
-if(BASALT_ENABLE_PROCESS_TESTS)
-    add_test(NAME ChronosProcess.Replay
-        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/chronos_process.py" "$<TARGET_FILE:basalt_chronos_worker>")
-    set_tests_properties(ChronosProcess.Replay PROPERTIES LABELS "integration;research" TIMEOUT 180)
-    add_test(NAME ChronosProcess.Archive
-        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexus_archive.py" "$<TARGET_FILE:basalt_chronos_worker>")
-    set_tests_properties(ChronosProcess.Archive PROPERTIES LABELS "integration;research" TIMEOUT 180)
-    add_test(NAME ChronosProcess.PairedCampaign
-        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexus_campaign.py" "$<TARGET_FILE:basalt_chronos_worker>")
-    add_test(NAME ChronosProcess.Statistics
-        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexus_stats.py")
-    # Instrumented replay can exceed the production HTTP deadline. Keep the
-    # full operating horizon and cover every issuer with a smaller population.
-    set(chronos_parity_options)
-    if(BASALT_ENABLE_SANITIZERS OR BASALT_ENABLE_TSAN)
-        list(APPEND chronos_parity_options --instrumented)
-    endif()
-    add_test(NAME ChronosProcess.DesktopParity
-        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexus_desktop.py"
-            "$<TARGET_FILE:basalt_server>" "$<TARGET_FILE:basalt_chronos_worker>" ${chronos_parity_options})
-    set_tests_properties(ChronosProcess.PairedCampaign ChronosProcess.Statistics ChronosProcess.DesktopParity
-        PROPERTIES LABELS "integration;research" TIMEOUT 240)
-endif()
-
 add_executable(basalt_chronos_queue EXCLUDE_FROM_ALL bench/chronos_queue.cpp)
 target_link_libraries(basalt_chronos_queue PRIVATE basalt_chronos)
 basalt_enable_sanitizers(basalt_chronos_queue)
@@ -509,7 +382,5 @@ add_executable(basalt_chronos_fanout EXCLUDE_FROM_ALL bench/chronos_fanout.cpp)
 target_link_libraries(basalt_chronos_fanout PRIVATE basalt_chronos)
 basalt_enable_sanitizers(basalt_chronos_fanout)
 
-add_executable(basalt_chronos_tests tests/test_chronos.cpp tests/test_chronos_protocol.cpp)
-target_link_libraries(basalt_chronos_tests PRIVATE basalt_chronos GTest::gtest_main)
-gtest_discover_tests(basalt_chronos_tests)
-basalt_enable_sanitizers(basalt_chronos_tests)
+enable_testing()
+include(cmake/BasaltTests.cmake)
