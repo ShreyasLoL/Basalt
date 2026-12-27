@@ -96,10 +96,11 @@ def integrity_hashes(integrity: str | None) -> list[dict[str, str]]:
         if not separator or not content_type:
             continue
         try:
-            base64.b64decode(digest, validate=True)
+            decoded = base64.b64decode(digest, validate=True)
         except ValueError:
             continue
-        result.append({"alg": content_type, "content": digest})
+        # npm uses Base64 SRI values. CycloneDX stores the same bytes in hex.
+        result.append({"alg": content_type, "content": decoded.hex()})
     return result
 
 
