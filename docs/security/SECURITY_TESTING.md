@@ -10,7 +10,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-Frontend checks:
+Run frontend checks with Node 22 to match both the build matrix and the dependency audit.
 
 ```sh
 cd frontend
@@ -22,7 +22,9 @@ npm audit --package-lock-only --audit-level=low
 cd ..
 ```
 
-`npm audit` needs access to the npm registry. It reads the lockfile without requiring a separate install in the audit-only invocation.
+`npm audit` needs access to the npm registry. The audit command can run on a clean checkout before installation. New advisories can cause an unchanged lockfile to fail between pushes.
+
+If the audit reports a transitive dependency, run `npm explain <package>` in `frontend` after `npm ci`. Check which direct dependency brings it in. For example, `npm explain parse5` shows the path through the jsdom test environment. Update the direct dependency to a compatible release, verify the resolved version with `npm ls <package>`, then repeat the clean install, tests, build and audit. Include the regenerated inventory with the dependency change.
 
 ## Native dependency pins and CycloneDX inventory
 
@@ -30,7 +32,10 @@ The checked-in CMake pin lock records the exact Git repository and 40-character 
 
 ```sh
 python scripts/dependency_sbom.py --check
+python -B -m unittest discover -s tests -p "test_dependency_sbom.py"
 ```
+
+The first command checks freshness. The tests also verify that nested packages resolve to the correct versions and that npm's Base64 digests become hexadecimal hashes in the inventory.
 
 After an intentional dependency change, review and update `dependencies/cmake-fetchcontent.lock.json` or `frontend/package-lock.json`, then regenerate `sbom/basalt.cdx.json` with `python scripts/dependency_sbom.py`. The BOM inventories three immutable C++ source dependencies and every package-lock entry, including transitive npm packages. This inventory is not a vulnerability scan or source-integrity attestation.
 
@@ -86,7 +91,9 @@ These are bounded smoke campaigns for EventLog recovery, CSV/JSONL parsing, orde
 
 ## Dependency and secret scans
 
-CI verifies the FetchContent pin lock and CycloneDX BOM, runs `npm audit`, and uses read-only permissions and pinned container digests for OSV Scanner and Gitleaks. The SBOM is committed at `sbom/basalt.cdx.json`. For a manual scan with Docker installed and a complete Git history checked out:
+After checkout, the CI job continues through the inventory checks, OSV Scanner and Gitleaks even if an earlier check fails. Any failed check still fails the job. Review all failed steps in the same run.
+
+CI uses read-only repository permissions and pinned container digests. To reproduce the scans locally, use Docker and a checkout with complete Git history.
 
 ```sh
 docker run --rm -v "$PWD:/src" -w /src \
