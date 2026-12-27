@@ -1,3 +1,4 @@
+import { isSandboxWorkspace, isSystemWorkspace, SANDBOX_VIEWS, START_PAGE, useWorkspaceNavigation, type WorkspaceName, type EnvironmentName } from "./navigation";
 import { SandboxResearchLab } from "./SandboxResearchLab";
 import { MetricReference } from "./MetricReference";
 import { EmptyState, Metric, MetricBand, PageHeader } from "./WorkspaceUI";
@@ -15,70 +16,11 @@ import { STREAM_EVENT_CAPACITY, useWorkstation } from "./store";
 import type { ActivityRecord, BookSnapshot, FeedQualityState, MarketRow, PriceLevel, PriceUnit, TradeRecord } from "./types";
 import { OrderTicket, ActiveOrders, useReadOnlyPaperAccount } from "./PaperOrders";
 
-const SANDBOX_VIEWS = {
-  "Economy Sandbox": "overview",
-  "Sandbox Companies": "companies",
-  "Sandbox Exchange": "exchange",
-  "Sandbox Ownership": "ownership",
-  "Sandbox Events": "events",
-} as const;
-const SANDBOX_NAV = Object.keys(SANDBOX_VIEWS) as (keyof typeof SANDBOX_VIEWS)[];
-
 const ChronosLab = lazy(() => import("./chronos/ChronosLab")
   .catch(() => ({ default: () => <p role="alert">Chronos files unavailable. Reconnect to the local server and reload.</p> })));
 
 const AxiomLab = lazy(() => import("./AxiomLab").then(module => ({ default: module.AxiomLab }))
   .catch(() => ({ default: () => <p role="alert">Research files unavailable. Reconnect to the local server and reload.</p> })));
-
-const NAV = [
-  { group: "ECONOMY", items: SANDBOX_NAV },
-  { group: "MARKETS", items: ["Overview", "Market Watch", "Instrument Workstation", "Charts", "Order Book"] },
-  { group: "PAPER TRADING", items: [ "Paper Trading", "Orders", "Executions", "Portfolio & Risk"] },
-  { group: "RESEARCH", items: ["Strategy Lab", "Backtesting", "Market Replay", "Analytics", "Benchmarks", "Economic Research", "Chronos"] },
-  { group: "SYSTEM", items: ["Data Sources", "System Monitor", "Settings"] },
-] as const;
-
-type WorkspaceName = (typeof NAV)[number]["items"][number];
-type EnvironmentName = "Economy Sandbox" | "Real Markets" | "Research Laboratory";
-
-function environmentForWorkspace(workspace: WorkspaceName): EnvironmentName {
-  if (isSandboxWorkspace(workspace)) return "Economy Sandbox";
-  if (NAV[3].items.some(item => item === workspace) || NAV[4].items.some(item => item === workspace)) return "Research Laboratory";
-  return "Real Markets";
-}
-
-function isSandboxWorkspace(workspace: WorkspaceName): boolean {
-  return SANDBOX_NAV.some(item => item === workspace);
-}
-
-function isSystemWorkspace(workspace: WorkspaceName): boolean {
-  return NAV[4].items.some(item => item === workspace);
-}
-
-function environmentFromUrl(workspace: WorkspaceName): EnvironmentName {
-  if (!isSystemWorkspace(workspace)) return environmentForWorkspace(workspace);
-  const value = new URLSearchParams(window.location.search).get("environment");
-  if (value === "sandbox") return "Economy Sandbox";
-  if (value === "laboratory") return "Research Laboratory";
-  if (value === "markets") return "Real Markets";
-  return environmentForWorkspace(workspace);
-}
-
-function environmentSlug(environment: EnvironmentName): string {
-  return environment === "Economy Sandbox" ? "sandbox" : environment === "Research Laboratory" ? "laboratory" : "markets";
-}
-
-function workspaceSlug(name: WorkspaceName) {
-  return name.toLowerCase().replaceAll(" & ", "-").replaceAll(" ", "-");
-}
-
-function workspaceFromUrl(): WorkspaceName {
-  const slug = new URLSearchParams(window.location.search).get("workspace");
-  for (const group of NAV) {
-    for (const item of group.items) if (workspaceSlug(item) === slug) return item;
-  }
-  return "Economy Sandbox";
-}
 
 function sourceLabel(source: string | null): string {
   if (!source) return "SOURCE UNAVAILABLE";
@@ -1046,32 +988,7 @@ function AppContent() {
   const rememberRun = useCallback((run: QueuedRun) => {
     setRuns(current => [run, ...current.filter(item => item.id !== run.id)].slice(0, 50));
   }, []);
-  const [workspace, showWorkspace] = useState<WorkspaceName>(workspaceFromUrl);
-  const [environment, showEnvironment] = useState<EnvironmentName>(() => environmentFromUrl(workspaceFromUrl()));
-  const environmentRef = useRef(environment);
-  environmentRef.current = environment;
-  const setWorkspace = useCallback((next: WorkspaceName) => {
-    const nextEnvironment = isSystemWorkspace(next) ? environmentRef.current : environmentForWorkspace(next);
-    if (workspaceFromUrl() !== next || environmentFromUrl(next) !== nextEnvironment) {
-      const url = new URL(window.location.href);
-      url.searchParams.set("workspace", workspaceSlug(next));
-      if (isSystemWorkspace(next)) url.searchParams.set("environment", environmentSlug(nextEnvironment));
-      else url.searchParams.delete("environment");
-      if (url.hash === "#main-content") url.hash = "";
-      window.history.pushState(null, "", url);
-    }
-    showEnvironment(nextEnvironment);
-    showWorkspace(next);
-  }, []);
-  useEffect(() => {
-    const restore = () => {
-      const restored = workspaceFromUrl();
-      showWorkspace(restored);
-      showEnvironment(environmentFromUrl(restored));
-    };
-    window.addEventListener("popstate", restore);
-    return () => window.removeEventListener("popstate", restore);
-  }, []);
+  const { workspace, environment, setWorkspace, groups } = useWorkspaceNavigation();
   const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null);
   const [filter, setFilter] = useState("");
   const content = useRef<HTMLDivElement>(null);
@@ -1190,20 +1107,20 @@ function AppContent() {
         <label className="environment-picker">Operating environment
           <select value={environment} onChange={event => {
             const value = event.target.value as EnvironmentName;
-            setWorkspace(value === "Economy Sandbox" ? "Economy Sandbox" : value === "Real Markets" ? "Overview" : "Strategy Lab");
+            setWorkspace(START_PAGE[value]);
           }}>
-            <option>Economy Sandbox</option><option>Real Markets</option><option>Research Laboratory</option>
+            {Object.keys(START_PAGE).map(name => <option key={name}>{name}</option>)}
           </select>
         </label>
         <label className="workspace-picker">Workspace
           <select value={workspace} onChange={event => setWorkspace(event.target.value as WorkspaceName)}>
-            {NAV.filter(group => group.group === "SYSTEM" || group.items.some(item => environmentForWorkspace(item) === environment)).map(group => <optgroup label={group.group} key={group.group}>
+            {groups.map(group => <optgroup label={group.group} key={group.group}>
               {group.items.map(item => <option key={item}>{item}</option>)}
             </optgroup>)}
           </select>
         </label>
         <nav aria-label="Workspaces">
-          {NAV.filter(group => group.group === "SYSTEM" || group.items.some(item => environmentForWorkspace(item) === environment)).map((group) => (
+          {groups.map((group) => (
             <div className="nav-group" key={group.group}>
               <div className="nav-heading">{group.group}</div>
               {group.items.map((item) => (
