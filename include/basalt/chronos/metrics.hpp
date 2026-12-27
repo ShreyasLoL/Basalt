@@ -26,8 +26,10 @@ struct Measurements {
     std::map<std::string, std::uint64_t> rejections;
 
     void observe(const Trace& trace) {
-        if (!trace.outcome.empty()) ++rejections[trace.outcome];
         const auto& e = trace.event;
+        // Decisions also carry explanatory outcomes, even when no order is sent.
+        if ((e.key.phase == Phase::Arrival || e.key.phase == Phase::Settle) && !trace.outcome.empty())
+            ++rejections[trace.outcome];
         const auto delay = elapsed(e.created, e.key.time);
         auto record = [&](Path path) { paths.at(static_cast<std::size_t>(path)).record(delay); };
         switch (e.key.phase) {

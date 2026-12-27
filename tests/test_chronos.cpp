@@ -486,6 +486,28 @@ TEST(Chronos, OlderReportCannotReinstateCancelledReservations) {
     }
     FAIL() << "did not exercise delayed partial fill";
 }
+TEST(Chronos, DecisionOutcomesDoNotInflateRejectionCounts) {
+    Config c;
+    c.population = 12;
+    c.windows = {{Effect::Withdraw,0,1000,0,Delay(0)}, {Effect::Halt,0,1000,0,Delay(0)}};
+    c.service_limit = 1;
+    fixed(c.defaults, Path::Service, 20);
+    c.commands = {{Instant(1), 1, 10, false, Side::Sell, 50, 1},
+                  {Instant(2), 1, 11, false, Side::Sell, 50, 1}};
+    Simulation s(c);
+    Measurements metrics;
+    bool withdrew = false;
+    for (const auto& t : through(s, 12'000'000'001LL)) {
+        if (t.outcome == "WITHDRAW") withdrew = true;
+        metrics.observe(t);
+    }
+    ASSERT_TRUE(withdrew);
+    EXPECT_EQ(s.statistics().sent, 2U);
+    EXPECT_EQ(metrics.rejections.size(), 2U);
+    EXPECT_EQ(metrics.rejections.at("SERVICE_FULL"), 1U);
+    EXPECT_EQ(metrics.rejections.at("TRADING_HALT"), 1U);
+}
+
 TEST(Chronos, ObservedServiceAndWaitingAreSeparateFromTransmission) {
     auto c = manual();
     fixed(c.defaults, Path::Order, 7);
