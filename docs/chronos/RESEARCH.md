@@ -1,5 +1,19 @@
 # Designing a Nexus study
 
+## Keep the comparison reproducible
+
+Export the results you want to keep before changing the run or its horizon. A quiet market can have the same checkpoint at two different horizons. A different strategy or seed may trade during that interval, so the desktop clears the previous study and sweep when the run horizon changes.
+
+Paired studies, sweeps and forward evaluations share the local limit of 60 runs per minute. When the server refuses a trial for reaching that limit, the desktop keeps completed trials in memory, waits one minute and retries that trial once. You can stop during the wait. Stopping discards the unfinished batch. Use the [offline cache](OFFLINE.md) to resume studies across sessions.
+
+When checking the results, distinguish the following events.
+
+- **Rejected** counts instructions that failed at settlement, including a halt or a late cancellation.
+- **Overloaded** counts arrivals refused because the service queue was full. The reason breakdown includes both these refusals and settlement failures.
+- **Withdraw**, **liquidate** and **spread filter** describe policy decisions. Inspect them in the event log. An actor can decide to withdraw without sending an order.
+
+Older reports sometimes counted those policy decisions in the rejection breakdown. If an archived campaign includes those entries, verification with the corrected worker can report a measurement mismatch despite the same checkpoint digest. Keep the old report and run a fresh campaign into a new output file.
+
 ## Compare strategies
 
 Run **Autonomous economy**. Under **Strategies**, use **Add strategy rule** to select one decision policy per actor. The eight choices are noise, value, market making, momentum, mean reversion, liquidity taking, institutional and retail. All use the native decision engine. Rules preserve the assigned instrument and wake schedule.
@@ -37,7 +51,9 @@ For each outcome, subtract the baseline count from the current count for each se
 | Holm p | Adjusted sign-test probability for the family of displayed metrics. All-tied metrics still count toward the family size. |
 | Correlation | Pearson correlation between two series of changes. A constant series has no coefficient. |
 
-These are exploratory diagnostics. Seeds from one deterministic model do not establish external validity. Pick the primary outcome before running a study and check fresh seeds before drawing conclusions. The Holm correction covers the metrics in one report. It does not account for repeated studies or model selection. The offline report uses a different family of seven metrics, so its adjusted values may differ.
+The desktop requires all five outcomes for each arm of every seed pair. Missing counts would silently change the family of tests, so an incomplete response stops the study. The five outcomes are trades, rejections, instructions sent, decisions and skipped wakes. The offline report uses a different family of seven metrics, so its adjusted values may differ.
+
+These are exploratory diagnostics. Seeds from one deterministic model do not establish external validity. Pick the primary outcome before running a study and check fresh seeds before drawing conclusions. The Holm correction covers the metrics in one report. It does not account for repeated studies or model selection.
 
 ### Investigate a single seed
 
