@@ -85,22 +85,30 @@ def dependency_key(package_key: str, dependency_name: str, package_keys: set[str
     return root_candidate if root_candidate in package_keys else None
 
 
-def integrity_hashes(integrity: str | None) -> list[dict[str, str]]:
-    if not integrity:
+def integrity_hashes(integrity: str | None, package: str = "npm package") -> list[dict[str, str]]:
+    if integrity is None:
         return []
+    if not isinstance(integrity, str):
+        fail(f"Invalid integrity value for {package}")
     names = {"sha1": "SHA-1", "sha256": "SHA-256", "sha384": "SHA-384", "sha512": "SHA-512"}
     result: list[dict[str, str]] = []
     for token in integrity.split():
         algorithm, separator, digest = token.partition("-")
         content_type = names.get(algorithm.lower())
-        if not separator or not content_type:
+        if not content_type:
             continue
+        if not separator:
+            fail(f"Missing {content_type} digest for {package}")
         try:
             decoded = base64.b64decode(digest, validate=True)
         except ValueError:
-            continue
+            fail(f"Invalid Base64 in {content_type} digest for {package}")
+        if len(decoded) != hashlib.new(algorithm.lower()).digest_size:
+            fail(f"Invalid {content_type} digest length for {package}")
         # npm uses Base64 SRI values. CycloneDX stores the same bytes in hex.
         result.append({"alg": content_type, "content": decoded.hex()})
+    if not result:
+        fail(f"No supported integrity digest for {package}")
     return result
 
 
@@ -154,7 +162,7 @@ def build_bom(pin_lock: dict, package_lock: dict, app_version: str) -> dict:
             "purl": purl,
             "properties": [{"name": "basalt:package-lock-path", "value": key}],
         }
-        hashes = integrity_hashes(info.get("integrity"))
+        hashes = integrity_hashes(info.get("integrity"), key)
         if hashes:
             component["hashes"] = hashes
         resolved = safe_distribution_url(info.get("resolved"))
