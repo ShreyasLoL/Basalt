@@ -66,6 +66,9 @@ function Output({ session, control }: { session: Session; control: Controller })
   const { baseline, pin } = control;
   const { result } = session;
   const { checkpoint: cp, summary: s } = result;
+  // A quiet interval can change the requested horizon without changing
+  // this checkpoint. Alternate variants may have events in that interval.
+  const studyKey = cp.sha256 + "/" + session.until;
   const [found, setFound] = useState<{ digest:string; page:Matches }>();
   function traceOrder(id:string) {
     void control.work("Tracing order history…", async signal => {
@@ -93,14 +96,14 @@ function Output({ session, control }: { session: Session; control: Controller })
     {view === "Charts" && <Charts result={result} />}
     {view === "Companies" && <Operations result={result} />}
     {view === "Ledger" && <LedgerPanel result={result} />}
-    <div hidden={view !== "Sweep"}><Tournament key={cp.sha256} control={control} session={session} /></div>
+    <div hidden={view !== "Sweep"}><Tournament key={studyKey} control={control} session={session} /></div>
     {view === "Participants" && <Participants session={session} control={control} />}
     <div hidden={view !== "Compare"}>
     {baseline ? <div className="ch-stack">
       <Compare baseline={baseline} current={session} />
       <DifferencePanel key={"diff"+baseline.result.checkpoint.sha256+cp.sha256} control={control} baseline={baseline} current={session} />
       {baseline.until === session.until && baseline.result.status === "horizon" && result.status === "horizon" &&
-        <StudyPanel key={baseline.result.checkpoint.sha256 + cp.sha256} baseline={baseline} current={session} control={control} />}
+        <StudyPanel key={baseline.result.checkpoint.sha256 + studyKey} baseline={baseline} current={session} control={control} />}
       <button className="subtle-button" disabled={!!control.pending} onClick={() => pin(undefined)}>Clear baseline</button>
     </div> : <p>Pin this run as the baseline, change one setting and run from start to compare results.</p>}
     </div>
