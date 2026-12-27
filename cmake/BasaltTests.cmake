@@ -69,6 +69,10 @@ if(BASALT_ENABLE_PROCESS_TESTS)
         LABELS "integration;sandbox"
         TIMEOUT 180)
 
+    add_test(NAME EquilibriumResearch.WarningBoundaries
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_equilibrium_experiment.py")
+    set_tests_properties(EquilibriumResearch.WarningBoundaries PROPERTIES LABELS "research" TIMEOUT 60)
+
     add_test(NAME AxiomProcess.Collection
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/axiom_process.py" "$<TARGET_FILE:basalt_axiom>")
     add_test(NAME AxiomResearch.Analysis
