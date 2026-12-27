@@ -105,6 +105,20 @@ private:
     std::deque<std::chrono::steady_clock::time_point> benchmark_request_times_{};
 
     void register_routes();
+    void register_chronos_routes();
+    void register_world_registry_routes();
+    void register_research_archive_routes();
+    void register_sandbox_observation_routes();
+    void register_sandbox_history_routes();
+    void register_sandbox_export_routes();
+    void register_sandbox_snapshot_routes();
+    void register_sandbox_command_routes();
+    void configure_request_guards();
+    void register_ui_routes();
+    void register_platform_routes();
+    void register_legacy_routes();
+    void register_benchmark_routes();
+    void register_unsupported_v1_routes();
     [[nodiscard]] bool matches_world(const std::string& requested, const std::string& actual) const noexcept;
     bool guard_request(const httplib::Request& request, httplib::Response& response) const;
     [[nodiscard]] bool admit_benchmark_request();

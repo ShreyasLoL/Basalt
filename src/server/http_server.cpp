@@ -724,6 +724,25 @@ void HttpServer::register_routes() {
     server_.set_write_timeout(5, 0);
     server_.set_keep_alive_timeout(2);
     server_.set_keep_alive_max_count(5);
+
+    register_chronos_routes();
+    register_world_registry_routes();
+    register_research_archive_routes();
+    register_sandbox_observation_routes();
+    register_sandbox_history_routes();
+    register_sandbox_export_routes();
+    register_sandbox_snapshot_routes();
+    register_sandbox_command_routes();
+    configure_request_guards();
+    register_ui_routes();
+    register_platform_routes();
+    register_legacy_routes();
+    register_benchmark_routes();
+    // The catch-all must follow every concrete v1 route.
+    register_unsupported_v1_routes();
+}
+
+void HttpServer::register_chronos_routes() {
     server_.Post("/api/v1/research/chronos/run", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         response.set_header("Cache-Control", "no-store");
@@ -809,6 +828,9 @@ void HttpServer::register_routes() {
                 "Unable to run Chronos. Check the configuration, checkpoint integrity, time range and event budgets.");
         }
     });
+}
+
+void HttpServer::register_world_registry_routes() {
     server_.Get("/api/v1/sandbox/worlds", [this](const httplib::Request&, httplib::Response& response) {
         std::vector<std::pair<std::string, std::shared_ptr<economy::SandboxRuntime>>> worlds;
         std::vector<std::string> archived;
@@ -1164,6 +1186,9 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"world_id", id}, {"world_route_id", id}, {"instance_id", instance_id_}, {"restored", true}});
     });
+}
+
+void HttpServer::register_research_archive_routes() {
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/research/baseline)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
@@ -1465,6 +1490,9 @@ void HttpServer::register_routes() {
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"deleted_run_id", id}});
     });
+}
+
+void HttpServer::register_sandbox_observation_routes() {
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/events)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
@@ -1726,6 +1754,9 @@ void HttpServer::register_routes() {
             {"executions_truncated", trades_truncated}, {"candles", std::move(candles)}, {"candles_truncated", bars_truncated},
             {"candle_interval_ns", std::to_string(interval_ns)}});
     });
+}
+
+void HttpServer::register_sandbox_history_routes() {
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/executions)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
@@ -1909,6 +1940,9 @@ void HttpServer::register_routes() {
         response.set_header("X-Basalt-History-Truncated", exported.value().history_truncated ? "true" : "false");
         response.set_content(exported.value().csv, "text/csv; charset=utf-8");
     });
+}
+
+void HttpServer::register_sandbox_export_routes() {
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/genesis\.json)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
@@ -2010,6 +2044,9 @@ void HttpServer::register_routes() {
         send_json(response, json{{"schema_version", 1}, {"world_id", report.world_id}, {"revision", report.revision},
             {"ledger_ok", report.ledger_ok}, {"exchange_ok", report.exchange_ok}, {"storage_uncertain", report.storage_uncertain}});
     });
+}
+
+void HttpServer::register_sandbox_snapshot_routes() {
     server_.Get(R"(/api/v1/sandbox/(?:worlds/([^/]+)|active)/status)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
         auto* sandbox_ = selection.runtime;
@@ -2279,6 +2316,9 @@ void HttpServer::register_routes() {
             {"observed_revision", order->observed_revision},
             {"cancellation_reason", order->self_trade_prevented ? json("SELF_TRADE_PREVENTION") : order->command.kind == economy::WorldCommandKind::SubmitProtected && order->current_status == OrderStatus::Cancelled ? json("UNFILLED_IMMEDIATE") : json(nullptr)}, {"durable", sandbox_->durable()}, {"storage_uncertain", order->storage_uncertain}});
     });
+}
+
+void HttpServer::register_sandbox_command_routes() {
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/(play|pause))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
@@ -2383,6 +2423,9 @@ void HttpServer::register_routes() {
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         send_json(response, json{{"schema_version", 1}, {"order_id", sandbox_exact_integer(id)}, {"status", "CANCELLED"}});
     });
+}
+
+void HttpServer::configure_request_guards() {
     server_.new_task_queue = [] { return new httplib::ThreadPool(8, 8, 32); };
 #ifdef BASALT_FRONTEND_DIST_DIR
     static_cast<void>(server_.set_mount_point("/assets", BASALT_FRONTEND_DIST_DIR "/assets"));
@@ -2407,7 +2450,9 @@ void HttpServer::register_routes() {
         if (response.status == 403 || response.status == 415 || response.has_header("Vary")) return;
         (void)guard_request(request, response);
     });
+}
 
+void HttpServer::register_ui_routes() {
     server_.Get("/", [](const httplib::Request&, httplib::Response& response) {
         response.set_content(ui_html(), "text/html; charset=utf-8");
         response.set_header("Content-Security-Policy",
@@ -2428,7 +2473,9 @@ void HttpServer::register_routes() {
         response.status = 204;
         if (request.has_header("Origin")) set_preflight_headers(response);
     });
+}
 
+void HttpServer::register_platform_routes() {
     server_.Get("/api/v1/health", [this](const httplib::Request&, httplib::Response& response) {
         const auto elapsed = std::chrono::steady_clock::now() - start_time_;
         const auto uptime = std::chrono::duration_cast<std::chrono::seconds>(elapsed).count();
@@ -2686,7 +2733,9 @@ void HttpServer::register_routes() {
         send_v1_error(response, request, 501, "STREAM_UNAVAILABLE",
                       "The current cpp-httplib gateway has no WebSocket upgrade support");
     });
+}
 
+void HttpServer::register_legacy_routes() {
     server_.Get("/api/state", [this](const httplib::Request& request, httplib::Response& response) {
         std::size_t depth = 20;
         if (request.params.count("depth") > 1) {
@@ -2900,7 +2949,9 @@ void HttpServer::register_routes() {
         simulation_.reset(seed_demo);
         send_json(response, {{"reset", true}, {"seed_demo", seed_demo}});
     });
+}
 
+void HttpServer::register_benchmark_routes() {
     server_.Post("/api/benchmark", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         auto validation = detail::validate_mutation_body(request.body, detail::MutationBodySchema::Benchmark);
@@ -2986,7 +3037,9 @@ void HttpServer::register_routes() {
             response.set_content(detail::benchmark_failure_json(), "application/json; charset=utf-8");
         }
     });
+}
 
+void HttpServer::register_unsupported_v1_routes() {
     const auto unsupported_v1 = [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         send_v1_error(response, request, 501, "NOT_IMPLEMENTED",
