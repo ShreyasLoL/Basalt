@@ -2,6 +2,7 @@
 #include "basalt/server/research_import.hpp"
 #include "basalt/persistence/history.hpp"
 #include "../src/persistence/storage_io.hpp"
+#include "../src/server/http_validation.hpp"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -16,6 +17,16 @@
 namespace {
 
 using Json = nlohmann::json;
+
+TEST(ResearchImportTest, ParsesTheWholeDocumentAndAllowsEscapedNullInAString) {
+    const auto text = std::string("{}") + '\0' + "unread suffix";
+    const auto result = basalt::server::detail::parse_json_object(text);
+    ASSERT_FALSE(result);
+    EXPECT_STREQ(result.code, "INVALID_JSON");
+    const auto escaped = basalt::server::detail::parse_json_object(R"({"text":"a\u0000b"})");
+    ASSERT_TRUE(escaped);
+    EXPECT_EQ(escaped.body.at("text").get<std::string>(), std::string("a\0b", 3));
+}
 
 class ResearchArchiveStorageTest : public ::testing::Test {
 protected:

@@ -273,6 +273,9 @@ std::optional<MutationBodyValidation> validate_values(const Json& body,
 } // namespace
 
 MutationBodyValidation parse_json_object(const std::string_view text) {
+    // A raw NUL can terminate the JSON lexer before the end of the HTTP body.
+    if (text.find('\0') != std::string_view::npos)
+        return invalid("INVALID_JSON", "Request body must be valid JSON");
     Json body;
     {
         if (!json_depth_within_limit(text))
