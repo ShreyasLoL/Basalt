@@ -83,6 +83,10 @@ if(BASALT_ENABLE_PROCESS_TESTS)
     add_test(NAME ChronosProcess.Replay
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/chronos_process.py" "$<TARGET_FILE:basalt_chronos_worker>")
     set_tests_properties(ChronosProcess.Replay PROPERTIES LABELS "integration;research" TIMEOUT 180)
+    add_test(NAME ChronosProcess.GeneratedSchedules
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/chronos_schedules.py"
+            "$<TARGET_FILE:basalt_chronos_worker>" --seeds 64)
+    set_tests_properties(ChronosProcess.GeneratedSchedules PROPERTIES LABELS "integration;research" TIMEOUT 480)
     add_test(NAME ChronosProcess.Archive
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/nexus_archive.py" "$<TARGET_FILE:basalt_chronos_worker>")
     set_tests_properties(ChronosProcess.Archive PROPERTIES LABELS "integration;research" TIMEOUT 180)
