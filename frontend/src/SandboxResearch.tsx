@@ -7,7 +7,7 @@ import {
   testReturn, validateImportedHistoryResult, validateResearchResult,
   type ImportedHistoryResult, type ResearchResult,
 } from "./sandboxResearchResult";
-import { verifyResearchIntegrity } from "./researchIntegrity";
+import { isSha256, verifyResearchIntegrity } from "./researchIntegrity";
 
 const numberFormat = new Intl.NumberFormat();
 
@@ -87,7 +87,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
     try {
       const response = await scopedFetch<{ world_id: string; runs: { id: string; instrument_id: SandboxAmount; world_revision: number }[] }>(archivePath);
       if (!mountedRef.current) return;
-      if (!response || response.world_id !== worldId || !Array.isArray(response.runs) || !response.runs.every(run => run && typeof run.id === "string" && /^[0-9a-f]{64}$/.test(run.id) && validSandboxId(run.instrument_id) && Number.isSafeInteger(run.world_revision) && run.world_revision >= 0)) throw new Error("Saved runs cannot be displayed safely.");
+      if (!response || response.world_id !== worldId || !Array.isArray(response.runs) || !response.runs.every(run => run && isSha256(run.id) && validSandboxId(run.instrument_id) && Number.isSafeInteger(run.world_revision) && run.world_revision >= 0)) throw new Error("Saved runs cannot be displayed safely.");
       setSavedRuns(response.runs.filter(run => String(run.instrument_id) === String(instrumentId))); setArchivePage(0);
     } catch (cause) { if (mountedRef.current) { setArchiveError(cause instanceof Error ? cause.message : "Saved runs unavailable."); setSavedRuns(null); } }
     finally { busyRef.current = false; if (mountedRef.current) setArchiveBusy(false); }
@@ -145,7 +145,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
           if (mountedRef.current) setImportMessage(`Importing ${received} of ${total} bytes…`);
         },
         onComplete(result) {
-          if (typeof result.saved_run_id !== "string" || !/^[0-9a-f]{64}$/.test(result.saved_run_id) || !validSandboxId(result.instrument_id) || ![result.input_events_match, result.output_match, result.assumptions_match, result.displayed_results_match].every(value => typeof value === "boolean")) throw new Error("The archive did not confirm the imported run.");
+          if (!isSha256(result.saved_run_id) || !validSandboxId(result.instrument_id) || ![result.input_events_match, result.output_match, result.assumptions_match, result.displayed_results_match].every(value => typeof value === "boolean")) throw new Error("The archive did not confirm the imported run.");
           if (!mountedRef.current) return;
           setSavedRuns(null);
           setImportMessage(`Imported run ${result.saved_run_id} for instrument ${result.instrument_id}. Input events ${result.input_events_match ? "match" : "differ"}; output ${result.output_match ? "matches" : "differs"}; assumptions ${result.assumptions_match ? "match" : "differ"}; displayed figures ${result.displayed_results_match ? "match" : "differ"}. Refresh saved runs to open it.`);
@@ -207,7 +207,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
       const result = JSON.parse(await historyResultFile.text()) as ImportedHistoryResult;
       if (!mountedRef.current) return;
       validateImportedHistoryResult(result);
-      if (typeof result.dataset_csv !== "string" || typeof result.manifest_json !== "string" || typeof result.manifest_sha256 !== "string") throw new Error("The result is missing its dataset or manifest.");
+      if (typeof result.dataset_csv !== "string" || typeof result.manifest_json !== "string" || !isSha256(result.manifest_sha256)) throw new Error("The result is missing its dataset or manifest.");
       const checks = await verifyResearchIntegrity({ dataset_csv: result.dataset_csv, dataset_sha256: result.dataset_sha256, manifest_json: result.manifest_json, manifest_sha256: result.manifest_sha256 });
       if (!mountedRef.current) return;
       if (!checks.dataset || !checks.manifest) throw new Error("The result dataset or manifest hash does not match.");

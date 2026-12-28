@@ -50,10 +50,10 @@ function baselineResult(instrument: string | number) {
     invalid_reason: "",
     history_truncated: false,
     manifest_json: "{}",
-    manifest_sha256: "manifest",
+    manifest_sha256: "c".repeat(64),
     dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n",
-    dataset_sha256: "dataset",
-    output_sha256: "output",
+    dataset_sha256: "a".repeat(64),
+    output_sha256: "b".repeat(64),
     total_fees_research_units: "0",
     slippage_cost_research_units: "0",
     final_equity_research_units: "10000000",
@@ -65,6 +65,9 @@ it.each([
   { final_equity_research_units: "10.25" },
   { final_equity_research_units: "unavailable" },
   { saved_run_id: "unexpected/path" },
+  { dataset_sha256: "truncated" },
+  { manifest_sha256: "A".repeat(64) },
+  { output_sha256: "f".repeat(65) },
 ])("refuses malformed baseline fields %j before displaying or replaying them", async fields => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...baselineResult(1), ...fields })));
   render(<SandboxResearch worldId="sandbox-default" instrumentId={1} symbol="ORE" currency="BSC" />);
@@ -83,7 +86,7 @@ it("displays a research result for a full-width instrument ID", async () => {
 });
 it("labels a normalized legacy saved-run view", async () => {
   const instrument = "18446744073709551615", id = "e".repeat(64);
-  const result = { environment: "SANDBOX", world_id: "sandbox-default", instrument_id: instrument, archive_view_normalized: true, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 10, test_bar_count: 2, empty_intervals_between_bars: 0, equity_curve: [], fills: [], metrics: [], signals: [], execution_count: 0, valid: true, invalid_reason: "", history_truncated: false, manifest_json: "{}", manifest_sha256: "manifest", dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "dataset", output_sha256: "output", total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10000000", warnings: [] };
+  const result = { environment: "SANDBOX", world_id: "sandbox-default", instrument_id: instrument, archive_view_normalized: true, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 10, test_bar_count: 2, empty_intervals_between_bars: 0, equity_curve: [], fills: [], metrics: [], signals: [], execution_count: 0, valid: true, invalid_reason: "", history_truncated: false, manifest_json: "{}", manifest_sha256: "c".repeat(64), dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "a".repeat(64), output_sha256: "b".repeat(64), total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10000000", warnings: [] };
   const fetcher = vi.fn(async (url: RequestInfo | URL) => String(url).endsWith("/research/runs")
     ? Response.json({ world_id: "sandbox-default", runs: [{ id, instrument_id: instrument, world_revision: 31 }] })
     : Response.json(result));
@@ -125,7 +128,7 @@ it("reloads its market catalog after an instance mismatch without retrying resea
 it("runs the chosen synthetic market and identifies the snapshot", async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST" ? {
     environment: "SANDBOX", world_id: "sandbox-default", instrument_id: 2, world_revision: 31, world_durable: true, storage_uncertain: true, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 10, test_bar_count: 2, empty_intervals_between_bars: 1,
-    equity_curve: [{ time_ns: "120", equity_research_units: "10000000" }, { time_ns: "300", equity_research_units: "10001" }], fills: [{ execution_id: "1", order_id: "2", time_ns: "180", side: "BUY", price_research_units: "5000", quantity: "1", fee_research_units: "0" }], metrics: [{ name: "Profit Factor", value: null, status: "NO_GROSS_LOSSES", units: "ratio", amount_research_units: null }], signals: [{ event_sequence: "4", time_ns: "120", signal_id: "sig", reason: "crossover", side: "BUY", quantity: "1", reference_price_research_units: "5000", approved: true, risk_code: "ACCEPTED" }], execution_count: 1, valid: true, invalid_reason: "", history_truncated: true, manifest_json: "{}", manifest_sha256: "manifest-hash", dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "dataset", output_sha256: "output", total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10001", warnings: []
+    equity_curve: [{ time_ns: "120", equity_research_units: "10000000" }, { time_ns: "300", equity_research_units: "10001" }], fills: [{ execution_id: "1", order_id: "2", time_ns: "180", side: "BUY", price_research_units: "5000", quantity: "1", fee_research_units: "0" }], metrics: [{ name: "Profit Factor", value: null, status: "NO_GROSS_LOSSES", units: "ratio", amount_research_units: null }], signals: [{ event_sequence: "4", time_ns: "120", signal_id: "sig", reason: "crossover", side: "BUY", quantity: "1", reference_price_research_units: "5000", approved: true, risk_code: "ACCEPTED" }], execution_count: 1, valid: true, invalid_reason: "", history_truncated: true, manifest_json: "{}", manifest_sha256: "c".repeat(64), dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "a".repeat(64), output_sha256: "b".repeat(64), total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10001", warnings: []
   } : { environment: "SANDBOX", world_id: "sandbox-default", instance_id: "b".repeat(32), currency: "BSC", instruments: [{ instrument_id: 1, symbol: "AAA" }, { instrument_id: 2, symbol: "BBB" }] }));
   vi.stubGlobal("fetch", fetcher);
   render(<SandboxResearchLab />);
@@ -155,7 +158,7 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   expect(screen.getByText(/Test execution costs:/)).toHaveTextContent("Slippage is included in fill prices; fees are charged separately.");
   expect(screen.getByText(/Empty one-minute intervals/)).toHaveTextContent("candles: 1");
   expect(screen.getByText(/Test-period equity change/)).toHaveTextContent("-9989999 research units · -99.90%");
-  expect(screen.getByText(/Dataset SHA-256: dataset/)).toBeInTheDocument();
+  expect(screen.getByText(/Dataset SHA-256: a{64}/)).toBeInTheDocument();
   vi.stubGlobal("crypto", {});
   fireEvent.click(screen.getByRole("button", { name: "Verify dataset and manifest hashes" }));
   expect(await screen.findByText("SHA-256 verification is unavailable in this browser.")).toBeInTheDocument();
@@ -176,7 +179,7 @@ it("runs the chosen synthetic market and identifies the snapshot", async () => {
   fireEvent.click(screen.getByText("Test analytics"));
   expect(screen.getByRole("region", { name: "Synthetic test analytics" })).toHaveTextContent("Profit FactorUnavailableratioNO_GROSS_LOSSES");
   fireEvent.click(screen.getByText("Reproducibility manifest"));
-  expect(screen.getByText(/Manifest SHA-256: manifest-hash/)).toBeInTheDocument();
+  expect(screen.getByText(/Manifest SHA-256: c{64}/)).toBeInTheDocument();
   fireEvent.click(screen.getByText("Strategy signals (1)"));
   expect(screen.getByRole("region", { name: "Strategy signals" })).toHaveTextContent("Approved (ACCEPTED)");
   fireEvent.click(screen.getByText("Simulated test executions (1)"));
@@ -209,11 +212,11 @@ it("groups company markets by sector while keeping unregistered instruments sele
 });
 it("saves a run and reopens it from the local archive", async () => {
   const id = "a".repeat(64);
-  const result = { environment: "SANDBOX", world_id: "custom-world", instrument_id: 1, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 5, test_bar_count: 3, empty_intervals_between_bars: 0, equity_curve: [], fills: [], signals: [], metrics: [], execution_count: 0, valid: true, invalid_reason: "", history_truncated: false, manifest_json: "{}", manifest_sha256: "manifest", dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "dataset", output_sha256: "output", total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10000000", warnings: [], imported: true, imported_file_sha256: "c".repeat(64), import_check: { input_events_match: true, output_match: true, assumptions_match: true, displayed_results_match: false } };
+  const result = { environment: "SANDBOX", world_id: "custom-world", instrument_id: 1, world_revision: 31, currency: "BSC", seed: "42", source: "SYNTHETIC_VIRTUAL_TIME", strategy: "SMA_CROSSOVER", fast_period: 1, slow_period: 2, order_quantity: 1, price_scale: 10000, slippage_ticks: 0, fee_basis_points: 0, cost_model: "ZERO_FEES_ZERO_SLIPPAGE", execution_model: "NEXT_BAR_OPEN", test_start_ns: "120", test_end_ns: "300", initial_cash_research_units: "10000000", bar_count: 5, test_bar_count: 3, empty_intervals_between_bars: 0, equity_curve: [], fills: [], signals: [], metrics: [], execution_count: 0, valid: true, invalid_reason: "", history_truncated: false, manifest_json: "{}", manifest_sha256: "c".repeat(64), dataset_csv: "open_time_ns,open_micro,high_micro,low_micro,close_micro,volume\n", dataset_sha256: "a".repeat(64), output_sha256: "b".repeat(64), total_fees_research_units: "0", slippage_cost_research_units: "0", final_equity_research_units: "10000000", warnings: [], imported: true, imported_file_sha256: "c".repeat(64), import_check: { input_events_match: true, output_match: true, assumptions_match: true, displayed_results_match: false } };
   const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const path = String(url);
     if (init?.method === "DELETE") return Response.json({ deleted_run_id: id });
-    if (path.endsWith(`/research/runs/${id}/replay`)) return Response.json({ saved_run_id: id, world_id: "custom-world", instrument_id: 1, input_events_match: true, output_match: true, assumptions_match: true, displayed_results_match: true, manifest_match: false, valid: true, invalid_reason: "", original_output_sha256: "output" });
+    if (path.endsWith(`/research/runs/${id}/replay`)) return Response.json({ saved_run_id: id, world_id: "custom-world", instrument_id: 1, input_events_match: true, output_match: true, assumptions_match: true, displayed_results_match: true, manifest_match: false, valid: true, invalid_reason: "", original_output_sha256: "b".repeat(64) });
     if (init?.method === "POST") return Response.json({ ...result, saved_run_id: id });
     if (path.endsWith(`/research/runs/${id}?view=exact`)) return Response.json(result);
     if (path.endsWith("/research/runs")) return Response.json({ world_id: "custom-world", runs: [{ id, instrument_id: 1, world_revision: 31 }] });
