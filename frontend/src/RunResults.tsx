@@ -1,11 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { fetchOptional, isGatewayId } from "./api";
-
-interface RunReport {
-  status?: string;
-  metrics?: { name: string; units: string; status: string; value: number | null }[];
-  manifest?: { basalt_revision?: string; dataset?: { id?: string; sha256?: string }; result_hashes?: { output_sha256?: string } };
-}
+import { runReport, type RunReport } from "./researchResults";
 
 export function RunResults({ initialId, connected }: { initialId: string; connected: boolean }) {
   const [input, setInput] = useState(initialId);
@@ -19,9 +14,9 @@ export function RunResults({ initialId, connected }: { initialId: string; connec
     setLoading(Boolean(connected && request));
     if (!request || !connected) return;
     const controller = new AbortController();
-    void fetchOptional<RunReport>("/api/v1/backtests/" + encodeURIComponent(request.id), { signal: controller.signal })
+    void fetchOptional("/api/v1/backtests/" + encodeURIComponent(request.id), { signal: controller.signal })
       .then(result => {
-        if (!controller.signal.aborted) setReport(result);
+        if (!controller.signal.aborted) setReport(runReport(result, request.id));
       }).catch((cause: unknown) => {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Run lookup failed.");
       }).finally(() => {
@@ -50,7 +45,7 @@ export function RunResults({ initialId, connected }: { initialId: string; connec
         <dt>Dataset SHA-256</dt><dd>{manifest.dataset?.sha256 ?? "—"}</dd>
         <dt>Output SHA-256</dt><dd>{manifest.result_hashes?.output_sha256 ?? "—"}</dd>
       </dl>}
-      {Array.isArray(report.metrics) && report.metrics.length > 0 ? <div className="table-scroll" role="region" aria-label="Run metrics" tabIndex={0}>
+      {report.metrics?.length ? <div className="table-scroll" role="region" aria-label="Run metrics" tabIndex={0}>
         <table><thead><tr><th>Metric</th><th>Value</th><th>Units</th><th>Status</th></tr></thead>
         <tbody>{report.metrics.map(metric => <tr key={metric.name}><th scope="row">{metric.name}</th>
           <td>{metric.value ?? "—"}</td><td>{metric.units}</td><td>{metric.status}</td></tr>)}</tbody></table>

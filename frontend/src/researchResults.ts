@@ -42,3 +42,36 @@ export function benchmarkResults(payload: unknown): Measurement[] {
   }
   return payload.results;
 }
+
+export interface RunReport {
+  status?: string;
+  metrics?: { name: string; units: string; status: string; value: number | null }[];
+  manifest?: { basalt_revision?: string; dataset?: { id?: string; sha256?: string }; result_hashes?: { output_sha256?: string } };
+}
+
+function optionalText(value: unknown) {
+  return value === undefined || typeof value === "string";
+}
+
+function validManifest(value: unknown) {
+  if (!record(value)) return false;
+  const { dataset, result_hashes } = value;
+  return optionalText(value.basalt_revision) &&
+    (dataset === undefined || (record(dataset) && optionalText(dataset.id) && optionalText(dataset.sha256))) &&
+    (result_hashes === undefined || (record(result_hashes) && optionalText(result_hashes.output_sha256)));
+}
+
+function isRunReport(value: unknown, id: string): value is RunReport {
+  if (!record(value) || (value.run_id !== undefined && value.run_id !== id)) return false;
+  const { status, metrics, manifest } = value;
+  if (status === undefined && metrics === undefined && manifest === undefined) return false;
+  return optionalText(status) && (manifest === undefined || validManifest(manifest)) &&
+    (metrics === undefined || (Array.isArray(metrics) && metrics.every(metric =>
+      record(metric) && typeof metric.name === "string" && typeof metric.units === "string" &&
+      typeof metric.status === "string" && (metric.value === null || Number.isFinite(metric.value)))));
+}
+
+export function runReport(value: unknown, id: string): RunReport {
+  if (!isRunReport(value, id)) throw new Error("Invalid or mismatched run report. Check the run ID and retry.");
+  return value;
+}
