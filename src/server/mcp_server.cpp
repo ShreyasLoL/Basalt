@@ -1,4 +1,5 @@
 #include "basalt/server/mcp_server.hpp"
+#include "benchmark_metrics.hpp"
 
 #include "basalt/backtest/backtest.hpp"
 #include "basalt/bench/benchmark_runner.hpp"
@@ -1194,16 +1195,9 @@ McpServer::Impl::ToolOutcome McpServer::Impl::execute_tool(const std::string& na
                 (implementation == "vector" && item.implementation == "BaselineOrderBook (vector)") ||
                 (implementation == "arena" && item.implementation == "ArenaOrderBook (pooled nodes)");
             if (!selected) continue;
-            rows.push_back({{"profile", item.profile_name}, {"implementation", item.implementation},
-                {"orders_processed", item.orders_processed}, {"trades_executed", item.trades_executed},
-                {"cancellations_executed", item.cancellations_executed},
-                {"events_accepted", item.events_accepted}, {"events_dropped", item.events_dropped},
-                {"queue_high_water", item.queue_high_water}, {"pool_exhaustions", item.pool_exhaustions},
-                {"pool_allocations", item.pool_allocations}, {"pool_capacity", item.pool_capacity},
-                {"total_time_ms", item.total_time_ms}, {"throughput_ops_per_sec", item.throughput_ops_per_sec},
-                {"avg_latency_ns", item.avg_latency_ns}, {"p50_latency_ns", item.p50_latency_ns},
-                {"p90_latency_ns", item.p90_latency_ns}, {"p95_latency_ns", item.p95_latency_ns},
-                {"p99_latency_ns", item.p99_latency_ns}, {"p999_latency_ns", item.p999_latency_ns}});
+            auto row = detail::benchmark_metrics(item);
+            row["profile"] = item.profile_name;
+            rows.push_back(std::move(row));
         }
         return {Json{{"profile", bench::profile_id(profile)}, {"requested_implementation", implementation},
             {"orders", order_count}, {"results", std::move(rows)}}, false, {}};
