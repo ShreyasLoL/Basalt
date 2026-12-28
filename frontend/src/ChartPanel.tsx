@@ -1,10 +1,10 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { IChartApi, UTCTimestamp } from "lightweight-charts";
 import { formatEventTime, formatMoney } from "./format";
-import { ApiError, fetchOptional } from "./api";
+import { ApiError } from "./api";
 import { useWorkstation } from "./store";
 import type { ApiMode } from "./types";
-import { normalizeHistory, type Bar, type BarResponse } from "./quoteHistory";
+import { fetchHistory, type Bar } from "./quoteHistory";
 
 interface ChartPanelProps {
   instrumentId: string | null;
@@ -45,12 +45,8 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expande
     setFeedback("Loading historical bars…");
 
     async function loadChart(element: HTMLDivElement) {
-      const response = await fetchOptional<BarResponse>(
-        "/api/v1/instruments/" + encodeURIComponent(instrumentId!) + "/bars?interval=1m&limit=300",
-        { signal: controller.signal },
-      );
+      const { bars: history } = await fetchHistory(instrumentId!, "1m", controller.signal);
       if (controller.signal.aborted) return;
-      const history = normalizeHistory(response?.bars);
       setHistory(history);
       const bars = history.map(bar => ({
         time: Math.floor(bar.open_time_ns / 1_000_000_000) as UTCTimestamp,
