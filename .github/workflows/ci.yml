@@ -64,6 +64,8 @@ jobs:
         run: npm run typecheck
       - name: Frontend tests
         working-directory: frontend
+        env:
+          BASALT_CHRONOS_WORKER: ${{ matrix.compiler == 'msvc' && '../build/Release/basalt_chronos_worker.exe' || '../build/basalt_chronos_worker' }}
         run: npm test -- --reporter=dot
       - name: Frontend build
         working-directory: frontend
