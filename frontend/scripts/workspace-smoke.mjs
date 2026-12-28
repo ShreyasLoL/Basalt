@@ -76,9 +76,66 @@ async function until(expression) {
   }
   throw Error("Never observed " + expression);
 }
+// Use the real synthetic startup feed. No network fixtures or state-changing commands.
+async function checkQuoteHistory() {
+  const rows = 'document.querySelectorAll(".candle-history tbody tr")';
+  const selectInstrument = async id => {
+    await evaluate('(() => { const s = document.querySelector(".instrument-picker select"); s.value = ' +
+      JSON.stringify(id) + '; s.dispatchEvent(new Event("change", { bubbles: true })); })()');
+  };
+  const selectInterval = async label => evaluate('Array.from(document.querySelectorAll(".history-intervals button"))' +
+    '.find(button => button.textContent === ' + JSON.stringify(label) + ').click()');
+  for (const width of [1440, 390, 320]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send("Page.navigate", { url: gateway + "/?workspace=charts" });
+    await until(rows + '.length === 12 && document.querySelector(".chart-canvas canvas")');
+    await until('document.querySelector(".chart-actions button")');
+    assert.ok(await evaluate('document.querySelector(".history-meta").textContent.includes("SYNTHETIC")'));
+    assert.equal(await evaluate(rows + '[0].lastElementChild.textContent'), "Final");
+    assert.equal(await evaluate(rows + '[11].lastElementChild.textContent'), "Open");
+    await evaluate('document.querySelector(".chart-panel summary").click()');
+    assert.ok(await evaluate('document.querySelector(".candle-history").clientHeight > 0'));
+    for (const interval of ["1 second", "1 minute"]) {
+      if (interval === "1 minute") {
+        await selectInterval(interval);
+        await until(rows + '.length === 1 && document.querySelector(".chart-canvas canvas")');
+        assert.deepEqual(await evaluate('Array.from(' + rows + '[0].cells, c => c.textContent).slice(1)'),
+          ["₹100.85", "₹100.85", "₹100.35", "₹100.85", "12", "Open"]);
+      }
+      await until('document.querySelector(".chart-canvas canvas").width > 0');
+      assert.ok(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'),
+        "Chart overflow at " + width);
+      if (screenshotDirectory) {
+        await wait(200);
+        const { data } = await send("Page.captureScreenshot", { format: "png" });
+        await writeFile(join(screenshotDirectory, width + "-" + interval.replace(" ", "") + ".png"), Buffer.from(data, "base64"));
+      }
+    }
+    await selectInstrument("9002");
+    await until('document.querySelector(".chart-empty")?.textContent.includes("9002")');
+    assert.equal(await evaluate(rows + ".length"), 0);
+    assert.equal(await evaluate('document.querySelectorAll(".chart-canvas canvas").length'), 0);
+    await selectInstrument("9001");
+    await until(rows + '.length === 1 && document.querySelector(".chart-canvas canvas")');
+    await selectInterval("1 second");
+    await until(rows + '.length === 12 && document.querySelector(".chart-canvas canvas")');
+    console.log(width + "px: both intervals, UTC table, idle instrument and selection recovery passed");
+  }
+  assert.deepEqual([...httpFailures], []);
+  assert.deepEqual([...consoleErrors], []);
+  assert.deepEqual(exceptions, []);
+}
+
 try {
   await send("Runtime.enable");
   await send("Network.enable");
+  if (integrationFlag === "--history") await checkQuoteHistory();
+  else await checkWorkspaces();
+} finally {
+  socket.close();
+}
+
+async function checkWorkspaces() {
   await send("Page.navigate", { url: gateway });
   await until('document.querySelector(".workspace-picker select")');
   const palette = await evaluate('Object.fromEntries(["--quiet","--panel-raised","--text","--amber","--warning-surface","--accent","--accent-hover"].map(k => [k,getComputedStyle(document.documentElement).getPropertyValue(k).trim()]))');
@@ -265,6 +322,4 @@ try {
   }
   assert.deepEqual(exceptions, []);
   console.log("Keyboard skip link passed. No uncaught runtime exceptions.");
-} finally {
-  socket.close();
 }
