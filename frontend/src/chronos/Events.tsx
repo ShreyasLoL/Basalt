@@ -1,4 +1,4 @@
-import { runLimits } from "./limits";
+import { tracePageSize } from "./plan";
 import { useEffect, useState } from "react";
 import type { Controller, Session } from "./useSession";
 import type { Matches, Trace } from "./model";
@@ -37,7 +37,7 @@ export function Events({ session, control, initialPage }: EventsProps & { initia
       return () => { control.display(next); control.inform("Timeline moved to revision " + n + "."); };
     });
   }
-  const count = control.draft.rows || runLimits.pageRows;
+  const count = tracePageSize(control.draft.rows);
   const previous = Math.max(0, offset - count);
   const next = offset + trace.length;
   useEffect(() => {

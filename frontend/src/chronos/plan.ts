@@ -91,6 +91,12 @@ function integer(n: number, name: string, low: number, high: number) {
   return n;
 }
 
+// Reading a recorded page is independent of unfinished edits to the next run.
+// A trace-free run (or a cleared field) still needs a usable page size.
+export function tracePageSize(rows: number) {
+  return Number.isInteger(rows) && rows > 0 && rows <= runLimits.traceRows ? rows : runLimits.pageRows;
+}
+
 export function controls(draft: Draft) {
   return { schema: 1, until_ns: ns(draft.until, "Horizon", true),
     max_events: integer(draft.budget, "Event budget", 1, runLimits.events),

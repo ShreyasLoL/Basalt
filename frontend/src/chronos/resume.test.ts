@@ -13,6 +13,22 @@ const session = { until:"1000", offset:15, result:{ ...result,
   trace:[{ event:17, phase:"settle", time_ns:"130" }] } } as unknown as Session;
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+it.each([[0, 256], [NaN, 256], [-1, 256], [1025, 256], [10, 10]])("browses a recorded trace with incomplete draft controls and %s rows", async (rows, limit) => {
+  const send = vi.fn().mockResolvedValueOnce(Response.json(result));
+  vi.stubGlobal("fetch", send);
+  const hook = renderHook(useSession);
+  act(() => hook.result.current.openCheckpoint({ ...draft, until: "", budget: NaN, rows }, session));
+  await act(async () => hook.result.current.windowAt(3));
+  expect(send).toHaveBeenCalledOnce();
+  expect(JSON.parse(send.mock.calls[0][1].body)).toMatchObject({
+    until_ns: session.until, max_events: checkpoint.events, trace_limit: limit, trace_skip: 3,
+  });
+  expect(hook.result.current.session?.offset).toBe(3);
+  await act(async () => hook.result.current.run(false));
+  expect(hook.result.current.error).toContain("Horizon");
+  expect(send).toHaveBeenCalledOnce();
+});
+
 it("retains the trace window on Resume when a later horizon contains no new events", async () => {
   vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce(Response.json(result)));
   const hook = renderHook(useSession);

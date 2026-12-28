@@ -1,9 +1,8 @@
-import { runLimits } from "./limits";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api";
 import { execute, replayCheckpoint } from "./runApi";
 import type { Result, Request } from "./model";
-import { buildPlan, controls, edit, preset, type Draft } from "./plan";
+import { buildPlan, controls, edit, preset, tracePageSize, type Draft } from "./plan";
 import { continuedSession } from "./timeline";
 
 export interface Session {
@@ -125,7 +124,7 @@ export function useSession() {
     return work("Replaying trace window…", async signal => {
       const cp = session.result.checkpoint;
       const response = await replayCheckpoint(cp, session.until,
-        { trace_skip: offset, trace_limit: controls(draft).trace_limit || runLimits.pageRows }, signal);
+        { trace_skip: offset, trace_limit: tracePageSize(draft.rows) }, signal);
       return () => setSession({ ...session, offset, result: { ...session.result, trace: response.trace } });
     });
   }
