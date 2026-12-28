@@ -1,21 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { fetchOptional } from "./api";
 import { formatMeasurement, formatNumber } from "./format";
+import { benchmarkResults, type Measurement } from "./researchResults";
 
 const workloads = ["BALANCED", "BUY_HEAVY", "SELL_HEAVY", "AGGRESSIVE_MATCHING", "CANCEL_HEAVY",
   "CONCENTRATED_LEVELS", "WIDE_DISTRIBUTION", "BURSTY_ARRIVALS", "HIGH_ACTIVE_ORDERS",
   "MULTI_INSTRUMENT_50", "MARKET_DATA_BURST", "SLOW_CONSUMER", "ALL"];
-
-interface Measurement {
-  profile_name: string;
-  implementation: string;
-  orders_processed: number;
-  throughput_ops_per_sec: number;
-  total_time_ms: number;
-  p50_latency_ns: number;
-  p95_latency_ns: number;
-  p99_latency_ns: number;
-}
 
 export function Benchmarks({ connected }: { connected: boolean }) {
   const [profile, setProfile] = useState("BALANCED");
@@ -41,11 +31,10 @@ export function Benchmarks({ connected }: { connected: boolean }) {
     setError("");
 
     try {
-      const response = await fetchOptional<{ results: Measurement[] }>("/api/benchmark", {
+      const response = await fetchOptional("/api/benchmark", {
         method: "POST", body: JSON.stringify({ profile, order_count: orders, compare_baseline: baseline }),
       });
-      if (!Array.isArray(response.results)) throw new Error("Gateway returned no result set.");
-      setLastRun({ profile, orders, baseline, results: response.results });
+      setLastRun({ profile, orders, baseline, results: benchmarkResults(response) });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Benchmark request failed.");
     } finally {
