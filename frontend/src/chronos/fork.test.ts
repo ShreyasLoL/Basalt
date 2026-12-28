@@ -1,4 +1,4 @@
-import { checkpointFixture } from "./test/checkpoint";
+import { checkpointFixture, replyForRequest } from "./test/checkpoint";
 import { afterEach, expect, it, vi } from "vitest";
 import { fork } from "./fork";
 import { halt } from "./WindowEditor";
@@ -14,9 +14,9 @@ const session = { until:plan.until_ns, result, offset:0 } as unknown as Session;
 afterEach(() => vi.unstubAllGlobals());
 
 it("advances both arms from the same verified cut without changing the parent", async () => {
-  const send = vi.fn().mockResolvedValueOnce(Response.json({ ...result, checkpoint:{ ...cp,sha256:"b".repeat(64) } }))
-    .mockResolvedValueOnce(Response.json({ ...result, checkpoint:{...cp,events:30} }))
-    .mockResolvedValueOnce(Response.json({ ...result, checkpoint:{...cp,events:29} }));
+  const send = vi.fn().mockImplementationOnce(replyForRequest({ ...result, checkpoint:{ ...cp,sha256:"b".repeat(64) } }))
+    .mockImplementationOnce(replyForRequest({ ...result, checkpoint:{...cp,events:30} }))
+    .mockImplementationOnce(replyForRequest({ ...result, checkpoint:{...cp,events:29} }));
   vi.stubGlobal("fetch",send);
   const { branch, baseline } = await fork(session,"1000",halt,new AbortController().signal);
   expect(branch.parent).toBe(cp.sha256);
@@ -30,7 +30,7 @@ it("advances both arms from the same verified cut without changing the parent", 
 
 it.each(["queue_sha256","local_sha256","history_sha256","exchange_sha256","busy","tail_ns"])(
   "rejects divergence in %s before continuing either future", async k => {
-    const send = vi.fn().mockResolvedValueOnce(Response.json({ ...result, checkpoint:{ ...cp,[k]:k === "busy" ? 1 : k === "tail_ns" ? "2" : "f".repeat(64) } }));
+    const send = vi.fn(replyForRequest({ ...result, checkpoint:{ ...cp,[k]:k === "busy" ? 1 : k === "tail_ns" ? "2" : "f".repeat(64) } }));
     vi.stubGlobal("fetch",send);
     await expect(fork(session,"1000",halt,new AbortController().signal)).rejects.toThrow(k);
     expect(send).toHaveBeenCalledOnce();
@@ -41,7 +41,7 @@ it("locates first divergent revision regardless of schedule IDs", async () => {
     checkpoint:{ ...cp, config:{ ...cp.config,tie_seed:n }, events:1234, history_sha256:String(n).padStart(64,"0") } } }) as unknown as Session;
   const send = vi.fn((_route,init) => {
     const { max_events:n, config, trace_limit } = JSON.parse(init.body);
-    return Response.json({ ...result,checkpoint:{ ...cp,events:n,history_sha256:String(n<903 ? 0 : config.tie_seed).padStart(64,"0") },
+    return Response.json({ ...result,checkpoint:{ ...cp,config,events:n,history_sha256:String(n<903 ? 0 : config.tie_seed).padStart(64,"0") },
       trace:trace_limit ? [{ event:1600+config.tie_seed }] : [] });
   });
   vi.stubGlobal("fetch",send);

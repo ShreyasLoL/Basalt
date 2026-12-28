@@ -1,4 +1,4 @@
-import { checkpointFixture } from "./test/checkpoint";
+import { checkpointFixture, replyForRequest } from "./test/checkpoint";
 import { draftKey } from "./archive";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -93,7 +93,7 @@ it("keeps a failed autosave visible through named saves and retries after explic
 });
 
 it("does not automatically store drafts or runs after opt-out", async () => {
-  vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce(response(sample)));
+  vi.stubGlobal("fetch",vi.fn(replyForRequest(sample)));
   render(<ChronosLab />);
   fireEvent.click(screen.getByText(/Project library/));
   fireEvent.click(screen.getByLabelText("Autosave"));
@@ -153,7 +153,7 @@ it("exports completed seed pairs including both native checkpoint identities", a
   const save = vi.spyOn(files, "download").mockImplementation(() => {});
   const treatment = { ...sample, checkpoint: { ...checkpoint, sha256: "b".repeat(64) } };
   const send = vi.fn().mockResolvedValueOnce(response(sample)).mockResolvedValueOnce(response(treatment))
-    .mockResolvedValueOnce(response(sample)).mockResolvedValueOnce(response(treatment));
+    .mockImplementationOnce(replyForRequest(sample)).mockImplementationOnce(replyForRequest(treatment));
   vi.stubGlobal("fetch", send);
   render(<ChronosLab />);
   click("Run from start");
@@ -172,7 +172,7 @@ it("exports completed seed pairs including both native checkpoint identities", a
     mode: "all", rows: [{ seed: 7, baseline: expect.objectContaining({ digest: checkpoint.sha256 }),
       current: expect.objectContaining({ digest: treatment.checkpoint.sha256 }) }],
   }));
-  send.mockResolvedValueOnce(response(sample)).mockResolvedValueOnce(response(treatment));
+  send.mockImplementationOnce(replyForRequest(sample)).mockImplementationOnce(replyForRequest(treatment));
   click("Verify seed 7");
   await screen.findByText("Verified both outcomes for seed 7.");
   click("Save verified comparison");
@@ -253,7 +253,7 @@ it("flags inconsistent checkpoints even when the server repeats a digest", async
 });
 
 it("posts a real plan, pins a reference and compares the second race", async () => {
-  const send = vi.fn().mockResolvedValueOnce(response(sample)).mockResolvedValueOnce(response({
+  const send = vi.fn().mockResolvedValueOnce(response(sample)).mockImplementationOnce(replyForRequest({
     ...sample, checkpoint: { ...checkpoint, sha256: "b".repeat(64) },
     inspection: { ...sample.inspection, fills: [{ ...sample.inspection.fills[0], buyer: 25 }] },
   }));
@@ -329,7 +329,7 @@ it("stops an in-flight request and suppresses its late response", async () => {
 });
 
 it("checks order ownership fields and cancellation payloads before sending", async () => {
-  const send = vi.fn().mockResolvedValueOnce(response(sample));
+  const send = vi.fn().mockImplementationOnce(replyForRequest(sample));
   vi.stubGlobal("fetch", send);
   render(<ChronosLab />);
   click("Orders");
