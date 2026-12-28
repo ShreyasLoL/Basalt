@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SandboxWorldProvider, SandboxWorldSelector, useSandboxSelection } from "./SandboxWorldSelection";
 import { fetchSandbox } from "./sandboxApi";
@@ -307,6 +307,47 @@ it("creates a checkpoint-backed world and offers recovered worlds from prior ins
   fireEvent.click(screen.getByRole("button", { name: "Create checkpoint-backed world" }));
   expect(await screen.findByText(`Selected: ${newId}`)).toBeInTheDocument();
   await waitFor(() => expect(screen.getByLabelText("World")).toHaveValue(newId));
+});
+
+it.each(["remove", "restore"])("releases a pending %s when the server instance changes", async action => {
+  const archived = `d-${instance}-saved`;
+  const replacement = "b".repeat(32);
+  const nextId = `v-${replacement}-next`;
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  let restarted = false;
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "DELETE" || init?.method === "POST") return pending;
+    if (!restarted) return Response.json({ ...registry([defaultWorld, otherWorld]), archived_worlds: [archived] });
+    return Response.json({
+      ...registry([defaultWorld, { ...otherWorld, world_id: nextId, world_route_id: nextId }]),
+      instance_id: replacement, archived_worlds: [archived],
+    });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  const selector = await screen.findByLabelText("World");
+  if (action === "remove") {
+    fireEvent.change(selector, { target: { value: id } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove selected world" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+  } else {
+    fireEvent.click(screen.getByText("Archived worlds"));
+    fireEvent.click(screen.getByRole("button", { name: "Restore world" }));
+  }
+  expect(selector).toBeDisabled();
+  restarted = true;
+  fireEvent(window, new CustomEvent(SANDBOX_INSTANCE_CHANGED, { detail: instance }));
+  await screen.findByRole("option", { name: new RegExp(nextId) });
+  expect(screen.getByLabelText("World")).toBeEnabled();
+  fireEvent.change(screen.getByLabelText("World"), { target: { value: nextId } });
+  const requests = fetcher.mock.calls.length;
+  await act(async () => {
+    finish(Response.json({ message: "stale operation" }, { status: 409 }));
+  });
+  expect(screen.getByText(`Selected: ${nextId}`)).toBeInTheDocument();
+  expect(screen.queryByText(/stale operation/)).not.toBeInTheDocument();
+  expect(fetcher).toHaveBeenCalledTimes(requests);
 });
 
 it("archives and restores a checkpoint-backed world", async () => {

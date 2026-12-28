@@ -100,9 +100,17 @@ export function SandboxWorldSelector() {
         throw new Error("Sandbox world list cannot be displayed safely.");
       if (request !== sequence.current) return;
       if (instance.current !== null && instance.current !== result.instance_id) {
-        ++creationSequence.current; uploadController.current?.abort(); uploadController.current = null;
+        ++creationSequence.current;
+        ++deletionSequence.current;
+        ++restoreSequence.current;
+        uploadController.current?.abort();
+        uploadController.current = null;
         actionBusyRef.current = false;
-        setUploading(false); setUploadProgress(""); setCreating(false); setCreationError(""); select(null);
+        currentTarget.current = null;
+        setUploading(false); setUploadProgress(""); setCreating(false); setCreationError("");
+        setDeleting(false); setDeletionError(""); setConfirmDelete(false);
+        setRestoring(false); setRestoreError("");
+        select(null);
       }
       instance.current = result.instance_id;
       setRegistry(result); setError("");
