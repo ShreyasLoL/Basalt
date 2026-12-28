@@ -2,10 +2,10 @@ import { create } from "zustand";
 import { fetchOptional, getDashboardSnapshot, isGatewayId, V1_REPROBE_INTERVAL_MS } from "./api";
 import {
   EMPTY_DASHBOARD,
+  isDataSource,
   isFeedQuality,
   type ActivityRecord,
   type DashboardState,
-  type DataSourceType,
   type FeedQualityState,
   type MarketRow,
   type RiskSummary,
@@ -17,9 +17,6 @@ import {
 export const STREAM_EVENT_CAPACITY = 512;
 const TRADE_CAPACITY = 200;
 const ACTIVITY_CAPACITY = 200;
-const SOURCE_TYPES = new Set<DataSourceType>([
-  "LIVE_PROVIDER", "DELAYED_PROVIDER", "HISTORICAL", "CACHED", "SYNTHETIC", "REPLAYED", "DERIVED",
-]);
 
 function objectValue(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -48,12 +45,6 @@ function idValue(value: unknown): string | null {
   return typeof value === "number" && Number.isSafeInteger(value) ? String(value) : null;
 }
 
-function sourceValue(value: unknown): DataSourceType | null {
-  return typeof value === "string" && SOURCE_TYPES.has(value as DataSourceType)
-    ? value as DataSourceType
-    : null;
-}
-
 function catalog<T>(rows: unknown, read: (row: Record<string, unknown>, id: string) => T): T[] {
   if (!Array.isArray(rows)) throw new Error("Missing catalog rows");
   const ids = new Set<string>();
@@ -74,9 +65,8 @@ function strategyRow(row: Record<string, unknown>, id: string): DashboardState["
 }
 
 function datasetRow(row: Record<string, unknown>, id: string): DashboardState["datasets"][number] {
-  const { label, license, range, hash } = row;
-  const source = sourceValue(row.source);
-  if (!source || typeof label !== "string" || !label.trim() || typeof license !== "string" ||
+  const { label, license, range, hash, source } = row;
+  if (!isDataSource(source) || typeof label !== "string" || !label.trim() || typeof license !== "string" ||
       typeof range !== "string" || typeof hash !== "string") throw new Error("Invalid dataset metadata");
   return { id, label, source, license, range, hash };
 }
@@ -92,7 +82,7 @@ function streamEvent(frame: Record<string, unknown>): StreamEvent | null {
     eventSeq: numberValue(frame.event_seq),
     type: frame.type,
     instrumentId: idValue(frame.instrument_id),
-    source: sourceValue(frame.source),
+    source: isDataSource(frame.source) ? frame.source : null,
     quality: qualityValue(frame.quality),
     eventTimeNs: numberValue(frame.event_time_ns),
     payload,

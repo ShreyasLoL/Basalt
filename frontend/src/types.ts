@@ -1,11 +1,12 @@
-export type DataSourceType =
-  | "LIVE_PROVIDER"
-  | "DELAYED_PROVIDER"
-  | "HISTORICAL"
-  | "CACHED"
-  | "SYNTHETIC"
-  | "REPLAYED"
-  | "DERIVED";
+const SOURCE_TYPES = [
+  "LIVE_PROVIDER", "DELAYED_PROVIDER", "HISTORICAL", "CACHED", "SYNTHETIC", "REPLAYED", "DERIVED",
+] as const;
+export type DataSourceType = (typeof SOURCE_TYPES)[number];
+
+export function isDataSource(value: unknown): value is DataSourceType {
+  return SOURCE_TYPES.some(source => source === value);
+}
+
 const FEED_QUALITIES = ["OK", "STALE", "DEGRADED", "DISCONNECTED"] as const;
 export type FeedQualityState = (typeof FEED_QUALITIES)[number];
 
