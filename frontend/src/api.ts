@@ -11,6 +11,8 @@ import type {
   TradeRecord,
 } from "./types";
 
+export const DEFAULT_PAPER_ACCOUNT = "1";
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -356,7 +358,7 @@ export async function submitOrder(command: OrderCommand, mode: ApiMode): Promise
         limit_price_micro: command.price,
         stop_price_micro: command.stopPrice,
         quantity: command.quantity,
-        account_id: command.accountId ?? "1",
+        account_id: command.accountId ?? DEFAULT_PAPER_ACCOUNT,
         instrument_id: command.instrumentId,
         time_in_force: command.timeInForce ?? "GTC",
         execution_model: command.executionModel ?? "INTERNAL_CLOB_MODEL",

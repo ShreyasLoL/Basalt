@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { fetchOptional, getDashboardSnapshot, V1_REPROBE_INTERVAL_MS } from "./api";
 import { datasetInventory, strategyInventory } from "./gatewayCatalog";
+import { isRiskSummary, portfolioPath, portfolioSnapshot, riskPath } from "./paperSnapshots";
 import {
   EMPTY_DASHBOARD,
   isDataSource,
@@ -9,7 +10,6 @@ import {
   type DashboardState,
   type FeedQualityState,
   type MarketRow,
-  type RiskSummary,
   type StreamEvent,
   type SystemMetrics,
   type TradeRecord,
@@ -27,18 +27,6 @@ function objectValue(value: unknown): Record<string, unknown> | null {
 
 function numberValue(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function isRiskSummary(input: unknown): input is RiskSummary {
-  const value = objectValue(input);
-  const measurement = (item: unknown) => item === null || Number.isFinite(item);
-  return typeof value?.killSwitch === "boolean" &&
-    Array.isArray(value.limits) && value.limits.every(row =>
-      typeof row?.name === "string" && typeof row.unit === "string" &&
-      measurement(row.used) && measurement(row.limit)) &&
-    Array.isArray(value.rejections) && value.rejections.every(row =>
-      typeof row?.code === "string" && typeof row.message === "string" &&
-      Number.isSafeInteger(row.eventSeq) && row.eventSeq >= 0);
 }
 
 function idValue(value: unknown): string | null {
@@ -266,8 +254,8 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
     const generation = ++optionalGeneration;
     const endpoints = [
       ["strategies", "/api/v1/strategies"],
-      ["portfolio", "/api/v1/portfolio/1"],
-      ["risk", "/api/v1/risk/1"],
+      ["portfolio", portfolioPath],
+      ["risk", riskPath],
       ["datasets", "/api/v1/datasets"],
       ["systemMetrics", "/api/v1/system/metrics"],
     ] as const;
@@ -292,10 +280,7 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
         } else if (key === "datasets") {
           patch.datasets = datasetInventory(value.datasets);
         } else if (key === "portfolio") {
-          if (!Array.isArray(value.positions) || !value.positions.every(row => typeof row?.instrumentId === "string")) {
-            throw new Error("Missing portfolio positions");
-          }
-          patch.portfolio = value as unknown as WorkstationStore["portfolio"];
+          patch.portfolio = portfolioSnapshot(value);
         } else if (key === "risk") {
           if (!isRiskSummary(value)) throw new Error("Invalid risk snapshot");
           patch.risk = value;

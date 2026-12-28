@@ -74,6 +74,35 @@ describe("bounded WebSocket event store", () => {
     vi.unstubAllGlobals();
   });
 
+  it("rejects another account, duplicate positions and malformed amounts even after a valid snapshot", async () => {
+    const position = { instrumentId: "9001", quantity: 3, averageCostMicro: 123, markMicro: null };
+    const snapshot = { accountId: "1", cashMicro: 25, positions: [position] };
+    let response: unknown = snapshot;
+    vi.stubGlobal("fetch", async (url: string) =>
+      Response.json(url.endsWith("/portfolio/1") ? response : {}));
+    useWorkstation.setState({ mode: "v1", optionalStatus: {} });
+    await useWorkstation.getState().refreshOptional(true);
+    expect(useWorkstation.getState().portfolio).toMatchObject(snapshot);
+    for (const invalid of [
+      { accountId: "2" }, { cashMicro: Number.MAX_SAFE_INTEGER + 1 }, { feesMicro: 0.5 },
+      { positions: [position, position] }, { positions: [{ ...position, markSource: {} }] },
+      { positions: [{ ...position, quantity: 0.5 }] },
+    ]) {
+      response = { ...snapshot, ...invalid };
+      await useWorkstation.getState().refreshOptional(true);
+      expect.soft(useWorkstation.getState().portfolio).toBeNull();
+      expect.soft(useWorkstation.getState().optionalStatus.portfolio).toBe("unavailable");
+    }
+  });
+
+  it("discards limits explicitly identifying another paper account", async () => {
+    useWorkstation.setState({ mode: "v1", optionalStatus: {} });
+    vi.stubGlobal("fetch", async () => Response.json({ accountId: "2", killSwitch: false, limits: [], rejections: [] }));
+    await useWorkstation.getState().refreshOptional(true);
+    expect(useWorkstation.getState().risk).toBeNull();
+    expect(useWorkstation.getState().optionalStatus.risk).toBe("unavailable");
+  });
+
   it("keeps malformed optional resources out of workspace state", async () => {
     useWorkstation.setState({ mode: "v1", optionalStatus: {} });
     vi.stubGlobal("fetch", async () => Response.json({ schema_version: 1 }));

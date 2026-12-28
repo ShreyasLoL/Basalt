@@ -7,6 +7,7 @@ import { useWorkstation } from "./store";
 import type { PriceUnit, TradeRecord } from "./types";
 import { OrderTicket, ActiveOrders, useReadOnlyPaperAccount } from "./PaperOrders";
 import { EndpointNotice } from "./GatewayStatus";
+import { portfolioPath, riskPath } from "./paperSnapshots";
 import { TradeTable, InstrumentHeader } from "./MarketTables";
 
 export const PaperTrading = memo(function PaperTrading({
@@ -144,8 +145,8 @@ export const PortfolioRisk = memo(function PortfolioRisk({
         ? <span className="quiet-label">Read-only paper account</span>
         : <button className="danger-button primary-button" onClick={() => void killSwitch()} disabled={busy || mode !== "v1" || risk?.killSwitch === true}>{risk?.killSwitch ? "Kill switch latched" : "Emergency kill switch"}</button>} />
       {risk?.killSwitch && <div className="inline-notice" role="status">The paper kill switch is latched. New simulated orders are blocked.</div>}
-      {!portfolio && portfolioStatus === "unavailable" && <EndpointNotice endpoint="/api/v1/portfolio/1" />}
-      {!risk && riskStatus === "unavailable" && <EndpointNotice endpoint="/api/v1/risk/1" />}
+      {!portfolio && portfolioStatus === "unavailable" && <EndpointNotice endpoint={portfolioPath} />}
+      {!risk && riskStatus === "unavailable" && <EndpointNotice endpoint={riskPath} />}
       <MetricBand label="Paper account snapshot">
         <Metric label="Cash balance" value={portfolio ? formatMoney(portfolio.cashMicro) : "—"} detail={portfolio ? "Account " + portfolio.accountId : "No account data"} />
         <Metric label="Equity" value={formatMoney(portfolio?.equityMicro)} detail={portfolio?.equityMicro == null ? "Account valuation unavailable" : "Ledger valuation"} />
