@@ -216,7 +216,7 @@ target_compile_features(basalt_backtest PUBLIC cxx_std_20)
 basalt_strict_warnings(basalt_backtest)
 basalt_enable_sanitizers(basalt_backtest)
 
-add_library(basalt_platform STATIC src/platform/platform_runner.cpp)
+add_library(basalt_platform STATIC src/platform/platform_runner.cpp src/platform/quote_history.cpp)
 target_include_directories(basalt_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(basalt_platform PUBLIC basalt_common basalt_market_data basalt_strategy basalt_trading)
 target_compile_features(basalt_platform PUBLIC cxx_std_20)

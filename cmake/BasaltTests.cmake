@@ -49,7 +49,7 @@ basalt_test(basalt_research_tests STRICT
     SOURCES tests/test_research_archive.cpp
     LIBRARIES basalt_http nlohmann_json::nlohmann_json)
 basalt_test(basalt_platform_tests STRICT
-    SOURCES tests/test_platform_runner.cpp
+    SOURCES tests/test_platform_runner.cpp tests/test_quote_history.cpp
     LIBRARIES basalt_platform basalt_http nlohmann_json::nlohmann_json)
 basalt_test(basalt_economy_tests
     SOURCES tests/test_economy.cpp tests/test_equilibrium.cpp
