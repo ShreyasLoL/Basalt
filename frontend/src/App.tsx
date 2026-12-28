@@ -125,7 +125,7 @@ function AppContent() {
       case "Backtesting":
         return <Backtesting onMessage={notify} runs={runs} onQueued={rememberRun} onInspect={id => { setInspectedRun(id); setWorkspace("Analytics"); }} />;
       case "Market Replay":
-        return <Replay />;
+        return <Replay onChronos={() => setWorkspace("Chronos")} />;
       case "Chronos":
         return <Suspense fallback={<p role="status">Loading Chronos…</p>}><ChronosLab /></Suspense>;
       case "Economic Research":

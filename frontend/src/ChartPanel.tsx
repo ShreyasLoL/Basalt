@@ -26,6 +26,7 @@ const LEGACY_NO_HISTORY_MESSAGE =
 
 export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expanded = false }: ChartPanelProps) {
   const storeMode = useWorkstation((state) => state.mode);
+  const supportsHistory = useWorkstation(state => state.health?.historicalBarsAvailable !== false);
   const effectiveMode = mode ?? storeMode;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -35,10 +36,11 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expande
   const count = history.length;
   const [feedback, setFeedback] = useState("");
   const [failed, setFailed] = useState(false);
-  const available = effectiveMode === "v1" && !!instrumentId && instrumentId !== "SIM:LEGACY";
+  const available = effectiveMode === "v1" && supportsHistory && !!instrumentId && instrumentId !== "SIM:LEGACY";
   const message = effectiveMode === "legacy" || instrumentId === "SIM:LEGACY" ? LEGACY_NO_HISTORY_MESSAGE
     : !instrumentId ? "Select an instrument to load its history."
-    : effectiveMode !== "v1" ? "Historical bars require a REST v1 connection." : feedback;
+    : effectiveMode !== "v1" ? "Historical bars require a REST v1 connection."
+    : !supportsHistory ? "This gateway does not provide one-minute bars. Market Watch shows the latest quotes." : feedback;
 
   useEffect(() => {
     const controller = new AbortController();

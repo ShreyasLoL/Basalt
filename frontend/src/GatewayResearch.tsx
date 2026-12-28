@@ -6,6 +6,7 @@ import { RunResults } from "./RunResults";
 import { useSandboxSelection } from "./SandboxWorldSelection";
 import { fetchOptional } from "./api";
 import { useWorkstation } from "./store";
+import type { ApiMode } from "./types";
 import { sourceLabel, EndpointNotice, LoadingState } from "./GatewayStatus";
 
 export const StrategyLab = memo(function StrategyLab() {
@@ -35,8 +36,10 @@ export const StrategyLab = memo(function StrategyLab() {
 
 function StrategyControls({ id, state }: { id: string; state: string }) {
   const mode = useWorkstation(state => state.mode);
+  const readOnly = useWorkstation(state => state.health?.strategyCommandsAvailable === false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  if (readOnly) return <span className="quiet-label">Read only</span>;
   async function command(action: string) {
     setBusy(true);
     try {
@@ -84,6 +87,7 @@ export const Backtesting = memo(function Backtesting({
   const { target: researchWorld } = useSandboxSelection();
   const datasets = useWorkstation((state) => state.datasets);
   const datasetStatus = useWorkstation((state) => state.optionalStatus.datasets);
+  const supportsBacktests = useWorkstation(state => state.health?.backtestsAvailable !== false);
   const strategies = useWorkstation((state) => state.strategies);
   const strategyStatus = useWorkstation((state) => state.optionalStatus.strategies);
   const [dataset, setDataset] = useState("");
@@ -100,7 +104,7 @@ export const Backtesting = memo(function Backtesting({
 
   async function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedDataset || !strategy || mode !== "v1" || busy) return;
+    if (!supportsBacktests || !selectedDataset || !strategy || mode !== "v1" || busy) return;
     setBusy(true);
     try {
       const result = await fetchOptional<{ run_id: string }>("/api/v1/backtests", {
@@ -125,9 +129,12 @@ export const Backtesting = memo(function Backtesting({
   }
   return (
     <>
-      <PageHeader title="Backtesting" subtitle="Chronological runs enforce next-bar execution and preserve a reproducibility manifest." />
+      <PageHeader title="Backtesting" subtitle="Run a Sandbox baseline or use a connected dataset backtest service." />
       <SandboxResearchLab key={researchWorld ? `${researchWorld.instanceId}:${researchWorld.routeId}` : "default"} />
-      <div className="bento">
+      {!supportsBacktests ? <section className="panel">
+        <EmptyState title="Dataset backtests are unavailable on this gateway"
+          detail="Use the Sandbox research tools above to test a baseline against simulated market history." />
+      </section> : <div className="bento">
         <section className="panel">
           <div className="section-heading"><div><div className="eyebrow">NEW RUN</div><h2>Backtest configuration</h2></div></div>
           {mode === "connecting" || (mode === "v1" && (!datasetStatus || !strategyStatus)) ? <LoadingState label="Loading backtest inputs…" />
@@ -162,13 +169,25 @@ export const Backtesting = memo(function Backtesting({
           </li>)}</ul>
             : <EmptyState title="No run queued in this session" detail="Queue a run here or inspect a stored run by ID in Analytics." />}
         </section>
-      </div>
+      </div>}
     </>
   );
 });
 
-export const Replay = memo(function Replay() {
+export const Replay = memo(function Replay({ onChronos }: { onChronos: () => void }) {
   const mode = useWorkstation((state) => state.mode);
+  const available = useWorkstation(state => state.health?.marketReplayAvailable !== false);
+  if (mode === "v1" && !available) return <>
+    <PageHeader title="Market Replay" subtitle="This gateway cannot control recorded market sessions." />
+    <section className="panel">
+      <p>Chronos lets you step through simulated events and replay saved experiments.</p>
+      <button className="subtle-button" onClick={onChronos}>Open Chronos</button>
+    </section>
+  </>;
+  return <ReplayTransport mode={mode} />;
+});
+
+function ReplayTransport({ mode }: { mode: ApiMode }) {
   const [session, setSession] = useState("");
   const [speed, setSpeed] = useState("1x");
   const [eventSequence, setEventSequence] = useState("");
@@ -230,14 +249,16 @@ export const Replay = memo(function Replay() {
       </section>
     </>
   );
-});
+}
 
 export const Analytics = memo(function Analytics({ queuedRun }: { queuedRun: string }) {
   const mode = useWorkstation(state => state.mode);
+  const supportsBacktests = useWorkstation(state => state.health?.backtestsAvailable !== false);
   return (
     <>
       <PageHeader title="Analytics" subtitle="Performance metrics are calculated from completed paper or backtest ledgers." />
-      <RunResults initialId={queuedRun} connected={mode === "v1"} />
+      {supportsBacktests ? <RunResults initialId={queuedRun} connected={mode === "v1"} />
+        : <EmptyState title="Dataset run lookup is unavailable" detail="Open Backtesting to inspect saved Sandbox research runs." />}
       <MetricReference />
     </>
   );

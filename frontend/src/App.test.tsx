@@ -51,6 +51,19 @@ function v1ApiFetch() {
   });
 }
 
+function readOnlyResearchApi() {
+  const api = v1ApiFetch();
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "/api/v1/health") return jsonResponse({
+      schema_version: 1, state: "OK", websocket_available: false, strategy_commands_available: false,
+      market_replay_available: false, backtests_available: false, historical_bars_available: false,
+    });
+    return api(input, init);
+  });
+  vi.stubGlobal("fetch", fetcher);
+  return fetcher;
+}
+
 describe("BASALT workstation", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/?workspace=overview");
@@ -388,6 +401,41 @@ describe("BASALT workstation", () => {
     await screen.findByText("Command accepted");
     const call = fetch.mock.calls.find(([url]) => url === "/api/v1/strategies/s%2F42/commands");
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ action: "resume" });
+  });
+
+  it("shows strategy metadata without lifecycle commands when the gateway is read-only", async () => {
+    const fetcher = readOnlyResearchApi();
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Research Laboratory" } });
+    expect(await screen.findByText("RSI Mean Reversion")).toBeVisible();
+    expect(screen.getByText("Read only")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  });
+
+  it("skips unsupported research requests and offers Chronos without starting a run", async () => {
+    const fetcher = readOnlyResearchApi();
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Research Laboratory" } });
+    await screen.findByText("RSI Mean Reversion");
+    fireEvent.click(screen.getByRole("button", { name: "Backtesting" }));
+    expect(screen.getByText(/Dataset backtests are unavailable/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Run backtest" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Analytics" }));
+    expect(screen.queryByRole("button", { name: "Load results" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Market Replay" }));
+    expect(screen.queryByRole("button", { name: "Play" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Chronos" }));
+    await screen.findByRole("heading", { name: "Chronos" }, { timeout: 5000 });
+    expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith("/datasets") || init?.method === "POST")).toBe(false);
+  });
+
+  it("does not request minute bars from a gateway that explicitly lacks history", async () => {
+    const fetcher = readOnlyResearchApi();
+    await useWorkstation.getState().refresh({ forceV1Probe: true });
+    render(<ChartPanel instrumentId="9001" mode="v1" />);
+    expect(screen.getByText(/does not provide one-minute bars/)).toBeVisible();
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes("/bars?"))).toBe(false);
   });
 
   it("recovers unavailable backtest inputs without reporting an empty catalog", async () => {
