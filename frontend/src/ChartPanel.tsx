@@ -15,6 +15,25 @@ interface BarResponse {
   }>;
 }
 
+type Bar = NonNullable<BarResponse["bars"]>[number];
+
+function normalizeHistory(rows: Bar[] | undefined): Bar[] {
+  if (!Array.isArray(rows)) return [];
+  // The chart accepts one candle per second. Keep the newest sample in each
+  // second, even if the gateway sent it first. Exact ties use the last update.
+  const bySecond = new Map<number, Bar>();
+  for (const bar of rows) {
+    if (!bar || !Number.isInteger(bar.open_time_ns)) continue;
+    const second = Math.floor(bar.open_time_ns / 1_000_000_000);
+    const { open_micro: open, high_micro: high, low_micro: low, close_micro: close } = bar;
+    if (!Number.isSafeInteger(second) || ![open, high, low, close].every(Number.isSafeInteger) ||
+        low > Math.min(open, close) || high < Math.max(open, close)) continue;
+    const existing = bySecond.get(second);
+    if (!existing || existing.open_time_ns <= bar.open_time_ns) bySecond.set(second, bar);
+  }
+  return Array.from(bySecond.values()).sort((left, right) => left.open_time_ns - right.open_time_ns);
+}
+
 interface ChartPanelProps {
   instrumentId: string | null;
   mode?: ApiMode;
@@ -31,8 +50,7 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expande
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [history, setHistory] = useState<NonNullable<BarResponse["bars"]>>([]);
-  const [plottedCount, setPlottedCount] = useState(0);
+  const [history, setHistory] = useState<Bar[]>([]);
   const count = history.length;
   const [feedback, setFeedback] = useState("");
   const [failed, setFailed] = useState(false);
@@ -47,7 +65,6 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expande
     const container = containerRef.current;
     let chart: IChartApi | undefined;
     setHistory([]);
-    setPlottedCount(0);
     setFailed(false);
     if (!available || !container) {
       setFeedback("");
@@ -61,27 +78,13 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expande
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
-      const rawBars = Array.isArray(response?.bars) ? response.bars : [];
-      const history = rawBars.filter((bar) =>
-        bar !== null && typeof bar === "object" &&
-        Number.isFinite(bar.open_time_ns) &&
-        Number.isFinite(bar.open_micro) &&
-        Number.isFinite(bar.high_micro) &&
-        Number.isFinite(bar.low_micro) &&
-        Number.isFinite(bar.close_micro),
-      );
+      const history = normalizeHistory(response?.bars);
       setHistory(history);
-      const barsByTime = new Map<UTCTimestamp, { time: UTCTimestamp; open: number; high: number; low: number; close: number }>();
-      for (const bar of history) {
-        const time = Math.floor(bar.open_time_ns / 1_000_000_000) as UTCTimestamp;
-        barsByTime.set(time, {
-          time,
-          open: bar.open_micro / 10_000, high: bar.high_micro / 10_000,
-          low: bar.low_micro / 10_000, close: bar.close_micro / 10_000,
-        });
-      }
-      const bars = Array.from(barsByTime.values()).sort((left, right) => left.time - right.time);
-      setPlottedCount(bars.length);
+      const bars = history.map(bar => ({
+        time: Math.floor(bar.open_time_ns / 1_000_000_000) as UTCTimestamp,
+        open: bar.open_micro / 10_000, high: bar.high_micro / 10_000,
+        low: bar.low_micro / 10_000, close: bar.close_micro / 10_000,
+      }));
       if (!bars.length) {
         setFeedback("No bars are available for this instrument and interval.");
         return;
@@ -133,13 +136,13 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expande
       </div>
       {available && count > 0 && !feedback && <div className="chart-actions">
         <button className="subtle-button" onClick={() => chartRef.current?.timeScale().fitContent()}>Fit history</button>
-        {plottedCount > 30 && <button className="subtle-button" onClick={() => chartRef.current?.timeScale().setVisibleLogicalRange({ from: plottedCount - 30, to: plottedCount - 1 })}>Last 30 bars</button>}
+        {count > 30 && <button className="subtle-button" onClick={() => chartRef.current?.timeScale().setVisibleLogicalRange({ from: count - 30, to: count - 1 })}>Last 30 bars</button>}
       </div>}
       {count > 0 && <details className="metric-reference">
         <summary>Historical bars ({count})</summary>
         <div className="table-scroll candle-history" role="region" aria-label="Historical candle values" tabIndex={0}>
           <table><thead><tr><th>Open time (ms)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th></tr></thead>
-            <tbody>{history.map((bar, index) => <tr key={`${bar.open_time_ns}-${index}`}><th scope="row">{formatEventTime(bar.open_time_ns)}</th>
+            <tbody>{history.map(bar => <tr key={bar.open_time_ns}><th scope="row">{formatEventTime(bar.open_time_ns)}</th>
               <td>{formatMoney(bar.open_micro)}</td><td>{formatMoney(bar.high_micro)}</td>
               <td>{formatMoney(bar.low_micro)}</td><td>{formatMoney(bar.close_micro)}</td>
             </tr>)}</tbody>

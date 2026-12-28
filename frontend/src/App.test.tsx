@@ -718,8 +718,8 @@ describe("BASALT workstation", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(jsonResponse({
       bars: [
         { open_time_ns: 1_700_000_120_000_000_000, open_micro: 20_000, high_micro: 22_000, low_micro: 19_000, close_micro: 21_000 },
-        { open_time_ns: 1_700_000_060_100_000_000, open_micro: 10_000, high_micro: 12_000, low_micro: 9_000, close_micro: 11_000 },
         { open_time_ns: 1_700_000_060_900_000_000, open_micro: 11_000, high_micro: 14_000, low_micro: 10_000, close_micro: 13_000 },
+        { open_time_ns: 1_700_000_060_100_000_000, open_micro: 10_000, high_micro: 12_000, low_micro: 9_000, close_micro: 11_000 },
       ],
     })));
     try {
@@ -727,7 +727,11 @@ describe("BASALT workstation", () => {
       await waitFor(() => expect(setData).toHaveBeenCalledTimes(1));
       const submitted = setData.mock.calls[0][0] as Array<{ time: number; close: number }>;
       expect(submitted.map(bar => bar.time)).toEqual([1_700_000_060, 1_700_000_120]);
-      expect(submitted[0].close).toBe(1.3);
+      expect.soft(submitted[0].close).toBe(1.3);
+      expect.soft(screen.queryByText("Historical bars (2)")).toBeInTheDocument();
+      expect.soft(screen.queryByText("1 minute · 2 bars")).toBeInTheDocument();
+      const rows = screen.getAllByRole("row", { hidden: true });
+      expect(rows.slice(1).map(row => row.lastElementChild?.textContent)).toEqual(["₹1.30", "₹2.10"]);
     } finally {
       vi.doUnmock("lightweight-charts");
     }
@@ -753,6 +757,8 @@ describe("BASALT workstation", () => {
       bars: [
         null,
         { open_time_ns: null, open_micro: 1, high_micro: 2, low_micro: 1, close_micro: 2 },
+        { open_time_ns: 1_700_003_000_000_000_000, open_micro: 10, high_micro: 9, low_micro: 8, close_micro: 8 },
+        { open_time_ns: 1_700_004_000_000_000_000, open_micro: 10, high_micro: 11, low_micro: 9, close_micro: 8 },
         ...bars,
       ],
     })));
