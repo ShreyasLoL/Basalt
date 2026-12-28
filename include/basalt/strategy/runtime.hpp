@@ -111,6 +111,7 @@ public:
     StrategyRuntime(std::unique_ptr<IStrategy> strategy, trading::RiskEngine& risk,
                     FailureSink failure_sink = {});
     [[nodiscard]] LifecycleState state() const noexcept { return state_; }
+    [[nodiscard]] const std::optional<StrategyDescriptor>& descriptor() const noexcept { return descriptor_; }
     [[nodiscard]] const std::optional<StrategyError>& failure() const noexcept { return failure_; }
     [[nodiscard]] const std::vector<LifecycleState>& transitions() const noexcept { return transitions_; }
     [[nodiscard]] common::Result<void, StrategyError> configure(const StrategyConfig& config);
@@ -133,6 +134,7 @@ private:
     FailureSink failure_sink_{};
     LifecycleState state_{LifecycleState::Created};
     std::optional<StrategyConfig> config_{};
+    std::optional<StrategyDescriptor> descriptor_{};
     std::optional<StrategyError> failure_{};
     common::StrategyId strategy_id_{};
     std::vector<LifecycleState> transitions_{LifecycleState::Created};

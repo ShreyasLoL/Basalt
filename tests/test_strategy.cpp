@@ -123,7 +123,11 @@ std::vector<strategy::StrategySignal> run_bars(strategy::IStrategy& instance,
 
 class ThrowingStrategy final : public strategy::IStrategy {
 public:
+    bool throw_on_descriptor{};
+    mutable unsigned descriptor_reads{};
     strategy::StrategyDescriptor descriptor() const override {
+        ++descriptor_reads;
+        if (throw_on_descriptor) throw std::runtime_error("descriptor failure");
         return {"THROW", "Throw fixture", "1", "fixture-hash", 0,
                 {market_data::MarketEventKind::Bar}, {}, {}};
     }
@@ -502,6 +506,40 @@ TEST(StrategyRuntimeTest, StaleGappedAndWrongInstrumentEventsDoNotGenerateSignal
     auto ignored_wrong = runtime.on_market_event(wrong, ctx);
     ASSERT_TRUE(ignored_wrong);
     EXPECT_TRUE(ignored_wrong.value().approved_signals.empty());
+}
+
+TEST(StrategyRuntimeTest, DescriptorFailureIsIsolatedBeforeInitialization) {
+    trading::KillSwitch kill;
+    trading::RiskEngine risk(kill);
+    auto fixture = std::make_unique<ThrowingStrategy>();
+    fixture->throw_on_descriptor = true;
+    common::StrategyId failed_id{};
+    strategy::StrategyRuntime runtime(std::move(fixture), risk,
+        [&](common::StrategyId id, const strategy::StrategyError&) { failed_id = id; });
+    ASSERT_TRUE(runtime.configure({}));
+    const auto ctx = context();
+    const auto result = runtime.start(ctx);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, "STRATEGY_EXCEPTION");
+    EXPECT_EQ(failed_id, ctx.strategy_id);
+    EXPECT_EQ(runtime.state(), strategy::LifecycleState::Failed);
+}
+
+TEST(StrategyRuntimeTest, DispatchUsesTheValidatedDescriptorWithoutCallingStrategyMetadataAgain) {
+    trading::KillSwitch kill;
+    trading::RiskEngine risk(kill);
+    auto fixture = std::make_unique<ThrowingStrategy>();
+    auto* instance = fixture.get();
+    strategy::StrategyRuntime runtime(std::move(fixture), risk);
+    ASSERT_TRUE(runtime.configure({}));
+    const auto ctx = context();
+    ASSERT_TRUE(runtime.start(ctx));
+    instance->throw_on_descriptor = true;
+    auto event = bar(100, ctx.now_ns);
+    event.kind = market_data::MarketEventKind::Quote;
+    ASSERT_TRUE(runtime.on_market_event(event, ctx));
+    EXPECT_EQ(instance->descriptor_reads, 1U);
+    EXPECT_EQ(runtime.state(), strategy::LifecycleState::Running);
 }
 
 TEST(StrategyRuntimeTest, ExceptionsAreIsolatedAndTransitionToFailed) {

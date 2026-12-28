@@ -87,7 +87,6 @@ common::Result<void, StrategyError> StrategyRuntime::start(const StrategyContext
     if (state_ != LifecycleState::Configured || !strategy_ || !config_)
         return common::Result<void, StrategyError>::failure(
             {"STRATEGY_NOT_CONFIGURED", "Configure the strategy before starting it"});
-    const auto descriptor = strategy_->descriptor();
     if (context.account_id == 0 || context.strategy_id == 0 || context.instrument.id == 0 ||
         !context.instrument.active || context.instrument.tick_size_micro <= 0 ||
         context.instrument.lot_size == 0 || config_->order_quantity == 0 ||
@@ -95,12 +94,22 @@ common::Result<void, StrategyError> StrategyRuntime::start(const StrategyContext
         (context.instrument.active_to_ns && context.now_ns >= *context.instrument.active_to_ns))
         return fail({"INVALID_STRATEGY_CONTEXT", "Instrument, account, strategy, quantity or effective date is invalid"});
     strategy_id_ = context.strategy_id;
+    StrategyDescriptor descriptor;
+    try {
+        descriptor = strategy_->descriptor();
+    } catch (const std::exception& error) {
+        return fail({"STRATEGY_EXCEPTION", error.what()});
+    } catch (...) {
+        return fail({"STRATEGY_EXCEPTION", "Unknown exception while reading strategy metadata"});
+    }
     if (descriptor.strategy_id.empty() || descriptor.version.empty() || descriptor.stable_hash.empty())
         return fail({"INVALID_STRATEGY_DESCRIPTOR", "Strategy descriptor requires stable ID, version and hash"});
     if (!descriptor.supported_instruments.empty() &&
         std::find(descriptor.supported_instruments.begin(), descriptor.supported_instruments.end(),
                   context.instrument.id) == descriptor.supported_instruments.end())
         return fail({"UNSUPPORTED_INSTRUMENT", "Strategy does not support this instrument"});
+    // Channel selection and warmup must use the same contract we validated.
+    descriptor_ = std::move(descriptor);
     auto step = transition(LifecycleState::Validated);
     if (!step) return step;
     step = transition(LifecycleState::Initialising);
@@ -113,7 +122,7 @@ common::Result<void, StrategyError> StrategyRuntime::start(const StrategyContext
     } catch (...) {
         return fail({"STRATEGY_EXCEPTION", "Unknown exception during initialise"});
     }
-    return transition(descriptor.required_warmup_events == 0 ? LifecycleState::Running
+    return transition(descriptor_->required_warmup_events == 0 ? LifecycleState::Running
                                                              : LifecycleState::WarmingUp);
 }
 
@@ -137,7 +146,7 @@ common::Result<StrategyRunResult, StrategyError> StrategyRuntime::on_market_even
             {"STRATEGY_NOT_RUNNING", "Market events require WARMING_UP or RUNNING state"});
     if (!strategy_ || event.instrument_id != context.instrument.id || !event_is_fresh(event, context))
         return common::Result<StrategyRunResult, StrategyError>::success({{}, {}, state_});
-    const auto descriptor = strategy_->descriptor();
+    const auto& descriptor = *descriptor_;
     if (!descriptor.required_channels.empty() &&
         std::find(descriptor.required_channels.begin(), descriptor.required_channels.end(), event.kind) ==
             descriptor.required_channels.end())
