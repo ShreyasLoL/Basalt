@@ -1621,6 +1621,60 @@ TEST_F(HttpServerTest, WarmupReservesCapacityWithoutBlockingOtherWorlds) {
     EXPECT_EQ(result_status, 201);
 }
 
+TEST_F(HttpServerTest, ArchiveKeepsOtherWorldsAvailableAndRejectsNewLeases) {
+    const auto dir = std::filesystem::temp_directory_path() /
+        ("basalt-archive-busy-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    ASSERT_TRUE(server->enable_durable_worlds(dir));
+    auto cli = client();
+    const std::string registry = "/api/v1/sandbox/worlds";
+    const auto created = cli.Post(registry, R"({"storage":"DURABLE","name":"archiving","scenario":"normal"})", "application/json");
+    ASSERT_TRUE(created);
+    ASSERT_EQ(created->status, 201) << created->body;
+    const auto id = Json::parse(created->body).at("world_id").get<std::string>();
+    const auto base = registry + "/" + id;
+    const auto gate = hold_reservation(*server, id);
+    int status = 0;
+    std::jthread archiver([&] {
+        auto other = client();
+        const auto result = other.Delete(base, "{}", "application/json");
+        status = result ? result->status : -1;
+    });
+    {
+        ReservationGate::ReleaseOnExit release{*gate};
+        ASSERT_TRUE(gate->wait_for_entry());
+        cli.set_read_timeout(5);
+        const auto active = cli.Get("/api/v1/sandbox/active/status");
+        ASSERT_TRUE(active);
+        EXPECT_EQ(active->status, 200);
+        const auto listing = cli.Get(registry);
+        ASSERT_TRUE(listing);
+        EXPECT_EQ(Json::parse(listing->body).at("worlds").size(), 2U);
+        const auto duplicate = cli.Delete(base, "{}", "application/json");
+        ASSERT_TRUE(duplicate);
+        EXPECT_EQ(duplicate->status, 409);
+        EXPECT_EQ(Json::parse(duplicate->body).at("code"), "WORLD_BUSY");
+        const auto step = cli.Post(base + "/step", "{}", "application/json");
+        ASSERT_TRUE(step);
+        EXPECT_EQ(step->status, 503);
+    }
+    archiver.join();
+    ASSERT_EQ(status, 200);
+    const auto restored = cli.Post(base + "/restore", "{}", "application/json");
+    ASSERT_TRUE(restored);
+    ASSERT_EQ(restored->status, 200);
+    const auto reopened = cli.Get(base + "/status");
+    ASSERT_TRUE(reopened);
+    EXPECT_EQ(Json::parse(reopened->body).at("revision"), 0);
+    server->stop();
+    worker.join();
+    server.reset();
+    EXPECT_TRUE(std::filesystem::remove(dir / ("basalt-world-" + id + ".bcp")));
+    EXPECT_TRUE(std::filesystem::remove(dir / ("basalt-world-" + id + ".bcp.lock")));
+    EXPECT_TRUE(std::filesystem::remove(dir / "basalt-world-registry.lock"));
+    EXPECT_TRUE(std::filesystem::remove(dir));
+}
+
 TEST_F(HttpServerTest, DurableWorldSurvivesServerRestartWithTradeAndReservations) {
     const auto dir = std::filesystem::temp_directory_path() /
         ("basalt-world-registry-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

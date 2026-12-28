@@ -82,6 +82,7 @@ private:
     std::filesystem::path durable_world_directory_{};
     bool world_registry_uncertain_{};
     std::set<std::string> pending_world_ids_{};
+    std::set<std::string> archiving_world_ids_{};
     // Empty in production; copied under worlds_mutex_ and invoked without it.
     std::function<void(const std::string&)> after_world_reservation_for_test_{};
     std::set<std::string> archive_export_ids_{};
