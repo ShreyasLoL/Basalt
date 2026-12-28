@@ -70,4 +70,25 @@ TEST(QuoteHistory, DistinguishesEvictionFromALimitedReadAtTheRetentionBoundary) 
     EXPECT_EQ(rolled.bars.front().open_time_ns, 120 * second);
     EXPECT_EQ(rolled.bars.back().open_time_ns, 18'060 * second);
 }
+
+TEST(QuoteHistory, IgnoresForeignAndLateEventsWithoutPoisoningTheSequence) {
+    QuoteHistory history(9001);
+    history.observe(quote(9001, 1, 65, 110));
+    const auto baseline = history.snapshot(QuoteInterval::Minute);
+    auto invalid = quote(9001, 99, 180, 600);
+    invalid.kind = market_data::MarketEventKind::Trade;
+    history.observe(invalid);
+    invalid.kind = market_data::MarketEventKind::Quote;
+    invalid.provider = "OTHER";
+    history.observe(invalid);
+    invalid.provider = "SYNTHETIC";
+    invalid.price_micro.reset();
+    history.observe(invalid);
+    history.observe(quote(9001, 2, 55, 80));
+    history.observe(quote(9001, 1, 120, 90));
+    EXPECT_EQ(history.snapshot(QuoteInterval::Minute), baseline);
+    history.observe(quote(9001, 2, 65, 115));
+    EXPECT_EQ(history.snapshot(QuoteInterval::Second).bars,
+              (std::vector<QuoteBar>{{65 * second, 110, 115, 110, 115, 2, false}}));
+}
 } // namespace
