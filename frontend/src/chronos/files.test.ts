@@ -14,6 +14,9 @@ describe("local Chronos files", () => {
   });
   it("rejects duplicate keys, coercions, deep input and reports masquerading as requests", () => {
     for (const text of [
+      '{"schema":1,"until_ns":"1","config":{}}',
+      '{"schema":1,"until_ns":"003","config":{"version":1}}',
+      '{"schema":1,"until_ns":"9223372036854775808","config":{"version":1}}',
       '{"schema":1,"until_ns":"1","config":{"version":1,"version":1}}',
       '{"schema":1,"until_ns":"1","config":{"version":1,"versi\\u006fn":1}}',
       '{"schema":1,"until_ns":"1","config":{"version":1,"tie_seed":9007199254740993}}',

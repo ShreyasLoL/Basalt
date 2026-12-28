@@ -47,6 +47,11 @@ describe("Chronos plans", () => {
     expect(plan.config.profiles?.[0].paths).toEqual({ market: { min: "9", max: "12" }, service: ["0", "0", "9007199254740993"] });
     expect(buildPlan(edit(plan))).toEqual(plan);
   });
+  it("rejects numeric send times supplied through JSON", () => {
+    const plan = JSON.parse(JSON.stringify(race));
+    plan.config.commands[0].send_ns = 42;
+    expect(() => buildPlan(edit(plan))).toThrow(/nanoseconds/);
+  });
   it("rejects invalid delays and ambiguous financial inputs", () => {
     const d = preset("race");
     for (const bad of ["-1", "1..0", "[1,]", "1.5", "00", "9223372036854775808"]) {

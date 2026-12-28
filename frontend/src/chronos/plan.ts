@@ -2,6 +2,7 @@ import race from "../../../experiments/chronos/race.json";
 import operating from "../../../experiments/chronos/operating.json";
 import supply from "../../../experiments/chronos/supply.json";
 import halted from "../../../experiments/chronos/halt.json";
+import { isNanoseconds } from "./checkpoint";
 import { pathLabels, type Command, type Config, type Delays, type Path, type Plan } from "./model";
 
 export const paths = Object.keys(pathLabels) as Path[];
@@ -57,7 +58,7 @@ export function edit(plan: Plan): Draft {
 }
 
 export function ns(value: string, label: string, positive = false) {
-  if (!/^(0|[1-9]\d{0,18})$/.test(value) || BigInt(value) > 9223372036854775807n || (positive && value === "0"))
+  if (!isNanoseconds(value) || (positive && value === "0"))
     throw new Error(label + " needs whole " + (positive ? "positive " : "") + "nanoseconds without leading zeros.");
   return value;
 }

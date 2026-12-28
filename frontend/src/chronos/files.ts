@@ -1,4 +1,4 @@
-import { isCheckpoint } from "./checkpoint";
+import { isCheckpoint, isNanoseconds } from "./checkpoint";
 import type { Checkpoint, Plan } from "./model";
 
 export function download(name: string, value: unknown) {
@@ -54,7 +54,7 @@ export function readFile(text: string): { plan: Plan } | { checkpoint: Checkpoin
   if (data.schema !== 1 ||
       !data.config || typeof data.config !== "object" || Array.isArray(data.config)) throw fail();
   if (isCheckpoint(data)) return { checkpoint: data };
-  if (typeof data.until_ns === "string" && Object.keys(data).every(k =>
+  if ("version" in data.config && data.config.version === 1 && isNanoseconds(data.until_ns) && Object.keys(data).every(k =>
     ["schema","until_ns","config","max_events","trace_limit"].includes(k))) return { plan: data as unknown as Plan };
   throw fail();
 }
