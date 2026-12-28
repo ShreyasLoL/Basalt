@@ -3627,8 +3627,9 @@ TEST_F(HttpServerTest, V1ReadRoutesReturnSchemaVersionedFrontendShapes) {
     EXPECT_EQ(health_json.at("state"), "OK");
     EXPECT_FALSE(health_json.at("websocket_available").get<bool>());
     EXPECT_FALSE(health_json.at("paper_trading_writable").get<bool>());
-    for (const auto* field : {"strategy_commands_available", "market_replay_available",
-                              "backtests_available", "historical_bars_available"})
+    EXPECT_EQ(health_json.at("historical_bars_available"), true);
+    EXPECT_EQ(health_json.at("historical_bar_intervals"), Json::array({"1s", "1m"}));
+    for (const auto* field : {"strategy_commands_available", "market_replay_available", "backtests_available"})
         EXPECT_FALSE(health_json.at(field).get<bool>()) << field;
 
     const auto watch = cli.Get("/api/v1/market/watch");
@@ -3670,6 +3671,25 @@ TEST_F(HttpServerTest, V1ReadRoutesReturnSchemaVersionedFrontendShapes) {
         ASSERT_EQ(response->status, 200) << path;
         EXPECT_EQ(Json::parse(response->body).at("schema_version"), 1) << path;
     }
+}
+
+TEST(PlatformAvailability, QuoteHistoryRequiresAMountedRunner) {
+    basalt::server::HttpServer server;
+    ASSERT_TRUE(server.bind_to_any_port());
+    std::thread worker([&] { static_cast<void>(server.run_bound()); });
+    server.wait_until_ready();
+    httplib::Client cli("127.0.0.1", server.port());
+    const auto health = cli.Get("/api/v1/health");
+    const auto history = cli.Get("/api/v1/instruments/9001/bars?interval=1m");
+    server.stop();
+    worker.join();
+    ASSERT_TRUE(health && health->status == 200);
+    const auto body = Json::parse(health->body);
+    EXPECT_EQ(body.at("historical_bars_available"), false);
+    EXPECT_EQ(body.at("historical_bar_intervals"), Json::array());
+    ASSERT_TRUE(history);
+    EXPECT_EQ(history->status, 503);
+    EXPECT_EQ(Json::parse(history->body).at("code"), "PLATFORM_UNAVAILABLE");
 }
 
 TEST_F(HttpServerTest, QuoteHistoryReturnsTimestampedPricesWithoutAdvancingTheSession) {

@@ -91,7 +91,8 @@ void HttpServer::register_platform_routes() {
                                  {"strategy_commands_available", false},
                                  {"market_replay_available", false},
                                  {"backtests_available", false},
-                                 {"historical_bars_available", false},
+                                 {"historical_bars_available", connected},
+                                 {"historical_bar_intervals", connected ? json::array({"1s", "1m"}) : json::array()},
                                  {"message", connected
                                      ? "REST v1 connected; WebSocket streaming is unavailable in this server build"
                                      : "HTTP server is running without a platform read model"}});
