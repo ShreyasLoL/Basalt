@@ -27,6 +27,8 @@ public:
     [[nodiscard]] ProviderCapabilities capabilities() const noexcept override;
     [[nodiscard]] std::string_view name() const noexcept override;
     [[nodiscard]] common::Result<std::size_t, ProviderError> step(std::size_t cycles);
+    [[nodiscard]] bool connected() const noexcept { return connected_; }
+    [[nodiscard]] std::size_t subscription_count() const noexcept { return subscriptions_.size(); }
 
 private:
     const InstrumentMaster& instruments_;

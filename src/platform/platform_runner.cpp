@@ -534,6 +534,20 @@ std::vector<trading::ExecutionFill> PlatformRunner::recent_fills(const std::size
     return {fills.begin() + static_cast<std::ptrdiff_t>(first), fills.end()};
 }
 
+PlatformSourceSnapshot PlatformRunner::source_snapshot() const {
+    std::lock_guard lock(mutex_);
+    const auto quality = latest_market_event_ ? latest_market_event_->quality : common::FeedQualityState::Disconnected;
+    return {std::string(provider_.name()), provider_.connected(), provider_.subscription_count(), quality};
+}
+
+std::optional<PlatformStrategySnapshot> PlatformRunner::strategy_snapshot() const {
+    std::lock_guard lock(mutex_);
+    const auto& descriptor = strategy_runtime_.descriptor();
+    if (!descriptor) return std::nullopt;
+    return PlatformStrategySnapshot{descriptor->strategy_id, descriptor->name, descriptor->version,
+                                    strategy_runtime_.state()};
+}
+
 PlatformTelemetrySnapshot PlatformRunner::telemetry() const {
     std::lock_guard lock(mutex_);
     return PlatformTelemetrySnapshot{pipeline_.stats(), event_bus_.stats()};

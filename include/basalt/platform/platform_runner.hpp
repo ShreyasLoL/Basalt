@@ -59,6 +59,20 @@ struct PlatformMarketSnapshot {
     std::optional<market_data::CanonicalMarketEvent> event{};
 };
 
+struct PlatformSourceSnapshot {
+    std::string name;
+    bool connected;
+    std::size_t subscriptions;
+    common::FeedQualityState quality;
+};
+
+struct PlatformStrategySnapshot {
+    std::string id;
+    std::string name;
+    std::string version;
+    strategy::LifecycleState state;
+};
+
 struct PlatformTelemetrySnapshot {
     market_data::PipelineStats pipeline{};
     market_data::EventBusStats event_bus{};
@@ -84,6 +98,8 @@ public:
         common::InstrumentId instrument_id) const;
     [[nodiscard]] std::vector<trading::ExecutionFill> recent_fills(std::size_t limit) const;
     [[nodiscard]] PlatformTelemetrySnapshot telemetry() const;
+    [[nodiscard]] PlatformSourceSnapshot source_snapshot() const;
+    [[nodiscard]] std::optional<PlatformStrategySnapshot> strategy_snapshot() const;
     [[nodiscard]] common::Result<void> verify_reconciliation() const;
     [[nodiscard]] trading::KillSwitchEvent activate_kill_switch(
         std::string actor, std::string reason);

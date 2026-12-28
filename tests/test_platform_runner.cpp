@@ -13,6 +13,31 @@ namespace {
 
 using Json = nlohmann::json;
 
+TEST(PlatformRunnerIntegrationTest, InventoryReadsDoNotInitializeOrAdvanceTheSession) {
+    basalt::platform::PlatformRunner runner;
+    EXPECT_FALSE(runner.strategy_snapshot());
+    const auto idle = runner.source_snapshot();
+    EXPECT_FALSE(idle.connected);
+    EXPECT_EQ(idle.subscriptions, 0U);
+    EXPECT_EQ(idle.quality, basalt::common::FeedQualityState::Disconnected);
+
+    const auto initial = runner.run(8);
+    ASSERT_TRUE(initial);
+    const auto source = runner.source_snapshot();
+    EXPECT_TRUE(source.connected);
+    EXPECT_EQ(source.name, "SYNTHETIC");
+    EXPECT_EQ(source.subscriptions, 1U);
+    EXPECT_EQ(source.quality, basalt::common::FeedQualityState::Ok);
+    const auto strategy = runner.strategy_snapshot();
+    ASSERT_TRUE(strategy);
+    EXPECT_EQ(strategy->id, "SYNTHETIC_DEMO");
+    EXPECT_EQ(strategy->state, basalt::strategy::LifecycleState::Running);
+    const auto after = runner.snapshot();
+    ASSERT_TRUE(after);
+    EXPECT_EQ(after.value().ticks_processed, initial.value().ticks_processed);
+    EXPECT_EQ(after.value().ledger_hash, initial.value().ledger_hash);
+}
+
 TEST(PlatformRunnerIntegrationTest, DeterministicSyntheticPathReachesPortfolioApiAndHonorsRiskAndKillSwitch) {
     basalt::platform::PlatformRunner first;
     basalt::platform::PlatformRunner second;
