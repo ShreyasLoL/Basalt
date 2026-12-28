@@ -1,6 +1,6 @@
 import type { Config } from "./model";
 
-export interface SettingDiff { path: string; before: string; after: string }
+interface SettingDiff { path: string; before: string; after: string }
 
 function describe(value: unknown) {
   return value === undefined ? "Absent" : typeof value === "string" ? value : JSON.stringify(value);

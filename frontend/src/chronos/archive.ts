@@ -16,7 +16,7 @@ export const prefix = "basalt.nexus.v1.";
 export const draftKey = prefix + "draft";
 export const recentPrefix = prefix + "run.";
 export const namedPrefix = prefix + "saved.";
-export const digest = /^[a-f0-9]{64}$/;
+const digest = /^[a-f0-9]{64}$/;
 
 export function parseEntry(raw: string): Entry {
   if (raw.length > 72000) throw new Error("Oversized project.");

@@ -4,7 +4,7 @@ import { execute } from "./model";
 import { buildPlan, edit } from "./plan";
 import type { Controller } from "./useSession";
 
-export interface FileProps { control: Controller }
+interface FileProps { control: Controller }
 
 export function RunFiles({ control }: FileProps) {
   const { draft, change, session, openCheckpoint, pending, work, warn, inform } = control;

@@ -2,7 +2,7 @@ import { NumberField, TimeField } from "./Fields";
 import type { Intervention } from "./model";
 
 export const halt: Intervention = { effect:"halt", after:0, length:1000, actor:0, extra_ns:"0" };
-export const effects = {
+const effects = {
   halt: "Reject new orders at settlement",
   buy_freeze: "Reject purchases at settlement",
   withdraw: "Withdraw autonomous liquidity",

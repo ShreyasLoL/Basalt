@@ -10,7 +10,7 @@ import { study, type PairMode, type Study } from "./study";
 import type { Controller } from "./useSession";
 import type { CompareProps } from "./Compare";
 
-export interface StudyProps extends CompareProps { control: Controller }
+interface StudyProps extends CompareProps { control: Controller }
 
 export function StudyPanel({ baseline, current, control }: StudyProps) {
   const [first, start] = useState(0);

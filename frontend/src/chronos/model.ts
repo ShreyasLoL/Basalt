@@ -45,7 +45,7 @@ export interface Trace {
 }
 export interface Candle { time: string; open: number; high: number; low: number; close: number; volume: number; count: number }
 export interface Lookup { by:"order"|"event"|"parent"; id:string; after:number }
-export type Hit = Pick<Trace,"event"|"parent"|"entity"|"time_ns"|"phase"|"outcome"|"trades"> & { revision:number };
+type Hit = Pick<Trace,"event"|"parent"|"entity"|"time_ns"|"phase"|"outcome"|"trades"> & { revision:number };
 export interface Matches extends Lookup { count:number; hits:Hit[] }
 interface Balances { cash: number; assets: number; reserved_assets: number; reserved_cash: number }
 export interface Actor extends Balances {
@@ -62,13 +62,13 @@ export interface Actor extends Balances {
 interface Interval { count: number; min_ns?: string; max_ns?: string; sum_ns?: string | null }
 export interface PathPoint { time: string; revision: number; wealth: string; cash: number; known: number; reserved: number }
 interface CashPool { opening:number; held:number; reserved:number }
-export interface Ledger {
+interface Ledger {
   currency:string; issued:number; reservations:number;
   investors:CashPool; household:CashPool; firms:CashPool;
   treasuries:{ company:number; opening:number; held:number }[];
   assets:{ market:number; issued:number; held:number; reserved:number }[];
 }
-export interface Statement {
+interface Statement {
   company: number; period: number; capacity: number; demand: number; produced: number; sales: number;
   profit: number; dividends: number; cash: number; payable: number; failed: boolean;
 }
