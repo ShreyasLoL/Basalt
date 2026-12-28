@@ -10,8 +10,22 @@ export interface Command {
 export interface Production {
   firm: number; start: number; periods: number; capacity_bps: number; demand_bps: number; overhead_bps: number;
 }
+export const economyLabels = { equilibrium: "Equilibrium", steady: "Steady" };
+
+export const effectLabels = {
+  halt: "Reject new orders at settlement",
+  buy_freeze: "Reject purchases at settlement",
+  withdraw: "Withdraw autonomous liquidity",
+  liquidate: "Sell available inventory at one tick",
+  quotes: "Delay market data", reports: "Delay private reports", service: "Slow exchange service",
+};
+
+export function requiresDelay(effect: Intervention["effect"]) {
+  return effect === "quotes" || effect === "reports" || effect === "service";
+}
+
 export interface Intervention {
-  effect: "halt"|"quotes"|"reports"|"service"|"liquidate"|"withdraw"|"buy_freeze";
+  effect: keyof typeof effectLabels;
   after: number; length: number; actor: number; extra_ns: string;
 }
 export interface StrategyRule {

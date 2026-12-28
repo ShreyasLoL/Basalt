@@ -3,7 +3,7 @@ import operating from "../../../experiments/chronos/operating.json";
 import supply from "../../../experiments/chronos/supply.json";
 import halted from "../../../experiments/chronos/halt.json";
 import { isNanoseconds } from "./checkpoint";
-import { pathLabels, type Command, type Config, type Delays, type Path, type Plan } from "./model";
+import { pathLabels, requiresDelay, type Command, type Config, type Delays, type Path, type Plan } from "./model";
 
 export const paths = Object.keys(pathLabels) as Path[];
 export const seeds = ["economy_seed", "tie_seed", "strategy_seed", "latency_seed"] as const;
@@ -124,7 +124,7 @@ export function buildPlan(d: Draft): Plan {
     integer(window.actor, "Affected actor", 0, count);
     integer(window.after, "Window start", 0, 99999);
     integer(window.length, "Window length", 1, 100000);
-    const delay = ["service","quotes","reports"].includes(window.effect);
+    const delay = requiresDelay(window.effect);
     ns(window.extra_ns, "Additional delay", delay);
     if (!delay && window.extra_ns !== "0") throw new Error("Only transport and service delays take extra time.");
   }

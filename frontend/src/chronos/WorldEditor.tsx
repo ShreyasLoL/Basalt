@@ -1,4 +1,5 @@
 import { NumberField, TimeField } from "./Fields";
+import { economyLabels } from "./model";
 import { initialEvents, seeds, type Draft } from "./plan";
 
 export interface EditorProps {
@@ -12,7 +13,7 @@ export function WorldEditor({ draft, change }: EditorProps) {
   return <div className="ch-stack">
     <div className="ch-grid">
       <label>Economy<select value={w.scenario ?? "equilibrium"} onChange={e => patch({ scenario: e.target.value })}>
-        <option value="equilibrium">Equilibrium</option><option value="steady">Steady</option>
+        {Object.entries(economyLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></label>
       <NumberField label="Traders" min={12} max={256} value={w.population ?? 96} onChange={population => patch({ population })} />
     </div>
