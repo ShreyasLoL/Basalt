@@ -74,6 +74,21 @@ TEST_F(ResearchArchiveStorageTest, ReportsInvalidTextWithoutThrowingOrChangingPr
     EXPECT_EQ(read_bytes(), original);
 }
 
+TEST(ResearchImportTest, RetainsCompletedBytesForRetryUntilMatchingCancellation) {
+    basalt::server::ResearchImportBuffer upload;
+    const auto digest = basalt::persistence::HistoryStore::sha256("ab");
+    ASSERT_TRUE(upload.append("first", digest, 2, 0, "6162"));
+    EXPECT_FALSE(upload.discard("second", digest));
+    EXPECT_FALSE(upload.discard("first", std::string(64, '0')));
+    const auto retry = upload.append("first", digest, 2, 1, "62");
+    ASSERT_TRUE(retry);
+    EXPECT_EQ(retry.value().completed_bytes, "ab");
+    EXPECT_TRUE(upload.discard("first", digest));
+    EXPECT_FALSE(upload.discard("first", digest));
+    EXPECT_FALSE(upload.completed("first", digest));
+    EXPECT_TRUE(upload.append("second", digest, 2, 0, "6162"));
+}
+
 TEST(ResearchImportTest, RejectsOutOfOrderAlteredAndCorruptChunks) {
     basalt::server::ResearchImportBuffer upload;
     const std::string bytes = "hello";

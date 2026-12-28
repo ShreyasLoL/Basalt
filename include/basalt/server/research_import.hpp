@@ -22,6 +22,9 @@ public:
     [[nodiscard]] common::Result<std::string> completed(std::string_view world, std::string_view hash);
     bool discard(std::string_view world, std::string_view hash);
 private:
+    void reset_locked() noexcept;
+    void expire_locked(std::chrono::steady_clock::time_point now) noexcept;
+
     std::mutex mutex_;
     std::string world_, hash_, bytes_;
     std::size_t total_{};
