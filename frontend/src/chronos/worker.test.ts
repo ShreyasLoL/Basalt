@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { expect, it } from "vitest";
 import { readFile } from "./files";
 import { sameCheckpoint } from "./checkpoint";
-import { buildPlan, preset } from "./plan";
+import { buildPlan, edit, preset, presets, type Preset } from "./plan";
 import type { Request } from "./model";
 
 // Frontend-only development does not require a native build. CI supplies the
@@ -18,8 +18,16 @@ function run(request: Request) {
   const { checkpoint, status, summary, observed } = JSON.parse(wire);
   const opened = readFile(JSON.stringify(checkpoint));
   if (!("checkpoint" in opened)) throw new Error("Worker returned a plan in place of a checkpoint.");
+  expect(opened.checkpoint.config).toEqual("resume" in request ? request.resume.config : request.config);
   return { checkpoint: opened.checkpoint, status, summary, observed };
 }
+
+it.runIf(worker).each(Object.keys(presets) as Preset[])("preserves %s through native verification and editing", key => {
+  const plan = buildPlan(preset(key));
+  const { checkpoint } = run({ ...plan, max_events: 0 });
+  expect(checkpoint.events).toBe(0);
+  expect(buildPlan(edit({ ...plan, config: checkpoint.config }))).toEqual(plan);
+});
 
 it.runIf(worker).each([false, true])("matches native initial capacity with autonomous=%s", autonomous => {
   const draft = preset("race");
