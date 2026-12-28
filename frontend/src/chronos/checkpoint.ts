@@ -25,3 +25,16 @@ export function isCheckpoint(value: unknown): value is Checkpoint {
     [cp.sha256, cp.history_sha256, cp.queue_sha256, cp.local_sha256, cp.exchange_sha256]
       .every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value));
 }
+
+// Compare every replay field, including the component hashes and service cursor.
+// Object member order is immaterial. Command and latency sample order matter.
+function canonical(value: unknown) {
+  return JSON.stringify(value, (_, item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
+    return Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]));
+  });
+}
+
+export function sameCheckpoint(left: Checkpoint, right: Checkpoint) {
+  return left.sha256 === right.sha256 && canonical(left) === canonical(right);
+}

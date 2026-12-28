@@ -1,3 +1,4 @@
+import { sameCheckpoint } from "./checkpoint";
 import { download, readFile } from "./files";
 import { ComparisonFiles } from "./ComparisonFiles";
 import { execute } from "./model";
@@ -33,7 +34,7 @@ export function RunFiles({ control }: FileProps) {
       }
       const cp = parsed.checkpoint;
       const result = await execute({ schema: 1, resume: cp, until_ns: cp.time_ns, max_events: 0 }, signal);
-      if (cp.sha256 !== result.checkpoint.sha256) throw new Error("Checkpoint verification failed.");
+      if (!sameCheckpoint(cp, result.checkpoint)) throw new Error("Checkpoint verification failed.");
       const next = edit({ schema: 1, config: result.checkpoint.config, until_ns: result.inspection.next_ns ?? cp.time_ns });
       return () => {
         openCheckpoint(next, { result, offset: 0, until: cp.time_ns });

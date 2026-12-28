@@ -283,6 +283,7 @@ it("checks order ownership fields and cancellation payloads before sending", asy
 it("validates a checkpoint with the server before replacing the editable world", async () => {
   const cp = { ...checkpoint, schema: 1, config: { ...checkpoint.config, population: 72 } };
   const send = vi.fn().mockResolvedValueOnce(response({ message: "Invalid checksum" }, 422))
+    .mockResolvedValueOnce(response({ ...sample, checkpoint: { ...cp, config: { ...cp.config, population: 48 } } }))
     .mockResolvedValueOnce(response({ ...sample, checkpoint: cp }));
   vi.stubGlobal("fetch", send);
   render(<ChronosLab />);
@@ -293,8 +294,11 @@ it("validates a checkpoint with the server before replacing the editable world",
   expect(await screen.findByRole("alert")).toHaveTextContent("Invalid checksum");
   expect(screen.getByLabelText("Traders")).toHaveValue(36);
   open();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Checkpoint verification failed");
+  expect(screen.getByLabelText("Traders")).toHaveValue(36);
+  open();
   await screen.findByText(/Checkpoint verified/);
-  expect(JSON.parse(send.mock.calls[1][1].body)).toEqual({ schema: 1, resume: cp, max_events: 0, until_ns: "188" });
+  expect(JSON.parse(send.mock.calls[2][1].body)).toEqual({ schema: 1, resume: cp, max_events: 0, until_ns: "188" });
   expect(screen.getByLabelText("Traders")).toHaveValue(72);
   expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
 });
