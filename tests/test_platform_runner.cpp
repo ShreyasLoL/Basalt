@@ -76,6 +76,32 @@ TEST(PlatformRunnerIntegrationTest, QuoteHistoryMatchesChunkedStartupAndDoesNotA
     EXPECT_EQ(strategy->state, basalt::strategy::LifecycleState::Running);
 }
 
+TEST(PlatformRunnerIntegrationTest, OnlyTheSubscribedSymbolClosesItsMinuteAtSecondSixty) {
+    using namespace basalt::platform;
+    PlatformRunnerConfig config;
+    config.instrument_id = 9002;
+    PlatformRunner runner(config);
+    ASSERT_TRUE(runner.run(59));
+    const auto first = runner.quote_history(9002, QuoteInterval::Minute, 300);
+    ASSERT_TRUE(first);
+    ASSERT_EQ(first.value().bars.size(), 1U);
+    EXPECT_EQ(first.value().bars.front().quote_count, 59U);
+    EXPECT_FALSE(first.value().bars.front().finalized);
+    ASSERT_TRUE(runner.run(1));
+    const auto next = runner.quote_history(9002, QuoteInterval::Minute, 300);
+    ASSERT_TRUE(next);
+    ASSERT_EQ(next.value().bars.size(), 2U);
+    auto finalized = first.value().bars.front();
+    finalized.finalized = true;
+    EXPECT_EQ(next.value().bars.front(), finalized);
+    EXPECT_EQ(next.value().bars.back().open_time_ns, config.base_event_time_ns + 60'000'000'000LL);
+    EXPECT_EQ(next.value().bars.back().quote_count, 1U);
+    EXPECT_FALSE(next.value().bars.back().finalized);
+    const auto idle = runner.quote_history(9001, QuoteInterval::Minute, 300);
+    ASSERT_TRUE(idle);
+    EXPECT_TRUE(idle.value().bars.empty());
+}
+
 TEST(PlatformRunnerIntegrationTest, InventoryReadsDoNotInitializeOrAdvanceTheSession) {
     basalt::platform::PlatformRunner runner;
     EXPECT_FALSE(runner.strategy_snapshot());
