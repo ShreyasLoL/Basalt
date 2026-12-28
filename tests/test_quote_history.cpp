@@ -42,4 +42,32 @@ TEST(QuoteHistory, SeparatesInstrumentsClosesOnEventTimeAndOmitsEmptyMinutes) {
     EXPECT_EQ(other.snapshot(QuoteInterval::Minute).bars,
               (std::vector<QuoteBar>{{0, 800, 800, 800, 800, 1, false}}));
 }
+
+TEST(QuoteHistory, DistinguishesEvictionFromALimitedReadAtTheRetentionBoundary) {
+    QuoteHistory history(9001);
+    for (std::uint64_t i = 1; i <= QuoteHistory::capacity; ++i)
+        history.observe(quote(9001, i, static_cast<std::int64_t>(i) * 60, 100));
+    const auto full = history.snapshot(QuoteInterval::Minute);
+    ASSERT_EQ(full.bars.size(), QuoteHistory::capacity);
+    EXPECT_EQ(full.bars.front().open_time_ns, 60 * second);
+    EXPECT_FALSE(full.history_truncated);
+    EXPECT_FALSE(full.limited);
+    const auto tail = history.snapshot(QuoteInterval::Minute, 1);
+    ASSERT_EQ(tail.bars.size(), 1U);
+    EXPECT_EQ(tail.bars.front(), full.bars.back());
+    EXPECT_TRUE(tail.limited);
+    EXPECT_FALSE(tail.history_truncated);
+    EXPECT_EQ(history.snapshot(QuoteInterval::Minute), full);
+
+    history.observe(quote(9001, 301, 18'001, 110));
+    EXPECT_TRUE(history.snapshot(QuoteInterval::Second).history_truncated);
+    EXPECT_FALSE(history.snapshot(QuoteInterval::Minute).history_truncated);
+    history.observe(quote(9001, 302, 18'060, 120));
+    const auto rolled = history.snapshot(QuoteInterval::Minute);
+    ASSERT_EQ(rolled.bars.size(), QuoteHistory::capacity);
+    EXPECT_TRUE(rolled.history_truncated);
+    EXPECT_FALSE(rolled.limited);
+    EXPECT_EQ(rolled.bars.front().open_time_ns, 120 * second);
+    EXPECT_EQ(rolled.bars.back().open_time_ns, 18'060 * second);
+}
 } // namespace
