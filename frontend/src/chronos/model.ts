@@ -1,4 +1,5 @@
 import { fetchOptional } from "../api";
+import { isCheckpoint } from "./checkpoint";
 
 export const pathLabels = {
   public: "Public news", market: "Market data", observe: "Observation", compute: "Computation",
@@ -100,11 +101,8 @@ export async function execute(request: Request, signal: AbortSignal) {
   const result = await fetchOptional<Result>("/api/v1/research/chronos/run", {
     method: "POST", body: JSON.stringify(request), signal, cache: "no-store",
   });
-  if (result.schema !== 1 || !["horizon", "event_limit"].includes(result.status) ||
-      !result.checkpoint?.config || typeof result.checkpoint.config !== "object" || Array.isArray(result.checkpoint.config) ||
-      (result.checkpoint.time_ns !== undefined && typeof result.checkpoint.time_ns !== "string") ||
-      (result.checkpoint.events !== undefined && !Number.isSafeInteger(result.checkpoint.events)) ||
-      !/^[0-9a-f]{64}$/.test(result.checkpoint.sha256) ||
+  if (!result || result.schema !== 1 || !["horizon", "event_limit"].includes(result.status) ||
+      !isCheckpoint(result.checkpoint) ||
       !result.observed?.waiting ||
       (result.observed.rejection_reasons !== undefined && (!result.observed.rejection_reasons || typeof result.observed.rejection_reasons !== "object" || Array.isArray(result.observed.rejection_reasons))) ||
       !result.summary || typeof result.summary !== "object" || Array.isArray(result.summary) || !Array.isArray(result.trace) ||

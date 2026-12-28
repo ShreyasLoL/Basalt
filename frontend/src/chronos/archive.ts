@@ -32,8 +32,7 @@ export function parseEntry(raw: string): Entry {
     buildPlan(edit(file.plan));
   } else {
     const cp = file.checkpoint;
-    if (!entry.checkpoint || !digest.test(cp.sha256) || !Number.isInteger(cp.events) || cp.events < 0 || cp.events > 100000 ||
-        BigInt(ns(cp.time_ns, "Checkpoint")) > BigInt(entry.until)) throw new Error("Invalid checkpoint.");
+    if (!entry.checkpoint || BigInt(cp.time_ns) > BigInt(entry.until)) throw new Error("Invalid checkpoint.");
   }
   return entry;
 }
