@@ -65,6 +65,11 @@ function QuoteSummary({ bars, quotes }: HistoryWindow) {
   </>;
 }
 
+function showPoints(result: HistoryWindow, interval: HistoryInterval) {
+  return interval === "1s" && !!result.quotes && result.bars.length > 0 &&
+    result.bars.every(bar => bar.quote_count === 1 && bar.low_micro === bar.high_micro);
+}
+
 function HistoryView({ instrumentId, interval }: { instrumentId: string; interval: HistoryInterval }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -98,7 +103,8 @@ function HistoryView({ instrumentId, interval }: { instrumentId: string; interva
           : "No bars are available for this instrument and interval.");
         return;
       }
-      const { createChart, CandlestickSeries, ColorType } = await import("lightweight-charts");
+      const library = await import("lightweight-charts");
+      const { createChart, CandlestickSeries, ColorType } = library;
       if (controller.signal.aborted) return;
       const theme = getComputedStyle(element);
       const color = (name: string) => theme.getPropertyValue(name).trim();
@@ -108,14 +114,24 @@ function HistoryView({ instrumentId, interval }: { instrumentId: string; interva
         layout: { background: { type: ColorType.Solid, color: color("--chart-canvas") }, textColor: color("--muted"), fontFamily: theme.fontFamily },
         grid: { vertLines: { color: grid }, horzLines: { color: grid } },
         rightPriceScale: { borderColor: grid },
-        timeScale: { borderColor: grid, timeVisible: true },
+        timeScale: { borderColor: grid, timeVisible: true, secondsVisible: interval === "1s" },
         crosshair: { vertLine: { color: color("--accent") }, horzLine: { color: color("--accent") } },
       });
-      const up = color("--green"), down = color("--red");
-      chart.addSeries(CandlestickSeries, {
-        upColor: up, downColor: down, borderUpColor: up, borderDownColor: down,
-        wickUpColor: up, wickDownColor: down, priceFormat: { type: "price", precision: 4, minMove: 0.0001 },
-      }).setData(bars);
+      const priceFormat = { type: "price", precision: 4, minMove: 0.0001 } as const;
+      if (showPoints(window, interval)) {
+        // A lone quote has zero candle height. Never draw a line across missing samples.
+        const consecutive = bars.every((bar, index) => index === 0 || bar.time === bars[index - 1].time + 1);
+        chart.addSeries(library.LineSeries, {
+          color: color("--amber"), priceFormat, lineVisible: consecutive, pointMarkersVisible: true,
+          pointMarkersRadius: 3, lineWidth: 2,
+        }).setData(bars.map(({ time, close }) => ({ time, value: close })));
+      } else {
+        const up = color("--green"), down = color("--red");
+        chart.addSeries(CandlestickSeries, {
+          upColor: up, downColor: down, borderUpColor: up, borderDownColor: down,
+          wickUpColor: up, wickDownColor: down, priceFormat,
+        }).setData(bars);
+      }
       chart.timeScale().fitContent();
       chartRef.current = chart;
       setFeedback("");
@@ -138,7 +154,8 @@ function HistoryView({ instrumentId, interval }: { instrumentId: string; interva
       </div>
       <QuoteSummary {...result} />
       <div className="chart-wrap">
-        <div className="chart-canvas" ref={containerRef} role="img" aria-label={"Candlestick price chart for " + (instrumentId ?? "no selected instrument")} />
+        <div className="chart-canvas" ref={containerRef} role="img"
+          aria-label={(showPoints(result, interval) ? "Quote price chart for " : "Candlestick price chart for ") + instrumentId} />
         {(count === 0 || failed) && <div className="chart-empty"><div role="status">{feedback}</div>{failed && <button className="subtle-button" onClick={() => setAttempt(value => value + 1)}>Retry history</button>}</div>}
       </div>
       {count > 0 && !feedback && <div className="chart-actions">

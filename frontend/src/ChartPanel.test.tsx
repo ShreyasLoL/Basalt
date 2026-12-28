@@ -40,11 +40,14 @@ it("switches between advertised resolutions and releases the previous chart", as
   render(<ChartPanel instrumentId="9001" />);
   await screen.findByText("Fit history");
   expect(screen.getByText("SYNTHETIC · Quote prices")).toBeVisible();
+  expect(chart.setData.mock.calls[0][0]).toEqual([{ time: 61, value: 100.85 }]);
+  expect(screen.getByRole("img")).toHaveAccessibleName("Quote price chart for 9001");
   expect(screen.getByRole("button", { name: "1 second" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(screen.getByRole("button", { name: "1 minute" }));
   await waitFor(() => expect(chart.setData).toHaveBeenCalledTimes(2));
   expect(chart.remove).toHaveBeenCalledOnce();
   expect(chart.setData.mock.calls[1][0][0]).toMatchObject({ time: 60, close: 100.85 });
+  expect(screen.getByRole("img")).toHaveAccessibleName("Candlestick price chart for 9001");
   expect(fetcher.mock.calls.map(call => call[0])).toEqual([
     "/api/v1/instruments/9001/bars?interval=1s&limit=300",
     "/api/v1/instruments/9001/bars?interval=1m&limit=300",
