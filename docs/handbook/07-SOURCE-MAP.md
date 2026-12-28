@@ -41,6 +41,43 @@ Try drawing the same path for a cancellation. Find the test `EconomyOrders.Lifec
 
 The name “order” appears in several rows. Always establish who owns the state before changing a handler. For example, a failed v1 snapshot should leave the operator disconnected. Retrying their request against the legacy simulation would change the book and potentially the price unit.
 
+## Where do the twelve points on the chart come from?
+
+Open **Real Markets → Charts** and select **SIM:RELIANCE · 9001**. The bundled server starts with 12 seconds of synthetic quotes. The displayed UTC clock belongs to the simulation. Waiting a minute in front of the screen leaves it unchanged. You can also use **Show price history** in Overview or open Instrument Workstation.
+
+Start with **1 second**. Each dot represents one quote. The provider supplies the following prices for 08:00:01 through 08:00:12 UTC on 15 January 2027.
+
+| Second | 01 | 02 | 03 | 04 | 05 | 06 |
+|---|---:|---:|---:|---:|---:|---:|
+| Price in ₹ | 100.85 | 100.35 | 100.40 | 100.45 | 100.50 | 100.55 |
+| Second | 07 | 08 | 09 | 10 | 11 | 12 |
+| Price in ₹ | 100.60 | 100.65 | 100.70 | 100.75 | 100.80 | 100.85 |
+
+Now switch to **1 minute**. The first quote is the open and the last one is the close. Both are ₹100.85. The highest price is also ₹100.85, while the lowest is ₹100.35. That explains why you see a thin horizontal body with a long wick below it. Expand **Historical bars (1)** and check all four prices, the 12 quotes and the open status.
+
+The quote at 08:00:12 closed the 08:00:11 second. It could not close the 08:00 minute. A subsequent quote at 08:01:00 would close that minute and start another one. When an entire minute passes without a quote, the history omits it. Select instrument 9002 in the default session and check that the chart and rows clear together. The catalog knows that instrument, but the startup provider subscribed only to 9001.
+
+### Trace the same observation through the code
+
+| Layer | Where to start | What to check |
+|---|---|---|
+| Provider | [providers.cpp](../../src/market_data/providers.cpp) and [test_platform_runner.cpp](../../tests/test_platform_runner.cpp) | `StartupUsesTwelveOneSecondSyntheticQuotes` checks each quote's price, instrument, sequence and event time. The first price is 1,008,500 integer units. Divide by 10,000 to get rupees. |
+| Aggregation | [quote_history.cpp](../../src/platform/quote_history.cpp) and [test_quote_history.cpp](../../tests/test_quote_history.cpp) | `SeparatesInstrumentsClosesOnEventTimeAndOmitsEmptyMinutes` feeds duplicate and interleaved observations into two histories. Find the discarded duplicate and the missing minute. |
+| Session | [platform_runner.cpp](../../src/platform/platform_runner.cpp) | `QuoteHistoryMatchesChunkedStartupAndDoesNotAdvanceState` compares 12 steps with 5 followed by 7. It also checks the ledger hash before and after reads. |
+| HTTP | [platform_routes.cpp](../../src/server/platform_routes.cpp) and [quote_history_process.py](../../tests/quote_history_process.py) | `PlatformProcess.QuoteHistory` launches two isolated servers. Compare their exact responses with [the API example](../API_SPEC.md). |
+| Desktop | [ChartPanel.tsx](../../frontend/src/ChartPanel.tsx), [quoteHistory.ts](../../frontend/src/quoteHistory.ts) and [ChartHistory.tsx](../../frontend/src/ChartHistory.tsx) | Find “never publishes a delayed instrument” in [ChartPanel.test.tsx](../../frontend/src/ChartPanel.test.tsx). The old response arrives after a new selection and a retry. Check which rows reach the chart. |
+
+The Sandbox has [another aggregation function](../../include/basalt/economy/bar_aggregation.hpp). It combines existing traded minutes into longer intervals with volume and trade counts. The platform starts with quote observations. Its count tells you how many prices arrived, which says nothing about how many shares changed hands.
+
+Both resolutions retain the latest 300 occupied buckets independently. Find `DistinguishesEvictionFromALimitedReadAtTheRetentionBoundary`. Asking for one row leaves the other 299 available. Recording a new bucket when storage is full removes the oldest one. Restarting rebuilds the startup history from the deterministic provider.
+
+With a Release build configured with `BASALT_ENABLE_PROCESS_TESTS=ON`, run the checks from the repository root.
+
+```sh
+ctest --test-dir build -C Release --output-on-failure -R "QuoteHistory|PlatformRunnerIntegrationTest"
+npm --prefix frontend test -- src/ChartPanel.test.tsx src/quoteHistory.test.ts
+```
+
 ## Why can I see a running strategy but no pause button?
 
 Open **Research Laboratory → Strategy Lab** against the bundled server. The synthetic strategy has a lifecycle state. A separate field tells the desktop whether the server accepts commands. You can trace those two facts independently.
