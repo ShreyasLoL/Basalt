@@ -5,6 +5,7 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <string>
 #include <thread>
 #include <vector>
@@ -12,6 +13,31 @@
 namespace {
 
 using Json = nlohmann::json;
+
+TEST(PlatformRunnerIntegrationTest, StartupUsesTwelveOneSecondSyntheticQuotes) {
+    basalt::platform::PlatformRunner runner;
+    constexpr std::array<int, 12> prices{
+        1'008'500, 1'003'500, 1'004'000, 1'004'500, 1'005'000, 1'005'500,
+        1'006'000, 1'006'500, 1'007'000, 1'007'500, 1'008'000, 1'008'500};
+    std::int64_t time = 1'800'000'000'000'000'000LL;
+    std::uint64_t sequence = 0;
+    for (const auto price : prices) {
+        ASSERT_TRUE(runner.run(1));
+        const auto snapshot = runner.market_snapshot(9001);
+        ASSERT_TRUE(snapshot && snapshot.value().event);
+        const auto& event = *snapshot.value().event;
+        time += 1'000'000'000;
+        ++sequence;
+        EXPECT_EQ(event.provider, "SYNTHETIC");
+        EXPECT_EQ(event.source, basalt::common::DataSourceType::Synthetic);
+        EXPECT_EQ(event.instrument_id, 9001U);
+        EXPECT_EQ(event.kind, basalt::market_data::MarketEventKind::Quote);
+        EXPECT_EQ(event.event_time_ns, time);
+        EXPECT_EQ(event.provider_sequence, sequence);
+        EXPECT_EQ(event.price_micro, price);
+        EXPECT_FALSE(event.quantity);
+    }
+}
 
 TEST(PlatformRunnerIntegrationTest, InventoryReadsDoNotInitializeOrAdvanceTheSession) {
     basalt::platform::PlatformRunner runner;
