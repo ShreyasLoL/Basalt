@@ -342,6 +342,10 @@ td small { font-size: 10px; }
 .history-intervals { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 8px; }
 .history-intervals button { min-height: 32px; padding: 6px 12px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .history-intervals button[aria-pressed=true] { background: var(--panel-raised); color: var(--amber); border-radius: 5px; }
+.quote-window { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 12px; padding: 12px 0; border-block: 1px solid var(--line); }
+.quote-window dt, .quote-cursor { color: var(--muted); font-size: 12px; }
+.quote-window dd { font-variant-numeric: tabular-nums; font-weight: 600; margin: 3px 0 0; overflow-wrap: anywhere; }
+.quote-cursor { margin-block: 10px; }
 .chart-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .candle-history tr > :not(:first-child) { text-align: right; }
 .chart-empty { background: rgba(20, 21, 22, .72); font-size: 12px; }

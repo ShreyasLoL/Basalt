@@ -66,6 +66,21 @@ it("never publishes a delayed instrument over a new selection or its retry", asy
   expect(fetcher.mock.calls[2][0]).toBe("/api/v1/instruments/9002/bars?interval=1s&limit=300");
   expect(screen.getByRole("img").getAttribute("aria-label")).toContain("9002");
   expect(chart.setData).toHaveBeenCalledOnce();
-  expect(screen.getAllByText("₹50.00")).toHaveLength(4);
+  expect(screen.getAllByRole("cell", { name: "₹50.00", hidden: true })).toHaveLength(4);
   expect(screen.queryByText("₹100.85")).toBeNull();
+});
+
+it("shows the cursor, retention and finalization for the exact rows in the chart", async () => {
+  const reply = windowFor("9001");
+  const earlier = { ...reply.bars[0], open_time_ns: 60e9, finalized: true, quote_count: 2 };
+  vi.stubGlobal("fetch", async () => Response.json({ ...reply, history_truncated: true,
+    bars: [earlier, ...reply.bars] }));
+  render(<ChartPanel instrumentId="9001" />);
+  await screen.findByText("Fit history");
+  expect(screen.getByText("Quotes shown").nextElementSibling).toHaveTextContent("3");
+  expect(screen.getByText(/1970-01-01 00:01:01 UTC · Last bar open/)).toBeVisible();
+  expect(screen.getByText(/Older bars/)).toBeVisible();
+  fireEvent.click(screen.getByText("Historical bars (2)"));
+  expect(screen.getByRole("cell", { name: "Final" })).toBeVisible();
+  expect(screen.getByRole("cell", { name: "Open" })).toBeVisible();
 });

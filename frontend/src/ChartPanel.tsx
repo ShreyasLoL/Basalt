@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { IChartApi, UTCTimestamp } from "lightweight-charts";
-import { formatEventTime, formatMoney } from "./format";
+import { formatEventTime, formatMoney, formatNumber } from "./format";
 import { ApiError } from "./api";
 import { useWorkstation } from "./store";
 import type { ApiMode, HistoryInterval } from "./types";
@@ -43,6 +43,27 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expande
       <HistoryView key={JSON.stringify([instrumentId, interval])} instrumentId={instrumentId} interval={interval} />}
   </section>;
 });
+
+function utcTime(ns: string | number) {
+  return new Date(Number(BigInt(ns) / 1_000_000n)).toISOString().slice(0, 19).replace("T", " ");
+}
+
+function QuoteSummary({ bars, quotes }: HistoryWindow) {
+  if (!bars.length || !quotes?.asOf) return null;
+  const last = bars[bars.length - 1];
+  const count = bars.reduce((sum, bar) => sum + (bar.quote_count ?? 0), 0);
+  return <>
+    <dl className="quote-window">
+      <div><dt>Latest quote</dt><dd>{formatMoney(last.close_micro)}</dd></div>
+      <div><dt>Window high</dt><dd>{formatMoney(Math.max(...bars.map(bar => bar.high_micro)))}</dd></div>
+      <div><dt>Window low</dt><dd>{formatMoney(Math.min(...bars.map(bar => bar.low_micro)))}</dd></div>
+      <div><dt>Quotes shown</dt><dd>{formatNumber(count)}</dd></div>
+    </dl>
+    <p className="quote-cursor">As of {utcTime(quotes.asOf)} UTC · Last bar open</p>
+    {quotes.truncated && <p className="inline-notice">Older bars have left the session history.</p>}
+    {quotes.limited && <p className="inline-notice">This view shows only the latest retained bars.</p>}
+  </>;
+}
 
 function HistoryView({ instrumentId, interval }: { instrumentId: string; interval: HistoryInterval }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -115,6 +136,7 @@ function HistoryView({ instrumentId, interval }: { instrumentId: string; interva
         {quotes && <span className="eyebrow">{quotes.provider} · Quote prices</span>}
         <span className="quiet-label">{interval === "1s" ? "1 second" : "1 minute"} · {count ? count + (count === 1 ? " bar" : " bars") : "no bars"}</span>
       </div>
+      <QuoteSummary {...result} />
       <div className="chart-wrap">
         <div className="chart-canvas" ref={containerRef} role="img" aria-label={"Candlestick price chart for " + (instrumentId ?? "no selected instrument")} />
         {(count === 0 || failed) && <div className="chart-empty"><div role="status">{feedback}</div>{failed && <button className="subtle-button" onClick={() => setAttempt(value => value + 1)}>Retry history</button>}</div>}
@@ -126,10 +148,14 @@ function HistoryView({ instrumentId, interval }: { instrumentId: string; interva
       {count > 0 && <details className="metric-reference">
         <summary>Historical bars ({count})</summary>
         <div className="table-scroll candle-history" role="region" aria-label="Historical candle values" tabIndex={0}>
-          <table><thead><tr><th>Open time (ms)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th></tr></thead>
-            <tbody>{history.map(bar => <tr key={bar.open_time_ns}><th scope="row">{formatEventTime(bar.open_time_ns)}</th>
+          <table>
+            {quotes && <caption>Quote prices in INR. A later interval closes the previous bar. Empty intervals are omitted.</caption>}
+            <thead><tr><th>{quotes ? "Open time (UTC)" : "Open time (ms)"}</th><th>Open</th><th>High</th><th>Low</th><th>Close</th>
+              {quotes && <><th>Quotes</th><th>Status</th></>}</tr></thead>
+            <tbody>{history.map(bar => <tr key={bar.open_time_ns}><th scope="row">{quotes ? utcTime(bar.open_time_ns) : formatEventTime(bar.open_time_ns)}</th>
               <td>{formatMoney(bar.open_micro)}</td><td>{formatMoney(bar.high_micro)}</td>
               <td>{formatMoney(bar.low_micro)}</td><td>{formatMoney(bar.close_micro)}</td>
+              {quotes && <><td>{formatNumber(bar.quote_count)}</td><td>{bar.finalized ? "Final" : "Open"}</td></>}
             </tr>)}</tbody>
           </table>
         </div>
