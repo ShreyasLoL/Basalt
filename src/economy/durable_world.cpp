@@ -1,27 +1,11 @@
 #include "basalt/economy/durable_world.hpp"
 #include "basalt/persistence/checkpoint.hpp"
 #include "../persistence/storage_io.hpp"
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <sys/file.h>
-#include <unistd.h>
-#endif
+#include "../persistence/exclusive_file_lock.hpp"
 
 namespace basalt::economy {
-struct DurableWorld::PathLock {
-#ifdef _WIN32
-    HANDLE handle{INVALID_HANDLE_VALUE};
-    ~PathLock() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
-#else
-    int handle{-1};
-    ~PathLock() { if (handle >= 0) { (void)flock(handle, LOCK_UN); (void)close(handle); } }
-#endif
-};
 DurableWorld::DurableWorld(std::filesystem::path path, std::unique_ptr<WorldRuntime> world,
-                           std::unique_ptr<PathLock> lock)
+                           std::unique_ptr<persistence::detail::ExclusiveFileLock> lock)
     : path_(std::move(path)), world_(std::move(world)), path_lock_(std::move(lock)) {}
 DurableWorld::~DurableWorld() = default;
 
@@ -46,26 +30,11 @@ common::Result<std::unique_ptr<DurableWorld>> DurableWorld::open_impl(const std:
     if (path.empty()) return Result::failure({"INVALID_PATH", "Checkpoint path is empty"});
     auto lock_path = path;
     lock_path += ".lock";
-    auto lock = std::make_unique<PathLock>();
-#ifdef _WIN32
-    lock->handle = CreateFileW(lock_path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (lock->handle == INVALID_HANDLE_VALUE)
-        return Result::failure({"WORLD_LOCKED", "Could not exclusively lock Sandbox checkpoint"});
-    BY_HANDLE_FILE_INFORMATION lock_info{};
-    if (GetFileType(lock->handle) != FILE_TYPE_DISK || !GetFileInformationByHandle(lock->handle, &lock_info) ||
-        (lock_info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) || lock_info.nNumberOfLinks != 1)
+    auto lock = std::make_unique<persistence::detail::ExclusiveFileLock>(lock_path);
+    if (lock->status() == persistence::detail::ExclusiveFileLock::Status::InvalidFile)
         return Result::failure({"WORLD_LOCK_PATH", "Checkpoint lock must be a regular file without additional hard links"});
-#else
-    lock->handle = ::open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
-    if (lock->handle < 0)
+    if (!lock->acquired())
         return Result::failure({"WORLD_LOCKED", "Could not exclusively lock Sandbox checkpoint"});
-    struct stat lock_info{};
-    if (fstat(lock->handle, &lock_info) != 0 || !S_ISREG(lock_info.st_mode) || lock_info.st_nlink != 1)
-        return Result::failure({"WORLD_LOCK_PATH", "Checkpoint lock must be a regular file without additional hard links"});
-    if (flock(lock->handle, LOCK_EX | LOCK_NB) != 0)
-        return Result::failure({"WORLD_LOCKED", "Could not exclusively lock Sandbox checkpoint"});
-#endif
     std::error_code ec;
     const auto status = std::filesystem::symlink_status(path, ec);
     if (ec && ec != std::errc::no_such_file_or_directory)

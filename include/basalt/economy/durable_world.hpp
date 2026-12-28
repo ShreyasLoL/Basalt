@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <mutex>
 
+namespace basalt::persistence::detail { class ExclusiveFileLock; }
+
 namespace basalt::economy {
 // Serializes commands and publishes a staged world only after checkpoint replacement.
 // Holds an exclusive OS lock for its checkpoint path for the lifetime of the instance.
@@ -49,12 +51,12 @@ private:
         const std::filesystem::path&, GenesisConfig, unsigned, WarmupReport*, OpenMode);
     [[nodiscard]] common::Result<std::unique_ptr<WorldRuntime>> stage_after_preflight(const common::Result<void>& validation);
     [[nodiscard]] common::Result<void> step_impl(std::optional<std::uint64_t> expected);
-    struct PathLock;
-    DurableWorld(std::filesystem::path path, std::unique_ptr<WorldRuntime> world, std::unique_ptr<PathLock> lock);
+    DurableWorld(std::filesystem::path path, std::unique_ptr<WorldRuntime> world,
+                 std::unique_ptr<persistence::detail::ExclusiveFileLock> lock);
     std::filesystem::path path_;
     mutable std::mutex mutex_;
     std::unique_ptr<WorldRuntime> world_;
-    std::unique_ptr<PathLock> path_lock_;
+    std::unique_ptr<persistence::detail::ExclusiveFileLock> path_lock_;
     CheckpointWriteCache checkpoint_cache_;
     bool storage_uncertain_{};
 };
