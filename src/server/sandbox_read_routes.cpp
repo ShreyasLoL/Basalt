@@ -44,10 +44,9 @@ std::uint64_t elapsed_steps(const std::int64_t virtual_time_ns, const std::int64
 void HttpServer::register_sandbox_observation_routes() {
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/events)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        const auto snapshot = sandbox_->snapshot();
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        const auto snapshot = runtime->snapshot();
         if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
@@ -63,22 +62,21 @@ void HttpServer::register_sandbox_observation_routes() {
         }
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
-            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
+            {"world_route_id", selection.route}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
             {"storage_uncertain", snapshot.storage_uncertain}, {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"scenario_name", snapshot.genesis.scenario_name},
             {"step", std::to_string(step)}, {"events", std::move(events)}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/participants)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         std::uint64_t after = 0, limit = 50;
         if (request.params.count("after") > 1 || request.params.count("limit") > 1 ||
             (request.has_param("after") && !parse_unsigned_path(request.get_param_value("after"), after)) ||
             (request.has_param("limit") && (!parse_unsigned_path(request.get_param_value("limit"), limit) || limit == 0 || limit > 100))) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "after must be an unsigned ID and limit must be between 1 and 100"); return;
         }
-        const auto snapshot = sandbox_->snapshot();
+        const auto snapshot = runtime->snapshot();
         if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
@@ -108,15 +106,14 @@ void HttpServer::register_sandbox_observation_routes() {
         }
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
-            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
+            {"world_route_id", selection.route}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
             {"storage_uncertain", snapshot.storage_uncertain}, {"participants", std::move(participants)}, {"next_after", it == snapshot.accounts.end() ? json(nullptr) : json(std::to_string(last))}});
     });
     server_.Get(R"(/api/v1/sandbox/(?:worlds/([^/]+)|active)/catalog)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        const auto snapshot = sandbox_->genesis_snapshot();
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        const auto snapshot = runtime->genesis_snapshot();
         if (request.matches[1].matched && !matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
@@ -131,20 +128,19 @@ void HttpServer::register_sandbox_observation_routes() {
                 {"name", company.name}, {"sector", company.sector}});
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
-            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
+            {"world_route_id", selection.route}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
             {"storage_uncertain", snapshot.storage_uncertain}, {"currency", snapshot.genesis.currency}, {"currency_decimals", snapshot.genesis.currency_decimals},
             {"instruments", std::move(instruments)}, {"companies", std::move(companies)}});
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/companies/([0-9]+))", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         std::uint64_t company_id = 0;
         if (!parse_unsigned_path(request.matches[2], company_id) || company_id == 0) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive company ID is required"); return;
         }
-        const auto snapshot = sandbox_->snapshot();
+        const auto snapshot = runtime->snapshot();
         if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
@@ -159,7 +155,7 @@ void HttpServer::register_sandbox_observation_routes() {
             (*item.price_age > economy::price_stale_after_ns ? "STALE" : "FRESH");
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
-            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
+            {"world_route_id", selection.route}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
             {"storage_uncertain", snapshot.storage_uncertain}, {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"company_id", std::to_string(company_id)},
             {"name", item.company.name}, {"sector", item.company.sector}, {"instrument_id", std::to_string(item.company.instrument_id)},
             {"outstanding_shares", std::to_string(item.outstanding_shares)}, {"fundamental_reference_minor", std::to_string(item.fundamental_reference)},
@@ -171,14 +167,13 @@ void HttpServer::register_sandbox_observation_routes() {
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/participants/([0-9]+)/account)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         std::uint64_t participant = 0;
         if (!parse_unsigned_path(request.matches[2], participant) || participant == 0) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive participant ID is required"); return;
         }
-        const auto snapshot = sandbox_->snapshot();
+        const auto snapshot = runtime->snapshot();
         if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
@@ -209,7 +204,7 @@ void HttpServer::register_sandbox_observation_routes() {
                 {"buy_capacity", std::to_string(risk->buy_capacity)}, {"counts_pending_buys", risk->counts_pending_buys}, {"enabled", risk->enabled}};
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
-            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
+            {"world_route_id", selection.route}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
             {"storage_uncertain", snapshot.storage_uncertain}, {"participant_id", std::to_string(participant)}, {"currency", snapshot.genesis.currency},
             {"cash_minor", std::to_string(account.cash)}, {"reserved_cash_minor", std::to_string(account.reserved_cash)},
             {"available_cash_minor", std::to_string(account.available_cash())}, {"positions", std::move(positions)},
@@ -217,9 +212,8 @@ void HttpServer::register_sandbox_observation_routes() {
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/markets/([0-9]+)/public)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
         const auto interval = request.has_param("interval") ? request.get_param_value("interval") : "1m";
         if (request.params.count("interval") > 1 || (interval != "1m" && interval != "5m" && interval != "15m" && interval != "1h")) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Interval must be 1m, 5m, 15m or 1h"); return;
@@ -230,7 +224,7 @@ void HttpServer::register_sandbox_observation_routes() {
         if (!parse_unsigned_path(request.matches[2], instrument) || instrument == 0) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive instrument ID is required"); return;
         }
-        const auto snapshot = sandbox_->snapshot();
+        const auto snapshot = runtime->snapshot();
         if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
@@ -294,7 +288,7 @@ void HttpServer::register_sandbox_observation_routes() {
             {"buyer_fees_minor", exact_total(totals->buyer_fees_minor)}};
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", snapshot.genesis.world_id},
-            {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
+            {"world_route_id", selection.route}, {"instance_id", instance_id_}, {"revision", std::to_string(snapshot.revision)},
             {"storage_uncertain", snapshot.storage_uncertain}, {"virtual_time_ns", std::to_string(snapshot.virtual_time_ns)}, {"instrument_id", std::to_string(instrument)},
             {"symbol", symbol}, {"currency", snapshot.genesis.currency}, {"tick_size_minor", std::to_string(tick)},
             {"last_trade_price_minor", last}, {"book_depth_limit", economy::ExchangeWorld::book_depth_limit},
@@ -308,10 +302,9 @@ void HttpServer::register_sandbox_observation_routes() {
 void HttpServer::register_sandbox_snapshot_routes() {
     server_.Get(R"(/api/v1/sandbox/(?:worlds/([^/]+)|active)/status)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        const auto status = sandbox_->status();
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        const auto status = runtime->status();
         if (request.matches[1].matched && !matches_world(request.matches[1].str(), status.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
@@ -319,27 +312,26 @@ void HttpServer::register_sandbox_snapshot_routes() {
         if (status.observed_speed_milli) observed_speed = *status.observed_speed_milli;
         json controls = json::array({"STEP"});
         if (status.playback_supported) { controls.push_back("PLAY"); controls.push_back("PAUSE"); }
-        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", status.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_},
+        send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", status.world_id}, {"world_route_id", selection.route}, {"instance_id", instance_id_},
             {"scenario_name", status.scenario_name}, {"seed", std::to_string(status.seed)},
             {"primary_instrument_id", sandbox_exact_integer(status.primary_instrument_id)},
             {"revision", status.revision}, {"virtual_time_ns", sandbox_exact_integer(static_cast<std::uint64_t>(status.virtual_time_ns))},
             {"participant_count", status.participant_count}, {"instrument_count", status.instrument_count},
             {"accepted_order_count", status.accepted_order_count}, {"accepted_order_capacity", status.accepted_order_capacity},
             {"command_capacity", status.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", status.journal_entry_count},
-            {"journal_entry_capacity", status.journal_entry_capacity}, {"durable", status.durable}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"checkpoint_export_supported", sandbox_->checkpoint_export_supported()}, {"automatic_checkpoint_rollover_supported", sandbox_->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", status.storage_uncertain},
-            {"reverse_execution_history_supported", sandbox_->reverse_execution_history_supported()},
+            {"journal_entry_capacity", status.journal_entry_capacity}, {"durable", status.durable}, {"checkpoint_compaction_supported", runtime->checkpoint_compaction_supported()}, {"checkpoint_export_supported", runtime->checkpoint_export_supported()}, {"automatic_checkpoint_rollover_supported", runtime->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", runtime->conditional_step_supported()}, {"storage_uncertain", status.storage_uncertain},
+            {"reverse_execution_history_supported", runtime->reverse_execution_history_supported()},
             {"clock_mode", status.running ? "RUNNING" : "PAUSED"}, {"lifecycle_state", lifecycle_state(status.running, status.storage_uncertain, status.pacing_error)}, {"speed", status.speed},
             {"pacing_error", status.pacing_error}, {"pacing_error_message", status.pacing_error_message}, {"pacing_generation", std::to_string(status.pacing_generation)}, {"observed_speed_milli", std::move(observed_speed)}, {"controls", std::move(controls)}});
     });
     server_.Get(R"(/api/v1/sandbox/(?:worlds/([^/]+)|active))", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (sandbox_ == nullptr) {
+        auto* runtime = selection.runtime;
+        if (runtime == nullptr) {
             send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected");
             return;
         }
-        const auto snapshot = sandbox_->snapshot();
+        const auto snapshot = runtime->snapshot();
         if (request.matches[1].matched && !matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found");
             return;
@@ -519,12 +511,12 @@ void HttpServer::register_sandbox_snapshot_routes() {
                 {"working_orders", std::move(orders_by_instrument.at(instrument.instrument_id))}, {"market_totals", encode_totals(market.market_totals)}});
         }
         json payload{{"schema_version", 1}, {"environment", "SANDBOX"},
-            {"world_id", snapshot.genesis.world_id}, {"world_route_id", world_route_id_}, {"instance_id", instance_id_}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
+            {"world_id", snapshot.genesis.world_id}, {"world_route_id", selection.route}, {"instance_id", instance_id_}, {"scenario_name", snapshot.genesis.scenario_name}, {"revision", snapshot.revision},
             {"virtual_time_ns", sandbox_exact_integer(static_cast<std::uint64_t>(snapshot.virtual_time_ns))}, {"clock_mode", snapshot.running ? "RUNNING" : "PAUSED"},
-            {"lifecycle_state", lifecycle_state(snapshot.running, snapshot.storage_uncertain, snapshot.pacing_error)}, {"reverse_execution_history_supported", sandbox_->reverse_execution_history_supported()},
+            {"lifecycle_state", lifecycle_state(snapshot.running, snapshot.storage_uncertain, snapshot.pacing_error)}, {"reverse_execution_history_supported", runtime->reverse_execution_history_supported()},
             {"index_history_supported", true},
             {"sector_history_supported", true},
-            {"participant_execution_history_supported", sandbox_->reverse_execution_history_supported() || sandbox_->indexed_participant_history_supported()},
+            {"participant_execution_history_supported", runtime->reverse_execution_history_supported() || runtime->indexed_participant_history_supported()},
             {"accepted_order_count", snapshot.accepted_order_count}, {"accepted_order_capacity", snapshot.accepted_order_capacity},
             {"command_capacity", snapshot.command_capacity}, {"command_window", economy::WorldRuntime::max_commands}, {"journal_entry_count", snapshot.journal_entry_count},
             {"journal_entry_capacity", snapshot.journal_entry_capacity},
@@ -544,16 +536,15 @@ void HttpServer::register_sandbox_snapshot_routes() {
             {"accounts", std::move(accounts)}, {"additional_markets", std::move(additional_markets)}, {"bids", std::move(bids)}, {"asks", std::move(asks)}, {"working_orders", std::move(orders_by_instrument.at(snapshot.genesis.instrument_id))},
             {"trades", std::move(trades)}, {"trades_truncated", snapshot.trades_truncated},
             {"bars", std::move(bars)}, {"bar_interval_ns", 60000000000ULL},
-            {"bars_truncated", snapshot.bars_truncated}, {"durable", sandbox_->durable()}, {"checkpoint_compaction_supported", sandbox_->checkpoint_compaction_supported()}, {"checkpoint_export_supported", sandbox_->checkpoint_export_supported()}, {"automatic_checkpoint_rollover_supported", sandbox_->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", sandbox_->conditional_step_supported()}, {"storage_uncertain", snapshot.storage_uncertain}};
+            {"bars_truncated", snapshot.bars_truncated}, {"durable", runtime->durable()}, {"checkpoint_compaction_supported", runtime->checkpoint_compaction_supported()}, {"checkpoint_export_supported", runtime->checkpoint_export_supported()}, {"automatic_checkpoint_rollover_supported", runtime->automatic_checkpoint_rollover_supported()}, {"conditional_step_supported", runtime->conditional_step_supported()}, {"storage_uncertain", snapshot.storage_uncertain}};
         if (snapshot.genesis.version >= 7) payload["operations"] = operating_snapshot(snapshot);
         send_json(response, payload);
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+))", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (!matches_world(request.matches[1].str(), runtime->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
         std::uint64_t id = 0, participant = 0;
@@ -562,10 +553,10 @@ void HttpServer::register_sandbox_snapshot_routes() {
             !parse_unsigned_path(request.get_param_value("participant_id"), participant) || participant == 0) {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Positive order and participant IDs are required"); return;
         }
-        const auto order = sandbox_->accepted_order(participant, id);
+        const auto order = runtime->accepted_order(participant, id);
         if (!order) { send_v1_error(response, request, 404, "ORDER_NOT_FOUND", "Accepted order was not found"); return; }
-        send_json(response, json{{"schema_version", 1}, {"world_id", sandbox_->status().world_id},
-            {"participant_id", sandbox_exact_integer(participant)}, {"order_id", sandbox_exact_integer(id)}, {"instrument_id", sandbox_exact_integer(order->command.instrument_id == 0 ? sandbox_->status().primary_instrument_id : order->command.instrument_id)}, {"accepted_revision", order->accepted_revision},
+        send_json(response, json{{"schema_version", 1}, {"world_id", runtime->status().world_id},
+            {"participant_id", sandbox_exact_integer(participant)}, {"order_id", sandbox_exact_integer(id)}, {"instrument_id", sandbox_exact_integer(order->command.instrument_id == 0 ? runtime->status().primary_instrument_id : order->command.instrument_id)}, {"accepted_revision", order->accepted_revision},
             {"side", order->command.side == Side::Buy ? "BUY" : "SELL"}, {"type", order->command.kind == economy::WorldCommandKind::SubmitProtected ? "MARKET" : "LIMIT"},
             {"price", order->command.price}, {"quantity", order->command.quantity},
             {"origin", order->autonomous ? "PARTICIPANT" : "MANUAL"},
@@ -573,7 +564,7 @@ void HttpServer::register_sandbox_snapshot_routes() {
             {"cumulative_buyer_fee_minor", std::to_string(order->cumulative_buyer_fee_minor)},
             {"cancelled_quantity", order->current_status == OrderStatus::Cancelled ? order->command.quantity - order->cumulative_filled : 0},
             {"observed_revision", order->observed_revision},
-            {"cancellation_reason", order->self_trade_prevented ? json("SELF_TRADE_PREVENTION") : order->command.kind == economy::WorldCommandKind::SubmitProtected && order->current_status == OrderStatus::Cancelled ? json("UNFILLED_IMMEDIATE") : json(nullptr)}, {"durable", sandbox_->durable()}, {"storage_uncertain", order->storage_uncertain}});
+            {"cancellation_reason", order->self_trade_prevented ? json("SELF_TRADE_PREVENTION") : order->command.kind == economy::WorldCommandKind::SubmitProtected && order->current_status == OrderStatus::Cancelled ? json("UNFILLED_IMMEDIATE") : json(nullptr)}, {"durable", runtime->durable()}, {"storage_uncertain", order->storage_uncertain}});
     });
 }
 

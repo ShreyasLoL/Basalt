@@ -832,10 +832,9 @@ void HttpServer::register_world_registry_routes() {
 void HttpServer::register_sandbox_export_routes() {
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/genesis\.json)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        const auto snapshot = sandbox_->genesis_snapshot();
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        const auto snapshot = runtime->genesis_snapshot();
         if (!matches_world(request.matches[1].str(), snapshot.genesis.world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
@@ -888,13 +887,12 @@ void HttpServer::register_sandbox_export_routes() {
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/checkpoint\.bcp)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (!matches_world(request.matches[1].str(), runtime->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
-        if (!sandbox_->checkpoint_export_supported()) {
+        if (!runtime->checkpoint_export_supported()) {
             send_v1_error(response, request, 409, "CHECKPOINT_EXPORT_UNAVAILABLE", "This world has no exportable checkpoint"); return;
         }
         bool expected = false;
@@ -903,7 +901,7 @@ void HttpServer::register_sandbox_export_routes() {
             send_v1_error(response, request, 429, "CHECKPOINT_EXPORT_BUSY", "Another checkpoint export is in progress"); return;
         }
         const auto permit = std::shared_ptr<void>(nullptr, [busy](void*) { busy->store(false); });
-        auto exported = sandbox_->export_checkpoint();
+        auto exported = runtime->export_checkpoint();
         if (!exported && exported.error().code == "STORAGE_COMMIT_UNCERTAIN") {
             send_v1_error(response, request, 409, "SANDBOX_STORAGE_UNCERTAIN", "Reopen the Sandbox before exporting its checkpoint"); return;
         }
@@ -921,13 +919,12 @@ void HttpServer::register_sandbox_export_routes() {
     });
     server_.Get(R"(/api/v1/sandbox/worlds/([^/]+)/integrity)", [this](const httplib::Request& request, httplib::Response& response) {
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (!matches_world(request.matches[1].str(), runtime->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
-        const auto report = sandbox_->integrity();
+        const auto report = runtime->integrity();
         send_json(response, json{{"schema_version", 1}, {"world_id", report.world_id}, {"revision", report.revision},
             {"ledger_ok", report.ledger_ok}, {"exchange_ok", report.exchange_ok}, {"storage_uncertain", report.storage_uncertain}});
     });
@@ -937,10 +934,9 @@ void HttpServer::register_sandbox_command_routes() {
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/(play|pause))", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (!matches_world(request.matches[1].str(), runtime->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
         const bool play = request.matches[2].str() == "play";
@@ -948,17 +944,16 @@ void HttpServer::register_sandbox_command_routes() {
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
         std::uint64_t speed = 0;
         if (play) static_cast<void>(json_unsigned_value(validated.body.at("speed"), speed));
-        const auto result = play ? sandbox_->play(static_cast<unsigned>(speed)) : sandbox_->pause();
+        const auto result = play ? runtime->play(static_cast<unsigned>(speed)) : runtime->pause();
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         send_json(response, json{{"schema_version", 1}, {"clock_mode", play ? "RUNNING" : "PAUSED"}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/step)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (!matches_world(request.matches[1].str(), runtime->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
         auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxStep);
@@ -967,32 +962,30 @@ void HttpServer::register_sandbox_command_routes() {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Only one step is supported"); return;
         }
         const auto result = validated.body.contains("expected_revision")
-            ? sandbox_->step_if_revision(validated.body.at("expected_revision").get<std::uint64_t>()) : sandbox_->step();
+            ? runtime->step_if_revision(validated.body.at("expected_revision").get<std::uint64_t>()) : runtime->step();
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         send_json(response, json{{"schema_version", 1}, {"advanced_ns", 1000000000}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/checkpoint/compact)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (!matches_world(request.matches[1].str(), runtime->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
         const auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxPause);
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
-        const auto result = sandbox_->compact_checkpoint();
+        const auto result = runtime->compact_checkpoint();
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         send_json(response, json{{"schema_version", 1}, {"compacted", true}});
     });
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (!matches_world(request.matches[1].str(), runtime->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
         auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxOrder);
@@ -1009,8 +1002,8 @@ void HttpServer::register_sandbox_command_routes() {
         std::uint64_t instrument = 0;
         if (body.contains("instrument_id")) static_cast<void>(sandbox_identifier_value(body.at("instrument_id"), instrument));
         const bool market = body.at("type") == "MARKET";
-        const auto result = market ? sandbox_->submit_protected(instrument, participant, id, side, price, quantity)
-                                   : sandbox_->submit_instrument(instrument, participant, id, side, price, quantity);
+        const auto result = market ? runtime->submit_protected(instrument, participant, id, side, price, quantity)
+                                   : runtime->submit_instrument(instrument, participant, id, side, price, quantity);
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         const bool stp_cancelled = !result.value().stp_cancellations.empty();
         send_json(response, json{{"schema_version", 1}, {"order_id", sandbox_exact_integer(id)},
@@ -1021,10 +1014,9 @@ void HttpServer::register_sandbox_command_routes() {
     server_.Post(R"(/api/v1/sandbox/worlds/([^/]+)/orders/([0-9]+)/cancel)", [this](const httplib::Request& request, httplib::Response& response) {
         if (!guard_request(request, response)) return;
         const auto selection = select_world(request.matches[1].str());
-        auto* sandbox_ = selection.runtime;
-        [[maybe_unused]] const auto& world_route_id_ = selection.route;
-        if (!sandbox_) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
-        if (!matches_world(request.matches[1].str(), sandbox_->status().world_id)) {
+        auto* runtime = selection.runtime;
+        if (!runtime) { send_v1_error(response, request, 503, "SANDBOX_UNAVAILABLE", "Sandbox world is not connected"); return; }
+        if (!matches_world(request.matches[1].str(), runtime->status().world_id)) {
             send_v1_error(response, request, 404, "WORLD_NOT_FOUND", "Sandbox world was not found"); return;
         }
         auto validated = detail::validate_mutation_body(request.body, detail::MutationBodySchema::SandboxCancel);
@@ -1034,7 +1026,7 @@ void HttpServer::register_sandbox_command_routes() {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Order ID must be positive"); return;
         }
         static_cast<void>(sandbox_identifier_value(validated.body.at("participant_id"), participant));
-        const auto result = sandbox_->cancel(participant, id);
+        const auto result = runtime->cancel(participant, id);
         if (!result) { send_sandbox_command_error(response, request, result.error()); return; }
         send_json(response, json{{"schema_version", 1}, {"order_id", sandbox_exact_integer(id)}, {"status", "CANCELLED"}});
     });
