@@ -4,33 +4,8 @@ import { formatEventTime, formatNumber } from "./format";
 import { memo, useEffect, useState } from "react";
 import { fetchOptional } from "./api";
 import { STREAM_EVENT_CAPACITY, useWorkstation } from "./store";
-import { isFeedQuality, type FeedQualityState } from "./types";
+import { providerInventory, type Provider } from "./gatewayCatalog";
 import { sourceLabel, StatusDot, QualityBadge, EndpointNotice, LoadingState } from "./GatewayStatus";
-
-interface Provider {
-  id: string;
-  name: string;
-  state: string;
-  source: string;
-  quality: FeedQualityState;
-  subscriptions?: number;
-}
-
-function providerInventory(rows: unknown): Provider[] {
-  if (!Array.isArray(rows)) throw new Error("Provider inventory unavailable");
-  const ids = new Set<string>();
-  return rows.map(row => {
-    const { id, name, state, source, quality, subscriptions } = row ?? {};
-    if (typeof id !== "string" || !id.trim() || ids.has(id) || typeof name !== "string" ||
-        typeof state !== "string" || typeof source !== "string" || !isFeedQuality(quality) ||
-        (subscriptions != null && (!Number.isSafeInteger(subscriptions) || subscriptions < 0))) {
-      throw new Error("Invalid provider inventory");
-    }
-    ids.add(id);
-    // Keep only display fields in component state, even if a gateway returns extra data.
-    return { id, name, state, source, quality, subscriptions: subscriptions ?? undefined };
-  });
-}
 
 export const DataSources = memo(function DataSources() {
   const rows = useWorkstation(state => state.marketWatch);

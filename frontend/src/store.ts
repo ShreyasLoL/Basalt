@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { fetchOptional, getDashboardSnapshot, isGatewayId, V1_REPROBE_INTERVAL_MS } from "./api";
+import { fetchOptional, getDashboardSnapshot, V1_REPROBE_INTERVAL_MS } from "./api";
+import { datasetInventory, strategyInventory } from "./gatewayCatalog";
 import {
   EMPTY_DASHBOARD,
   isDataSource,
@@ -43,32 +44,6 @@ function isRiskSummary(input: unknown): input is RiskSummary {
 function idValue(value: unknown): string | null {
   if (typeof value === "string" && value.length > 0) return value;
   return typeof value === "number" && Number.isSafeInteger(value) ? String(value) : null;
-}
-
-function catalog<T>(rows: unknown, read: (row: Record<string, unknown>, id: string) => T): T[] {
-  if (!Array.isArray(rows)) throw new Error("Missing catalog rows");
-  const ids = new Set<string>();
-  return rows.map(value => {
-    const row = objectValue(value);
-    if (!row || !isGatewayId(row.id) || ids.has(row.id)) throw new Error("Ambiguous catalog ID");
-    ids.add(row.id);
-    return read(row, row.id);
-  });
-}
-
-function strategyRow(row: Record<string, unknown>, id: string): DashboardState["strategies"][number] {
-  const { name, version, state, lastSignal, error } = row;
-  if (typeof name !== "string" || !name.trim() || typeof version !== "string" || !version.trim() ||
-      typeof state !== "string" || !state.trim() || (lastSignal != null && typeof lastSignal !== "string") ||
-      (error != null && typeof error !== "string")) throw new Error("Invalid strategy metadata");
-  return { id, name, version, state, lastSignal: lastSignal ?? null, error: error ?? null };
-}
-
-function datasetRow(row: Record<string, unknown>, id: string): DashboardState["datasets"][number] {
-  const { label, license, range, hash, source } = row;
-  if (!isDataSource(source) || typeof label !== "string" || !label.trim() || typeof license !== "string" ||
-      typeof range !== "string" || typeof hash !== "string") throw new Error("Invalid dataset metadata");
-  return { id, label, source, license, range, hash };
 }
 
 function qualityValue(value: unknown): FeedQualityState | null {
@@ -313,9 +288,9 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
         const value = objectValue(await fetchOptional(path));
         if (!value) throw new Error("Missing response object");
         if (key === "strategies") {
-          patch.strategies = catalog(value.strategies, strategyRow);
+          patch.strategies = strategyInventory(value.strategies);
         } else if (key === "datasets") {
-          patch.datasets = catalog(value.datasets, datasetRow);
+          patch.datasets = datasetInventory(value.datasets);
         } else if (key === "portfolio") {
           if (!Array.isArray(value.positions) || !value.positions.every(row => typeof row?.instrumentId === "string")) {
             throw new Error("Missing portfolio positions");
