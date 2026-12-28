@@ -1,4 +1,14 @@
-import type { Checkpoint } from "../model";
+import type { Checkpoint, Request } from "../model";
+
+// For tests varying seeds, interventions or latency, mirror the worker's
+// exact input echo. Tests of stale replies supply their own response instead.
+export function replyForRequest<T extends { checkpoint: Checkpoint }>(result: T) {
+  return (_path: string, init: RequestInit) => {
+    const request: Request = JSON.parse(String(init.body));
+    const config = "resume" in request ? request.resume.config : request.config;
+    return Response.json({ ...result, checkpoint: { ...result.checkpoint, config } });
+  };
+}
 
 // Match the versioned shape emitted by src/chronos/replay.cpp. The hashes
 // are placeholders for transport tests. Native replay checks their contents.

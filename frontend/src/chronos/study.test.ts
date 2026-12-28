@@ -1,4 +1,4 @@
-import { checkpointFixture } from "./test/checkpoint";
+import { checkpointFixture, replyForRequest } from "./test/checkpoint";
 import { afterEach, expect, it, vi } from "vitest";
 import { study } from "./study";
 import { buildPlan, preset } from "./plan";
@@ -10,9 +10,9 @@ function session(transit: string) {
   return { until: draft.until, result: { status: "horizon", checkpoint: { config: buildPlan(draft).config } } } as Session;
 }
 function reply(skipped:unknown = 0) {
-  return new Response(JSON.stringify({ schema: 1, status: "horizon", checkpoint: checkpointFixture(),
+  return replyForRequest({ schema: 1, status: "horizon", checkpoint: checkpointFixture(),
     summary: { trades:1, sent:3, rejected:0, skipped, decisions:0 }, trace: [], inspection: { actors: [{}], fills: [{ buyer: 13 }], orders: [], markets: [] },
-    observed: { waiting: { count: 1, sum_ns: "3" } } }));
+    observed: { waiting: { count: 1, sum_ns: "3" } } });
 }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -20,7 +20,7 @@ const limited = () => Response.json({ code:"CHRONOS_RATE" },{ status:429 });
 
 it("retains a completed arm and retries only the rate-limited arm after one minute", async () => {
   vi.useFakeTimers();
-  const send = vi.fn().mockResolvedValueOnce(reply()).mockResolvedValueOnce(limited()).mockResolvedValueOnce(reply());
+  const send = vi.fn().mockImplementationOnce(reply()).mockResolvedValueOnce(limited()).mockImplementationOnce(reply());
   vi.stubGlobal("fetch",send);
   const progress = vi.fn(), waiting = vi.fn();
   const work = study(session("10"),session("9"),1,1,"all",new AbortController().signal,progress,waiting);
@@ -65,7 +65,7 @@ it("pairs seeds and preserves independently configured routes", async () => {
   const calls: Record<string, unknown>[] = [];
   vi.stubGlobal("fetch", vi.fn((_path: string, init: RequestInit) => {
     calls.push(JSON.parse(String(init.body)).config);
-    return reply();
+    return reply()(_path, init);
   }));
   const a = session("10");
   const b = session("9");
@@ -81,7 +81,7 @@ it("pairs seeds and preserves independently configured routes", async () => {
 
 it("does not launch subsequent trials after cancellation", async () => {
   const controller = new AbortController();
-  const send = vi.fn(() => reply());
+  const send = vi.fn(reply());
   vi.stubGlobal("fetch", send);
   await expect(study(session("10"), session("9"), 0, 8, "all", controller.signal,
     () => controller.abort())).rejects.toThrow();
@@ -96,7 +96,7 @@ it("rejects mismatched horizons and oversized sweeps before dispatch", async () 
 });
 
 it.each([null,-1,1.5,"0"])("never shrinks the tested outcome family for invalid skipped=%s",async skipped => {
-  const send = vi.fn().mockResolvedValueOnce(reply()).mockResolvedValueOnce(reply(skipped));
+  const send = vi.fn().mockImplementationOnce(reply()).mockImplementationOnce(reply(skipped));
   vi.stubGlobal("fetch",send);
   const progress = vi.fn();
   await expect(study(session("10"),session("9"),0,2,"all",new AbortController().signal,progress))

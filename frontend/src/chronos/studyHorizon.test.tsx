@@ -1,4 +1,4 @@
-import { checkpointFixture } from "./test/checkpoint";
+import { checkpointFixture, replyForRequest } from "./test/checkpoint";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import ChronosLab from "./ChronosLab";
@@ -16,7 +16,7 @@ function click(name:string) { fireEvent.click(screen.getByRole("button",{ name }
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 
 it("discards a sweep when the horizon changes without an intervening event",async () => {
-  vi.stubGlobal("fetch",vi.fn(() => Response.json(result)));
+  vi.stubGlobal("fetch",vi.fn(replyForRequest(result)));
   render(<ChronosLab />);
   click("Run from start");
   await screen.findByText("Committed 28 events.");
@@ -31,7 +31,7 @@ it("discards a sweep when the horizon changes without an intervening event",asyn
 });
 
 it("discards the previous seed study when both arms reopen at a different horizon",async () => {
-  vi.stubGlobal("fetch",vi.fn(() => Response.json(result)));
+  vi.stubGlobal("fetch",vi.fn(replyForRequest(result)));
   render(<ChronosLab />);
   fireEvent.click(screen.getByText("Plans, checkpoints and exports"));
   async function open(until:string) {

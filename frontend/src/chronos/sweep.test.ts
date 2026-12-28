@@ -1,4 +1,4 @@
-import { checkpointFixture } from "./test/checkpoint";
+import { checkpointFixture, replyForRequest } from "./test/checkpoint";
 import { afterEach, expect, it, vi } from "vitest";
 import { sweep, variants } from "./sweep";
 import { walkForward } from "./forward";
@@ -12,8 +12,8 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it.each(["forward","sweep"])("continues a %s study after one rate refusal without double counting",async kind => {
   vi.useFakeTimers();
-  const send = vi.fn(() => Response.json(result))
-    .mockReturnValueOnce(Response.json(result))
+  const send = vi.fn(replyForRequest(result))
+    .mockImplementationOnce(replyForRequest(result))
     .mockReturnValueOnce(Response.json({ code:"CHRONOS_RATE" },{status:429}));
   vi.stubGlobal("fetch",send);
   const signal = new AbortController().signal;
@@ -41,7 +41,7 @@ it("ranks by training seeds even when the third seed flips the winner", async ()
   const send = vi.fn((_route,init) => {
     const { config } = JSON.parse(init.body);
     const cash = 100 + config.rules[0].risk_bps * (config.tie_seed === 2 ? -1 : 1);
-    return Response.json({ ...result,inspection:{ ...result.inspection,actors:[{ ...trader,cash }] } });
+    return Response.json({ ...result,checkpoint:{ ...result.checkpoint,config },inspection:{ ...result.inspection,actors:[{ ...trader,cash }] } });
   });
   vi.stubGlobal("fetch",send);
   const data = await sweep(session,1,"risk_bps","1,2",0,new AbortController().signal,vi.fn());
