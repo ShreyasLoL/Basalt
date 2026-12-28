@@ -62,6 +62,10 @@ using detail::json_unsigned_value;
 using detail::sandbox_exact_integer;
 using detail::sandbox_identifier_value;
 
+// The per-server buffer also serves older clients without a transfer ID.
+// Its internal key must never be a valid client-supplied ID.
+constexpr char legacy_genesis_transfer[] = "legacy";
+
 bool valid_genesis_transfer_id(const json& value) {
     if (!value.is_string()) return false;
     const auto& id = value.get_ref<const std::string&>();
@@ -524,7 +528,7 @@ void HttpServer::register_world_registry_routes() {
         if (!guard_request(request, response)) return;
         auto raw = detail::parse_json_object(request.body);
         if (!raw) { send_v1_error(response, request, 400, raw.code, raw.message); return; }
-        std::string transfer = instance_id_;
+        std::string transfer = legacy_genesis_transfer;
         const bool identified = raw.body.contains("transfer_id");
         if (identified) {
             if (!valid_genesis_transfer_id(raw.body.at("transfer_id"))) { send_v1_error(response, request, 400, "INVALID_TRANSFER_ID", "Invalid genesis transfer ID"); return; }
@@ -546,7 +550,7 @@ void HttpServer::register_world_registry_routes() {
         if (!guard_request(request, response)) return;
         auto raw = detail::parse_json_object(request.body);
         if (!raw) { send_v1_error(response, request, 400, raw.code, raw.message); return; }
-        std::string transfer = instance_id_;
+        std::string transfer = legacy_genesis_transfer;
         const bool identified = raw.body.contains("transfer_id");
         if (identified) {
             if (!valid_genesis_transfer_id(raw.body.at("transfer_id"))) { send_v1_error(response, request, 400, "INVALID_TRANSFER_ID", "Invalid genesis transfer ID"); return; }
@@ -618,7 +622,7 @@ void HttpServer::register_world_registry_routes() {
             {
                 std::lock_guard lock(genesis_import_mutex_);
                 prune_genesis_transfers(revoked_genesis_transfers_);
-                const auto transfer = has_transfer ? parsed.body.at("genesis_transfer_id").get<std::string>() : instance_id_;
+                const auto transfer = has_transfer ? parsed.body.at("genesis_transfer_id").get<std::string>() : legacy_genesis_transfer;
                 if (has_transfer && revoked_genesis_transfers_.contains(transfer)) { send_v1_error(response, request, 409, "GENESIS_TRANSFER_CLOSED", "Genesis transfer is closed"); return; }
                 if (has_transfer && revoked_genesis_transfers_.size() >= 1024) { send_v1_error(response, request, 503, "GENESIS_TRANSFER_CAPACITY", "Genesis transfer capacity is full"); return; }
                 auto upload = genesis_import_.completed(transfer, hash);
@@ -732,7 +736,10 @@ void HttpServer::register_world_registry_routes() {
             pending_world_ids_.erase(id);
         }
         response.set_header("Cache-Control", "no-store");
-        if (has_upload && !has_transfer) { std::lock_guard lock(genesis_import_mutex_); genesis_import_.discard(instance_id_, parsed.body.at("genesis_upload_sha256").get<std::string>()); }
+        if (has_upload && !has_transfer) {
+            std::lock_guard lock(genesis_import_mutex_);
+            genesis_import_.discard(legacy_genesis_transfer, parsed.body.at("genesis_upload_sha256").get<std::string>());
+        }
         send_json(response, json{{"schema_version", 1}, {"environment", "SANDBOX"}, {"world_id", id},
             {"world_route_id", id}, {"instance_id", instance_id_}, {"durable", durable}, {"revision", warmup_steps},
             {"warmup_steps", warmup_report.steps}, {"warmup_elapsed_ms", warmup_report.elapsed_ms}}, 201);

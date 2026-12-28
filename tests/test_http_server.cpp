@@ -1292,6 +1292,29 @@ TEST_F(HttpServerTest, ImportsVersionedGenesisWithoutRoundingFullWidthSeed) {
     EXPECT_EQ(Json::parse(buy->body).at("filled_quantity"), 2);
 }
 
+TEST_F(HttpServerTest, KeepsLegacyGenesisUploadsSeparateFromExplicitInstanceId) {
+    auto cli = client();
+    const auto listing = cli.Get("/api/v1/sandbox/worlds");
+    ASSERT_TRUE(listing);
+    const auto instance = Json::parse(listing->body).at("instance_id");
+    const std::string base = "/api/v1/sandbox/worlds/genesis-import/";
+    const auto digest = basalt::persistence::HistoryStore::sha256("ab");
+    Json body{{"sha256", digest}, {"total", 2}, {"offset", 0}, {"hex", "61"}};
+    const auto started = cli.Post(base + "chunk", body.dump(), "application/json");
+    ASSERT_TRUE(started);
+    ASSERT_EQ(started->status, 200);
+    const auto cancel = cli.Post(base + "cancel", Json{{"sha256", digest}, {"transfer_id", instance}}.dump(), "application/json");
+    ASSERT_TRUE(cancel);
+    ASSERT_EQ(cancel->status, 200);
+    EXPECT_FALSE(Json::parse(cancel->body).at("discarded").get<bool>());
+    body["offset"] = 1;
+    body["hex"] = "62";
+    const auto finished = cli.Post(base + "chunk", body.dump(), "application/json");
+    ASSERT_TRUE(finished);
+    ASSERT_EQ(finished->status, 200);
+    EXPECT_TRUE(Json::parse(finished->body).at("complete").get<bool>());
+}
+
 TEST_F(HttpServerTest, ImportsLargeGenesisInCheckedChunksWithoutRounding) {
     auto cli = client();
     const auto listing = cli.Get("/api/v1/sandbox/worlds"); ASSERT_TRUE(listing);
