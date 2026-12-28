@@ -41,6 +41,23 @@ Try drawing the same path for a cancellation. Find the test `EconomyOrders.Lifec
 
 The name “order” appears in several rows. Always establish who owns the state before changing a handler. For example, a failed v1 snapshot should leave the operator disconnected. Retrying their request against the legacy simulation would change the book and potentially the price unit.
 
+## What happens if two requests arrive together?
+
+Imagine you are archiving world A while a second window steps world B. Start in [world_registry_routes.cpp](../../src/server/world_registry_routes.cpp) at the `Delete` handler. Find the point where it releases `worlds_mutex_` and the point where it takes the lock again. The server can prepare A's checkpoint in between while B keeps accepting commands.
+
+| Mechanism | What it protects | When it ends |
+|---|---|---|
+| Registry mutex | A change to the shared list of active, pending and archived worlds | When that short critical section finishes |
+| Selection lease | The runtime used by a request that already selected a world | When the request releases its shared owner |
+| [World reservation](../../src/server/world_reservation.hpp) | A claim on an ID while work continues outside the mutex | When the request publishes its change or leaves early |
+| [File lock](../../src/persistence/exclusive_file_lock.cpp) | Exclusive access by cooperating processes to the same registry, checkpoint or research archive | When the owner closes its handle |
+
+If a command already has a lease on A, archiving returns `WORLD_BUSY`. If archiving reserves A first, a later command cannot acquire a lease. Read `ArchiveKeepsOtherWorldsAvailableAndRejectsNewLeases` in [test_http_server.cpp](../../tests/test_http_server.cpp). The test holds the archive operation at a known point, sends requests to both worlds, then restores A and checks its revision.
+
+For the reverse journey, compare [creating a world](../../src/server/world_creation_routes.cpp) with restoring a saved checkpoint. Both operations reserve an ID before expensive work. In [test_world_registry.cpp](../../tests/test_world_registry.cpp), trace what would happen if an old request released that ID twice, just after a new request claimed it.
+
+Finally, follow [the desktop selector](../../frontend/src/SandboxWorldSelection.tsx) through a server restart. [Registry validation](../../frontend/src/sandboxWorldRegistry.ts) checks the identities in the new list. The selector also checks which request is still current, so a late reply from the old server cannot clear a new selection.
+
 ## Follow one saved experiment
 
 Suppose you download a research result and import it tomorrow. How does Basalt know which bytes arrived, which world the result belongs to, and whether the experiment still produces the same trades?
