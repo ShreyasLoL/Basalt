@@ -160,7 +160,7 @@ function mergeActivityBySequence(
     .slice(-ACTIVITY_CAPACITY);
 }
 
-export interface RefreshOptions {
+interface RefreshOptions {
   forceV1Probe?: boolean;
   reconcile?: boolean;
 }

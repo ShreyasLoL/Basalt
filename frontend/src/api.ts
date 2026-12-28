@@ -83,7 +83,7 @@ interface LegacyActivity {
   message: string;
 }
 
-export interface LegacyApiState {
+interface LegacyApiState {
   market: {
     best_bid: number;
     has_best_bid: boolean;
@@ -128,11 +128,11 @@ export interface OrderCommand {
   executionModel?: "INTERNAL_CLOB_MODEL" | "CONSERVATIVE_QUOTE_MODEL" | "BAR_APPROXIMATION_MODEL" | "DEPTH_REPLAY_MODEL";
 }
 
-export async function fetchV1Health(): Promise<V1HealthResponse> {
+async function fetchV1Health(): Promise<V1HealthResponse> {
   return request<V1HealthResponse>("/api/v1/health");
 }
 
-export async function fetchLegacyState(): Promise<LegacyApiState> {
+async function fetchLegacyState(): Promise<LegacyApiState> {
   return request<LegacyApiState>("/api/state?depth=20");
 }
 
@@ -218,7 +218,7 @@ function mapLegacyState(payload: LegacyApiState): Pick<
 
 export const V1_REPROBE_INTERVAL_MS = 30_000;
 
-export interface SnapshotOptions {
+interface SnapshotOptions {
   skipV1Probe?: boolean;
   instrumentId?: string | null;
 }

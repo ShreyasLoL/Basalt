@@ -91,7 +91,7 @@ export interface StreamEvent {
   payload: Record<string, unknown>;
 }
 
-export interface SystemHealth {
+interface SystemHealth {
   state: "OK" | "DEGRADED" | "ERROR" | "UNKNOWN";
   version: string | null;
   storage: string | null;
@@ -100,7 +100,7 @@ export interface SystemHealth {
   paperTradingWritable?: boolean | null;
 }
 
-export interface StrategySummary {
+interface StrategySummary {
   id: string;
   name: string;
   version: string;
@@ -109,7 +109,7 @@ export interface StrategySummary {
   error: string | null;
 }
 
-export interface PortfolioSummary {
+interface PortfolioSummary {
   accountId: string;
   cashMicro: number | null;
   equityMicro: number | null;
@@ -131,7 +131,7 @@ export interface RiskSummary {
   rejections: Array<{ code: string; message: string; eventSeq: number }>;
 }
 
-export interface DatasetSummary {
+interface DatasetSummary {
   id: string;
   label: string;
   source: DataSourceType;
