@@ -15,7 +15,7 @@ const flags = [
   "world_registry_uncertain",
 ] as const;
 
-export type Registry = Partial<Record<typeof flags[number], boolean>> & {
+type RegistryPayload = Partial<Record<typeof flags[number], boolean>> & {
   environment: "SANDBOX";
   instance_id: string;
   scenario_presets?: string[];
@@ -23,6 +23,12 @@ export type Registry = Partial<Record<typeof flags[number], boolean>> & {
   archived_worlds?: string[];
   legacy_archived_worlds?: string[];
   archived_world_metadata?: ArchiveMetadata[];
+};
+
+type ArchivedWorld = { legacy: boolean; metadata?: ArchiveMetadata };
+export type Registry = Omit<RegistryPayload, "archived_worlds" | "legacy_archived_worlds" | "archived_world_metadata"> & {
+  archives: ReadonlyMap<string, ArchivedWorld>;
+  hasChecksumInfo: boolean;
 };
 
 function validDurableId(id: unknown): id is string {
@@ -40,59 +46,69 @@ function validEntry(entry: Entry, instance: string) {
   return entry.world_id.startsWith(prefix) && entry.world_id.length > prefix.length;
 }
 
-function validArchives(registry: Registry, active: Set<string>) {
+function indexArchives(registry: RegistryPayload, active: Set<string>) {
   const { archived_worlds: ids, legacy_archived_worlds: legacy, archived_world_metadata: metadata } = registry;
   if (ids !== undefined && (!Array.isArray(ids) || ids.length > 1024 ||
-      !ids.every(id => validDurableId(id) && !active.has(id)))) return false;
+      !ids.every(id => validDurableId(id) && !active.has(id)))) return null;
   const archived = new Set(ids);
-  if (ids && archived.size !== ids.length) return false;
+  if (ids && archived.size !== ids.length) return null;
   if (legacy !== undefined && (!Array.isArray(legacy) || legacy.length > archived.size ||
-      !legacy.every(id => archived.has(id)))) return false;
+      !legacy.every(id => archived.has(id)))) return null;
   const legacyIds = new Set(legacy);
-  if (legacy && legacyIds.size !== legacy.length) return false;
-  if (metadata === undefined) return true;
-  if (!Array.isArray(metadata) || metadata.length !== ids?.length) return false;
-
-  // Deleting from a local copy checks membership and uniqueness together.
+  if (legacy && legacyIds.size !== legacy.length) return null;
+  // Keep server order even when metadata arrives in a different order.
+  const entries = new Map<string, ArchivedWorld>();
+  for (const id of archived) entries.set(id, { legacy: legacyIds.has(id) });
+  if (metadata === undefined) return entries;
+  if (!Array.isArray(metadata) || metadata.length !== ids?.length) return null;
   for (const item of metadata) {
-    if (!item || !archived.delete(item.world_id) ||
-        typeof item.revision !== "string" || !validSandboxAmount(item.revision)) return false;
+    const entry = entries.get(item?.world_id);
+    if (!entry || entry.metadata || typeof item.revision !== "string" || !validSandboxAmount(item.revision)) return null;
     const hash = item.checkpoint_sha256;
-    if (hash !== null && (typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash))) return false;
-    if (legacy && legacyIds.has(item.world_id) !== (hash === null)) return false;
+    if (hash !== null && (typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash))) return null;
+    if (legacy && entry.legacy !== (hash === null)) return null;
+    entry.legacy = hash === null;
+    entry.metadata = item;
   }
-  return true;
+  return entries;
 }
 
-function validRegistry(result: Registry) {
+function readRegistry(result: RegistryPayload): Registry | null {
   if (!result || result.environment !== "SANDBOX" || typeof result.instance_id !== "string" ||
       !validSandboxInstance(result.instance_id) ||
-      !flags.every(key => result[key] === undefined || typeof result[key] === "boolean")) return false;
+      !flags.every(key => result[key] === undefined || typeof result[key] === "boolean")) return null;
   const presets = result.scenario_presets;
   if (presets !== undefined && (!Array.isArray(presets) || presets.length > 20 ||
       !presets.every(name => typeof name === "string" && /^[a-z0-9-]{1,32}$/.test(name)) ||
-      new Set(presets).size !== presets.length)) return false;
+      new Set(presets).size !== presets.length)) return null;
 
   const worlds = result.worlds;
   if (!Array.isArray(worlds) || worlds.length > 9 ||
       !worlds.every(entry => validEntry(entry, result.instance_id)) ||
-      worlds.filter(entry => entry.default).length !== 1) return false;
+      worlds.filter(entry => entry.default).length !== 1) return null;
   const active = new Set<string>();
   for (const { world_id, world_route_id } of worlds) {
-    if (active.has(world_id) || active.has(world_route_id)) return false;
+    if (active.has(world_id) || active.has(world_route_id)) return null;
     active.add(world_id);
     active.add(world_route_id);
   }
-  return validArchives(result, active);
+  const archives = indexArchives(result, active);
+  if (!archives) return null;
+  const { archived_worlds, legacy_archived_worlds, archived_world_metadata, ...registry } = result;
+  return {
+    ...registry, archives,
+    hasChecksumInfo: legacy_archived_worlds !== undefined || archived_world_metadata !== undefined,
+  };
 }
 
 export function parseWorldRegistry(value: unknown): Registry {
-  const raw = value as Registry;
+  const raw = value as RegistryPayload;
   // Older servers omit the default route when the ID is already URL-safe.
   const result = Array.isArray(raw?.worlds) && raw.worlds.length <= 9
     ? { ...raw, worlds: raw.worlds.map(entry => entry?.default && entry.world_route_id === undefined
         ? { ...entry, world_route_id: entry.world_id } : entry) }
     : raw;
-  if (!validRegistry(result)) throw new Error("Sandbox world list cannot be displayed safely.");
-  return result;
+  const registry = readRegistry(result);
+  if (!registry) throw new Error("Sandbox world list cannot be displayed safely.");
+  return registry;
 }

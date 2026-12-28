@@ -126,7 +126,7 @@ export function SandboxWorldSelector() {
   }
 
   async function restoreWorld(id: string) {
-    if (!registry?.archived_worlds?.includes(id) || registry.world_registry_uncertain || actionBusyRef.current || action !== null) return;
+    if (!registry?.archives.has(id) || registry.world_registry_uncertain || actionBusyRef.current || action !== null) return;
     const currentInstance = registry.instance_id, request = ++actionSequence.current;
     actionBusyRef.current = true;
     setAction("restore"); setRestoreError("");
@@ -268,11 +268,27 @@ export function SandboxWorldSelector() {
           <button className="subtle-button" disabled={action !== null || (storage === "DURABLE" && registry.world_registry_uncertain)}>{creating ? "Creating world…" : storage === "DURABLE" ? "Create checkpoint-backed world" : "Create volatile world"}</button>
         </form>{uploadProgress && <p role="status">{uploadProgress}</p>}{uploading && <button className="subtle-button" onClick={() => { uploadCancelled.current = true; uploadController.current?.abort(); }}>Cancel upload</button>}{creationError && <p role="alert">{creationError}</p>}
       </details>
-      {!!registry.archived_worlds?.length && <details><summary>Archived worlds</summary><p>Archived checkpoints remain on disk and can be restored. {registry.legacy_archived_worlds ? "Checksums detect changes but do not authenticate a checkpoint." : "Archive checksum information is unavailable from this server."}</p>{registry.archived_worlds.map(id => {
-        const metadata = registry.archived_world_metadata?.find(item => item.world_id === id);
-        return <div className="sandbox-archive-entry" key={id}><p>{id} {registry.legacy_archived_worlds?.includes(id) && <span>· Legacy archive without a checkpoint checksum</span>} <button className="subtle-button" disabled={action !== null || registry.world_registry_uncertain} onClick={() => void restoreWorld(id)}>{restoring ? "Restoring…" : "Restore world"}</button>{registry.archived_checkpoint_export_supported && !registry.world_registry_uncertain && <> · <a href={`/api/v1/sandbox/worlds/${encodeURIComponent(id)}/archive/checkpoint.bcp?instance_id=${encodeURIComponent(registry.instance_id)}`} download>Download archived checkpoint</a></>}</p>{metadata && <p>Revision {metadata.revision}{metadata.checkpoint_sha256 && <> · SHA-256 <code>{metadata.checkpoint_sha256}</code></>}</p>}</div>;
-      })}{restoreError && <p role="alert">{restoreError}</p>}</details>}
-      {restoreError && !registry.archived_worlds?.length && <p role="alert">{restoreError}</p>}
+      {registry.archives.size > 0 ? (
+        <details>
+          <summary>Archived worlds</summary>
+          <p>Archived checkpoints remain on disk and can be restored. {registry.hasChecksumInfo
+            ? "Checksums detect changes but do not authenticate a checkpoint."
+            : "Archive checksum information is unavailable from this server."}</p>
+          {Array.from(registry.archives, ([id, { legacy, metadata }]) => (
+            <div className="sandbox-archive-entry" key={id}>
+              <p>{id} {legacy && <span>· Legacy archive without a checkpoint checksum</span>}{" "}
+                <button className="subtle-button" disabled={action !== null || registry.world_registry_uncertain}
+                  onClick={() => void restoreWorld(id)}>{restoring ? "Restoring…" : "Restore world"}</button>
+                {registry.archived_checkpoint_export_supported && !registry.world_registry_uncertain && <>
+                  {" · "}<a href={`/api/v1/sandbox/worlds/${encodeURIComponent(id)}/archive/checkpoint.bcp?instance_id=${encodeURIComponent(registry.instance_id)}`} download>Download archived checkpoint</a>
+                </>}
+              </p>
+              {metadata && <p>Revision {metadata.revision}{metadata.checkpoint_sha256 && <> · SHA-256 <code>{metadata.checkpoint_sha256}</code></>}</p>}
+            </div>
+          ))}
+          {restoreError && <p role="alert">{restoreError}</p>}
+        </details>
+      ) : restoreError && <p role="alert">{restoreError}</p>}
     </> : <p role="status">{error || "Loading worlds…"} {error && <button className="text-button" onClick={() => void refresh()}>Retry worlds</button>}</p>}
   </section>;
 }
