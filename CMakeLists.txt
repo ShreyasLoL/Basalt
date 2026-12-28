@@ -268,6 +268,8 @@ add_library(basalt_http STATIC
     src/server/chronos_routes.cpp
     src/server/platform_routes.cpp
     src/server/research_routes.cpp
+    src/server/sandbox_history_routes.cpp
+    src/server/sandbox_read_routes.cpp
     src/server/research_archive.cpp
     src/server/research_import.cpp
 )
