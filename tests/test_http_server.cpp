@@ -3672,6 +3672,43 @@ TEST_F(HttpServerTest, V1ReadRoutesReturnSchemaVersionedFrontendShapes) {
     }
 }
 
+TEST_F(HttpServerTest, QuoteHistoryReturnsTimestampedPricesWithoutAdvancingTheSession) {
+    auto cli = client();
+    const auto before = platform->snapshot();
+    ASSERT_TRUE(before);
+    const auto response = cli.Get("/api/v1/instruments/9001/bars?interval=1m&limit=300");
+    ASSERT_TRUE(response);
+    ASSERT_EQ(response->status, 200) << response->body;
+    const auto history = Json::parse(response->body);
+    EXPECT_EQ(history.at("instrumentId"), "9001");
+    EXPECT_EQ(history.at("provider"), "SYNTHETIC");
+    EXPECT_EQ(history.at("priceUnit"), "MICRO_INR");
+    EXPECT_EQ(history.at("basis"), "QUOTE");
+    EXPECT_EQ(history.at("interval"), "1m");
+    EXPECT_EQ(history.at("as_of_ns"), "1800000012000000000");
+    EXPECT_EQ(history.at("bars"), Json::parse(R"([{"open_time_ns":1800000000000000000,
+        "open_micro":1008500,"high_micro":1008500,"low_micro":1003500,"close_micro":1008500,
+        "quote_count":12,"finalized":false}])"));
+    const auto seconds = cli.Get("/api/v1/instruments/9001/bars?limit=2&interval=1s");
+    ASSERT_TRUE(seconds && seconds->status == 200);
+    const auto tail = Json::parse(seconds->body);
+    EXPECT_EQ(tail.at("limited"), true);
+    EXPECT_EQ(tail.at("history_truncated"), false);
+    ASSERT_EQ(tail.at("bars").size(), 2U);
+    EXPECT_EQ(tail.at("bars").at(0).at("open_time_ns"), 1'800'000'011'000'000'000LL);
+    EXPECT_EQ(tail.at("bars").at(0).at("finalized"), true);
+    EXPECT_EQ(tail.at("bars").at(1).at("finalized"), false);
+    const auto idle = cli.Get("/api/v1/instruments/9002/bars?interval=1m");
+    ASSERT_TRUE(idle && idle->status == 200);
+    const auto empty = Json::parse(idle->body);
+    EXPECT_EQ(empty.at("bars"), Json::array());
+    EXPECT_TRUE(empty.at("as_of_ns").is_null());
+    const auto after = platform->snapshot();
+    ASSERT_TRUE(after);
+    EXPECT_EQ(before.value().ledger_hash, after.value().ledger_hash);
+    EXPECT_EQ(before.value().ticks_processed, after.value().ticks_processed);
+}
+
 TEST_F(HttpServerTest, SourceInventoryExposesOnlyTheActiveOfflineProvider) {
     auto cli = client();
     const auto response = cli.Get("/api/v1/data-sources");

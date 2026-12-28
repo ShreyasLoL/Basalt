@@ -138,6 +138,57 @@ void HttpServer::register_platform_routes() {
         send_json(response, json{{"schema_version", 1}, {"instruments", std::move(instruments)}});
     });
 
+    server_.Get(R"(/api/v1/instruments/([^/]+)/bars)",
+                [this](const httplib::Request& request, httplib::Response& response) {
+        if (!platform_runner_) {
+            send_v1_error(response, request, 503, "PLATFORM_UNAVAILABLE", "Quote history is not connected");
+            return;
+        }
+        common::InstrumentId instrument_id = 0;
+        const std::string id = request.matches[1];
+        if (!parse_unsigned_path(id, instrument_id) || instrument_id == 0 || std::to_string(instrument_id) != id) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Expected a positive decimal instrument ID");
+            return;
+        }
+        const auto interval = request.get_param_value("interval");
+        const auto expected = request.has_param("limit") ? 2U : 1U;
+        // httplib folds identical key/value pairs. Reject repeated raw fields too.
+        const auto separators = std::count(request.target.begin(), request.target.end(), '&');
+        if (request.params.size() != expected || request.params.count("interval") != 1 ||
+            static_cast<std::size_t>(separators) + 1 != expected ||
+            (interval != "1m" && interval != "1s")) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT",
+                          "Supply interval=1s or interval=1m and an optional limit once");
+            return;
+        }
+        std::uint64_t limit = platform::QuoteHistory::capacity;
+        if (request.has_param("limit") &&
+            (!parse_unsigned_path(request.get_param_value("limit"), limit) ||
+             limit == 0 || limit > platform::QuoteHistory::capacity)) {
+            send_v1_error(response, request, 400, "INVALID_ARGUMENT", "limit must be an integer from 1 to 300");
+            return;
+        }
+        const auto unit = interval == "1s" ? platform::QuoteInterval::Second : platform::QuoteInterval::Minute;
+        const auto result = platform_runner_->quote_history(instrument_id, unit, static_cast<std::size_t>(limit));
+        if (!result) {
+            send_v1_error(response, request, 404, result.error().code, result.error().message);
+            return;
+        }
+        const auto& window = result.value();
+        json bars = json::array();
+        for (const auto& bar : window.bars) {
+            bars.push_back({{"open_time_ns", bar.open_time_ns}, {"open_micro", bar.open_micro},
+                            {"high_micro", bar.high_micro}, {"low_micro", bar.low_micro},
+                            {"close_micro", bar.close_micro}, {"quote_count", bar.quote_count},
+                            {"finalized", bar.finalized}});
+        }
+        send_json(response, json{{"schema_version", 1}, {"instrumentId", id}, {"interval", interval},
+                                 {"priceUnit", "MICRO_INR"}, {"provider", "SYNTHETIC"}, {"basis", "QUOTE"},
+                                 {"as_of_ns", window.bars.empty() ? json(nullptr) : json(std::to_string(window.as_of_ns))},
+                                 {"history_truncated", window.history_truncated}, {"limited", window.limited},
+                                 {"bars", std::move(bars)}});
+    });
+
     server_.Get(R"(/api/v1/instruments/([^/]+)/snapshot)",
                 [this](const httplib::Request& request, httplib::Response& response) {
         std::size_t depth = 20;
