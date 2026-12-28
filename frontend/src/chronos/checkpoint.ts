@@ -1,12 +1,6 @@
 import { isSha256 } from "../hex";
+import { isConfig, isNanoseconds } from "./config";
 import type { Checkpoint } from "./model";
-
-// Chronos transports signed 64-bit, nonnegative clock values as decimal text.
-// Check the runtime type first so a number cannot pass via RegExp coercion.
-export function isNanoseconds(value: unknown): value is string {
-  return typeof value === "string" && /^(0|[1-9]\d{0,18})$/.test(value) &&
-    BigInt(value) <= 9_223_372_036_854_775_807n;
-}
 
 const fields = new Set<keyof Checkpoint>([
   "schema", "config", "events", "time_ns", "history_sha256", "queue_sha256",
@@ -19,7 +13,7 @@ export function isCheckpoint(value: unknown): value is Checkpoint {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       !Object.keys(value).every(key => fields.has(key as keyof Checkpoint))) return false;
   const cp = value as Partial<Checkpoint>;
-  return cp.schema === 1 && cp.config?.version === 1 &&
+  return cp.schema === 1 && isConfig(cp.config) &&
     typeof cp.events === "number" && Number.isSafeInteger(cp.events) && cp.events >= 0 && cp.events <= 100000 &&
     typeof cp.busy === "number" && Number.isSafeInteger(cp.busy) && cp.busy >= 0 && cp.busy <= cp.events &&
     isNanoseconds(cp.time_ns) && isNanoseconds(cp.tail_ns) &&

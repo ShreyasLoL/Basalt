@@ -2,7 +2,7 @@ import race from "../../../experiments/chronos/race.json";
 import operating from "../../../experiments/chronos/operating.json";
 import supply from "../../../experiments/chronos/supply.json";
 import halted from "../../../experiments/chronos/halt.json";
-import { isNanoseconds } from "./checkpoint";
+import { isNanoseconds } from "./config";
 import { pathLabels, requiresDelay, type Command, type Config, type Delays, type Path, type Plan } from "./model";
 
 export const paths = Object.keys(pathLabels) as Path[];
