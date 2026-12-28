@@ -47,6 +47,35 @@ it.each(["fresh", "resumed"] as const)("checks the requested configuration on a 
   expect((await execute(request, signal)).checkpoint.config).toEqual(config);
 });
 
+const prefix = checkpointFixture({ events: 4, time_ns: "20" });
+const advance = { schema: 1, resume: prefix, until_ns: "30", max_events: 2 };
+function answer(events: number, time_ns: string, next_ns: unknown, status = "horizon") {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+    schema: 1, status, checkpoint: checkpointFixture({ events, time_ns }), trace: [],
+    observed: { waiting: {} }, summary: {}, inspection: { next_ns, actors: [{}], markets: [], fills: [], orders: [] },
+  })));
+}
+
+it.each([
+  [3, "25", "31"],
+  [7, "25", "31"],
+  [5, "19", "31"],
+  [5, "31", "32"],
+  [5, "25", "24"],
+  [5, "25", "0031"],
+  [5, "25", 31],
+  [5, "25", "9223372036854775808"],
+] as const)("rejects a response outside the requested revision or clock bounds %#", async (events, now, next) => {
+  answer(events, now, next);
+  await expect(execute(advance, new AbortController().signal)).rejects.toThrow(/timeline/);
+});
+
+it("allows simultaneous events at the horizon and the full additional event budget", async () => {
+  answer(6, "30", "30", "event_limit");
+  const result = await execute(advance, new AbortController().signal);
+  expect(result.checkpoint.events).toBe(6);
+});
+
 it("allows an empty replay at the exact signed clock limit", () => {
   const checkpoint = checkpointFixture({ time_ns: "9223372036854775807", events: 0, busy: 0 });
   expect(readFile(JSON.stringify(checkpoint))).toEqual({ checkpoint });

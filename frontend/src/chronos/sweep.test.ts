@@ -5,7 +5,8 @@ import { walkForward } from "./forward";
 import { mark } from "./wealth";
 import type { Session } from "./useSession";
 const trader = { id:1, strategy:2, risk:3500, cash:100, opening:100, reports:true, sensitivity:2, horizon:3, positions:[] };
-const result = { schema:1,status:"horizon",checkpoint:checkpointFixture({ config: { version: 1, profiles: [{ actor: 1, paths: { ack: "3" } }] } }), observed:{waiting:{}}, summary:{trades:2,rejected:0},
+// The first walk-forward cut is at 100 ns. All stubbed replies must fit it.
+const result = { schema:1,status:"horizon",checkpoint:checkpointFixture({ time_ns: "100", config: { version: 1, profiles: [{ actor: 1, paths: { ack: "3" } }] } }), observed:{waiting:{}}, summary:{trades:2,rejected:0},
   trace:[],inspection:{actors:[trader],markets:[],orders:[],fills:[]} };
 const session = { result, until:"400", offset:0 } as unknown as Session;
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });

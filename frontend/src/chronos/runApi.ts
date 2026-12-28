@@ -1,7 +1,21 @@
 // Transport and verification belong here so the wire types stay independent of fetch.
 import { fetchOptional } from "../api";
 import { isCheckpoint, sameCheckpoint, sameConfig } from "./checkpoint";
+import { isNanoseconds } from "./config";
 import type { Checkpoint, Request, Result } from "./model";
+
+function withinTimeline(request: Request, result: Result) {
+  const start = "resume" in request ? request.resume : undefined;
+  const { events, time_ns } = result.checkpoint;
+  // The budget is incremental on Resume. Times are absolute, and events
+  // sharing a timestamp are ordered by the calendar rather than clock ticks.
+  const committed = events - (start?.events ?? 0);
+  const now = BigInt(time_ns);
+  const next = result.inspection.next_ns;
+  return committed >= 0 && (request.max_events === undefined || committed <= request.max_events) &&
+    now >= BigInt(start?.time_ns ?? "1") && now <= BigInt(request.until_ns) &&
+    (next == null || (isNanoseconds(next) && BigInt(next) >= now));
+}
 
 export async function execute(request: Request, signal: AbortSignal) {
   const result = await fetchOptional<Result>("/api/v1/research/chronos/run", {
@@ -22,6 +36,8 @@ export async function execute(request: Request, signal: AbortSignal) {
   const requested = "resume" in request ? request.resume.config : request.config;
   if (!sameConfig(requested, result.checkpoint.config))
     throw new Error("Checkpoint verification failed. The returned configuration differs from the request.");
+  if (!withinTimeline(request, result))
+    throw new Error("Invalid Chronos timeline. Check the returned event count, clock and next event.");
   return result;
 }
 
