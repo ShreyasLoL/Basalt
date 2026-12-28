@@ -271,6 +271,8 @@ add_library(basalt_http STATIC
     src/server/research_routes.cpp
     src/server/sandbox_history_routes.cpp
     src/server/sandbox_read_routes.cpp
+    src/server/world_creation_routes.cpp
+    src/server/world_registry_routes.cpp
     src/server/research_archive.cpp
     src/server/research_import.cpp
 )

@@ -108,6 +108,7 @@ private:
     void register_routes();
     void register_chronos_routes();
     void register_world_registry_routes();
+    void register_world_creation_routes();
     void register_research_archive_routes();
     void register_sandbox_observation_routes();
     void register_sandbox_history_routes();
