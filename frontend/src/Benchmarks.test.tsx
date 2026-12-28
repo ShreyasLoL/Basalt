@@ -22,6 +22,23 @@ function start(results: unknown[]) {
   fireEvent.click(screen.getByRole("button", { name: "Run benchmark" }));
 }
 
+it("distinguishes attempted events from successful delivery and disables book comparison", async () => {
+  start([bus]);
+  expect(await screen.findByText("BoundedMarketEventBus")).toBeVisible();
+  expect(screen.getByLabelText("Comparison")).toBeDisabled();
+  expect(screen.getByLabelText("Event count")).toBeVisible();
+  expect(screen.getByText(/100 requested events/)).toHaveTextContent(/event bus only/i);
+  expect(screen.getByText(/64 accepted.*36 dropped.*64/i)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Workload"), { target: { value: "BALANCED" } });
+  expect(screen.getByLabelText("Comparison")).toBeEnabled();
+  expect(screen.getByText(/100 requested events/)).toBeVisible();
+});
+
+it("does not turn missing counters on older gateways into zero drops", async () => {
+  start([{ ...bus, events_accepted: undefined, events_dropped: undefined, queue_high_water: undefined }]);
+  expect(await screen.findByText(/delivery counts unavailable/i)).toBeVisible();
+});
+
 it.each([
   [null], [{ ...bus, events_accepted: 90 }], [{ ...bus, p99_latency_ns: -1 }],
   [{ ...bus, throughput_ops_per_sec: "1100" }],

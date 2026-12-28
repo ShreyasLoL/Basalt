@@ -7,8 +7,20 @@ const workloads = ["BALANCED", "BUY_HEAVY", "SELL_HEAVY", "AGGRESSIVE_MATCHING",
   "CONCENTRATED_LEVELS", "WIDE_DISTRIBUTION", "BURSTY_ARRIVALS", "HIGH_ACTIVE_ORDERS",
   "MULTI_INSTRUMENT_50", "MARKET_DATA_BURST", "SLOW_CONSUMER", "ALL"];
 
+function eventWorkload(profile: string) {
+  return profile === "MARKET_DATA_BURST" || profile === "SLOW_CONSUMER";
+}
+
+function summary(profile: string, orders: number, baseline: boolean) {
+  const count = formatNumber(orders);
+  if (eventWorkload(profile)) return count + " requested events · event bus only";
+  const unit = profile === "ALL" ? "operations per workload" : "orders";
+  return count + " requested " + unit + (baseline ? " · vector baseline requested for order books" : " · no vector baseline");
+}
+
 export function Benchmarks({ connected }: { connected: boolean }) {
   const [profile, setProfile] = useState("BALANCED");
+  const eventsOnly = eventWorkload(profile);
   const [count, setCount] = useState("");
   const [baseline, setBaseline] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -32,7 +44,7 @@ export function Benchmarks({ connected }: { connected: boolean }) {
 
     try {
       const response = await fetchOptional("/api/benchmark", {
-        method: "POST", body: JSON.stringify({ profile, order_count: orders, compare_baseline: baseline }),
+        method: "POST", body: JSON.stringify({ profile, order_count: orders, compare_baseline: !eventsOnly && baseline }),
       });
       setLastRun({ profile, orders, baseline, results: benchmarkResults(response) });
     } catch (cause) {
@@ -47,9 +59,12 @@ export function Benchmarks({ connected }: { connected: boolean }) {
         <label>Workload<select value={profile} onChange={e => setProfile(e.target.value)}>
           {workloads.map(id => <option value={id} key={id}>{id.replaceAll("_", " ").toLowerCase()}</option>)}
         </select></label>
-        <label>Order count<input type="number" min="1" max="10000" required value={count} onChange={e => setCount(e.target.value)} /></label>
-        <label>Comparison<select value={String(baseline)} onChange={e => setBaseline(e.target.value === "true")}>
-          <option value="true">Include baseline</option><option value="false">Engine only</option>
+        <label>{eventsOnly ? "Event count" : profile === "ALL" ? "Operations per workload" : "Order count"}
+          <input type="number" min="1" max="10000" required value={count} onChange={e => setCount(e.target.value)} /></label>
+        <label>Comparison<select disabled={eventsOnly} value={eventsOnly ? "events" : String(baseline)} onChange={e => setBaseline(e.target.value === "true")}>
+          {eventsOnly ? <option value="events">Event bus only</option> : <>
+            <option value="true">Include vector baseline</option><option value="false">Skip vector baseline</option>
+          </>}
         </select></label>
         <button className="primary-button" disabled={!connected || busy}>{busy ? "Running…" : "Run benchmark"}</button>
       </form>
@@ -57,11 +72,16 @@ export function Benchmarks({ connected }: { connected: boolean }) {
     <section className="panel" aria-busy={busy}>
       <div className="section-heading"><h2>Measured results</h2></div>
       {error && <p role="alert">{error}</p>}
-      {lastRun && <p className="body-copy">Last completed run · {lastRun.profile.replaceAll("_", " ").toLowerCase()} · {formatNumber(lastRun.orders)} requested orders · {lastRun.baseline ? "baseline included" : "engine only"}</p>}
+      {lastRun && <p className="body-copy">Last completed run · {lastRun.profile.replaceAll("_", " ").toLowerCase()} · {summary(lastRun.profile, lastRun.orders, lastRun.baseline)}</p>}
       {results?.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Benchmark measurements">
-        <table><caption>Throughput bars share a scale within each workload. Latency is measured in nanoseconds.</caption><thead><tr><th>Workload</th><th>Implementation</th><th>Orders</th><th>Ops/s</th><th>Elapsed ms</th><th>p50 ns</th><th>p95 ns</th><th>p99 ns</th></tr></thead>
+        <table><caption>Throughput bars share a scale within each workload. Event rates include dropped attempts.</caption><thead><tr><th>Workload</th><th>Implementation</th><th>Attempts</th><th>Ops/s</th><th>Elapsed ms</th><th>p50 ns</th><th>p95 ns</th><th>p99 ns</th></tr></thead>
           <tbody>{results.map(row => <tr key={row.profile_name + row.implementation}>
-            <td>{row.profile_name}</td><td>{row.implementation}</td><td>{formatNumber(row.orders_processed)}</td>
+            <td>{row.profile_name}</td><td>{row.implementation}
+              {row.implementation === "BoundedMarketEventBus" && <small>{row.events_accepted === undefined
+                ? "Delivery counts unavailable"
+                : formatNumber(row.events_accepted) + " accepted · " + formatNumber(row.events_dropped) +
+                  " dropped · peak queue " + formatNumber(row.queue_high_water)}</small>}
+            </td><td>{formatNumber(row.orders_processed)}</td>
             <td><span>{formatMeasurement(row.throughput_ops_per_sec)}</span>
               {(peakByProfile.get(row.profile_name) ?? 0) > 0 && Number.isFinite(row.throughput_ops_per_sec) && row.throughput_ops_per_sec >= 0 &&
                 <meter className="throughput-meter" aria-hidden="true" min={0} max={peakByProfile.get(row.profile_name)} value={row.throughput_ops_per_sec} />}
