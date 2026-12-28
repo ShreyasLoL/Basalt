@@ -47,6 +47,17 @@ describe("Chronos plans", () => {
     expect(plan.config.profiles?.[0].paths).toEqual({ market: { min: "9", max: "12" }, service: ["0", "0", "9007199254740993"] });
     expect(buildPlan(edit(plan))).toEqual(plan);
   });
+  it.each([
+    ["capacity", 100000], ["service_limit", 100000], ["cascade", 1000000],
+  ] as const)("enforces the desktop %s limit without adding implicit settings", (key, limit) => {
+    const draft = preset("blank");
+    expect(buildPlan(draft).config).not.toHaveProperty(key);
+    draft.world[key] = limit;
+    expect(buildPlan(draft).config[key]).toBe(limit);
+    draft.world[key] = limit + 1;
+    expect(() => buildPlan(draft)).toThrow(String(limit));
+  });
+
   it("reserves space for every initial wake, command and operating close", () => {
     const manual = preset("race");
     manual.world.capacity = 3;

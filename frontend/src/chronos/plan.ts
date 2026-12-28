@@ -1,4 +1,4 @@
-import { runLimits } from "./limits";
+import { queueLimits, runLimits } from "./limits";
 import race from "../../../experiments/chronos/race.json";
 import operating from "../../../experiments/chronos/operating.json";
 import supply from "../../../experiments/chronos/supply.json";
@@ -148,8 +148,8 @@ export function buildPlan(d: Draft): Plan {
   }
   ns(config.cadence_ns ?? "1000000000", "Cadence", true);
   for (const seed of seeds) integer(config[seed] ?? 42, seed, 0, Number.MAX_SAFE_INTEGER);
-  for (const k of ["capacity", "cascade", "service_limit"] as const)
-    integer(config[k] ?? 1, k, 1, k === "cascade" ? 1000000 : 100000);
+  for (const { key, label, initial, max } of queueLimits)
+    integer(config[key] ?? initial, label, 1, max);
   const required = initialEvents(d);
   if (config.capacity !== undefined && config.capacity < required)
     throw new Error("Set Pending events to at least " + required + " for the initial schedule.");

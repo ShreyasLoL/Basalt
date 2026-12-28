@@ -1,4 +1,5 @@
 import { NumberField, TimeField } from "./Fields";
+import { queueLimits } from "./limits";
 import { economyLabels } from "./model";
 import { initialEvents, seeds, type Draft } from "./plan";
 
@@ -9,6 +10,7 @@ export interface EditorProps {
 
 export function WorldEditor({ draft, change }: EditorProps) {
   const w = draft.world;
+  const minimum = initialEvents(draft);
   function patch(values: Partial<typeof w>) { change({ world: { ...w, ...values } }); }
   return <div className="ch-stack">
     <div className="ch-grid">
@@ -29,14 +31,11 @@ export function WorldEditor({ draft, change }: EditorProps) {
         value={w[seed] ?? 42} onChange={value => patch({ [seed]: value })} />)}</div>
     <details><summary>Queue limits</summary>
       <div className="ch-grid">
-        <NumberField label="Service slots" min={1} max={100000} value={w.service_limit ?? 1024}
-          onChange={service_limit => patch({ service_limit })} />
-        <NumberField label="Pending events" min={initialEvents(draft)} max={100000} value={w.capacity ?? 100000}
-          onChange={capacity => patch({ capacity })} />
-        <NumberField label="Same-time events" min={1} max={1000000} value={w.cascade ?? 100000}
-          onChange={cascade => patch({ cascade })} />
+        {queueLimits.map(({ key, label, initial, max }) =>
+          <NumberField key={key} label={label} min={key === "capacity" ? minimum : 1} max={max}
+            value={w[key] ?? initial} onChange={value => patch({ [key]: value })} />)}
       </div>
-      <p>The initial schedule needs {initialEvents(draft)} slots. Later events can use more.</p>
+      <p>The initial schedule needs {minimum} slots. Later events can use more.</p>
     </details>
   </div>;
 }
