@@ -1,5 +1,5 @@
 import { fetchOptional } from "../api";
-import { isCheckpoint } from "./checkpoint";
+import { isCheckpoint, sameCheckpoint } from "./checkpoint";
 
 export const pathLabels = {
   public: "Public news", market: "Market data", observe: "Observation", compute: "Computation",
@@ -111,5 +111,15 @@ export async function execute(request: Request, signal: AbortSignal) {
       !Array.isArray(result.inspection?.orders)) {
     throw new Error("Incomplete Chronos response. Reconnect to a current BASALT server and try again.");
   }
+  return result;
+}
+
+// Rebuild exactly this revision. A trace window, actor path or lookup changes
+// the extra data the worker collects, never the state it must reproduce.
+type ReplayOptions = Pick<Request, "trace_skip" | "trace_limit" | "track_actor" | "lookup">;
+export async function replayCheckpoint(cp: Checkpoint, until: string, options: ReplayOptions, signal: AbortSignal) {
+  const result = await execute({ ...options, schema: 1, config: cp.config, until_ns: until, max_events: cp.events }, signal);
+  if (!sameCheckpoint(cp, result.checkpoint))
+    throw new Error("Trace replay diverged. The displayed result is unchanged.");
   return result;
 }

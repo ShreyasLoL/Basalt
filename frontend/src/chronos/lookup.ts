@@ -1,4 +1,4 @@
-import { execute, type Lookup } from "./model";
+import { replayCheckpoint, type Lookup } from "./model";
 import type { Session } from "./useSession";
 
 export function validId(id:string) {
@@ -9,10 +9,9 @@ export async function lookupEvents(session:Session, query:Lookup, signal:AbortSi
   const cp = session.result.checkpoint;
   if (!validId(query.id) || !Number.isInteger(query.after) || query.after < 0 || query.after > cp.events)
     throw new Error("Choose a positive ID and a recorded start position.");
-  const result = await execute({ schema:1, config:cp.config, until_ns:session.until,
-    max_events:cp.events, trace_limit:0, lookup:query },signal);
+  const result = await replayCheckpoint(cp, session.until, { trace_limit: 0, lookup: query }, signal);
   const page = result.inspection.lookup;
-  if (result.checkpoint.sha256 !== cp.sha256 || !page || page.by !== query.by || page.id !== query.id ||
+  if (!page || page.by !== query.by || page.id !== query.id ||
       page.after !== query.after || !Number.isInteger(page.count) || page.count < 0 || page.count > cp.events-query.after ||
       !Array.isArray(page.hits) || page.hits.length !== Math.min(page.count,128))
     throw new Error("Unable to verify event search. Check the local server version.");

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api";
-import { execute, type Result, type Request } from "./model";
+import { execute, replayCheckpoint, type Result, type Request } from "./model";
 import { buildPlan, controls, edit, preset, type Draft } from "./plan";
 import { continuedSession } from "./timeline";
 
@@ -122,9 +122,8 @@ export function useSession() {
     if (!session) return;
     return work("Replaying trace window…", async signal => {
       const cp = session.result.checkpoint;
-      const response = await execute({ schema: 1, config: cp.config, until_ns: session.until,
-        max_events: cp.events, trace_skip: offset, trace_limit: controls(draft).trace_limit || 256 }, signal);
-      if (response.checkpoint.sha256 !== cp.sha256) throw new Error("Trace replay diverged. The displayed result is unchanged.");
+      const response = await replayCheckpoint(cp, session.until,
+        { trace_skip: offset, trace_limit: controls(draft).trace_limit || 256 }, signal);
       return () => setSession({ ...session, offset, result: { ...session.result, trace: response.trace } });
     });
   }

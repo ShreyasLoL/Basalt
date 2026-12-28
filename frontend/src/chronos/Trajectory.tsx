@@ -2,7 +2,7 @@ import { useState } from "react";
 import { download } from "./files";
 import { checkPath, pathRisk } from "./pathRisk";
 import { mark } from "./wealth";
-import { execute, type PathPoint } from "./model";
+import { replayCheckpoint, type PathPoint } from "./model";
 import type { Controller, Session } from "./useSession";
 
 export function Trajectory({ session, control, id }: { session: Session; control: Controller; id: number }) {
@@ -12,10 +12,9 @@ export function Trajectory({ session, control, id }: { session: Session; control
   const cp = session.result.checkpoint;
   function load() {
     void control.work("Sampling actor history…", async signal => {
-      const result = await execute({ schema:1, config:cp.config, until_ns:session.until, max_events:cp.events,
-        trace_limit:0, track_actor:id },signal);
+      const result = await replayCheckpoint(cp, session.until, { trace_limit: 0, track_actor: id }, signal);
       const path = result.inspection.path;
-      if (result.checkpoint.sha256 !== cp.sha256 || !path?.length || path.at(-1)?.revision !== cp.events)
+      if (!path?.length || path.at(-1)?.revision !== cp.events)
         throw new Error("Could not verify the actor history.");
       checkPath(path,cp.events);
       const { actors, markets } = session.result.inspection;

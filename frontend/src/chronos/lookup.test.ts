@@ -27,6 +27,13 @@ it("maps scheduled IDs to committed positions with a verified bounded replay", a
   expect(JSON.parse(send.mock.calls[0][1].body)).toMatchObject({ max_events:28,trace_limit:0,lookup:query });
 });
 
+it("rejects event search when the service cursor differs under the same ID", async () => {
+  const changed = await reply(17, 1).json();
+  changed.checkpoint.busy = 1;
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(changed)));
+  await expect(lookupEvents(session, query, signal)).rejects.toThrow(/replay diverged/);
+});
+
 it("rejects a different run, another target or a revision past the checkpoint", async () => {
   vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce(reply(17,16,"b".repeat(64)))
     .mockResolvedValueOnce(reply(18,16)).mockResolvedValueOnce(reply(17,29)));
