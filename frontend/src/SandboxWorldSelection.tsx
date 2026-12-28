@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, fetchOptional } from "./api";
+import { toHex } from "./hex";
 import { fetchSandbox } from "./sandboxApi";
 import { SANDBOX_INSTANCE_CHANGED } from "./sandboxSignals";
 import { parseWorldRegistry, type Registry } from "./sandboxWorldRegistry";
@@ -191,13 +192,13 @@ export function SandboxWorldSelector() {
           const bytes = new Uint8Array(await genesisFile.arrayBuffer());
           if (bytes.length !== genesisFile.size || bytes.length > maxGenesisBytes) throw new Error("The genesis file size could not be verified.");
           const digest = await crypto.subtle.digest("SHA-256", bytes);
-          uploadHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-          if (registry.genesis_transfer_id_supported) uploadTransfer = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+          uploadHash = toHex(new Uint8Array(digest));
+          if (registry.genesis_transfer_id_supported) uploadTransfer = toHex(crypto.getRandomValues(new Uint8Array(16)));
           for (let offset = 0; offset < bytes.length; offset += 16384) {
             if (uploadCancelled.current) throw new Error("Genesis upload cancelled.");
             if (request !== actionSequence.current || instance.current !== currentInstance) return;
             const chunk = bytes.subarray(offset, Math.min(offset + 16384, bytes.length));
-            const hex = Array.from(chunk, byte => byte.toString(16).padStart(2, "0")).join("");
+            const hex = toHex(chunk);
             const progress = await fetchSandbox<{ received: number; complete: boolean }>("/api/v1/sandbox/worlds/genesis-import/chunk", currentInstance,
               { method: "POST", signal: controller.signal, body: JSON.stringify({ sha256: uploadHash, total: bytes.length, offset, hex, ...(uploadTransfer ? { transfer_id: uploadTransfer } : {}) }) });
             if (!progress || progress.received !== offset + chunk.length || progress.complete !== (progress.received === bytes.length))

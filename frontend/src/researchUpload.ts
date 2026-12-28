@@ -1,3 +1,5 @@
+import { toHex } from "./hex";
+
 const maxBytes = 4 * 1024 * 1024;
 const chunkBytes = 16 * 1024;
 
@@ -13,10 +15,6 @@ type ResearchUpload<T extends Progress> = {
   onComplete: (response: T, hash: string) => void;
 };
 
-function hex(bytes: Uint8Array) {
-  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
-}
-
 // The server accepts sequential 16 KiB chunks. Retain the upload until the
 // caller has checked the final response against the requested operation.
 export async function uploadResearchFile<T extends Progress>({
@@ -30,7 +28,7 @@ export async function uploadResearchFile<T extends Progress>({
   const bytes = new Uint8Array(await file.arrayBuffer());
   signal.throwIfAborted();
   if (bytes.length !== file.size) throw new Error("The selected file changed while being read.");
-  const hash = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+  const hash = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
   signal.throwIfAborted();
   try {
     for (let offset = 0; offset < bytes.length; offset += chunkBytes) {
@@ -38,7 +36,7 @@ export async function uploadResearchFile<T extends Progress>({
       const chunk = bytes.subarray(offset, offset + chunkBytes);
       const response = await send<T>(`${path}/chunk`, {
         method: "POST", signal,
-        body: JSON.stringify({ ...settings, sha256: hash, total: bytes.length, offset, hex: hex(chunk) }),
+        body: JSON.stringify({ ...settings, sha256: hash, total: bytes.length, offset, hex: toHex(chunk) }),
       });
       signal.throwIfAborted();
       const received = offset + chunk.length;
