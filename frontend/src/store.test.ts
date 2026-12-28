@@ -378,7 +378,9 @@ describe("bounded WebSocket event store", () => {
 
     const releases: Array<() => void> = [];
     vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => {
-      releases.push(() => resolve(Response.json({ strategies: [{ id: "stale" }] })));
+      releases.push(() => resolve(Response.json({ strategies: [
+        { id: "stale", name: "Stale", version: "1", state: "STOPPED" },
+      ] })));
     }));
     const pending = useWorkstation.getState().refreshOptional(true);
     useWorkstation.setState({ mode: "disconnected", strategies: [], optionalStatus: {} });
@@ -386,6 +388,7 @@ describe("bounded WebSocket event store", () => {
     await pending;
     expect(useWorkstation.getState().mode).toBe("disconnected");
     expect(useWorkstation.getState().strategies).toEqual([]);
+    expect(useWorkstation.getState().optionalStatus).toEqual({});
   });
 
   it("ignores a failed refresh for a superseded instrument selection", async () => {
