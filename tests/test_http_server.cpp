@@ -3709,6 +3709,25 @@ TEST_F(HttpServerTest, QuoteHistoryReturnsTimestampedPricesWithoutAdvancingTheSe
     EXPECT_EQ(before.value().ticks_processed, after.value().ticks_processed);
 }
 
+TEST_F(HttpServerTest, QuoteHistoryRejectsAmbiguousAndUnboundedRequests) {
+    auto cli = client();
+    for (const auto* suffix : {"0/bars?interval=1m", "bad/bars?interval=1m", "09001/bars?interval=1m",
+                               "9001/bars", "9001/bars?interval=5m", "9001/bars?interval=1m&limit=0",
+                               "9001/bars?interval=1s&limit=301", "9001/bars?interval=1s&limit=-1",
+                               "9001/bars?interval=1m&limit=1.5", "9001/bars?interval=1m&limit=1&limit=1",
+                               "9001/bars?interval=1m&interval=1s", "9001/bars?interval=1m&offset=42",
+                               "9001/bars?interval=1m&limit=18446744073709551616"}) {
+        const auto response = cli.Get(std::string("/api/v1/instruments/") + suffix);
+        ASSERT_TRUE(response) << suffix;
+        EXPECT_EQ(response->status, 400) << suffix;
+        EXPECT_EQ(Json::parse(response->body).at("code"), "INVALID_ARGUMENT") << suffix;
+    }
+    const auto missing = cli.Get("/api/v1/instruments/9999/bars?interval=1m");
+    ASSERT_TRUE(missing);
+    EXPECT_EQ(missing->status, 404);
+    EXPECT_EQ(Json::parse(missing->body).at("code"), "UNKNOWN_INSTRUMENT");
+}
+
 TEST_F(HttpServerTest, SourceInventoryExposesOnlyTheActiveOfflineProvider) {
     auto cli = client();
     const auto response = cli.Get("/api/v1/data-sources");
