@@ -1,8 +1,9 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { afterEach, expect, it, vi } from "vitest";
 import { lookupEvents, validId } from "./lookup";
 import type { Session } from "./useSession";
 
-const checkpoint = { config:{version:1}, events:28, sha256:"a".repeat(64) };
+const checkpoint = checkpointFixture();
 const session = { until:"1000", result:{ checkpoint } } as Session;
 const query = { by:"event", id:"17", after:0 } as const;
 const signal = new AbortController().signal;

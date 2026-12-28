@@ -1,11 +1,11 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { afterEach, expect, it, vi } from "vitest";
 import { sweep, variants } from "./sweep";
 import { walkForward } from "./forward";
 import { mark } from "./wealth";
 import type { Session } from "./useSession";
 const trader = { id:1, strategy:2, risk:3500, cash:100, opening:100, reports:true, sensitivity:2, horizon:3, positions:[] };
-const result = { schema:1,status:"horizon",checkpoint:{ config:{ version:1, profiles:[{ actor:1, paths:{ ack:"3" } }] },
-  sha256:"a".repeat(64) }, observed:{waiting:{}}, summary:{trades:2,rejected:0},
+const result = { schema:1,status:"horizon",checkpoint:checkpointFixture({ config: { version: 1, profiles: [{ actor: 1, paths: { ack: "3" } }] } }), observed:{waiting:{}}, summary:{trades:2,rejected:0},
   trace:[],inspection:{actors:[trader],markets:[],orders:[],fills:[]} };
 const session = { result, until:"400", offset:0 } as unknown as Session;
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });

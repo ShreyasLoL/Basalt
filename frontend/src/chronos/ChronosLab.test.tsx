@@ -1,3 +1,4 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import ChronosLab from "./ChronosLab";
@@ -6,7 +7,7 @@ import { mean } from "./Timing";
 import * as files from "./files";
 
 const plan = buildPlan(preset("race"));
-const checkpoint = { schema: 1, config: plan.config, sha256: "a".repeat(64), time_ns: "188", events: 28 };
+const checkpoint = checkpointFixture({ config: plan.config });
 const sample = {
   schema: 1, status: "horizon", checkpoint, trace: [],
   summary: { trades: 1, pending: 1, sent: 3, admitted: 3, accepted: 3, cancelled: 0, rejected: 0,

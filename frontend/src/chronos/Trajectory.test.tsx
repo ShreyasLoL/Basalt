@@ -1,3 +1,4 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Trajectory } from "./Trajectory";
@@ -12,7 +13,7 @@ function sample(wealth:string) {
     { revision:4,time:"14",cash:120,reserved:10,known:105,wealth },
   ];
   return { schema:1, status:"horizon", summary:{}, observed:{ waiting:{} }, trace:[],
-    checkpoint:{ sha256:"b".repeat(64), events:4, time_ns:"14", config:{version:1} },
+    checkpoint: checkpointFixture({ sha256: "b".repeat(64), events: 4, time_ns: "14" }),
     inspection:{ path, actors:[actor], orders:[], fills:[], markets:[{id:1,last:50,reference:50}] } };
 }
 function setup(wealth:string) {

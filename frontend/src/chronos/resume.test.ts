@@ -1,3 +1,4 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useSession, type Session } from "./useSession";
@@ -5,7 +6,7 @@ import { advanceFrame } from "./timeline";
 import { buildPlan, preset } from "./plan";
 
 const draft = preset("race");
-const checkpoint = { schema:1, events:28, time_ns:"188", sha256:"a".repeat(64), config:buildPlan(draft).config };
+const checkpoint = checkpointFixture({ config: buildPlan(draft).config });
 const result = { schema:1, status:"horizon", checkpoint, summary:{}, observed:{ waiting:{} },
   trace:[], inspection:{ actors:[{}], markets:[], orders:[], fills:[], next_ns:"2000" } };
 const session = { until:"1000", offset:15, result:{ ...result,

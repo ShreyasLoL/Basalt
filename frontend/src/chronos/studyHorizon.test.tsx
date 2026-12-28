@@ -1,3 +1,4 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import ChronosLab from "./ChronosLab";
@@ -7,7 +8,7 @@ import type { Session } from "./useSession";
 
 const result = {
   schema:1, status:"horizon", summary:{ trades:1, rejected:0, sent:3, decisions:0, skipped:0 },
-  checkpoint:{ schema:1, config:buildPlan(preset("race")).config, sha256:"a".repeat(64), events:28, time_ns:"188" },
+  checkpoint: checkpointFixture({ config: buildPlan(preset("race")).config }),
   observed:{ waiting:{} }, trace:[],
   inspection:{ actors:[{ id:1, market:9001, positions:[], opening:100, cash:100, assets:1 }], markets:[], fills:[], orders:[] },
 };

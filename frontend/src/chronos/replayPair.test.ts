@@ -1,9 +1,10 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { afterEach, expect, it, vi } from "vitest";
 import { replayPair } from "./replayPair";
 import type { Study } from "./study";
 const digest = "a".repeat(64);
 const plan = { version:1, tie_seed:42, strategy_seed:90 };
-const result = { schema:1, status:"horizon", checkpoint:{ config:plan, sha256:digest },
+const result = { schema:1, status:"horizon", checkpoint: checkpointFixture({ config: plan, sha256: digest }),
   summary:{}, trace:[], inspection:{ actors:[{}], fills:[], orders:[], markets:[] }, observed:{ waiting:{} } };
 const sample = { until_ns:"1000", mode:"ties", baseline:plan, current:plan, rows:[
   { seed:12, baseline:{ digest }, current:{ digest } },

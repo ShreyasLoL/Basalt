@@ -1,3 +1,4 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useSession } from "./useSession";
@@ -6,7 +7,7 @@ import { buildPlan, preset } from "./plan";
 const draft = preset("blank");
 draft.until = "1";
 draft.commands.push({ actor:1, order:1, action:"sell", price:50, quantity:1, send_ns:"10" });
-const checkpoint = { schema:1, events:0, time_ns:"1", sha256:"a".repeat(64), config:buildPlan(draft).config };
+const checkpoint = checkpointFixture({ config: buildPlan(draft).config, events: 0, time_ns: "1" });
 const empty = { schema:1, status:"horizon", checkpoint, summary:{}, observed:{ waiting:{} },
   trace:[], inspection:{ actors:[{}], markets:[], orders:[], fills:[], next_ns:"10" } };
 const first = { ...empty, status:"event_limit",

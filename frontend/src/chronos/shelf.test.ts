@@ -1,16 +1,16 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { afterEach, expect, it, vi } from "vitest";
 import { draftKey, findRows, namedPrefix, recentPrefix, type Entry } from "./archive";
 import { listEntries, removeEntry, saveEntry } from "./shelf";
 import { buildPlan, preset } from "./plan";
 import { recover } from "./recover";
-import type { Checkpoint } from "./model";
 
 const plan = buildPlan(preset("race"));
 const draft: Entry = { version: 1, name: "Reference", saved: 1, until: plan.until_ns, plan };
 afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); });
 
 function run(digit: string, saved = 1): Entry {
-  const checkpoint = { schema: 1, config: plan.config, sha256: digit.repeat(64), time_ns: "1", events: 1 } as unknown as Checkpoint;
+  const checkpoint = checkpointFixture({ config: plan.config, sha256: digit.repeat(64), time_ns: "1", events: 1 });
   return { ...draft, plan: undefined, checkpoint, saved };
 }
 
@@ -83,7 +83,7 @@ it("rotates automatic runs while preserving drafts, bookmarks, unreadable data a
   saveEntry(localStorage, namedPrefix + "1", draft);
   for (let i = 0; i < 16; i++) {
     const sha256 = i.toString(16).repeat(64);
-    const checkpoint = { schema: 1, config: plan.config, sha256, time_ns: "1", events: i } as unknown as Checkpoint;
+    const checkpoint = checkpointFixture({ config: plan.config, sha256, time_ns: "1", events: i });
     saveEntry(localStorage, recentPrefix + sha256, { ...draft, plan: undefined, checkpoint, saved: i });
   }
   const rows = listEntries(localStorage);
@@ -106,7 +106,7 @@ it("rejects stale deletes and refuses invalid drafts without destroying recovery
 it("refreshes recency and clears obsolete fork metadata when revisiting an automatic save", () => {
   function capture(digit:string,saved:number,parent?:string) {
     const sha256 = digit.repeat(64);
-    const checkpoint = { schema:1,config:plan.config,sha256,time_ns:"1",events:12 } as unknown as Checkpoint;
+    const checkpoint = checkpointFixture({ config: plan.config, sha256, time_ns: "1", events: 12 });
     saveEntry(localStorage,recentPrefix+sha256,{ ...draft,plan:undefined,checkpoint,saved,parent,
       name:parent ? "Original future" : "Reopened run" });
   }
@@ -139,7 +139,7 @@ it("reuses unchanged bookmarks and invalidates replacements and deletions", () =
 });
 
 it("fails closed on a different replay digest", async () => {
-  const checkpoint = { config: plan.config, sha256: "a".repeat(64), events: 8 } as Checkpoint;
+  const checkpoint = checkpointFixture({ config: plan.config, events: 8 });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     schema: 1, checkpoint, status: "horizon", summary: {}, trace: [], observed: { waiting: {} },
     inspection: { actors: [{}], fills: [], markets: [], orders: [] },

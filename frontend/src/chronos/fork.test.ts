@@ -1,3 +1,4 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { afterEach, expect, it, vi } from "vitest";
 import { fork } from "./fork";
 import { halt } from "./WindowEditor";
@@ -6,8 +7,7 @@ import type { Session } from "./useSession";
 import { locateDifference } from "./divergence";
 
 const plan = buildPlan(preset("race"));
-const cp = { ...plan, sha256:"a".repeat(64), history_sha256:"a", exchange_sha256:"b",
-  queue_sha256:"c", local_sha256:"d", busy:0, tail_ns:"1", events:2, time_ns:"1" };
+const cp = checkpointFixture({ config: plan.config, events: 2, time_ns: "1" });
 const result = { schema:1,status:"event_limit",checkpoint:cp, observed:{waiting:{}},summary:{},
   trace:[],inspection:{actors:[{}],fills:[],orders:[],markets:[]} };
 const session = { until:plan.until_ns, result, offset:0 } as unknown as Session;
@@ -30,7 +30,7 @@ it("advances both arms from the same verified cut without changing the parent", 
 
 it.each(["queue_sha256","local_sha256","history_sha256","exchange_sha256","busy","tail_ns"])(
   "rejects divergence in %s before continuing either future", async k => {
-    const send = vi.fn().mockResolvedValueOnce(Response.json({ ...result, checkpoint:{ ...cp,[k]:"different" } }));
+    const send = vi.fn().mockResolvedValueOnce(Response.json({ ...result, checkpoint:{ ...cp,[k]:k === "busy" ? 1 : k === "tail_ns" ? "2" : "f".repeat(64) } }));
     vi.stubGlobal("fetch",send);
     await expect(fork(session,"1000",halt,new AbortController().signal)).rejects.toThrow(k);
     expect(send).toHaveBeenCalledOnce();
@@ -38,10 +38,10 @@ it.each(["queue_sha256","local_sha256","history_sha256","exchange_sha256","busy"
 
 it("locates first divergent revision regardless of schedule IDs", async () => {
   const side = (n:number) => ({ until:"1000", offset:0, result:{ ...result,
-    checkpoint:{ ...cp, config:{ ...cp.config,tie_seed:n }, events:1234, history_sha256:String(n) } } }) as unknown as Session;
+    checkpoint:{ ...cp, config:{ ...cp.config,tie_seed:n }, events:1234, history_sha256:String(n).padStart(64,"0") } } }) as unknown as Session;
   const send = vi.fn((_route,init) => {
     const { max_events:n, config, trace_limit } = JSON.parse(init.body);
-    return Response.json({ ...result,checkpoint:{ ...cp,events:n,history_sha256:n<903 ? "same" : String(config.tie_seed) },
+    return Response.json({ ...result,checkpoint:{ ...cp,events:n,history_sha256:String(n<903 ? 0 : config.tie_seed).padStart(64,"0") },
       trace:trace_limit ? [{ event:1600+config.tie_seed }] : [] });
   });
   vi.stubGlobal("fetch",send);

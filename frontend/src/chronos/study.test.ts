@@ -1,3 +1,4 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { afterEach, expect, it, vi } from "vitest";
 import { study } from "./study";
 import { buildPlan, preset } from "./plan";
@@ -9,7 +10,7 @@ function session(transit: string) {
   return { until: draft.until, result: { status: "horizon", checkpoint: { config: buildPlan(draft).config } } } as Session;
 }
 function reply(skipped:unknown = 0) {
-  return new Response(JSON.stringify({ schema: 1, status: "horizon", checkpoint: { config: {}, sha256: "a".repeat(64) },
+  return new Response(JSON.stringify({ schema: 1, status: "horizon", checkpoint: checkpointFixture(),
     summary: { trades:1, sent:3, rejected:0, skipped, decisions:0 }, trace: [], inspection: { actors: [{}], fills: [{ buyer: 13 }], orders: [], markets: [] },
     observed: { waiting: { count: 1, sum_ns: "3" } } }));
 }

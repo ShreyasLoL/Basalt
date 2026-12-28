@@ -31,6 +31,7 @@ export interface Plan {
   schema: number; until_ns: string; trace_limit?: number; max_events?: number; config: Config;
 }
 export interface Checkpoint {
+  schema: 1;
   config: Config; events: number; sha256: string; time_ns: string; history_sha256: string;
   exchange_sha256: string; queue_sha256: string; local_sha256: string; busy: number; tail_ns: string;
 }

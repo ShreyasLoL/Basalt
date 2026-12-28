@@ -1,10 +1,10 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { afterEach, expect, it, vi } from "vitest";
 import { pack, unpack } from "./bundle";
 import type { Session } from "./useSession";
 
 function run(digit:string) {
-  const checkpoint = { schema:1, sha256:digit.repeat(64), time_ns:"188", events:28,
-    config:{ version:1,population:36,autonomous:false } };
+  const checkpoint = checkpointFixture({ sha256: digit.repeat(64), config: { version: 1, population: 36, autonomous: false } });
   const result = { schema:1, status:"horizon", checkpoint, summary:{}, trace:[],
     observed:{ waiting:{} }, inspection:{ actors:[{}], markets:[], orders:[], fills:[] } };
   return { result, offset:0, until:"1000" } as unknown as Session;

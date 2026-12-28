@@ -1,3 +1,4 @@
+import { checkpointFixture } from "./test/checkpoint";
 import { describe, expect, it } from "vitest";
 import { readFile } from "./files";
 import { buildPlan, preset } from "./plan";
@@ -8,7 +9,7 @@ describe("local Chronos files", () => {
     expect(readFile(JSON.stringify(plan))).toEqual({ plan });
   });
   it("keeps the checkpoint intact for native checksum verification", () => {
-    const checkpoint = { schema: 1, config: buildPlan(preset("race")).config, events: 28, time_ns: "188", sha256: "a".repeat(64) };
+    const checkpoint = checkpointFixture({ config: buildPlan(preset("race")).config });
     expect(readFile(JSON.stringify(checkpoint))).toEqual({ checkpoint });
   });
   it("rejects duplicate keys, coercions, deep input and reports masquerading as requests", () => {
