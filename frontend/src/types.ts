@@ -92,6 +92,8 @@ export interface StreamEvent {
   payload: Record<string, unknown>;
 }
 
+export type HistoryInterval = "1s" | "1m";
+
 interface SystemHealth {
   state: "OK" | "DEGRADED" | "ERROR" | "UNKNOWN";
   version: string | null;
@@ -103,6 +105,7 @@ interface SystemHealth {
   backtestsAvailable?: boolean | null;
   marketReplayAvailable?: boolean | null;
   historicalBarsAvailable?: boolean | null;
+  historicalBarIntervals?: HistoryInterval[];
 }
 
 interface StrategySummary {

@@ -5,6 +5,7 @@ import type {
   BookSnapshot,
   DataSourceType,
   DashboardState,
+  HistoryInterval,
   MarketRow,
   PriceUnit,
   RestingOrder,
@@ -120,6 +121,15 @@ interface V1HealthResponse {
   backtests_available?: boolean;
   market_replay_available?: boolean;
   historical_bars_available?: boolean;
+  historical_bar_intervals?: unknown;
+}
+
+function historyIntervals(health: V1HealthResponse): HistoryInterval[] {
+  if (capability(health.historical_bars_available) === false) return [];
+  const offered = health.historical_bar_intervals;
+  if (offered === undefined) return ["1m"];
+  if (!Array.isArray(offered)) return [];
+  return (["1s", "1m"] as const).filter(interval => offered.includes(interval));
 }
 
 // Older v1 gateways omit capability flags. Only a boolean true can enable
@@ -332,6 +342,7 @@ export async function getDashboardSnapshot(options: SnapshotOptions = {}): Promi
       backtestsAvailable: capability(health.backtests_available),
       marketReplayAvailable: capability(health.market_replay_available),
       historicalBarsAvailable: capability(health.historical_bars_available),
+      historicalBarIntervals: historyIntervals(health),
     },
     probedV1: true,
     data: {

@@ -116,6 +116,19 @@ it.each([
   }
 });
 
+it.each([
+  [{}, ["1m"]],
+  [{ historical_bars_available: false, historical_bar_intervals: ["1s"] }, []],
+  [{ historical_bars_available: true, historical_bar_intervals: ["1m", "1s", "1s", "5h"] }, ["1s", "1m"]],
+  [{ historical_bar_intervals: "1s" }, []],
+] as const)("negotiates chart intervals from gateway health (%#)", async (health, expected) => {
+  vi.stubGlobal("fetch", async (url: string) => Response.json(url.endsWith("/health")
+    ? { state: "OK", ...health } : { instruments: [] }));
+  try {
+    expect((await getDashboardSnapshot()).health?.historicalBarIntervals).toEqual(expected);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("loads depth and fills for the selected instrument", async () => {
   const fetch = vi.fn(async (url: string) => {
     const body = url.endsWith("/health") ? { state: "OK" }
