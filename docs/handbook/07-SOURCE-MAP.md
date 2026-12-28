@@ -24,7 +24,7 @@ The example above calls settlement explicitly. A real Sandbox order goes through
 
 1. [navigation.ts](../../frontend/src/navigation.ts) turns a URL into a workspace and operating environment. [App.tsx](../../frontend/src/App.tsx) chooses the screen. Find `Sandbox Exchange` in both.
 2. [Sandbox.tsx](../../frontend/src/Sandbox.tsx) builds a request with a participant, order ID, side, quantity and price. [sandboxApi.ts](../../frontend/src/sandboxApi.ts) carries the world instance identity. A restored world can reuse a route, so matching the route alone is insufficient.
-3. In [http_server.cpp](../../src/server/http_server.cpp), start at `register_routes`. Follow `register_sandbox_command_routes` for writes and `register_sandbox_snapshot_routes` for the state shown afterwards. Look for the request guard, world selection and input checks before following the command.
+3. In [http_server.cpp](../../src/server/http_server.cpp), start at `register_routes`. Follow `register_sandbox_command_routes` for writes. Look for the request guard, world selection and input checks before following the command. The desktop reads the new balances through [sandbox_read_routes.cpp](../../src/server/sandbox_read_routes.cpp). To find the trades behind a balance, follow the participant execution route in [sandbox_history_routes.cpp](../../src/server/sandbox_history_routes.cpp).
 4. [main_server.cpp](../../src/server/main_server.cpp) shows which runtime the server received. The pacing layer coordinates commands with the running world. For a saved world, follow `DurableWorld::submit_instrument` in [durable_world.cpp](../../src/economy/durable_world.cpp). Pay attention to when a staged change becomes visible.
 5. [exchange_world.cpp](../../src/economy/exchange_world.cpp) joins an order to its owner. Find `ExchangeWorld::apply_order`, then follow the call into [multi_instrument_engine.cpp](../../src/core/multi_instrument_engine.cpp). The engine decides which orders matched. The ownership layer transfers the resulting quantities and cash.
 
@@ -40,6 +40,17 @@ Try drawing the same path for a cancellation. Find the test `EconomyOrders.Lifec
 | Research Laboratory → Chronos | A run with its own event queue, simulated exchange and participant observations | [Desktop request](../../frontend/src/chronos/model.ts), [simulation](../../src/chronos/simulation.cpp) |
 
 The name “order” appears in several rows. Always establish who owns the state before changing a handler. For example, a failed v1 snapshot should leave the operator disconnected. Retrying their request against the legacy simulation would change the book and potentially the price unit.
+
+## Follow one saved experiment
+
+Suppose you download a research result and import it tomorrow. How does Basalt know which bytes arrived, which world the result belongs to, and whether the experiment still produces the same trades?
+
+1. **File transfer.** Start at `importRun` in [SandboxResearch.tsx](../../frontend/src/SandboxResearch.tsx). [researchUpload.ts](../../frontend/src/researchUpload.ts) sends up to 16 KiB per request. A 16,385-byte file therefore needs two acknowledgements. The first reports 16,384 bytes received. The second reports 16,385 and marks the upload complete.
+2. **Assembly.** [research_import.cpp](../../src/server/research_import.cpp) accepts a repeated chunk if its bytes match. It checks the completed file against the supplied SHA-256 digest. A match establishes that the bytes agree with that digest. Anyone who can replace both can produce another matching pair.
+3. **World and replay.** In [research_routes.cpp](../../src/server/research_routes.cpp), find `replay_saved_research`. Compare the checks on world identity, input events, assumptions and displayed results. A file can arrive intact and still contain misleading figures.
+4. **Storage.** The server adds its import findings to the bundle before saving it. [research_archive.cpp](../../src/server/research_archive.cpp) derives the saved run ID from those stored bytes. The uploaded file digest and saved run ID can therefore differ. [sandboxResearchResult.ts](../../frontend/src/sandboxResearchResult.ts) checks the fields the desktop will display.
+
+Try [the upload tests](../../frontend/src/researchUpload.test.ts) and [the native transfer tests](../../tests/test_research_archive.cpp). Then find `RejectsAmbiguousWorldOwnershipWithoutDeletingTheBundle` in [test_http_server.cpp](../../tests/test_http_server.cpp). Explain why choosing the last of two conflicting `world_id` fields could allow the wrong world to delete a run.
 
 ## Go deeper
 
