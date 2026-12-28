@@ -22,9 +22,10 @@ export function parseEntry(raw: string): Entry {
   if (raw.length > 72000) throw new Error("Oversized project.");
   const entry = checkedJson(raw,72000) as unknown as Entry;
   if (entry.version !== 1 || typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 96 ||
-      !Number.isSafeInteger(entry.saved) || typeof entry.until !== "string" ||
-      (entry.parent !== undefined && (typeof entry.parent !== "string" || !digest.test(entry.parent))) ||
-      !!entry.plan === !!entry.checkpoint) throw new Error("Invalid local project.");
+      !Number.isSafeInteger(entry.saved) || !Number.isFinite(new Date(entry.saved).getTime()) ||
+      typeof entry.until !== "string" || ("plan" in entry) === ("checkpoint" in entry) ||
+      (entry.parent !== undefined && (!entry.checkpoint || typeof entry.parent !== "string" || !digest.test(entry.parent))))
+    throw new Error("Invalid local project.");
   ns(entry.until, "Saved horizon");
   const file = readFile(JSON.stringify(entry.plan || entry.checkpoint));
   if ("plan" in file) {

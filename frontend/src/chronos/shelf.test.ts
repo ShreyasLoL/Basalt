@@ -14,6 +14,18 @@ function run(digit: string, saved = 1): Entry {
   return { ...draft, plan: undefined, checkpoint, saved };
 }
 
+it.each([
+  { saved: 8_640_000_000_000_001 },
+  { checkpoint: null },
+  { parent: "a".repeat(64) },
+])("keeps invalid draft metadata available only for recovery %#", patch => {
+  const raw = JSON.stringify({ ...draft, ...patch });
+  localStorage.setItem(draftKey, raw);
+  expect(listEntries(localStorage)[0].entry).toBeUndefined();
+  expect(() => saveEntry(localStorage, draftKey, draft)).toThrow();
+  expect(localStorage.getItem(draftKey)).toBe(raw);
+});
+
 it("preserves unreadable drafts for explicit removal before autosaving", () => {
   localStorage.setItem(draftKey, "damaged");
   expect(() => saveEntry(localStorage, draftKey, draft)).toThrow();
