@@ -164,6 +164,7 @@ basalt_enable_sanitizers(basalt_market_data)
 target_link_libraries(basalt_core PRIVATE basalt_market_data)
 
 add_library(basalt_persistence STATIC
+    src/persistence/exclusive_file_lock.cpp
     src/persistence/storage_io.cpp
     src/persistence/event_log.cpp
     src/persistence/checkpoint.cpp

@@ -4,6 +4,7 @@
 #include "basalt/persistence/history.hpp"
 #include "basalt/persistence/replay.hpp"
 #include "../src/persistence/storage_io.hpp"
+#include "../src/persistence/exclusive_file_lock.hpp"
 
 #include <gtest/gtest.h>
 
@@ -34,6 +35,31 @@ public:
 private:
     std::filesystem::path path_;
 };
+
+TEST(ExclusiveFileLock, ContentionFailsImmediatelyAndOwnerReleaseAllowsReopen) {
+    TemporaryDirectory temp;
+    const auto path = temp.path() / "registry.lock";
+    {
+        detail::ExclusiveFileLock owner(path);
+        ASSERT_TRUE(owner.acquired());
+        EXPECT_EQ(detail::ExclusiveFileLock(path).status(), detail::ExclusiveFileLock::Status::Unavailable);
+        EXPECT_FALSE(detail::ExclusiveFileLock(path).acquired());
+    }
+    EXPECT_TRUE(std::filesystem::is_regular_file(path));
+    EXPECT_TRUE(detail::ExclusiveFileLock(path).acquired());
+}
+
+TEST(ExclusiveFileLock, RefusesDirectoryAndLeavesExistingContentsAlone) {
+    TemporaryDirectory temp;
+    const auto path = temp.path() / "existing.lock";
+    EXPECT_FALSE(detail::ExclusiveFileLock(temp.path()).acquired());
+    { std::ofstream output(path); output << "existing"; }
+    { detail::ExclusiveFileLock lock(path); ASSERT_TRUE(lock.acquired()); }
+    std::string value;
+    std::ifstream input(path);
+    input >> value;
+    EXPECT_EQ(value, "existing");
+}
 
 TEST(EventLogTest, RequiresRecoveryAndReopensAppendOnlyFrames) {
     TemporaryDirectory directory;
