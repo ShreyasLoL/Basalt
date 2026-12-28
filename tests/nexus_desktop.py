@@ -1,14 +1,11 @@
 """Compare live Chronos HTTP projections against an independent native worker."""
 import argparse
-from contextlib import contextmanager
 import json
 from pathlib import Path
-import socket
-import subprocess
 import sys
-import tempfile
-import time
 import urllib.request
+
+from isolated_server import isolated_server
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -16,35 +13,6 @@ from scripts.nexus_replay import request
 from scripts.nexus_campaign import campaign, load
 from scripts.nexus_pair import comparison
 from scripts.chronos_verify import CASES
-
-
-@contextmanager
-def isolated_server(exe):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1",0))
-        port = sock.getsockname()[1]
-    origin = f"http://127.0.0.1:{port}"
-    with tempfile.TemporaryDirectory(prefix="nexus-desktop-") as directory:
-        proc = subprocess.Popen([exe.resolve(strict=True), "--sandbox-volatile", "--sandbox-warmup", "0",
-            "--port", str(port)], cwd=directory, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-            creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
-        try:
-            for _ in range(150):
-                if proc.poll() is not None:
-                    raise RuntimeError(proc.stderr.read().decode())
-                try:
-                    with urllib.request.urlopen(origin+"/api/v1/sandbox/worlds",timeout=1):
-                        break
-                except OSError:
-                    time.sleep(.05)
-            else:
-                raise RuntimeError("Local server startup timeout")
-            yield origin
-        finally:
-            if proc.poll() is None:
-                proc.terminate()
-            proc.wait(timeout=10)
-            proc.stderr.close()
 
 
 def run(origin, spec):
