@@ -98,6 +98,10 @@ interface SystemHealth {
   message: string;
   websocketAvailable?: boolean | null;
   paperTradingWritable?: boolean | null;
+  strategyCommandsAvailable?: boolean | null;
+  backtestsAvailable?: boolean | null;
+  marketReplayAvailable?: boolean | null;
+  historicalBarsAvailable?: boolean | null;
 }
 
 interface StrategySummary {

@@ -114,6 +114,16 @@ interface V1HealthResponse {
   message?: string;
   websocket_available?: boolean;
   paper_trading_writable?: boolean;
+  strategy_commands_available?: boolean;
+  backtests_available?: boolean;
+  market_replay_available?: boolean;
+  historical_bars_available?: boolean;
+}
+
+// Older v1 gateways omit capability flags. Only a boolean true can enable
+// a feature when the gateway explicitly supplies a value.
+function capability(value: unknown) {
+  return value === undefined ? null : value === true;
 }
 
 export interface OrderCommand {
@@ -305,7 +315,11 @@ export async function getDashboardSnapshot(options: SnapshotOptions = {}): Promi
       storage: health.storage ?? null,
       message: health.message ?? "REST v1 connected",
       websocketAvailable: health.websocket_available ?? null,
-      paperTradingWritable: health.paper_trading_writable ?? null,
+      paperTradingWritable: capability(health.paper_trading_writable),
+      strategyCommandsAvailable: capability(health.strategy_commands_available),
+      backtestsAvailable: capability(health.backtests_available),
+      marketReplayAvailable: capability(health.market_replay_available),
+      historicalBarsAvailable: capability(health.historical_bars_available),
     },
     probedV1: true,
     data: {

@@ -285,6 +285,12 @@ export const useWorkstation = create<WorkstationStore>((set, get) => ({
     if (force) lastOptionalProbe = Number.NEGATIVE_INFINITY;
     const probeMissing = Date.now() - lastOptionalProbe >= V1_REPROBE_INTERVAL_MS;
     await Promise.all(endpoints.map(async ([key, path]) => {
+      if (key === "datasets" && get().health?.backtestsAvailable === false) {
+        patch.datasets = [];
+        // Probe immediately if a later health check advertises backtests.
+        delete statuses.datasets;
+        return;
+      }
       if (statuses[key] === "unavailable" && !probeMissing) return;
       try {
         const value = objectValue(await fetchOptional(path));
