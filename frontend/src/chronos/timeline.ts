@@ -1,3 +1,4 @@
+import { runLimits } from "./limits";
 import { sameCheckpoint } from "./checkpoint";
 import { execute } from "./runApi";
 import type { Result } from "./model";
@@ -35,7 +36,7 @@ export async function advanceFrame(session: Session, until: string, speed: numbe
   const cp = session.result.checkpoint;
   if (BigInt(until) < BigInt(cp.time_ns)) throw new Error("Extend the horizon past the current event.");
   const result = await execute({ schema: 1, resume: cp, until_ns: until, max_events: speed,
-    trace_limit: Math.min(speed, 1024), pause_on: pause }, signal);
+    trace_limit: Math.min(speed, runLimits.traceRows), pause_on: pause }, signal);
   return continuedSession(session, result, until);
 }
 

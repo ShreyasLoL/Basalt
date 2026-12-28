@@ -1,3 +1,4 @@
+import { runLimits } from "./limits";
 import { isSha256 } from "../hex";
 import { isConfig, isNanoseconds } from "./config";
 import type { Checkpoint, Config } from "./model";
@@ -14,7 +15,7 @@ export function isCheckpoint(value: unknown): value is Checkpoint {
       !Object.keys(value).every(key => fields.has(key as keyof Checkpoint))) return false;
   const cp = value as Partial<Checkpoint>;
   return cp.schema === 1 && isConfig(cp.config) &&
-    typeof cp.events === "number" && Number.isSafeInteger(cp.events) && cp.events >= 0 && cp.events <= 100000 &&
+    typeof cp.events === "number" && Number.isSafeInteger(cp.events) && cp.events >= 0 && cp.events <= runLimits.events &&
     typeof cp.busy === "number" && Number.isSafeInteger(cp.busy) && cp.busy >= 0 && cp.busy <= cp.events &&
     isNanoseconds(cp.time_ns) && isNanoseconds(cp.tail_ns) &&
     [cp.sha256, cp.history_sha256, cp.queue_sha256, cp.local_sha256, cp.exchange_sha256].every(isSha256);

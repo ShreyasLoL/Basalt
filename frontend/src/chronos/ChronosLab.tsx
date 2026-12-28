@@ -1,3 +1,4 @@
+import { runLimits } from "./limits";
 import { useState } from "react";
 import { PageHeader } from "../WorkspaceUI";
 import { NumberField, TimeField } from "./Fields";
@@ -33,12 +34,12 @@ function Controls({ control }: { control: Controller }) {
   const { draft, change, session, run, pending, stop } = control;
   const checkpoint = session?.result.checkpoint;
   const next = session?.result.inspection.next_ns;
-  const exhausted = checkpoint && checkpoint.events >= 100000;
+  const exhausted = checkpoint && checkpoint.events >= runLimits.events;
   return <div className="panel ch-controls">
     <fieldset disabled={!!pending} className="ch-row">
       <TimeField label="Horizon (ns)" value={draft.until} onChange={until => change({ until })} />
-      <NumberField label="Event budget" min={1} max={100000} value={draft.budget} onChange={budget => change({ budget })} />
-      <NumberField label="Trace rows" max={1024} value={draft.rows} onChange={rows => change({ rows })} />
+      <NumberField label="Event budget" min={1} max={runLimits.events} value={draft.budget} onChange={budget => change({ budget })} />
+      <NumberField label="Trace rows" max={runLimits.traceRows} value={draft.rows} onChange={rows => change({ rows })} />
       <button className="primary-button" onClick={() => void run()}>Run from start</button>
       <button className="subtle-button" disabled={exhausted} onClick={() => void run(!!session, true)}>Step once</button>
       <button className="subtle-button" disabled={!session || exhausted} onClick={() => void run(true)}>Resume</button>

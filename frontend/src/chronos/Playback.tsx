@@ -1,3 +1,4 @@
+import { runLimits } from "./limits";
 import { useEffect, useState } from "react";
 import { controls } from "./plan";
 import { advanceFrame, breakpoints, seek, waitFrame } from "./timeline";
@@ -27,7 +28,7 @@ export function Playback({ control, session }: { control: Controller; session: S
         signal.throwIfAborted();
         control.display(next);
         const { paused, status, checkpoint } = next.result;
-        if (paused || status === "horizon" || checkpoint.events >= 100000 || checkpoint.events <= cursor.result.checkpoint.events)
+        if (paused || status === "horizon" || checkpoint.events >= runLimits.events || checkpoint.events <= cursor.result.checkpoint.events)
           return () => control.inform((paused ? "Breakpoint" : "Playback ended") + " at revision " + checkpoint.events + ".");
         cursor = next;
         await waitFrame(signal);
@@ -50,10 +51,10 @@ export function Playback({ control, session }: { control: Controller; session: S
       </div>
       <div className="ch-row">
         <label>Events per frame<select value={speed} onChange={e => pace(Number(e.target.value))}>
-          {[1,10,100,500,1024].map(n => <option key={n}>{n}</option>)}</select></label>
+          {[1,10,100,500,runLimits.traceRows].map(n => <option key={n}>{n}</option>)}</select></label>
         <label>Pause on<select value={pause} onChange={e => choose(e.target.value)}>
           {Object.entries(breakpoints).map(([id,text]) => <option key={id} value={id}>{text}</option>)}</select></label>
-        <button className="primary-button" disabled={cp.events >= 100000} onClick={play}>Play</button>
+        <button className="primary-button" disabled={cp.events >= runLimits.events} onClick={play}>Play</button>
       </div>
       <p>Playback advances the checkpoint through the selected horizon. Rewind a completed run to play it again.</p>
     </fieldset>

@@ -1,3 +1,4 @@
+import { runLimits } from "./limits";
 import { NumberField, TimeField } from "./Fields";
 import { effectLabels, requiresDelay, type Intervention } from "./model";
 
@@ -12,8 +13,8 @@ export function WindowEditor({ value: v, set, locked }: Props) {
       set({ ...v, effect, extra_ns:requiresDelay(effect) ? "1000000000" : "0" });
     }}>{Object.entries(effectLabels).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
     <NumberField label="Actor (0 for all)" max={256} value={v.actor} onChange={actor => set({ ...v, actor })} />
-    {!locked && <NumberField label="After revision" max={99999} value={v.after} onChange={after => set({ ...v, after })} />}
-    <NumberField label="Duration in events" min={1} max={100000} value={v.length} onChange={length => set({ ...v, length })} />
+    {!locked && <NumberField label="After revision" max={runLimits.events - 1} value={v.after} onChange={after => set({ ...v, after })} />}
+    <NumberField label="Duration in events" min={1} max={runLimits.events} value={v.length} onChange={length => set({ ...v, length })} />
     {requiresDelay(v.effect) && <TimeField label="Added delay (ns)" value={v.extra_ns} onChange={extra_ns => set({ ...v, extra_ns })} />}
   </div>;
 }

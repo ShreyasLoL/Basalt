@@ -1,3 +1,4 @@
+import { runLimits } from "./limits";
 import race from "../../../experiments/chronos/race.json";
 import operating from "../../../experiments/chronos/operating.json";
 import supply from "../../../experiments/chronos/supply.json";
@@ -24,7 +25,7 @@ export type Preset = keyof typeof presets;
 
 export function preset(key: Preset): Draft {
   if (key === "supply" || key === "halt") return edit(structuredClone(key === "supply" ? supply : halted) as Plan);
-  if (key === "operating") return edit({ ...operating, trace_limit: 256 });
+  if (key === "operating") return edit({ ...operating, trace_limit: runLimits.pageRows });
   if (key === "slow") {
     const draft = preset("operating");
     draft.defaults.report = "15000000000";
@@ -54,7 +55,7 @@ export function edit(plan: Plan): Draft {
     keepEmpty: { defaults:defaults !== undefined && !Object.keys(defaults).length,
       profiles:profiles?.length === 0, commands:commands?.length === 0 },
     profiles: (profiles ?? []).map(p => ({ actor: p.actor, paths: describe(p.paths) })),
-    until: plan.until_ns, budget: plan.max_events ?? 100000, rows: plan.trace_limit ?? 256 };
+    until: plan.until_ns, budget: plan.max_events ?? runLimits.events, rows: plan.trace_limit ?? runLimits.pageRows };
 }
 
 export function ns(value: string, label: string, positive = false) {
@@ -92,8 +93,8 @@ function integer(n: number, name: string, low: number, high: number) {
 
 export function controls(draft: Draft) {
   return { schema: 1, until_ns: ns(draft.until, "Horizon", true),
-    max_events: integer(draft.budget, "Event budget", 1, 100000),
-    trace_limit: integer(draft.rows, "Trace rows", 0, 1024) };
+    max_events: integer(draft.budget, "Event budget", 1, runLimits.events),
+    trace_limit: integer(draft.rows, "Trace rows", 0, runLimits.traceRows) };
 }
 
 // Simulation::Simulation seeds one operating close, all manual sends and
@@ -122,8 +123,8 @@ export function buildPlan(d: Draft): Plan {
   if (config.windows && config.windows.length > 16) throw new Error("Use at most 16 event windows.");
   for (const window of config.windows ?? []) {
     integer(window.actor, "Affected actor", 0, count);
-    integer(window.after, "Window start", 0, 99999);
-    integer(window.length, "Window length", 1, 100000);
+    integer(window.after, "Window start", 0, runLimits.events - 1);
+    integer(window.length, "Window length", 1, runLimits.events);
     const delay = requiresDelay(window.effect);
     ns(window.extra_ns, "Additional delay", delay);
     if (!delay && window.extra_ns !== "0") throw new Error("Only transport and service delays take extra time.");
