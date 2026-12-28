@@ -69,6 +69,26 @@ Suppose you download a research result and import it tomorrow. How does Basalt k
 
 Try [the upload tests](../../frontend/src/researchUpload.test.ts) and [the native transfer tests](../../tests/test_research_archive.cpp). Then find `RejectsAmbiguousWorldOwnershipWithoutDeletingTheBundle` in [test_http_server.cpp](../../tests/test_http_server.cpp). Explain why choosing the last of two conflicting `world_id` fields could allow the wrong world to delete a run.
 
+## What survives when I reopen a race?
+
+Open [race.json](../../experiments/chronos/race.json). One seller offers a single share at 50. Two buyers send orders at 100 nanoseconds. Both orders take 10 nanoseconds to arrive. At revision 13 the clock reads 110 and `busy` is 2. Both orders have arrived, but neither buyer has completed a trade. Saving only the account balances here would lose the race.
+
+1. In [replay.cpp](../../src/chronos/replay.cpp), follow how the native worker records the event count, clock, pending work and digests. The configuration and revision tell it how to reconstruct the run. The other fields give it something to check against.
+2. In [files.ts](../../frontend/src/chronos/files.ts), follow `readFile` into [checkpoint.ts](../../frontend/src/chronos/checkpoint.ts). A file with a missing queue digest fails here. A plausible but incorrect digest still needs a replay.
+3. Compare [RunFiles.tsx](../../frontend/src/chronos/RunFiles.tsx) with [recover.ts](../../frontend/src/chronos/recover.ts). A portable checkpoint asks the server to verify it without advancing. A browser bookmark also remembers the original horizon and asks for the last page of events. Both paths compare the reconstructed checkpoint before replacing the editor.
+4. Open [worker.test.ts](../../frontend/src/chronos/worker.test.ts). Predict what happens if the service queue is lost at revision 13. The test resumes the saved experiment and compares its checkpoint, summary and observations with a run that never paused.
+
+To run this exercise from the repository root in PowerShell, point the test at a built worker. For a single-configuration Windows build in `build`, use
+
+```powershell
+$env:BASALT_CHRONOS_WORKER = (Resolve-Path build/basalt_chronos_worker.exe).Path
+npm.cmd --prefix frontend test -- src/chronos/worker.test.ts
+```
+
+For a Visual Studio Release build, use `build/Release/basalt_chronos_worker.exe`. Frontend-only runs skip these four tests when the variable is unset. The CI matrix supplies the worker for each build.
+
+If a local draft is unreadable, the project library protects the original text. Download it before confirming removal. **Retry draft save** writes the current editor contents. It cannot reconstruct a damaged draft.
+
 ## Go deeper
 
 In Chronos, compare `Simulation::settle` with `Simulation::notify`. The exchange can have completed a fill while a trader still sees an earlier balance. Read `Chronos.ExchangeActsOnlyAtCompletionAndParticipantsLearnLater` in [test_chronos.cpp](../../tests/test_chronos.cpp) and mark the instants when the exchange, seller and market observers learn about the trade.
