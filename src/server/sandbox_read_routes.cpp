@@ -27,6 +27,20 @@ using http::send_json;
 using http::send_v1_error;
 using detail::sandbox_exact_integer;
 
+const char* strategy_name(economy::ParticipantStrategy strategy) noexcept {
+    switch (strategy) {
+    case economy::ParticipantStrategy::Noise: return "NOISE";
+    case economy::ParticipantStrategy::Value: return "VALUE";
+    case economy::ParticipantStrategy::MarketMaker: return "MARKET_MAKER";
+    case economy::ParticipantStrategy::Momentum: return "MOMENTUM";
+    case economy::ParticipantStrategy::MeanReversion: return "MEAN_REVERSION";
+    case economy::ParticipantStrategy::LiquidityTaker: return "LIQUIDITY_TAKER";
+    case economy::ParticipantStrategy::Institutional: return "INSTITUTIONAL";
+    case economy::ParticipantStrategy::Retail: return "RETAIL";
+    }
+    return "UNKNOWN";
+}
+
 const char* lifecycle_state(bool running, bool storage_uncertain, const std::string& pacing_error) noexcept {
     if (storage_uncertain) return "RECOVERY_REQUIRED";
     if (!pacing_error.empty()) return "PAUSED_ERROR";
@@ -89,16 +103,7 @@ void HttpServer::register_sandbox_observation_routes() {
             const auto id = it->first;
             json strategy = nullptr, instrument = nullptr;
             if (const auto config = configured.find(id); config != configured.end()) {
-                switch (config->second->strategy) {
-                case economy::ParticipantStrategy::Noise: strategy = "NOISE"; break;
-                case economy::ParticipantStrategy::Value: strategy = "VALUE"; break;
-                case economy::ParticipantStrategy::MarketMaker: strategy = "MARKET_MAKER"; break;
-                case economy::ParticipantStrategy::Momentum: strategy = "MOMENTUM"; break;
-                case economy::ParticipantStrategy::MeanReversion: strategy = "MEAN_REVERSION"; break;
-                case economy::ParticipantStrategy::LiquidityTaker: strategy = "LIQUIDITY_TAKER"; break;
-                case economy::ParticipantStrategy::Institutional: strategy = "INSTITUTIONAL"; break;
-                case economy::ParticipantStrategy::Retail: strategy = "RETAIL"; break;
-                }
+                strategy = strategy_name(config->second->strategy);
                 instrument = std::to_string(config->second->instrument_id ? config->second->instrument_id : snapshot.genesis.instrument_id);
             }
             participants.push_back({{"participant_id", std::to_string(id)}, {"strategy", std::move(strategy)}, {"instrument_id", std::move(instrument)}});
@@ -430,25 +435,14 @@ void HttpServer::register_sandbox_snapshot_routes() {
         }
         json participants = json::array();
         for (const auto& participant : snapshot.genesis.participants) {
-            const char* strategy = "UNKNOWN";
-            switch (participant.strategy) {
-            case economy::ParticipantStrategy::Noise: strategy = "NOISE"; break;
-            case economy::ParticipantStrategy::Value: strategy = "VALUE"; break;
-            case economy::ParticipantStrategy::MarketMaker: strategy = "MARKET_MAKER"; break;
-            case economy::ParticipantStrategy::Momentum: strategy = "MOMENTUM"; break;
-            case economy::ParticipantStrategy::MeanReversion: strategy = "MEAN_REVERSION"; break;
-            case economy::ParticipantStrategy::LiquidityTaker: strategy = "LIQUIDITY_TAKER"; break;
-            case economy::ParticipantStrategy::Institutional: strategy = "INSTITUTIONAL"; break;
-            case economy::ParticipantStrategy::Retail: strategy = "RETAIL"; break;
-            }
+            const auto* strategy = strategy_name(participant.strategy);
             participants.push_back({{"participant_id", sandbox_exact_integer(participant.participant_id)}, {"strategy", strategy},
                 {"instrument_id", sandbox_exact_integer(participant.instrument_id == 0 ? snapshot.genesis.instrument_id : participant.instrument_id)},
                 {"interval_steps", participant.interval_steps}, {"phase", participant.phase},
                 {"reference_ticks", participant.reference_ticks}, {"inventory_limit", sandbox_exact_integer(participant.inventory_limit)}});
             if (snapshot.genesis.version >= 7) {
                 const auto& m = participant.mandate;
-                const auto step = elapsed_steps(snapshot.virtual_time_ns, snapshot.genesis.start_time_ns);
-                const auto signal = economy::earnings_at(snapshot.genesis, snapshot.operations, participant, step);
+                const auto signal = economy::earnings_at(snapshot.genesis, snapshot.operations, participant, step_number);
                 participants.back()["mandate"] = {{"risk_bps", m.risk_bps}, {"horizon", m.horizon},
                     {"feed_steps", m.feed_steps}, {"decision_steps", m.decision_steps}, {"reports", m.reports},
                     {"sensitivity", m.sensitivity}, {"eligible_period", signal ? json(signal->period) : json(nullptr)}};
