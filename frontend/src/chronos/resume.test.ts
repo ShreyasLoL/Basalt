@@ -2,7 +2,7 @@ import { checkpointFixture } from "./test/checkpoint";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useSession, type Session } from "./useSession";
-import { advanceFrame } from "./timeline";
+import { advanceFrame, seek } from "./timeline";
 import { buildPlan, preset } from "./plan";
 
 const draft = preset("race");
@@ -26,6 +26,14 @@ it("keeps the selected page when playing a completed run", async () => {
   const next = await advanceFrame(session,"1000",100,"",new AbortController().signal);
   expect(next.offset).toBe(15);
   expect(next.result.trace).toEqual(session.result.trace);
+});
+
+it("rejects a changed queue at the current revision during seek and playback", async () => {
+  const changed = { ...result, checkpoint: { ...checkpoint, queue_sha256: "f".repeat(64) } };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(changed)));
+  const signal = new AbortController().signal;
+  await expect(seek(session, checkpoint.events, signal)).rejects.toThrow(/diverged/);
+  await expect(advanceFrame(session, "1000", 100, "", signal)).rejects.toThrow(/diverged/);
 });
 
 it("refuses a changed checkpoint at the same revision", async () => {

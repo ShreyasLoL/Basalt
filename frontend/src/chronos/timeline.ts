@@ -1,3 +1,4 @@
+import { sameCheckpoint } from "./checkpoint";
 import { execute, type Result } from "./model";
 import type { Session } from "./useSession";
 
@@ -12,6 +13,7 @@ export async function seek(session: Session, revision: number, signal: AbortSign
   const result = await execute({ schema: 1, config: cp.config, max_events: revision, until_ns: session.until,
     trace_skip: offset, trace_limit: 128 }, signal);
   if (result.checkpoint.events !== revision) throw new Error("Replay did not reach the selected revision.");
+  if (revision === cp.events && !sameCheckpoint(cp, result.checkpoint)) throw new Error("Checkpoint replay diverged.");
   return { ...session, tip, result, offset };
 }
 
@@ -19,7 +21,7 @@ export function continuedSession(session: Session, result: Result, until: string
   const cp = session.result.checkpoint;
   const count = result.checkpoint.events;
   const unchanged = count === cp.events;
-  if (!Number.isSafeInteger(count) || count < cp.events || (unchanged && cp.sha256 !== result.checkpoint.sha256))
+  if (!Number.isSafeInteger(count) || count < cp.events || (unchanged && !sameCheckpoint(cp, result.checkpoint)))
     throw new Error("Checkpoint replay diverged. The displayed result is unchanged.");
   // Native resumes return only new trace rows. No new commits means the
   // previously selected window still describes the verified checkpoint.

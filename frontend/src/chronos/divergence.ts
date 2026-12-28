@@ -1,3 +1,4 @@
+import { sameCheckpoint } from "./checkpoint";
 import { execute, type Trace } from "./model";
 import type { Session } from "./useSession";
 
@@ -11,7 +12,7 @@ export async function locateDifference(left: Session, right: Session, signal: Ab
     const response = await execute({ schema:1, config:cp.config, until_ns:session.until, max_events:revision,
       trace_skip:revision-1, trace_limit:trace ? 1 : 0 },signal);
     if (response.checkpoint.events !== revision || !response.checkpoint.history_sha256 ||
-        (revision === cp.events && cp.sha256 !== response.checkpoint.sha256) ||
+        (revision === cp.events && !sameCheckpoint(cp, response.checkpoint)) ||
         (trace && response.trace.length !== 1)) throw new Error("Could not reproduce a comparison prefix.");
     return response;
   }
