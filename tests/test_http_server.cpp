@@ -625,6 +625,27 @@ protected:
     [[nodiscard]] basalt::server::ResearchArchive* configured_archive() const override { return archive.get(); }
 };
 
+TEST_F(ResearchArchiveHttpTest, RejectsAmbiguousWorldOwnershipWithoutDeletingTheBundle) {
+    const std::string bytes = R"({"environment":"SANDBOX","world_id":"foreign","world_id":"test-world","instrument_id":1,"world_revision":1})";
+    const auto saved = archive->save(bytes);
+    ASSERT_TRUE(saved);
+    auto cli = client();
+    const std::string runs = "/api/v1/sandbox/worlds/test-world/research/runs";
+    const auto path = runs + "/" + saved.value();
+    const auto expect_corrupt = [](const auto& response) {
+        ASSERT_TRUE(response);
+        ASSERT_EQ(response->status, 503);
+        EXPECT_EQ(Json::parse(response->body).at("code"), "RESEARCH_ARCHIVE_CORRUPT");
+    };
+    expect_corrupt(cli.Get(runs));
+    expect_corrupt(cli.Get(path));
+    expect_corrupt(cli.Post(path + "/replay", "{}", "application/json"));
+    expect_corrupt(cli.Delete(path, "{}", "application/json"));
+    const auto preserved = archive->load(saved.value());
+    ASSERT_TRUE(preserved);
+    EXPECT_EQ(preserved.value(), bytes);
+}
+
 class LargeInstrumentResearchHttpTest : public ResearchArchiveHttpTest {
 protected:
     [[nodiscard]] std::uint64_t configured_primary_instrument() const override { return UINT64_MAX; }

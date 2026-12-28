@@ -29,6 +29,12 @@ using detail::json_unsigned_value;
 using detail::sandbox_exact_integer;
 using detail::sandbox_identifier_value;
 
+json parse_stored_bundle(const std::string& bytes) {
+    auto parsed = detail::parse_json_object(bytes);
+    if (!parsed) throw std::runtime_error("invalid stored research bundle");
+    return std::move(parsed.body);
+}
+
 struct BaselineRunFields {
     json equity_curve = json::array();
     json fills = json::array();
@@ -220,7 +226,7 @@ void HttpServer::register_research_archive_routes() {
         json runs = json::array();
         try {
             for (const auto& entry : entries.value()) {
-                const auto bundle = json::parse(entry.bundle);
+                const auto bundle = parse_stored_bundle(entry.bundle);
                 std::uint64_t instrument = 0;
                 if (bundle.at("environment") != "SANDBOX" || !bundle.at("world_id").is_string() ||
                     !sandbox_identifier_value(bundle.at("instrument_id"), instrument) || instrument == 0 || !bundle.at("world_revision").is_number_unsigned()) throw std::runtime_error("invalid bundle");
@@ -242,7 +248,7 @@ void HttpServer::register_research_archive_routes() {
             send_v1_error(response, request, 400, "INVALID_ARGUMENT", "Unsupported research view"); return;
         }
         try {
-            auto bundle = json::parse(loaded.value());
+            auto bundle = parse_stored_bundle(loaded.value());
             if (bundle.at("environment") != "SANDBOX" || bundle.at("world_id") != world_id) {
                 send_v1_error(response, request, 404, "RESEARCH_NOT_FOUND", "Research run was not found"); return;
             }
@@ -429,7 +435,7 @@ void HttpServer::register_research_archive_routes() {
         const auto loaded = research_archive_->load(id);
         if (!loaded) { send_v1_error(response, request, loaded.error().code == "RESEARCH_NOT_FOUND" ? 404 : 503, loaded.error().code, loaded.error().message); return; }
         try {
-            const auto bundle = json::parse(loaded.value());
+            const auto bundle = parse_stored_bundle(loaded.value());
             if (bundle.at("environment") != "SANDBOX" || bundle.at("world_id") != world_id) {
                 send_v1_error(response, request, 404, "RESEARCH_NOT_FOUND", "Research run was not found"); return;
             }
@@ -454,7 +460,7 @@ void HttpServer::register_research_archive_routes() {
         const auto loaded = research_archive_->load(id);
         if (!loaded) { send_v1_error(response, request, loaded.error().code == "RESEARCH_NOT_FOUND" ? 404 : 503, loaded.error().code, loaded.error().message); return; }
         try {
-            const auto bundle = json::parse(loaded.value());
+            const auto bundle = parse_stored_bundle(loaded.value());
             if (bundle.at("environment") != "SANDBOX" || bundle.at("world_id") != world_id) {
                 send_v1_error(response, request, 404, "RESEARCH_NOT_FOUND", "Research run was not found"); return;
             }
