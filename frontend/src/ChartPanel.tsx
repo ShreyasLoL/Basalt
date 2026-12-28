@@ -3,8 +3,8 @@ import type { IChartApi, UTCTimestamp } from "lightweight-charts";
 import { formatEventTime, formatMoney } from "./format";
 import { ApiError } from "./api";
 import { useWorkstation } from "./store";
-import type { ApiMode } from "./types";
-import { fetchHistory, type Bar } from "./quoteHistory";
+import type { ApiMode, HistoryInterval } from "./types";
+import { fetchHistory, type HistoryWindow } from "./quoteHistory";
 
 interface ChartPanelProps {
   instrumentId: string | null;
@@ -17,44 +17,64 @@ const LEGACY_NO_HISTORY_MESSAGE =
 
 export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expanded = false }: ChartPanelProps) {
   const storeMode = useWorkstation((state) => state.mode);
-  const supportsHistory = useWorkstation(state => state.health?.historicalBarsAvailable !== false);
+  const health = useWorkstation(state => state.health);
+  const intervals = health?.historicalBarIntervals ?? ["1m"];
+  const [preferred, setPreferred] = useState<HistoryInterval>("1s");
+  const interval = intervals.includes(preferred) ? preferred : intervals[0] ?? "1m";
   const effectiveMode = mode ?? storeMode;
+  const unavailable = effectiveMode === "legacy" || instrumentId === "SIM:LEGACY" ? LEGACY_NO_HISTORY_MESSAGE
+    : !instrumentId ? "Select an instrument to load its history."
+    : effectiveMode !== "v1" ? "Historical bars require a REST v1 connection."
+    : health?.historicalBarsAvailable === false || !intervals.length
+      ? "This gateway does not provide one-minute bars. Market Watch shows the latest quotes." : null;
+
+  return <section className="panel chart-panel" data-expanded={expanded}>
+    <div className="section-heading history-heading">
+      <div>
+        <div className="eyebrow">Price history</div>
+        <h2>{instrumentId ? "Instrument " + instrumentId : "Market chart"}</h2>
+      </div>
+      {!unavailable && intervals.length > 1 && <div className="history-intervals" role="group" aria-label="Chart interval">
+        {intervals.map(value => <button type="button" key={value} aria-pressed={value === interval}
+          onClick={() => setPreferred(value)}>{value === "1s" ? "1 second" : "1 minute"}</button>)}
+      </div>}
+    </div>
+    {unavailable || !instrumentId ? <p role="status">{unavailable}</p> :
+      <HistoryView key={JSON.stringify([instrumentId, interval])} instrumentId={instrumentId} interval={interval} />}
+  </section>;
+});
+
+function HistoryView({ instrumentId, interval }: { instrumentId: string; interval: HistoryInterval }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [history, setHistory] = useState<Bar[]>([]);
+  const [result, setResult] = useState<HistoryWindow>({ bars: [] });
+  const { bars: history, quotes } = result;
   const count = history.length;
-  const [feedback, setFeedback] = useState("");
+  const [feedback, setFeedback] = useState("Loading historical bars…");
   const [failed, setFailed] = useState(false);
-  const available = effectiveMode === "v1" && supportsHistory && !!instrumentId && instrumentId !== "SIM:LEGACY";
-  const message = effectiveMode === "legacy" || instrumentId === "SIM:LEGACY" ? LEGACY_NO_HISTORY_MESSAGE
-    : !instrumentId ? "Select an instrument to load its history."
-    : effectiveMode !== "v1" ? "Historical bars require a REST v1 connection."
-    : !supportsHistory ? "This gateway does not provide one-minute bars. Market Watch shows the latest quotes." : feedback;
 
   useEffect(() => {
-    const controller = new AbortController();
     const container = containerRef.current;
+    if (!container) return;
+    const controller = new AbortController();
     let chart: IChartApi | undefined;
-    setHistory([]);
+    setResult({ bars: [] });
     setFailed(false);
-    if (!available || !container) {
-      setFeedback("");
-      return;
-    }
     setFeedback("Loading historical bars…");
 
     async function loadChart(element: HTMLDivElement) {
-      const { bars: history } = await fetchHistory(instrumentId!, "1m", controller.signal);
+      const window = await fetchHistory(instrumentId, interval, controller.signal);
       if (controller.signal.aborted) return;
-      setHistory(history);
-      const bars = history.map(bar => ({
+      setResult(window);
+      const bars = window.bars.map(bar => ({
         time: Math.floor(bar.open_time_ns / 1_000_000_000) as UTCTimestamp,
         open: bar.open_micro / 10_000, high: bar.high_micro / 10_000,
         low: bar.low_micro / 10_000, close: bar.close_micro / 10_000,
       }));
       if (!bars.length) {
-        setFeedback("No bars are available for this instrument and interval.");
+        setFeedback(window.quotes ? "No quotes recorded for instrument " + instrumentId + " in this session."
+          : "No bars are available for this instrument and interval.");
         return;
       }
       const { createChart, CandlestickSeries, ColorType } = await import("lightweight-charts");
@@ -87,22 +107,19 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expande
       setFeedback(error instanceof ApiError ? error.message : "Could not display historical bars.");
     });
     return () => { controller.abort(); chartRef.current = null; chart?.remove(); };
-  }, [instrumentId, available, attempt]);
+  }, [instrumentId, interval, attempt]);
 
   return (
-    <section className="panel chart-panel" data-expanded={expanded} data-populated={available && count > 0 && !failed}>
-      <div className="section-heading">
-        <div>
-          <div className="eyebrow">Price history</div>
-          <h2>Candlestick price history</h2>
-        </div>
-        <span className="quiet-label">1 minute · {count > 0 ? count + " bars" : "no bars"}</span>
+    <div className="history-view" data-populated={count > 0 && !failed}>
+      <div className="history-meta">
+        {quotes && <span className="eyebrow">{quotes.provider} · Quote prices</span>}
+        <span className="quiet-label">{interval === "1s" ? "1 second" : "1 minute"} · {count ? count + (count === 1 ? " bar" : " bars") : "no bars"}</span>
       </div>
       <div className="chart-wrap">
         <div className="chart-canvas" ref={containerRef} role="img" aria-label={"Candlestick price chart for " + (instrumentId ?? "no selected instrument")} />
-        {(count === 0 || failed) && <div className="chart-empty"><div role="status">{message}</div>{available && failed && <button className="subtle-button" onClick={() => setAttempt(value => value + 1)}>Retry history</button>}</div>}
+        {(count === 0 || failed) && <div className="chart-empty"><div role="status">{feedback}</div>{failed && <button className="subtle-button" onClick={() => setAttempt(value => value + 1)}>Retry history</button>}</div>}
       </div>
-      {available && count > 0 && !feedback && <div className="chart-actions">
+      {count > 0 && !feedback && <div className="chart-actions">
         <button className="subtle-button" onClick={() => chartRef.current?.timeScale().fitContent()}>Fit history</button>
         {count > 30 && <button className="subtle-button" onClick={() => chartRef.current?.timeScale().setVisibleLogicalRange({ from: count - 30, to: count - 1 })}>Last 30 bars</button>}
       </div>}
@@ -117,6 +134,6 @@ export const ChartPanel = memo(function ChartPanel({ instrumentId, mode, expande
           </table>
         </div>
       </details>}
-    </section>
+    </div>
   );
-});
+}
