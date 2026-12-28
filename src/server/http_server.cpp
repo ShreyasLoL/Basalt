@@ -6,6 +6,7 @@
 #include "basalt/server/request_guard.hpp"
 
 #include "basalt_embedded_ui.hpp"
+#include "benchmark_metrics.hpp"
 #include "http_validation.hpp"
 #include "http_numbers.hpp"
 #include "http_wire.hpp"
@@ -713,20 +714,9 @@ void HttpServer::register_benchmark_routes() {
             }
             json output = json::array();
             for (const auto& result : results) {
-                output.push_back({
-                    {"profile_name", result.profile_name},
-                    {"implementation", result.implementation},
-                    {"orders_processed", result.orders_processed},
-                    {"trades_executed", result.trades_executed},
-                    {"cancellations_executed", result.cancellations_executed},
-                    {"total_time_ms", result.total_time_ms},
-                    {"throughput_ops_per_sec", result.throughput_ops_per_sec},
-                    {"avg_latency_ns", result.avg_latency_ns},
-                    {"p50_latency_ns", result.p50_latency_ns},
-                    {"p95_latency_ns", result.p95_latency_ns},
-                    {"p99_latency_ns", result.p99_latency_ns},
-                    {"p999_latency_ns", result.p999_latency_ns}
-                });
+                auto row = detail::benchmark_metrics(result);
+                row["profile_name"] = result.profile_name;
+                output.push_back(std::move(row));
             }
             send_json(response, {{"results", std::move(output)}});
         } catch (const std::exception& error) {

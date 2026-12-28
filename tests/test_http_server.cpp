@@ -3770,6 +3770,24 @@ TEST_F(HttpServerTest, BenchmarkRejectsOrderCountsAboveTheMcpCap) {
     EXPECT_EQ(results.at(0).at("orders_processed"), 100);
 }
 
+TEST_F(HttpServerTest, BenchmarkReportsBackpressureSeparatelyFromAttemptedThroughput) {
+    auto cli = client();
+    for (const auto* profile : {"MARKET_DATA_BURST", "SLOW_CONSUMER"}) {
+        const auto body = Json{{"profile", profile}, {"order_count", 100}, {"compare_baseline", true}};
+        const auto response = cli.Post("/api/benchmark", body.dump(), "application/json");
+        ASSERT_TRUE(response);
+        ASSERT_EQ(response->status, 200) << response->body;
+        const auto results = Json::parse(response->body).at("results");
+        ASSERT_EQ(results.size(), 1U);
+        const auto& row = results.at(0);
+        const int accepted = std::string_view(profile) == "SLOW_CONSUMER" ? 64 : 100;
+        EXPECT_EQ(row.at("orders_processed"), 100);
+        EXPECT_EQ(row.at("events_accepted"), accepted);
+        EXPECT_EQ(row.at("events_dropped"), 100 - accepted);
+        EXPECT_EQ(row.at("queue_high_water"), accepted);
+    }
+}
+
 TEST_F(HttpServerTest, BenchmarkSchemaRejectsUnknownFieldsAndBadValuesBeforeAdmission) {
     auto cli = client();
     std::vector<std::string> invalid_bodies{
