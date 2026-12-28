@@ -20,7 +20,7 @@ function QuoteSummary({ bars, quotes }: HistoryWindow) {
       <div><dt>Window low</dt><dd>{formatMoney(Math.min(...bars.map(bar => bar.low_micro)))}</dd></div>
       <div><dt>Quotes shown</dt><dd>{formatNumber(count)}</dd></div>
     </dl>
-    <p className="quote-cursor">As of {utcTime(quotes.asOf)} UTC · Last bar open</p>
+    <p className="quote-cursor">{quotes.provider === "SYNTHETIC" ? "Simulation time" : "As of"} {utcTime(quotes.asOf)} UTC · Last bar open</p>
     {quotes.truncated && <p className="inline-notice">Older bars have left the session history.</p>}
     {quotes.limited && <p className="inline-notice">This view shows only the latest retained bars.</p>}
   </>;
@@ -29,6 +29,13 @@ function QuoteSummary({ bars, quotes }: HistoryWindow) {
 function showPoints(result: HistoryWindow, interval: HistoryInterval) {
   return interval === "1s" && !!result.quotes && result.bars.length > 0 &&
     result.bars.every(bar => bar.quote_count === 1 && bar.low_micro === bar.high_micro);
+}
+
+function fitHistory(chart: IChartApi | null, count: number) {
+  if (!chart) return;
+  // One open minute at startup needs space on both sides to read its wick.
+  if (count === 1) chart.timeScale().setVisibleLogicalRange({ from: -4, to: 4 });
+  else chart.timeScale().fitContent();
 }
 
 export default function HistoryView({ instrumentId, interval }: { instrumentId: string; interval: HistoryInterval }) {
@@ -93,7 +100,7 @@ export default function HistoryView({ instrumentId, interval }: { instrumentId: 
           wickUpColor: up, wickDownColor: down, priceFormat,
         }).setData(bars);
       }
-      chart.timeScale().fitContent();
+      fitHistory(chart, bars.length);
       chartRef.current = chart;
       setFeedback("");
     }
@@ -120,7 +127,7 @@ export default function HistoryView({ instrumentId, interval }: { instrumentId: 
         {(count === 0 || failed) && <div className="chart-empty"><div role="status">{feedback}</div>{failed && <button className="subtle-button" onClick={() => setAttempt(value => value + 1)}>Retry history</button>}</div>}
       </div>
       {count > 0 && !feedback && <div className="chart-actions">
-        <button className="subtle-button" onClick={() => chartRef.current?.timeScale().fitContent()}>Fit history</button>
+        <button className="subtle-button" onClick={() => fitHistory(chartRef.current, count)}>Fit history</button>
         {count > 30 && <button className="subtle-button" onClick={() => chartRef.current?.timeScale().setVisibleLogicalRange({ from: count - 30, to: count - 1 })}>Last 30 bars</button>}
       </div>}
       {count > 0 && <details className="metric-reference">

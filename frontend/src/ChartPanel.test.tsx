@@ -4,12 +4,12 @@ import { ChartPanel } from "./ChartPanel";
 import { useWorkstation } from "./store";
 import { EMPTY_DASHBOARD } from "./types";
 
-const chart = vi.hoisted(() => ({ setData: vi.fn(), remove: vi.fn(), fit: vi.fn() }));
+const chart = vi.hoisted(() => ({ setData: vi.fn(), remove: vi.fn(), fit: vi.fn(), range: vi.fn() }));
 vi.mock("lightweight-charts", () => ({
   ColorType: { Solid: "solid" }, CandlestickSeries: "candle", LineSeries: "line",
   createChart: () => ({
     addSeries: () => ({ setData: chart.setData }),
-    timeScale: () => ({ fitContent: chart.fit }),
+    timeScale: () => ({ fitContent: chart.fit, setVisibleLogicalRange: chart.range }),
     remove: chart.remove,
   }),
 }));
@@ -48,6 +48,10 @@ it("switches between advertised resolutions and releases the previous chart", as
   expect(chart.remove).toHaveBeenCalledOnce();
   expect(chart.setData.mock.calls[1][0][0]).toMatchObject({ time: 60, close: 100.85 });
   expect(screen.getByRole("img")).toHaveAccessibleName("Candlestick price chart for 9001");
+  expect(screen.getByText(/Simulation time/)).toBeVisible();
+  chart.range.mockClear();
+  fireEvent.click(screen.getByText("Fit history"));
+  expect(chart.range).toHaveBeenCalledWith({ from: -4, to: 4 });
   expect(fetcher.mock.calls.map(call => call[0])).toEqual([
     "/api/v1/instruments/9001/bars?interval=1s&limit=300",
     "/api/v1/instruments/9001/bars?interval=1m&limit=300",
