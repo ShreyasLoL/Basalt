@@ -1,3 +1,4 @@
+import { isSha256 } from "./hex";
 import { validSandboxAmount } from "./sandboxAmount";
 import { validSandboxInstance, validSandboxRoute } from "./sandboxSignals";
 
@@ -65,7 +66,7 @@ function indexArchives(registry: RegistryPayload, active: Set<string>) {
     const entry = entries.get(item?.world_id);
     if (!entry || entry.metadata || typeof item.revision !== "string" || !validSandboxAmount(item.revision)) return null;
     const hash = item.checkpoint_sha256;
-    if (hash !== null && (typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash))) return null;
+    if (hash !== null && !isSha256(hash)) return null;
     if (legacy && entry.legacy !== (hash === null)) return null;
     entry.legacy = hash === null;
     entry.metadata = item;

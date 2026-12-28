@@ -1,3 +1,5 @@
+import { isSha256 } from "./hex";
+
 export const reportLimit = 16 * 1024 ** 2;
 const formatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
 export const fmt = (n?: number | null, scale = 1) => n == null ? "—" : formatter.format(n * scale);
@@ -46,7 +48,7 @@ function label(x: unknown, limit = 256) {
   return x;
 }
 function hash(x: unknown) {
-  check(/^[a-f0-9]{64}$/.test(label(x)));
+  check(isSha256(label(x)));
   return String(x);
 }
 function value(x: unknown) {

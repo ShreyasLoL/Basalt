@@ -1,3 +1,4 @@
+import { isSha256 } from "../hex";
 import { checkedJson, readFile } from "./files";
 import type { Checkpoint, Plan } from "./model";
 import { buildPlan, edit, ns } from "./plan";
@@ -16,7 +17,6 @@ export const prefix = "basalt.nexus.v1.";
 export const draftKey = prefix + "draft";
 export const recentPrefix = prefix + "run.";
 export const namedPrefix = prefix + "saved.";
-const digest = /^[a-f0-9]{64}$/;
 
 export function parseEntry(raw: string): Entry {
   if (raw.length > 72000) throw new Error("Oversized project.");
@@ -24,7 +24,7 @@ export function parseEntry(raw: string): Entry {
   if (entry.version !== 1 || typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 96 ||
       !Number.isSafeInteger(entry.saved) || !Number.isFinite(new Date(entry.saved).getTime()) ||
       typeof entry.until !== "string" || ("plan" in entry) === ("checkpoint" in entry) ||
-      (entry.parent !== undefined && (!entry.checkpoint || typeof entry.parent !== "string" || !digest.test(entry.parent))))
+      (entry.parent !== undefined && (!entry.checkpoint || !isSha256(entry.parent))))
     throw new Error("Invalid local project.");
   ns(entry.until, "Saved horizon");
   const file = readFile(JSON.stringify(entry.plan || entry.checkpoint));

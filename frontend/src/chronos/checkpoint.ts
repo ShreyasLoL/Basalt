@@ -1,3 +1,4 @@
+import { isSha256 } from "../hex";
 import type { Checkpoint } from "./model";
 
 // Chronos transports signed 64-bit, nonnegative clock values as decimal text.
@@ -22,8 +23,7 @@ export function isCheckpoint(value: unknown): value is Checkpoint {
     typeof cp.events === "number" && Number.isSafeInteger(cp.events) && cp.events >= 0 && cp.events <= 100000 &&
     typeof cp.busy === "number" && Number.isSafeInteger(cp.busy) && cp.busy >= 0 && cp.busy <= cp.events &&
     isNanoseconds(cp.time_ns) && isNanoseconds(cp.tail_ns) &&
-    [cp.sha256, cp.history_sha256, cp.queue_sha256, cp.local_sha256, cp.exchange_sha256]
-      .every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value));
+    [cp.sha256, cp.history_sha256, cp.queue_sha256, cp.local_sha256, cp.exchange_sha256].every(isSha256);
 }
 
 // Compare every replay field, including the component hashes and service cursor.
