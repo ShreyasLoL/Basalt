@@ -4,7 +4,7 @@ import { fetchSandbox } from "./sandboxApi";
 import { SANDBOX_INSTANCE_CHANGED } from "./sandboxSignals";
 import { parseWorldRegistry, type Registry } from "./sandboxWorldRegistry";
 
-export type SandboxTarget = { worldId: string; routeId: string; instanceId: string };
+type SandboxTarget = { worldId: string; routeId: string; instanceId: string };
 type Selection = { target: SandboxTarget | null; select: (target: SandboxTarget | null) => void };
 const Context = createContext<Selection>({ target: null, select: () => {} });
 export const useSandboxSelection = () => useContext(Context);

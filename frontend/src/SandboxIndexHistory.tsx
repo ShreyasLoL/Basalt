@@ -4,7 +4,7 @@ import { validSandboxAmount, type SandboxAmount } from "./sandboxAmount";
 import { validSandboxNanoseconds } from "./sandboxTime";
 
 type Index = { index_id: SandboxAmount; name: string; company_ids: SandboxAmount[] };
-export type Point = { start_ns: string; value: string | null; status: string; priced_companies: number };
+type Point = { start_ns: string; value: string | null; status: string; priced_companies: number };
 type History = { world_id: string; world_route_id: string; instance_id: string; index_id: string; revision: string; virtual_time_ns: string; storage_uncertain: boolean; source_history_truncated: boolean; earlier_points_omitted: boolean; interval_ns: string; points: Point[] };
 const format = new Intl.NumberFormat();
 
