@@ -17,6 +17,10 @@ function safeNumbers(value: unknown): boolean {
   return true;
 }
 
+function validFinalEquity(value: unknown) {
+  return value === null || (typeof value === "string" && /^-?\d+$/.test(value));
+}
+
 export function validateImportedHistoryResult(result: ImportedHistoryResult) {
   if (!result || !safeNumbers(result) || result.history_source !== "IMPORTED_UNAUTHENTICATED_BUNDLE" ||
       typeof result.history_file_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(result.history_file_sha256) ||
@@ -25,7 +29,7 @@ export function validateImportedHistoryResult(result: ImportedHistoryResult) {
       ![result.dataset_sha256, result.output_sha256].every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value)) ||
       typeof result.world_durable !== "boolean" || typeof result.storage_uncertain !== "boolean" || (result.storage_uncertain && !result.world_durable) ||
       !Number.isSafeInteger(result.bar_count) || result.bar_count < 5 || result.bar_count > 1000 || !Number.isSafeInteger(result.execution_count) || result.execution_count < 0 ||
-      typeof result.valid !== "boolean" || typeof result.invalid_reason !== "string" || (result.final_equity_research_units !== null && (typeof result.final_equity_research_units !== "string" || !/^-?\d+$/.test(result.final_equity_research_units))) ||
+      typeof result.valid !== "boolean" || typeof result.invalid_reason !== "string" || !validFinalEquity(result.final_equity_research_units) ||
       ![result.fast_period, result.slow_period, result.order_quantity, result.slippage_ticks, result.fee_basis_points].every(Number.isSafeInteger) ||
       result.fast_period < 1 || result.fast_period >= result.slow_period || result.slow_period > 1000 || result.order_quantity < 1 || result.order_quantity > 100 || result.slippage_ticks < 0 || result.slippage_ticks > 10 || result.fee_basis_points < 0 || result.fee_basis_points > 1000 ||
       typeof result.initial_cash_research_units !== "string" || !/^[1-9]\d{0,10}$/.test(result.initial_cash_research_units) || BigInt(result.initial_cash_research_units) > 10_000_000_000n || BigInt(result.initial_cash_research_units) % 10000n !== 0n)
@@ -46,7 +50,8 @@ export function validateResearchResult(result: ResearchResult, worldId: string, 
           result.source !== "SYNTHETIC_VIRTUAL_TIME" || result.strategy !== "SMA_CROSSOVER" || result.cost_model !== (result.fee_basis_points > 0 ? "SYNTHETIC_BPS_FEES_FIXED_TICK_SLIPPAGE" : result.slippage_ticks === 0 ? "ZERO_FEES_ZERO_SLIPPAGE" : "ZERO_FEES_FIXED_TICK_SLIPPAGE") || result.execution_model !== "NEXT_BAR_OPEN" ||
           ![result.fast_period, result.slow_period, result.order_quantity, result.price_scale].every(value => Number.isSafeInteger(value) && value > 0) || result.fast_period >= result.slow_period || result.slow_period > 1000 || result.order_quantity > 100 || result.price_scale !== 10000 || !Number.isSafeInteger(result.fee_basis_points) || result.fee_basis_points < 0 || result.fee_basis_points > 1000 || !Number.isSafeInteger(result.slippage_ticks) || result.slippage_ticks < 0 || result.slippage_ticks > 10 ||
           ![result.seed, result.test_start_ns, result.test_end_ns, result.initial_cash_research_units, result.total_fees_research_units, result.slippage_cost_research_units].every(value => typeof value === "string" && /^\d+$/.test(value)) ||
-          (result.final_equity_research_units !== null && typeof result.final_equity_research_units !== "string") ||
+          !validFinalEquity(result.final_equity_research_units) ||
+          (result.saved_run_id !== undefined && (typeof result.saved_run_id !== "string" || !/^[0-9a-f]{64}$/.test(result.saved_run_id))) ||
           !Array.isArray(result.equity_curve) || !result.equity_curve.every(point => point && typeof point.time_ns === "string" && /^\d+$/.test(point.time_ns) && typeof point.equity_research_units === "string" && /^-?\d+$/.test(point.equity_research_units)) ||
           !Array.isArray(result.fills) || result.fills.length !== result.execution_count || !result.fills.every(fill => fill && ["BUY", "SELL"].includes(fill.side) && [fill.execution_id, fill.order_id, fill.time_ns, fill.price_research_units, fill.quantity, fill.fee_research_units].every(value => typeof value === "string" && /^\d+$/.test(value))) ||
           !Array.isArray(result.signals) || !result.signals.every(signal => signal && ["BUY", "SELL"].includes(signal.side) && typeof signal.approved === "boolean" && [signal.signal_id, signal.reason, signal.risk_code].every(value => typeof value === "string") && [signal.event_sequence, signal.time_ns, signal.quantity, signal.reference_price_research_units].every(value => typeof value === "string" && /^\d+$/.test(value))) ||

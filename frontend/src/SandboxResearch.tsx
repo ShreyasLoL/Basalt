@@ -72,7 +72,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
       if (!mountedRef.current) return;
       validateResearchResult(result, worldId, instrument, currency);
       if (result.fast_period !== Number(fast) || result.slow_period !== Number(slow) || result.order_quantity !== Number(orderQuantity) || result.slippage_ticks !== Number(slippage) || result.fee_basis_points !== Number(fee) || result.initial_cash_research_units !== (BigInt(initialCash) * 10000n).toString()) throw new Error("Research result does not match the requested inputs.");
-      if (saveRun && (typeof result.saved_run_id !== "string" || !/^[0-9a-f]{64}$/.test(result.saved_run_id))) throw new Error("The saved run ID is invalid.");
+      if (saveRun && !result.saved_run_id) throw new Error("The saved run ID is invalid.");
       setSavedRunId(result.saved_run_id ?? "");
       if (saveRun) setSavedRuns(null);
       setResearchResult(result);
