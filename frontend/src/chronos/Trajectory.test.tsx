@@ -14,7 +14,7 @@ function sample(wealth:string) {
   ];
   return { schema:1, status:"horizon", summary:{}, observed:{ waiting:{} }, trace:[],
     checkpoint: checkpointFixture({ sha256: "b".repeat(64), events: 4, time_ns: "14" }),
-    inspection:{ path, actors:[actor], orders:[], fills:[], markets:[{id:1,last:50,reference:50}] } };
+    inspection: { next_ns: null, path, actors:[actor], orders:[], fills:[], markets:[{id:1,last:50,reference:50}] } };
 }
 function setup(wealth:string) {
   const session = { until:"15", result:sample("170") } as unknown as Session;

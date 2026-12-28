@@ -24,7 +24,7 @@ it.each([
   const checkpoint = { ...checkpointFixture(), ...patch };
   const result = {
     schema: 1, status: "horizon", checkpoint, trace: [], summary: {}, observed: { waiting: {} },
-    inspection: { actors: [{}], markets: [], fills: [], orders: [] },
+    inspection: { next_ns: null, actors: [{}], markets: [], fills: [], orders: [] },
   };
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(result)));
   expect.soft(() => readFile(JSON.stringify(checkpoint))).toThrow();
@@ -39,7 +39,7 @@ it.each(["fresh", "resumed"] as const)("checks the requested configuration on a 
   const reply = (order: string[]) => Response.json({
     schema: 1, status: "horizon", trace: [], summary: {}, observed: { waiting: {} },
     checkpoint: checkpointFixture({ config: { defaults: { order }, version: 1 } }),
-    inspection: { actors: [{}], markets: [], fills: [], orders: [] },
+    inspection: { next_ns: null, actors: [{}], markets: [], fills: [], orders: [] },
   });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(reply(["2", "1"])).mockResolvedValueOnce(reply(["1", "2"])));
   const signal = new AbortController().signal;
@@ -67,6 +67,13 @@ it.each([
   [5, "25", "9223372036854775808"],
 ] as const)("rejects a response outside the requested revision or clock bounds %#", async (events, now, next) => {
   answer(events, now, next);
+  await expect(execute(advance, new AbortController().signal)).rejects.toThrow(/timeline/);
+});
+
+it.each([
+  ["horizon", "30"], ["event_limit", "31"], ["event_limit", null], ["horizon", undefined],
+] as const)("rejects %s when the next calendar event is %s", async (status, next) => {
+  answer(6, "25", next, status);
   await expect(execute(advance, new AbortController().signal)).rejects.toThrow(/timeline/);
 });
 

@@ -11,7 +11,7 @@ function session(transit: string) {
 }
 function reply(skipped:unknown = 0) {
   return replyForRequest({ schema: 1, status: "horizon", checkpoint: checkpointFixture(),
-    summary: { trades:1, sent:3, rejected:0, skipped, decisions:0 }, trace: [], inspection: { actors: [{}], fills: [{ buyer: 13 }], orders: [], markets: [] },
+    summary: { trades:1, sent:3, rejected:0, skipped, decisions:0 }, trace: [], inspection: { next_ns: null, actors: [{}], fills: [{ buyer: 13 }], orders: [], markets: [] },
     observed: { waiting: { count: 1, sum_ns: "3" } } });
 }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });

@@ -6,7 +6,7 @@ import type { Session } from "./useSession";
 function run(digit:string) {
   const checkpoint = checkpointFixture({ sha256: digit.repeat(64), config: { version: 1, population: 36, autonomous: false } });
   const result = { schema:1, status:"horizon", checkpoint, summary:{}, trace:[],
-    observed:{ waiting:{} }, inspection:{ actors:[{}], markets:[], orders:[], fills:[] } };
+    observed:{ waiting:{} }, inspection: { next_ns: null, actors:[{}], markets:[], orders:[], fills:[] } };
   return { result, offset:0, until:"1000" } as unknown as Session;
 }
 afterEach(() => vi.unstubAllGlobals());

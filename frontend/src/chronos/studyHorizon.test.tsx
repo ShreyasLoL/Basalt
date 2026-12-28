@@ -10,7 +10,7 @@ const result = {
   schema:1, status:"horizon", summary:{ trades:1, rejected:0, sent:3, decisions:0, skipped:0 },
   checkpoint: checkpointFixture({ config: buildPlan(preset("race")).config }),
   observed:{ waiting:{} }, trace:[],
-  inspection:{ actors:[{ id:1, market:9001, positions:[], opening:100, cash:100, assets:1 }], markets:[], fills:[], orders:[] },
+  inspection: { next_ns: null, actors:[{ id:1, market:9001, positions:[], opening:100, cash:100, assets:1 }], markets:[], fills:[], orders:[] },
 };
 function click(name:string) { fireEvent.click(screen.getByRole("button",{ name })); }
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });

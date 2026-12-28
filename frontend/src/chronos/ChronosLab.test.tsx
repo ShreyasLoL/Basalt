@@ -117,7 +117,8 @@ it("requires fresh removal confirmation when a draft is replaced", () => {
 it("uses the incoming receipt revision instead of a scheduled event ID to revisit a fill", async () => {
   const tape = { ...sample, inspection:{ ...sample.inspection, fills:[{ ...sample.inspection.fills[0],revision:16 }] } };
   const send = vi.fn().mockResolvedValueOnce(response(tape)).mockResolvedValueOnce(response({
-    ...tape, checkpoint:{ ...checkpoint, events:16 }, status:"event_limit",
+    ...tape, checkpoint:{ ...checkpoint, events:16, time_ns:"130" }, status:"event_limit",
+    inspection: { ...tape.inspection, next_ns:"140" },
     trace:[{ event:37,time_ns:"130",phase:"settle",trades:1,round:0,entity:13 }],
   }));
   vi.stubGlobal("fetch",send);
@@ -133,8 +134,10 @@ it("uses the incoming receipt revision instead of a scheduled event ID to revisi
 
 it("rewinds a completed timeline and pauses on the next native fill", async () => {
   const send = vi.fn().mockResolvedValueOnce(response(sample))
-    .mockResolvedValueOnce(response({ ...sample, status: "event_limit", checkpoint: { ...checkpoint, events: 0, time_ns: "1" } }))
-    .mockResolvedValueOnce(response({ ...sample, paused: true, status: "event_limit", checkpoint: { ...checkpoint, events: 14 } }));
+    .mockResolvedValueOnce(response({ ...sample, status: "event_limit", checkpoint: { ...checkpoint, events: 0, time_ns: "1" },
+      inspection: { ...sample.inspection, next_ns: "1" } }))
+    .mockResolvedValueOnce(response({ ...sample, paused: true, status: "event_limit", checkpoint: { ...checkpoint, events: 14, time_ns: "130" },
+      inspection: { ...sample.inspection, next_ns: "140" } }));
   vi.stubGlobal("fetch", send);
   render(<ChronosLab />);
   click("Run from start");
@@ -281,7 +284,8 @@ it("posts a real plan, pins a reference and compares the second race", async () 
 
 it("steps from genesis, resumes a sealed prefix and retains the last good result on failure", async () => {
   const cut = { ...checkpoint, events: 1, time_ns: "1" };
-  const send = vi.fn().mockResolvedValueOnce(response({ ...sample, status: "event_limit", checkpoint: cut }))
+  const send = vi.fn().mockResolvedValueOnce(response({ ...sample, status: "event_limit", checkpoint: cut,
+    inspection: { ...sample.inspection, next_ns: "11" } }))
     .mockResolvedValueOnce(response({ message: "Another run is active" }, 409));
   vi.stubGlobal("fetch", send);
   render(<ChronosLab />);
@@ -305,7 +309,8 @@ it("steps from genesis, resumes a sealed prefix and retains the last good result
 
 it("steps past a completed horizon using the actual next event time", async () => {
   const send = vi.fn().mockResolvedValueOnce(response(sample))
-    .mockResolvedValueOnce(response({ ...sample, checkpoint: { ...checkpoint, time_ns: "30000000001", events: 29 } }));
+    .mockResolvedValueOnce(response({ ...sample, checkpoint: { ...checkpoint, time_ns: "30000000001", events: 29 },
+      inspection: { ...sample.inspection, next_ns: "60000000001" } }));
   vi.stubGlobal("fetch", send);
   render(<ChronosLab />);
   click("Run from start");

@@ -165,7 +165,7 @@ it("fails closed on a different replay digest", async () => {
   const checkpoint = checkpointFixture({ config: plan.config, events: 8 });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
     schema: 1, checkpoint, status: "horizon", summary: {}, trace: [], observed: { waiting: {} },
-    inspection: { actors: [{}], fills: [], markets: [], orders: [] },
+    inspection: { next_ns: null, actors: [{}], fills: [], markets: [], orders: [] },
   })));
   await expect(recover({ ...draft, plan: undefined, checkpoint: { ...checkpoint, sha256: "b".repeat(64) } },
     new AbortController().signal)).rejects.toThrow(/diverged/);

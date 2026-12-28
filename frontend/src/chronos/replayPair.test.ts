@@ -5,7 +5,7 @@ import type { Study } from "./study";
 const digest = "a".repeat(64);
 const plan = { version:1, tie_seed:42, strategy_seed:90 };
 const result = { schema:1, status:"horizon", checkpoint: checkpointFixture({ config: plan, sha256: digest }),
-  summary:{}, trace:[], inspection:{ actors:[{}], fills:[], orders:[], markets:[] }, observed:{ waiting:{} } };
+  summary:{}, trace:[], inspection: { next_ns: null, actors:[{}], fills:[], orders:[], markets:[] }, observed:{ waiting:{} } };
 const sample = { until_ns:"1000", mode:"ties", baseline:plan, current:plan, rows:[
   { seed:12, baseline:{ digest }, current:{ digest } },
 ] } as unknown as Study;
@@ -23,7 +23,7 @@ it("replays the selected seed with original routes and verifies both digests", a
 
 it("rejects an incomplete second arm and never publishes a partial pair", async () => {
   const send = vi.fn().mockImplementationOnce(replyForRequest(result))
-    .mockImplementationOnce(replyForRequest({ ...result,status:"event_limit" }));
+    .mockImplementationOnce(replyForRequest({ ...result, status:"event_limit", inspection:{ ...result.inspection, next_ns:"200" } }));
   vi.stubGlobal("fetch",send);
   const signal = new AbortController().signal;
   await expect(replayPair(sample,3,signal)).rejects.toThrow(/outside/);

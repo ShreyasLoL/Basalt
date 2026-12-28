@@ -9,7 +9,7 @@ import { locateDifference } from "./divergence";
 const plan = buildPlan(preset("race"));
 const cp = checkpointFixture({ config: plan.config, events: 2, time_ns: "1" });
 const result = { schema:1,status:"event_limit",checkpoint:cp, observed:{waiting:{}},summary:{},
-  trace:[],inspection:{actors:[{}],fills:[],orders:[],markets:[]} };
+  trace:[],inspection: { next_ns: "1",actors:[{}],fills:[],orders:[],markets:[]} };
 const session = { until:plan.until_ns, result, offset:0 } as unknown as Session;
 afterEach(() => vi.unstubAllGlobals());
 

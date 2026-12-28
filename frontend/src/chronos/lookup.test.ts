@@ -9,7 +9,7 @@ const query = { by:"event", id:"17", after:0 } as const;
 const signal = new AbortController().signal;
 function reply(event:number,revision:number,digest=checkpoint.sha256) {
   return Response.json({ schema:1, status:"horizon", summary:{}, trace:[], observed:{ waiting:{} },
-    checkpoint:{ ...checkpoint, sha256:digest }, inspection:{ actors:[{}], fills:[], markets:[], orders:[],
+    checkpoint:{ ...checkpoint, sha256:digest }, inspection: { next_ns: null, actors:[{}], fills:[], markets:[], orders:[],
       lookup:{ ...query,count:1,hits:[{ event,revision }] } } });
 }
 afterEach(() => vi.unstubAllGlobals());

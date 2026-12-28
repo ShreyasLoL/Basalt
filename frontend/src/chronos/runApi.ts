@@ -11,10 +11,16 @@ function withinTimeline(request: Request, result: Result) {
   // sharing a timestamp are ordered by the calendar rather than clock ticks.
   const committed = events - (start?.events ?? 0);
   const now = BigInt(time_ns);
+  const horizon = BigInt(request.until_ns);
+  if (committed < 0 || (request.max_events !== undefined && committed > request.max_events) ||
+      now < BigInt(start?.time_ns ?? "1") || now > horizon) return false;
+
+  // replay.cpp reports event_limit exactly when an event is still due.
   const next = result.inspection.next_ns;
-  return committed >= 0 && (request.max_events === undefined || committed <= request.max_events) &&
-    now >= BigInt(start?.time_ns ?? "1") && now <= BigInt(request.until_ns) &&
-    (next == null || (isNanoseconds(next) && BigInt(next) >= now));
+  if (next === null) return result.status === "horizon";
+  if (!isNanoseconds(next)) return false;
+  const scheduled = BigInt(next);
+  return scheduled >= now && (scheduled <= horizon) === (result.status === "event_limit");
 }
 
 export async function execute(request: Request, signal: AbortSignal) {
