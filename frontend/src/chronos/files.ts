@@ -2,10 +2,20 @@ import { isCheckpoint, isNanoseconds } from "./checkpoint";
 import type { Checkpoint, Plan } from "./model";
 
 export function download(name: string, value: unknown) {
+  saveFile(name + ".json", new Blob([JSON.stringify(value)], { type: "application/json" }));
+}
+
+// Salvage malformed JSON as plain text. Re-serializing would add quotes and
+// escapes and could hide the original problem (for example, duplicate keys).
+export function downloadUnreadable(raw: string) {
+  saveFile("unreadable-save.txt", new Blob([raw], { type: "text/plain;charset=utf-8" }));
+}
+
+function saveFile(filename: string, blob: Blob) {
   const link = document.createElement("a");
-  const url = URL.createObjectURL(new Blob([JSON.stringify(value)], { type: "application/json" }));
+  const url = URL.createObjectURL(blob);
   link.href = url;
-  link.download = "chronos-" + name + ".json";
+  link.download = "chronos-" + filename;
   document.body.appendChild(link);
   try { link.click(); } finally {
     link.remove();

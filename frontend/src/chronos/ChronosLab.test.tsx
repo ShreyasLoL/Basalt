@@ -44,6 +44,35 @@ it("finds a named bookmark after remount and verifies it on explicit restore", a
   expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({max_events:28,until_ns:"1000"});
 });
 
+it("downloads unreadable local data as plain text without replacing the stored copy", async () => {
+  const raw = '{"name":"broken","name":"other"}\n';
+  localStorage.setItem(draftKey, raw);
+  const createObjectURL = vi.fn(() => "blob:recovery");
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = createObjectURL;
+    static revokeObjectURL = vi.fn();
+  });
+  let filename = "";
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    filename = this.download;
+  });
+  render(<ChronosLab />);
+  fireEvent.click(screen.getByText(/Project library/));
+  expect(screen.getByText("Unreadable draft")).toBeVisible();
+  click("Download raw text");
+  const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
+  expect(blob.type).toContain("text/plain");
+  const contents = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+  expect(contents).toBe(raw);
+  expect(filename).toBe("chronos-unreadable-save.txt");
+  expect(localStorage.getItem(draftKey)).toBe(raw);
+});
+
 it("keeps a failed autosave visible through named saves and retries after explicit removal", () => {
   localStorage.setItem(draftKey, "damaged");
   render(<ChronosLab />);

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { draftKey, findRows, namedPrefix, type Row } from "./archive";
-import { download } from "./files";
+import { download, downloadUnreadable } from "./files";
 import { useLibrary } from "./useLibrary";
 import type { Controller } from "./useSession";
 
@@ -33,16 +33,16 @@ export function Library({ control }: { control: Controller }) {
           <tbody>{matches.map(row => {
             const { key, entry } = row;
             const cp = entry?.checkpoint;
-            return <tr key={key}><td>{entry?.name ?? "Unreadable save"}</td>
+            return <tr key={key}><td>{entry?.name ?? (key === draftKey ? "Unreadable draft" : "Unreadable save")}</td>
               <td>{entry && new Date(entry.saved).toLocaleString()}</td>
               <td>{cp ? "#" + cp.events + " · " + cp.sha256.slice(0,10) : entry ? "Draft" : "—"}
                 {entry?.parent && <small> from {entry.parent.slice(0,10)}</small>}</td>
               <td><fieldset disabled={!!control.pending} className="ch-row">
-                {entry && <>
+                {entry ? <>
                   <button className="text-button" onClick={() => lib.open(entry)}>Restore</button>
                   {cp && control.session && <button className="text-button" onClick={() => lib.open(entry, true)}>Use as baseline</button>}
                   <button className="text-button" onClick={() => download(cp ? "checkpoint" : "plan", cp ?? entry.plan)}>Download</button>
-                </>}
+                </> : <button className="text-button" onClick={() => downloadUnreadable(row.raw)}>Download raw text</button>}
                 {confirm === row ? <>
                   <button className="text-button" onClick={() => { lib.remove(row); ask(undefined); }}>Confirm removal</button>
                   <button className="text-button" onClick={() => ask(undefined)}>Keep</button>
@@ -54,7 +54,7 @@ export function Library({ control }: { control: Controller }) {
     {lib.auto && lib.draftStatus === "incomplete" && <p>Draft incomplete. Autosave retains the previous valid plan.</p>}
     {lib.auto && lib.draftStatus === "failed" && <p role="alert">
       Draft autosave failed. {lib.rows.some(row => row.key === draftKey && !row.entry)
-        ? "An unreadable draft is protected in the project library. Remove it only if you no longer need it."
+        ? "Download the unreadable draft as raw text in the project library before removing it."
         : "Check browser storage or export the current plan to keep a copy."}{" "}
       <button className="text-button" disabled={!!control.pending} onClick={lib.saveDraft}>Retry draft save</button>
     </p>}
