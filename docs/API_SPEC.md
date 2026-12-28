@@ -18,6 +18,7 @@ The desktop starts with `GET /api/v1/health`. The bundled server calls `Platform
 | GET /api/v1/market/watch | Latest instrument quotes with source, quality, receive time and event time. |
 | GET /api/v1/instruments/{id} | Instrument metadata, tick and lot sizes, sessions and provider mappings. |
 | GET /api/v1/instruments/{id}/snapshot?depth=20 | Top of book, sequence and recent fills. Depth accepts 1–200. Depth levels and resting orders are empty for this provider. |
+| GET /api/v1/instruments/{id}/bars?interval=1m&limit=300 | Synthetic quote history for the requested instrument, oldest to newest. |
 | GET /api/v1/trades?instrument_id=&limit= | Recent paper executions. The optional limit defaults to 100 and accepts 1–200. |
 | GET /api/v1/portfolio/{account_id} | Cash, positions, fees and P&L. Equity can be null when marks are missing. |
 | GET /api/v1/risk/{account_id} | Limits, kill-switch state and up to 100 recent rejections. Unavailable utilization is null. |
@@ -25,16 +26,52 @@ The desktop starts with `GET /api/v1/health`. The bundled server calls `Platform
 
 An unmounted platform returns HTTP 503 `PLATFORM_UNAVAILABLE` for inventory requests. This differs from an empty catalog on a working platform. The desktop rejects repeated catalog IDs and portfolio responses that identify a different account.
 
+### Quote history
+
+Check `historical_bars_available` and `historical_bar_intervals` on health. With a platform mounted, the bundled server advertises `["1s", "1m"]`. The desktop prefers seconds and falls back to minutes for older gateways without interval metadata. Explicit false disables history.
+
+Supply a positive decimal instrument ID without leading zeros. Send `interval` once, either `1s` or `1m`. The optional `limit` selects the latest 1–300 bars and defaults to 300. Invalid, unknown or repeated query fields return 400. An unknown instrument returns 404. A known instrument without observations returns 200 with an empty array and a null cursor. An unmounted platform returns 503.
+
+For example, `GET /api/v1/instruments/9001/bars?interval=1m&limit=300` returns this window after the default startup.
+
+```json
+{
+  "schema_version": 1,
+  "instrumentId": "9001",
+  "interval": "1m",
+  "priceUnit": "MICRO_INR",
+  "provider": "SYNTHETIC",
+  "basis": "QUOTE",
+  "as_of_ns": "1800000012000000000",
+  "history_truncated": false,
+  "limited": false,
+  "bars": [
+    {
+      "open_time_ns": 1800000000000000000,
+      "open_micro": 1008500,
+      "high_micro": 1008500,
+      "low_micro": 1003500,
+      "close_micro": 1008500,
+      "quote_count": 12,
+      "finalized": false
+    }
+  ]
+}
+```
+
+Prices use 10,000 integer units per rupee. The provider's quote price supplies each observation. No exchange volume is implied. The timestamp is the UTC start of the bucket, inclusive. A quote exactly on the next boundary starts a new bucket. A later occupied bucket finalizes the preceding bar. Empty intervals are omitted. The exact last observation time travels as a decimal string in `as_of_ns`.
+
+Each subscribed instrument retains up to 300 bars per interval in session memory. `history_truncated` records eviction for that interval. `limited` means earlier retained bars were excluded by the request. Reads return a locked snapshot and never step the provider. Restarting reconstructs the deterministic startup session. The endpoint has no disk archive.
+
 ### Optional gateway features
 
-Each flag below is false on the bundled server. An external v1 server can advertise support with a boolean true. Older servers that omit a flag retain the existing request path. Explicit false suppresses the corresponding UI request.
+The following three flags are false on the bundled server. An external v1 server can advertise support with a boolean true. Older servers that omit a flag retain the existing request path. Explicit false suppresses the corresponding UI request.
 
 | Health field | Desktop behavior when false |
 |---|---|
 | `strategy_commands_available` | Strategy metadata stays visible in read-only mode. |
 | `market_replay_available` | Market Replay links to Chronos for simulated experiments. Opening the page starts no run. |
 | `backtests_available` | The desktop skips the dataset catalog, queue and run lookup. Sandbox research still uses its own history and saved baselines. |
-| `historical_bars_available` | The chart skips requests for historical bars. Current quotes remain available. |
 
 ### Extended gateway contract
 
@@ -43,7 +80,6 @@ The following resources require a different gateway implementation. The bundled 
 | Method/path | Contract |
 |---|---|
 | GET /api/v1/datasets | Available dataset IDs, labels, sources, license terms, ranges and hashes. |
-| GET /api/v1/instruments/{id}/bars | Price bars for a requested interval and limit. |
 | GET /api/v1/order-books/{id}?depth=20 | Internal simulated CLOB snapshot only; external provider depth is separately labeled. |
 | POST /api/v1/orders | Create paper order intent; fields: request_id, account_id, instrument_id, strategy_id?, side, type, time_in_force, limit_price_micro?, stop_price_micro?, quantity, execution_model. Returns accepted/rejected plus typed risk report and order ID. |
 | DELETE /api/v1/orders/{id} | Cancel paper order, idempotent cancellation result. |
