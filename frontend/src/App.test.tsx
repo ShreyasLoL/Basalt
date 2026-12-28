@@ -524,13 +524,17 @@ describe("BASALT workstation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Market Replay" }));
     const session = screen.getByLabelText("Session ID");
     fireEvent.change(session, { target: { value: ".." } });
+    expect.soft(session).toHaveAttribute("aria-invalid", "true");
+    expect.soft(screen.queryByText("SESSION ID ENTERED")).toBeNull();
     expect.soft(screen.getByRole("button", { name: "Play" })).toBeDisabled();
     fireEvent.change(session, { target: { value: "first" } });
+    expect(session).not.toHaveAttribute("aria-invalid", "true");
     const target = screen.getByLabelText("Target event sequence");
     const seek = screen.getByRole("button", { name: "Seek to event" });
     for (const value of ["1.00000000000000001", "1e2", "9007199254740992"]) {
       fireEvent.change(target, { target: { value } });
       expect.soft(seek).toBeDisabled();
+      expect.soft(target).toHaveAttribute("aria-invalid", "true");
     }
     fireEvent.change(target, { target: { value: "0" } });
     expect(seek).toBeEnabled();
