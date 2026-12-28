@@ -1,4 +1,5 @@
-import { replayCheckpoint, type Lookup } from "./model";
+import { replayCheckpoint } from "./runApi";
+import type { Lookup } from "./model";
 import type { Session } from "./useSession";
 
 export function validId(id:string) {

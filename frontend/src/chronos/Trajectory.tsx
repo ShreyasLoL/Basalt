@@ -2,7 +2,8 @@ import { useState } from "react";
 import { download } from "./files";
 import { checkPath, pathRisk } from "./pathRisk";
 import { mark } from "./wealth";
-import { replayCheckpoint, type PathPoint } from "./model";
+import { replayCheckpoint } from "./runApi";
+import type { PathPoint } from "./model";
 import type { Controller, Session } from "./useSession";
 
 export function Trajectory({ session, control, id }: { session: Session; control: Controller; id: number }) {

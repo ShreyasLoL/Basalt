@@ -1,4 +1,4 @@
-import { execute } from "./model";
+import { execute } from "./runApi";
 import { pairedConfig, type Study } from "./study";
 import type { Session } from "./useSession";
 

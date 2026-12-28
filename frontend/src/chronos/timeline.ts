@@ -1,5 +1,6 @@
 import { sameCheckpoint } from "./checkpoint";
-import { execute, type Result } from "./model";
+import { execute } from "./runApi";
+import type { Result } from "./model";
 import type { Session } from "./useSession";
 
 export const breakpoints = { "": "End of horizon", trade: "Next fill", reject: "Order rejection", wait: "Service wait",

@@ -1,5 +1,5 @@
 import type { Entry } from "./archive";
-import { execute, replayCheckpoint } from "./model";
+import { execute, replayCheckpoint } from "./runApi";
 import { edit } from "./plan";
 
 export async function recover(entry: Entry, signal: AbortSignal) {

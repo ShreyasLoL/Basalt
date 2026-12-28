@@ -1,7 +1,7 @@
 import { sameCheckpoint } from "./checkpoint";
 import { download, readFile } from "./files";
 import { ComparisonFiles } from "./ComparisonFiles";
-import { execute } from "./model";
+import { execute } from "./runApi";
 import { buildPlan, edit } from "./plan";
 import type { Controller } from "./useSession";
 

@@ -1,4 +1,5 @@
-import { execute, type Intervention } from "./model";
+import { execute } from "./runApi";
+import type { Intervention } from "./model";
 import { buildPlan, edit, ns } from "./plan";
 import type { Session } from "./useSession";
 

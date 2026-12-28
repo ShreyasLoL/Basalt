@@ -1,5 +1,6 @@
 import { sameCheckpoint } from "./checkpoint";
-import { execute, type Trace } from "./model";
+import { execute } from "./runApi";
+import type { Trace } from "./model";
 import type { Session } from "./useSession";
 
 export type Difference = { revision:number; left?: Trace; right?: Trace; common:number };

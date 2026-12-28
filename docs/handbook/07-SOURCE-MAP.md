@@ -37,7 +37,7 @@ Try drawing the same path for a cancellation. Find the test `EconomyOrders.Lifec
 | Economy Sandbox | Accounts and instructions in the selected world | [World selection](../../frontend/src/SandboxWorldSelection.tsx), [exchange](../../src/economy/exchange_world.cpp) |
 | Real Markets on the bundled v1 gateway | Platform market and paper-account snapshots. The gateway advertises read-only paper access. | [Dashboard requests](../../frontend/src/api.ts), [platform runner](../../src/platform/platform_runner.cpp) |
 | Legacy compatibility mode | A separate single-instrument simulation with integer ticks | [Simulation facade](../../src/server/simulation_facade.cpp), [matching engine](../../src/core/matching_engine.cpp) |
-| Research Laboratory → Chronos | A run with its own event queue, simulated exchange and participant observations | [Desktop request](../../frontend/src/chronos/model.ts), [simulation](../../src/chronos/simulation.cpp) |
+| Research Laboratory → Chronos | A run with its own event queue, simulated exchange and participant observations | [Desktop request](../../frontend/src/chronos/runApi.ts), [simulation](../../src/chronos/simulation.cpp) |
 
 The name “order” appears in several rows. Always establish who owns the state before changing a handler. For example, a failed v1 snapshot should leave the operator disconnected. Retrying their request against the legacy simulation would change the book and potentially the price unit.
 

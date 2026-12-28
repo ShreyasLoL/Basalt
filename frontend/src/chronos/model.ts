@@ -1,6 +1,3 @@
-import { fetchOptional } from "../api";
-import { isCheckpoint, sameCheckpoint } from "./checkpoint";
-
 export const pathLabels = {
   public: "Public news", market: "Market data", observe: "Observation", compute: "Computation",
   order: "Order transit", service: "Exchange service", cancel: "Cancel transit", report: "Private report", ack: "Acknowledgement",
@@ -96,30 +93,3 @@ export interface Result {
 export type Request = Omit<Plan, "config"> & ({ config: Config } | { resume: Checkpoint }) & {
   trace_skip?: number; pause_on?: string; track_actor?: number; lookup?: Lookup;
 };
-
-export async function execute(request: Request, signal: AbortSignal) {
-  const result = await fetchOptional<Result>("/api/v1/research/chronos/run", {
-    method: "POST", body: JSON.stringify(request), signal, cache: "no-store",
-  });
-  if (!result || result.schema !== 1 || !["horizon", "event_limit"].includes(result.status) ||
-      !isCheckpoint(result.checkpoint) ||
-      !result.observed?.waiting ||
-      (result.observed.rejection_reasons !== undefined && (!result.observed.rejection_reasons || typeof result.observed.rejection_reasons !== "object" || Array.isArray(result.observed.rejection_reasons))) ||
-      !result.summary || typeof result.summary !== "object" || Array.isArray(result.summary) || !Array.isArray(result.trace) ||
-      !Array.isArray(result.inspection?.actors) || !result.inspection.actors.length ||
-      !Array.isArray(result.inspection?.markets) || !Array.isArray(result.inspection?.fills) ||
-      !Array.isArray(result.inspection?.orders)) {
-    throw new Error("Incomplete Chronos response. Reconnect to a current BASALT server and try again.");
-  }
-  return result;
-}
-
-// Rebuild exactly this revision. A trace window, actor path or lookup changes
-// the extra data the worker collects, never the state it must reproduce.
-type ReplayOptions = Pick<Request, "trace_skip" | "trace_limit" | "track_actor" | "lookup">;
-export async function replayCheckpoint(cp: Checkpoint, until: string, options: ReplayOptions, signal: AbortSignal) {
-  const result = await execute({ ...options, schema: 1, config: cp.config, until_ns: until, max_events: cp.events }, signal);
-  if (!sameCheckpoint(cp, result.checkpoint))
-    throw new Error("Trace replay diverged. The displayed result is unchanged.");
-  return result;
-}

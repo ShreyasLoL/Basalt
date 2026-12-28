@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { checkpointFixture } from "./test/checkpoint";
 import { readFile } from "./files";
-import { execute } from "./model";
+import { execute } from "./runApi";
 
 afterEach(() => vi.unstubAllGlobals());
 

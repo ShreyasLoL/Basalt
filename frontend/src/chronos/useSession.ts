@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api";
-import { execute, replayCheckpoint, type Result, type Request } from "./model";
+import { execute, replayCheckpoint } from "./runApi";
+import type { Result, Request } from "./model";
 import { buildPlan, controls, edit, preset, type Draft } from "./plan";
 import { continuedSession } from "./timeline";
 
