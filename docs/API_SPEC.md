@@ -1,35 +1,60 @@
 # BASALT API v1 Contract
 
-The gateway binds to 127.0.0.1 by default. Every JSON request and response includes schema_version: 1. Errors use {code,message,request_id,details}; secrets and provider payloads are excluded. Unknown fields are ignored only when forward-compatible; invalid enum values, over-limit payloads and missing required values return 400. State-changing calls require an idempotency/request ID and pass the same application validators as UI/MCP commands. The v1 gateway supports paper/simulation operations only.
+The bundled server binds to loopback by default. Its platform reads use versioned JSON and expose a simulated paper session. Check the resource lists below before implementing a client. Legacy routes, Sandbox commands and Chronos runs have separate request formats and state.
 
 ## Paper trading availability
 
 Check `GET /api/v1/health` before offering paper account changes. The bundled server returns `paper_trading_writable: false`. Portfolio, risk, and instrument snapshots are read models. The documented v1 order and kill-switch writes below return HTTP 501 in this build. The legacy `/api/orders` book and the Sandbox exchange each own separate state. Neither is a fallback destination for a v1 command.
 
-## REST resources
+## Bundled platform reads
+
+The desktop starts with `GET /api/v1/health`. The bundled server calls `PlatformRunner::run(12)` during startup. A connected synthetic provider and a strategy in the `RUNNING` lifecycle state describe that in-memory session. Reading them does not advance simulated time or start a live feed.
+
+| Method/path | What this server returns |
+|---|---|
+| GET /api/v1/health | Process state, version, uptime, storage and feature flags. |
+| GET /api/v1/data-sources | `providers` with ID, name, connection state, source type, quality and subscription count. No credentials. |
+| GET /api/v1/strategies | `strategies` with ID, name, version and lifecycle state. `lastSignal` and `error` are null. Parameters and exception text stay private. |
+| GET /api/v1/market/watch | Latest instrument quotes with source, quality, receive time and event time. |
+| GET /api/v1/instruments/{id} | Instrument metadata, tick and lot sizes, sessions and provider mappings. |
+| GET /api/v1/instruments/{id}/snapshot?depth=20 | Top of book, sequence and recent fills. Depth accepts 1–200. Depth levels and resting orders are empty for this provider. |
+| GET /api/v1/trades?instrument_id=&limit= | Recent paper executions. The optional limit defaults to 100 and accepts 1–200. |
+| GET /api/v1/portfolio/{account_id} | Cash, positions, fees and P&L. Equity can be null when marks are missing. |
+| GET /api/v1/risk/{account_id} | Limits, kill-switch state and up to 100 recent rejections. Unavailable utilization is null. |
+| GET /api/v1/system/metrics | Queue, drop and pipeline counters. The bundled session returns an empty stage list and a null event rate. |
+
+An unmounted platform returns HTTP 503 `PLATFORM_UNAVAILABLE` for inventory requests. This differs from an empty catalog on a working platform. The desktop rejects repeated catalog IDs and portfolio responses that identify a different account.
+
+### Optional gateway features
+
+Each flag below is false on the bundled server. An external v1 server can advertise support with a boolean true. Older servers that omit a flag retain the existing request path. Explicit false suppresses the corresponding UI request.
+
+| Health field | Desktop behavior when false |
+|---|---|
+| `strategy_commands_available` | Strategy metadata stays visible in read-only mode. |
+| `market_replay_available` | Market Replay links to Chronos for simulated experiments. Opening the page starts no run. |
+| `backtests_available` | The desktop skips the dataset catalog, queue and run lookup. Sandbox research still uses its own history and saved baselines. |
+| `historical_bars_available` | The chart skips requests for historical bars. Current quotes remain available. |
+
+### Extended gateway contract
+
+The following resources require a different gateway implementation. The bundled v1 fallback returns HTTP 501 for unsupported requests. The desktop runs local benchmarks through `POST /api/benchmark`, documented below.
 
 | Method/path | Contract |
 |---|---|
-| GET /api/v1/health | Process status, version, uptime, datastore status; no credential values. |
-| GET /api/v1/market/watch | Instrument, latest quote/bar, source, quality, receive/event time, stale age. Empty fields remain null. |
-| GET /api/v1/instruments/{id} | Instrument metadata, tick/lot/session and provider mapping status. |
-| GET /api/v1/instruments/{id}/snapshot?depth=20 | Quote, depth, book, source/quality and sequence. Depth is bounded 1–200. |
+| GET /api/v1/datasets | Available dataset IDs, labels, sources, license terms, ranges and hashes. |
+| GET /api/v1/instruments/{id}/bars | Price bars for a requested interval and limit. |
 | GET /api/v1/order-books/{id}?depth=20 | Internal simulated CLOB snapshot only; external provider depth is separately labeled. |
-| GET /api/v1/trades?instrument_id=&limit= | Recent paper executions, bounded limit. |
 | POST /api/v1/orders | Create paper order intent; fields: request_id, account_id, instrument_id, strategy_id?, side, type, time_in_force, limit_price_micro?, stop_price_micro?, quantity, execution_model. Returns accepted/rejected plus typed risk report and order ID. |
 | DELETE /api/v1/orders/{id} | Cancel paper order, idempotent cancellation result. |
 | PATCH /api/v1/orders/{id} | Modify paper order under priority rules; return new priority sequence when lost. |
 | GET /api/v1/orders?account_id= | Open and recent paper orders. |
-| GET /api/v1/portfolio/{account_id} | Cash, positions, marks, fees, realized/unrealized P&L and data age. |
-| GET /api/v1/risk/{account_id} | Current limits, utilization, kill-switch state and recent rejections. |
 | POST /api/v1/strategies | Validate and create a strategy config; no implicit start. |
-| GET /api/v1/strategies | Strategy definitions, versions and states. |
 | POST /api/v1/strategies/{id}/commands | configure/validate/start/pause/resume/stop; runtime enforces legal transitions. |
 | POST /api/v1/backtests | Bounded dataset range, strategy version, account seed, costs, execution model, split config and reproducibility metadata. |
 | GET /api/v1/backtests/{id} | Run status, manifest, metrics, equity/drawdown points and warnings. |
 | POST /api/v1/replay/{session}/commands | play, pause, step, seek and speed with event-sequence positions; bounded speeds only. |
 | POST /api/v1/benchmarks | Workload ID, operation count and implementation set. Hard cap from validated config. |
-| GET /api/v1/system/metrics | T0–T10 distributions, queue depth/drops, event rates, feed state and build metadata. |
 
 Legacy /api/state, /api/orders, /api/reset, /api/sim/step and /api/benchmark stay available during migration. /api/seed and /api/simulate are compatibility aliases only if explicitly implemented and tested; the Phase 0 server has no such routes. The old reset body seed_demo=true and sim/step count are documented in docs/documents.md.
 
