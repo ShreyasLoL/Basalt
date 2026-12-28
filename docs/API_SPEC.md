@@ -80,6 +80,12 @@ Legacy mutation bodies must be JSON objects, are limited to 16 nested levels, an
 | `POST /api/reset` | `seed_demo` | Optional boolean, default false. An empty body remains accepted. |
 | `POST /api/benchmark` | `profile`, `order_count`, `compare_baseline` | Optional supported workload ID or ALL; integer order_count 1–10,000 (default 10,000); optional boolean compare_baseline (default true). Inputs are fully validated before benchmark admission. |
 
+### Reading benchmark results
+
+`POST /api/benchmark` returns a `results` array. Book workloads run the standard and arena implementations. Enabling `compare_baseline` adds a vector reference implementation. `MARKET_DATA_BURST` and `SLOW_CONSUMER` each run the event bus alone. `ALL` applies the count separately to each profile.
+
+For `BoundedMarketEventBus`, `orders_processed` counts attempted events for compatibility. Throughput includes dropped attempts. Compare `events_accepted`, `events_dropped` and `queue_high_water` before interpreting the rate. For example, a slow consumer with 100 attempts accepts 64 events and drops 36. Older responses without these counters have unknown delivery counts.
+
 ## WebSocket v1
 
 The protocol contract below is not currently served by the bundled `cpp-httplib` version: it has no WebSocket upgrade handler. `GET /api/v1/health` reports `websocket_available: false`; `/api/v1/stream` returns a schema-versioned 501 `STREAM_UNAVAILABLE` error. The frontend therefore skips reconnect attempts. A real upgrade and streamed frame remain deferred until the gateway uses a WebSocket-capable transport.
