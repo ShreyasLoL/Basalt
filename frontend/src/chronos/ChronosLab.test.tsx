@@ -328,6 +328,27 @@ it("stops an in-flight request and suppresses its late response", async () => {
   expect(screen.queryByText("Run results")).toBeNull();
 });
 
+it.each(["9007199254740991.1", "1.00000000000000001", "1e-400"])(
+  "never sends a fractional seed rounded to a valid integer from %s", async value => {
+    const send = vi.fn();
+    vi.stubGlobal("fetch", send);
+    render(<ChronosLab />);
+    fill("Tie seed", value);
+    click("Run from start");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/whole number/);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+it("preserves the largest supported seed exactly on dispatch", async () => {
+  const send = vi.fn(replyForRequest(sample));
+  vi.stubGlobal("fetch", send);
+  render(<ChronosLab />);
+  fill("Tie seed", "9007199254740991");
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  expect(JSON.parse(String(send.mock.calls[0][1].body)).config.tie_seed).toBe(Number.MAX_SAFE_INTEGER);
+});
+
 it("checks order ownership fields and cancellation payloads before sending", async () => {
   const send = vi.fn().mockImplementationOnce(replyForRequest(sample));
   vi.stubGlobal("fetch", send);
