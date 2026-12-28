@@ -43,7 +43,7 @@ basalt_test(basalt_mcp_tests STRICT
     SOURCES tests/test_mcp.cpp
     LIBRARIES basalt_mcp nlohmann_json::nlohmann_json)
 basalt_test(basalt_http_tests STRICT
-    SOURCES tests/test_http_server.cpp
+    SOURCES tests/test_http_server.cpp tests/test_world_registry.cpp
     LIBRARIES basalt_http nlohmann_json::nlohmann_json)
 basalt_test(basalt_research_tests STRICT
     SOURCES tests/test_research_archive.cpp
