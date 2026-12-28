@@ -121,6 +121,18 @@ async function checkQuoteHistory() {
     await until(rows + '.length === 12 && document.querySelector(".chart-canvas canvas")');
     console.log(width + "px: both intervals, UTC table, idle instrument and selection recovery passed");
   }
+  await send("Page.navigate", { url: gateway + "/?workspace=overview" });
+  await until('document.querySelector("h1")?.textContent === "Overview" && Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Show price history")');
+  assert.equal(await evaluate(rows + ".length"), 0);
+  await evaluate('Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Show price history").click()');
+  await until(rows + '.length === 12 && document.querySelector(".chart-canvas canvas")');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Hide history").click()');
+  await until('!document.querySelector(".chart-panel")');
+  await send("Page.navigate", { url: gateway + "/?workspace=instrument-workstation" });
+  await until('document.querySelector("h1")?.textContent === "Instrument Workstation" && ' +
+    rows + '.length === 12 && document.querySelector(".chart-canvas canvas")');
+  assert.ok(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'));
+  console.log("Overview opens and closes on demand. Instrument Workstation renders the same history.");
   assert.deepEqual([...httpFailures], []);
   assert.deepEqual([...consoleErrors], []);
   assert.deepEqual(exceptions, []);
