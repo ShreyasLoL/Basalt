@@ -3,6 +3,7 @@
 #include "basalt/market_data/event_bus.hpp"
 #include "basalt/market_data/pipeline.hpp"
 #include "basalt/market_data/providers.hpp"
+#include "basalt/platform/quote_history.hpp"
 #include "basalt/strategy/runtime.hpp"
 #include "basalt/trading/execution.hpp"
 #include "basalt/trading/ledger.hpp"
@@ -96,6 +97,8 @@ public:
     [[nodiscard]] std::vector<PlatformMarketSnapshot> market_watch() const;
     [[nodiscard]] common::Result<PlatformMarketSnapshot> market_snapshot(
         common::InstrumentId instrument_id) const;
+    [[nodiscard]] common::Result<QuoteWindow> quote_history(
+        common::InstrumentId instrument_id, QuoteInterval interval, std::size_t limit) const;
     [[nodiscard]] std::vector<trading::ExecutionFill> recent_fills(std::size_t limit) const;
     [[nodiscard]] PlatformTelemetrySnapshot telemetry() const;
     [[nodiscard]] PlatformSourceSnapshot source_snapshot() const;
@@ -132,6 +135,7 @@ private:
     std::vector<std::pair<std::string, std::uint64_t>> risk_rejections_{};
     std::optional<common::Error> callback_error_{};
     std::optional<market_data::CanonicalMarketEvent> latest_market_event_{};
+    QuoteHistory history_{config_.instrument_id};
 
     [[nodiscard]] common::Result<void> initialize();
     [[nodiscard]] common::Result<void> process_event(

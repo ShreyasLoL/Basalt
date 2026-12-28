@@ -385,6 +385,7 @@ common::Result<void> PlatformRunner::process_event(const market_data::CanonicalM
         return common::Result<void>::success();
     ++ticks_processed_;
     latest_market_event_ = event;
+    history_.observe(event);
 
     const auto current_position = ledger_.position(config_.account_id, config_.instrument_id);
     if (!current_position) return common::Result<void>::failure(current_position.error());
@@ -525,6 +526,22 @@ common::Result<PlatformMarketSnapshot> PlatformRunner::market_snapshot(
     if (latest_market_event_ && latest_market_event_->instrument_id == instrument_id)
         event = latest_market_event_;
     return common::Result<PlatformMarketSnapshot>::success({*instrument, std::move(event)});
+}
+
+common::Result<QuoteWindow> PlatformRunner::quote_history(
+    const common::InstrumentId instrument_id, const QuoteInterval interval, const std::size_t limit) const {
+    std::lock_guard lock(mutex_);
+    const auto* instrument = instruments_.find(instrument_id);
+    if (!instrument || instrument->exchange != market_data::Exchange::Sim) {
+        return common::Result<QuoteWindow>::failure(
+            {"UNKNOWN_INSTRUMENT", "Instrument ID is not present in the SIM instrument catalog"});
+    }
+    if (limit == 0 || limit > QuoteHistory::capacity) {
+        return common::Result<QuoteWindow>::failure({"INVALID_ARGUMENT", "History limit outside retention bounds"});
+    }
+    // The catalog is larger than the subscription. An unobserved symbol has no bars.
+    if (instrument_id != config_.instrument_id) return common::Result<QuoteWindow>::success({});
+    return common::Result<QuoteWindow>::success(history_.snapshot(interval, limit));
 }
 
 std::vector<trading::ExecutionFill> PlatformRunner::recent_fills(const std::size_t limit) const {

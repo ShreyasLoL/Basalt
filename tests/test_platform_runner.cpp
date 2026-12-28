@@ -39,6 +39,43 @@ TEST(PlatformRunnerIntegrationTest, StartupUsesTwelveOneSecondSyntheticQuotes) {
     }
 }
 
+TEST(PlatformRunnerIntegrationTest, QuoteHistoryMatchesChunkedStartupAndDoesNotAdvanceState) {
+    using namespace basalt::platform;
+    PlatformRunner whole, split;
+    const auto cold = whole.quote_history(9001, QuoteInterval::Minute, 1);
+    ASSERT_TRUE(cold);
+    EXPECT_TRUE(cold.value().bars.empty());
+    EXPECT_FALSE(whole.source_snapshot().connected);
+    const auto before = whole.run(12);
+    ASSERT_TRUE(before);
+    ASSERT_TRUE(split.run(5));
+    ASSERT_TRUE(split.run(7));
+    const auto minute = whole.quote_history(9001, QuoteInterval::Minute, 300);
+    ASSERT_TRUE(minute);
+    EXPECT_EQ(minute.value().bars, (std::vector<QuoteBar>{
+        {1'800'000'000'000'000'000LL, 1'008'500, 1'008'500, 1'003'500, 1'008'500, 12, false}}));
+    for (const auto interval : {QuoteInterval::Minute, QuoteInterval::Second}) {
+        const auto a = whole.quote_history(9001, interval, 300);
+        const auto b = split.quote_history(9001, interval, 300);
+        ASSERT_TRUE(a && b);
+        EXPECT_EQ(a.value(), b.value());
+    }
+    const auto idle = whole.quote_history(9002, QuoteInterval::Second, 1);
+    ASSERT_TRUE(idle);
+    EXPECT_TRUE(idle.value().bars.empty());
+    EXPECT_FALSE(whole.quote_history(9999, QuoteInterval::Minute, 1));
+    EXPECT_FALSE(whole.quote_history(9001, QuoteInterval::Minute, 0));
+    EXPECT_FALSE(whole.quote_history(9001, QuoteInterval::Minute, 301));
+    const auto after = whole.snapshot();
+    ASSERT_TRUE(after);
+    EXPECT_EQ(after.value().ledger_hash, before.value().ledger_hash);
+    EXPECT_EQ(after.value().ticks_processed, 12U);
+    EXPECT_EQ(whole.source_snapshot().subscriptions, 1U);
+    const auto strategy = whole.strategy_snapshot();
+    ASSERT_TRUE(strategy);
+    EXPECT_EQ(strategy->state, basalt::strategy::LifecycleState::Running);
+}
+
 TEST(PlatformRunnerIntegrationTest, InventoryReadsDoNotInitializeOrAdvanceTheSession) {
     basalt::platform::PlatformRunner runner;
     EXPECT_FALSE(runner.strategy_snapshot());
