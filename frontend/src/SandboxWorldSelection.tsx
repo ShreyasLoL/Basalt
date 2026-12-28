@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, fetchOptional } from "./api";
 import { fetchSandbox } from "./sandboxApi";
-import { SANDBOX_INSTANCE_CHANGED, validSandboxInstance, validSandboxRoute } from "./sandboxSignals";
+import { SANDBOX_INSTANCE_CHANGED } from "./sandboxSignals";
+import { parseWorldRegistry, type Registry } from "./sandboxWorldRegistry";
 
 export type SandboxTarget = { worldId: string; routeId: string; instanceId: string };
 type Selection = { target: SandboxTarget | null; select: (target: SandboxTarget | null) => void };
@@ -23,10 +24,6 @@ export function SandboxWorldProvider({ children }: { children: ReactNode }) {
 export const sandboxTargetPath = (target: SandboxTarget | null) => target ? `/api/v1/sandbox/worlds/${encodeURIComponent(target.routeId)}` : "/api/v1/sandbox/active";
 export const matchesSandboxTarget = (target: SandboxTarget | null, worldId: string, routeId?: string, instanceId?: string) =>
   !target || (worldId === target.worldId && (routeId ?? worldId) === target.routeId && instanceId === target.instanceId);
-
-type Entry = { world_id: string; world_route_id: string; durable: boolean; default: boolean };
-type ArchiveMetadata = { world_id: string; revision: string; checkpoint_sha256: string | null };
-type Registry = { environment: string; instance_id: string; durable_world_creation_supported?: boolean; genesis_import_supported?: boolean; genesis_chunk_import_supported?: boolean; genesis_transfer_id_supported?: boolean; scenario_presets?: string[]; scenario_seed_supported?: boolean; scenario_warmup_supported?: boolean; archived_checkpoint_export_supported?: boolean; world_registry_uncertain?: boolean; worlds: Entry[]; archived_worlds?: string[]; legacy_archived_worlds?: string[]; archived_world_metadata?: ArchiveMetadata[] };
 
 export function SandboxWorldSelector() {
   const { target, select } = useSandboxSelection();
@@ -67,37 +64,7 @@ export function SandboxWorldSelector() {
   async function refresh() {
     const request = ++sequence.current;
     try {
-      const result = await fetchOptional<Registry>("/api/v1/sandbox/worlds");
-      if (!result || result.environment !== "SANDBOX" || typeof result.instance_id !== "string" || !validSandboxInstance(result.instance_id) ||
-          (result.durable_world_creation_supported !== undefined && typeof result.durable_world_creation_supported !== "boolean") ||
-          (result.genesis_import_supported !== undefined && typeof result.genesis_import_supported !== "boolean") ||
-          (result.genesis_chunk_import_supported !== undefined && typeof result.genesis_chunk_import_supported !== "boolean") ||
-          (result.genesis_transfer_id_supported !== undefined && typeof result.genesis_transfer_id_supported !== "boolean") ||
-          (result.scenario_seed_supported !== undefined && typeof result.scenario_seed_supported !== "boolean") ||
-          (result.scenario_warmup_supported !== undefined && typeof result.scenario_warmup_supported !== "boolean") ||
-          (result.archived_checkpoint_export_supported !== undefined && typeof result.archived_checkpoint_export_supported !== "boolean") ||
-          (result.scenario_presets !== undefined && (!Array.isArray(result.scenario_presets) || result.scenario_presets.length > 20 ||
-            !result.scenario_presets.every(name => typeof name === "string" && /^[a-z0-9-]{1,32}$/.test(name)) || new Set(result.scenario_presets).size !== result.scenario_presets.length)) ||
-          (result.world_registry_uncertain !== undefined && typeof result.world_registry_uncertain !== "boolean") ||
-          !Array.isArray(result.worlds) || result.worlds.length > 9 || result.worlds.filter(item => item?.default === true).length !== 1 ||
-          !result.worlds.every(item => item && typeof item.world_id === "string" && validSandboxRoute(item.world_id, item.world_route_id) &&
-            typeof item.durable === "boolean" && typeof item.default === "boolean" && (item.default || (item.world_id === item.world_route_id &&
-              (item.durable ? /^d-[0-9a-f]{32}-[A-Za-z0-9_-]+$/.test(item.world_id) : item.world_id.startsWith(`v-${result.instance_id}-`))))) ||
-          new Set(result.worlds.map(item => item.world_route_id)).size !== result.worlds.length ||
-          (result.archived_worlds !== undefined && (!Array.isArray(result.archived_worlds) || result.archived_worlds.length > 1024 ||
-            !result.archived_worlds.every(id => typeof id === "string" && /^d-[0-9a-f]{32}-[A-Za-z0-9_-]+$/.test(id) && id.length <= 128 && !result.worlds.some(item => item.world_route_id === id)) ||
-            new Set(result.archived_worlds).size !== result.archived_worlds.length)) ||
-          (result.legacy_archived_worlds !== undefined && (!Array.isArray(result.legacy_archived_worlds) ||
-            !result.legacy_archived_worlds.every(id => typeof id === "string" && result.archived_worlds?.includes(id)) ||
-            new Set(result.legacy_archived_worlds).size !== result.legacy_archived_worlds.length)) ||
-          (result.archived_world_metadata !== undefined && (!Array.isArray(result.archived_world_metadata) ||
-            result.archived_world_metadata.length !== result.archived_worlds?.length ||
-            !result.archived_world_metadata.every(item => item && typeof item.world_id === "string" && result.archived_worlds?.includes(item.world_id) &&
-              typeof item.revision === "string" && /^(0|[1-9]\d{0,19})$/.test(item.revision) && BigInt(item.revision) <= 18_446_744_073_709_551_615n &&
-              (item.checkpoint_sha256 === null || (typeof item.checkpoint_sha256 === "string" && /^[0-9a-f]{64}$/.test(item.checkpoint_sha256))) &&
-              (result.legacy_archived_worlds === undefined || result.legacy_archived_worlds.includes(item.world_id) === (item.checkpoint_sha256 === null))) ||
-            new Set(result.archived_world_metadata.map(item => item.world_id)).size !== result.archived_world_metadata.length)))
-        throw new Error("Sandbox world list cannot be displayed safely.");
+      const result = parseWorldRegistry(await fetchOptional<unknown>("/api/v1/sandbox/worlds"));
       if (request !== sequence.current) return;
       if (instance.current !== null && instance.current !== result.instance_id) {
         ++actionSequence.current;

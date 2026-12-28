@@ -277,6 +277,17 @@ it("rejects warm-up values outside the supported range", async () => {
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  { ...registry([defaultWorld, { ...otherWorld, world_id: `v-${instance}-`, world_route_id: `v-${instance}-` }]) },
+  registry([{ ...defaultWorld, world_id: id }, otherWorld]),
+  { ...registry(), worlds: [{ ...defaultWorld, world_id: `d-${instance}-saved` }], archived_worlds: [`d-${instance}-saved`] },
+])("rejects ambiguous or incomplete registry identities %#", async payload => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(payload)));
+  render(<SandboxWorldProvider><SandboxWorldSelector /></SandboxWorldProvider>);
+  expect(await screen.findByText(/world list cannot be displayed safely/)).toBeInTheDocument();
+  expect(screen.queryByLabelText("World")).not.toBeInTheDocument();
+});
+
 it("rejects unsafe registry data before offering a world", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(registry([defaultWorld, { ...otherWorld, world_route_id: "../foreign" }]))));
   render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
