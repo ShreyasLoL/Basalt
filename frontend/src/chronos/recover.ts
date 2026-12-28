@@ -1,12 +1,19 @@
 import type { Entry } from "./archive";
 import { execute, replayCheckpoint } from "./runApi";
-import { edit } from "./plan";
+import type { Plan } from "./model";
+import { buildPlan, edit } from "./plan";
+
+export async function restorePlan(plan: Plan, signal: AbortSignal) {
+  const draft = edit(plan);
+  // Check the original controls before the zero-event verification request
+  // replaces the budget. The native worker still validates the original config.
+  buildPlan(draft);
+  await execute({ ...plan, max_events: 0 }, signal);
+  return draft;
+}
 
 export async function recover(entry: Entry, signal: AbortSignal) {
-  if (entry.plan) {
-    await execute({ ...entry.plan, max_events: 0 }, signal);
-    return { draft: edit(entry.plan) };
-  }
+  if (entry.plan) return { draft: await restorePlan(entry.plan, signal) };
   const cp = entry.checkpoint!;
   // Rebuild with the original horizon so paused runs preserve their stop condition.
   const offset = Math.max(0, cp.events - 256);

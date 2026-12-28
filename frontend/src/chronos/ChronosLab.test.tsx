@@ -344,6 +344,19 @@ it("checks order ownership fields and cancellation payloads before sending", asy
   expect(JSON.parse(send.mock.calls[0][1].body).config.commands[3]).toEqual({ actor: 1, action: "cancel", send_ns: "1", order: 101 });
 });
 
+it("checks desktop limits before sending a local plan for native verification", async () => {
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  render(<ChronosLab />);
+  fireEvent.click(screen.getByText("Plans, checkpoints and exports"));
+  const invalid = { ...plan, trace_limit: 1025, config: { ...plan.config, population: 72 } };
+  fireEvent.change(screen.getByLabelText("Open plan or checkpoint"),
+    { target: { files: [{ size: 512, text: async () => JSON.stringify(invalid) }] } });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Trace rows");
+  expect(screen.getByLabelText("Traders")).toHaveValue(36);
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("validates a checkpoint with the server before replacing the editable world", async () => {
   const cp = { ...checkpoint, schema: 1, config: { ...checkpoint.config, population: 72 } };
   const send = vi.fn().mockResolvedValueOnce(response({ message: "Invalid checksum" }, 422))

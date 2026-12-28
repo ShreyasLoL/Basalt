@@ -3,6 +3,7 @@ import { download, readFile } from "./files";
 import { ComparisonFiles } from "./ComparisonFiles";
 import { execute } from "./runApi";
 import { buildPlan, edit } from "./plan";
+import { restorePlan } from "./recover";
 import type { Controller } from "./useSession";
 
 interface FileProps { control: Controller }
@@ -21,12 +22,7 @@ export function RunFiles({ control }: FileProps) {
       if (file.size > 65536) throw new Error("The desktop file limit is 64 KiB.");
       const parsed = readFile(await file.text());
       if ("plan" in parsed) {
-        const plan = parsed.plan;
-        if (plan.max_events !== undefined && (!Number.isInteger(plan.max_events) || plan.max_events < 1 || plan.max_events > 100000))
-          throw new Error("Choose a plan with an event budget between 1 and 100,000.");
-        await execute({ ...plan, max_events: 0 }, signal);
-        const next = edit(plan);
-        buildPlan(next);
+        const next = await restorePlan(parsed.plan, signal);
         return () => {
           change(next);
           inform("Plan loaded. Run from start to apply it.");
