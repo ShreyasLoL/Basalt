@@ -1,6 +1,6 @@
 // Transport and verification belong here so the wire types stay independent of fetch.
 import { fetchOptional } from "../api";
-import { isCheckpoint, sameCheckpoint } from "./checkpoint";
+import { isCheckpoint, sameCheckpoint, sameConfig } from "./checkpoint";
 import type { Checkpoint, Request, Result } from "./model";
 
 export async function execute(request: Request, signal: AbortSignal) {
@@ -17,6 +17,11 @@ export async function execute(request: Request, signal: AbortSignal) {
       !Array.isArray(result.inspection?.orders)) {
     throw new Error("Incomplete Chronos response. Reconnect to a current BASALT server and try again.");
   }
+  // The worker preserves the exact input even when a setting has a default.
+  // A stale reply must never be labelled with another seed or intervention.
+  const requested = "resume" in request ? request.resume.config : request.config;
+  if (!sameConfig(requested, result.checkpoint.config))
+    throw new Error("Checkpoint verification failed. The returned configuration differs from the request.");
   return result;
 }
 

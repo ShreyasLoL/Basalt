@@ -1,6 +1,6 @@
 import { isSha256 } from "../hex";
 import { isConfig, isNanoseconds } from "./config";
-import type { Checkpoint } from "./model";
+import type { Checkpoint, Config } from "./model";
 
 const fields = new Set<keyof Checkpoint>([
   "schema", "config", "events", "time_ns", "history_sha256", "queue_sha256",
@@ -27,6 +27,10 @@ function canonical(value: unknown) {
     if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
     return Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]));
   });
+}
+
+export function sameConfig(left: Config, right: Config) {
+  return canonical(left) === canonical(right);
 }
 
 export function sameCheckpoint(left: Checkpoint, right: Checkpoint) {
