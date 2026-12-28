@@ -256,10 +256,20 @@ async function legacySnapshot(probedV1: boolean): Promise<DashboardSnapshot> {
   };
 }
 
+// These IDs are used as one encoded URL segment. Dot segments are still
+// interpreted by URL resolution even after encodeURIComponent.
+export function isGatewayId(value: unknown): value is string {
+  if (typeof value !== "string" || !value.trim() || value !== value.trim() || value === "." || value === "..") return false;
+  try {
+    encodeURIComponent(value);
+    return true;
+  } catch { return false; }
+}
+
 function validateMarketWatch(rows: MarketRow[]) {
   const ids = new Set<string>();
   if (!Array.isArray(rows) || rows.some(row => {
-    if (typeof row?.instrumentId !== "string" || !row.instrumentId.trim() || ids.has(row.instrumentId)) return true;
+    if (!isGatewayId(row?.instrumentId) || ids.has(row.instrumentId)) return true;
     ids.add(row.instrumentId);
     return typeof row.symbol !== "string" || typeof row.exchange !== "string" || !isFeedQuality(row.quality) ||
       (row.source != null && typeof row.source !== "string") ||

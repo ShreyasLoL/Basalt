@@ -340,6 +340,20 @@ describe("bounded WebSocket event store", () => {
     }
   });
 
+  it.each(["strategies", "datasets"] as const)("rejects ambiguous or malformed %s before offering actions", async key => {
+    const item = key === "strategies"
+      ? { id: "s/1", name: "Demo", version: "1", state: "RUNNING" }
+      : { id: "d/1", label: "Tape", source: "REPLAYED", license: "Local", range: "1 day", hash: "abc" };
+    useWorkstation.setState({ ...EMPTY_DASHBOARD, mode: "v1", optionalStatus: {} });
+    for (const rows of [[item, item], [{ ...item, id: " " }], [{ ...item, id: ".." }],
+      [{ ...item, name: {}, source: {} }], [{ ...item, state: false, label: [] }]]) {
+      vi.stubGlobal("fetch", () => Promise.resolve(Response.json({ [key]: rows })));
+      await useWorkstation.getState().refreshOptional(true);
+      expect.soft(useWorkstation.getState()[key]).toEqual([]);
+      expect.soft(useWorkstation.getState().optionalStatus[key]).toBe("unavailable");
+    }
+  });
+
   it("batches refreshOptional into one store update and ignores responses after leaving v1", async () => {
     useWorkstation.setState({ ...EMPTY_DASHBOARD, mode: "v1", optionalStatus: {} });
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
