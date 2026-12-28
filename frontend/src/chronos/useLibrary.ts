@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { draftKey, namedPrefix, recentPrefix, type Entry, type Row } from "./archive";
-import { listEntries, removeEntry, saveEntry } from "./shelf";
+import { CheckpointConflict, listEntries, removeEntry, saveEntry } from "./shelf";
 import { buildPlan } from "./plan";
 import { recover } from "./recover";
 import type { Controller, Session } from "./useSession";
@@ -28,8 +28,9 @@ export function useLibrary(control: Controller) {
       show(cache.current);
       fail("");
       return true;
-    } catch {
-      if (operation === "library") fail("Browser storage is unavailable, full or changed. Export a file to keep this experiment.");
+    } catch (error) {
+      if (operation === "library") fail(error instanceof CheckpointConflict ? error.message :
+        "Browser storage is unavailable, full or changed. Export a file to keep this experiment.");
       return false;
     }
   }

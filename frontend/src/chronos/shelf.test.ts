@@ -35,6 +35,17 @@ it("preserves unreadable drafts for explicit removal before autosaving", () => {
   expect(listEntries(localStorage)[0].entry).toEqual(draft);
 });
 
+it("allows a horizon change but protects a different replay state under the same digest", () => {
+  const first = run("b");
+  const key = recentPrefix + first.checkpoint!.sha256;
+  saveEntry(localStorage, key, first);
+  const extended = { ...first, saved: 2, until: "2000" };
+  saveEntry(localStorage, key, extended);
+  const conflict = { ...extended, saved: 3, checkpoint: { ...first.checkpoint!, busy: 1 } };
+  expect(() => saveEntry(localStorage, key, conflict)).toThrow(/previous local run was preserved/i);
+  expect(localStorage.getItem(key)).toBe(JSON.stringify(extended));
+});
+
 it("does not overwrite or rotate a checkpoint stored under the wrong digest", () => {
   const key = recentPrefix + "a".repeat(64);
   const raw = JSON.stringify(run("b"));

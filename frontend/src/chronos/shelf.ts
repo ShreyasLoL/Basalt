@@ -1,6 +1,13 @@
 import { draftKey, namedPrefix, parseEntry, prefix, recentPrefix, type Entry, type Row } from "./archive";
+import { sameCheckpoint } from "./checkpoint";
 
 const recentLimit = 12;
+
+export class CheckpointConflict extends Error {
+  constructor() {
+    super("A different checkpoint already uses this ID. The previous local run was preserved.");
+  }
+}
 
 // Damaged or misplaced records remain visible for explicit removal. An
 // automatic save must never replace one or count it toward run rotation.
@@ -39,7 +46,11 @@ export function saveEntry(store: Storage, key: string, entry: Entry, previous: R
   if (prior === raw) return;
   if (prior !== null) {
     if (key.startsWith(namedPrefix)) throw new Error("A named save already uses this key.");
-    storedEntry(key, prior);
+    const existing = storedEntry(key, prior);
+    // An extended horizon can leave the simulation unchanged. Only refresh
+    // metadata for the same state, even when both IDs match the storage key.
+    if (existing.checkpoint && entry.checkpoint && !sameCheckpoint(existing.checkpoint, entry.checkpoint))
+      throw new CheckpointConflict();
   }
   store.setItem(key, raw);
   if (!key.startsWith(recentPrefix)) return;
