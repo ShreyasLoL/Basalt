@@ -85,9 +85,24 @@ $env:BASALT_CHRONOS_WORKER = (Resolve-Path build/basalt_chronos_worker.exe).Path
 npm.cmd --prefix frontend test -- src/chronos/worker.test.ts
 ```
 
-For a Visual Studio Release build, use `build/Release/basalt_chronos_worker.exe`. Frontend-only runs skip these four tests when the variable is unset. The CI matrix supplies the worker for each build.
+For a Visual Studio Release build, use `build/Release/basalt_chronos_worker.exe`. Frontend-only runs skip the worker tests when the variable is unset. The CI matrix supplies the worker for each build.
 
 If a local draft is unreadable, the project library protects the original text. Download it before confirming removal. **Retry draft save** writes the current editor contents. It cannot reconstruct a damaged draft.
+
+## Why can a plan fail before the first trade?
+
+In the liquidity race, turn off autonomous strategies and count the three scheduled instructions. The calendar needs four slots at startup. The fourth holds the next operating close. Enable autonomous strategies and the 36 traders each need a wake event. Now the minimum is 40. Try setting **Pending events** to 39. The editor can explain the shortfall before starting the server request. A calendar that fits at startup can still fill later when a trade generates several reports.
+
+Trace one setting through these functions in order.
+
+| Function | Question it answers |
+|---|---|
+| [`isConfig`](../../frontend/src/chronos/config.ts) | Does the saved JSON use the right fields and types? A delay range saved as `{"min":"5","max":"15"}` becomes `5..15` in the editor. The editor shorthand belongs only in the form. |
+| [`buildPlan`](../../frontend/src/chronos/plan.ts) | Can this particular combination of settings run? Look for `initialEvents` and compare its calculation with the native constructor. |
+| [`Simulation::Simulation`](../../src/chronos/simulation.cpp) | Which events does the engine actually put on the calendar? Count the calls to `queue_.seed` that execute for this plan. |
+| [`execute`](../../frontend/src/chronos/runApi.ts) | Do the returned settings, event count and clock match the request? Could an event still be due before the horizon? |
+
+For a second exercise, pause at revision 13 and resume with a budget of two. The latest possible returned revision is 15. The next event can share the current timestamp, so two additional events need not advance the clock by two nanoseconds. Find the simultaneous-event case in [checkpoint.test.ts](../../frontend/src/chronos/checkpoint.test.ts).
 
 ## Go deeper
 
