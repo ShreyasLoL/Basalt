@@ -7,7 +7,8 @@ import {
   testReturn, validateImportedHistoryResult, validateResearchResult,
   type ImportedHistoryResult, type ResearchResult,
 } from "./sandboxResearchResult";
-import { isSha256, verifyResearchIntegrity } from "./researchIntegrity";
+import { isSha256 } from "./hex";
+import { verifyResearchIntegrity } from "./researchIntegrity";
 
 const numberFormat = new Intl.NumberFormat();
 

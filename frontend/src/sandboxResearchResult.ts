@@ -1,5 +1,5 @@
 import { validSandboxAmount, validSandboxId, type SandboxAmount } from "./sandboxAmount";
-import { isSha256 } from "./researchIntegrity";
+import { isSha256 } from "./hex";
 import type { EquityPoint } from "./SandboxEquityChart";
 
 type ImportCheck = {
