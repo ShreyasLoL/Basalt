@@ -1315,6 +1315,27 @@ TEST_F(HttpServerTest, KeepsLegacyGenesisUploadsSeparateFromExplicitInstanceId) 
     EXPECT_TRUE(Json::parse(finished->body).at("complete").get<bool>());
 }
 
+TEST_F(HttpServerTest, DoesNotRevokeAnActiveGenesisTransferOnDigestMismatch) {
+    auto cli = client();
+    const std::string base = "/api/v1/sandbox/worlds/genesis-import/";
+    const std::string transfer(32, 'a');
+    const auto digest = basalt::persistence::HistoryStore::sha256("ab");
+    Json body{{"sha256", digest}, {"total", 2}, {"offset", 0}, {"hex", "61"}, {"transfer_id", transfer}};
+    const auto started = cli.Post(base + "chunk", body.dump(), "application/json");
+    ASSERT_TRUE(started);
+    ASSERT_EQ(started->status, 200);
+    const auto cancel = cli.Post(base + "cancel", Json{{"sha256", std::string(64, '0')}, {"transfer_id", transfer}}.dump(), "application/json");
+    ASSERT_TRUE(cancel);
+    ASSERT_EQ(cancel->status, 200);
+    EXPECT_FALSE(Json::parse(cancel->body).at("discarded").get<bool>());
+    body["offset"] = 1;
+    body["hex"] = "62";
+    const auto finished = cli.Post(base + "chunk", body.dump(), "application/json");
+    ASSERT_TRUE(finished);
+    ASSERT_EQ(finished->status, 200);
+    EXPECT_TRUE(Json::parse(finished->body).at("complete").get<bool>());
+}
+
 TEST_F(HttpServerTest, ImportsLargeGenesisInCheckedChunksWithoutRounding) {
     auto cli = client();
     const auto listing = cli.Get("/api/v1/sandbox/worlds"); ASSERT_TRUE(listing);

@@ -560,11 +560,17 @@ void HttpServer::register_world_registry_routes() {
         if (!validated) { send_v1_error(response, request, 400, validated.code, validated.message); return; }
         std::lock_guard lock(genesis_import_mutex_);
         prune_genesis_transfers(revoked_genesis_transfers_);
-        if (identified) {
-            if (!revoked_genesis_transfers_.contains(transfer) && revoked_genesis_transfers_.size() >= 1024) { send_v1_error(response, request, 503, "GENESIS_TRANSFER_CAPACITY", "Genesis transfer cancellation capacity is full"); return; }
+        if (identified && !revoked_genesis_transfers_.contains(transfer) && revoked_genesis_transfers_.size() >= 1024) {
+            send_v1_error(response, request, 503, "GENESIS_TRANSFER_CAPACITY", "Genesis transfer cancellation capacity is full");
+            return;
+        }
+        const auto outcome = genesis_import_.discard_checked(transfer, raw.body.at("sha256").get_ref<const std::string&>());
+        // A cancellation can arrive before chunk zero. Only a known mismatch
+        // should keep that transfer ID open for the active uploader.
+        if (identified && outcome != ResearchImportBuffer::DiscardResult::HashMismatch) {
             revoked_genesis_transfers_[transfer] = std::chrono::steady_clock::now();
         }
-        const auto discarded = genesis_import_.discard(transfer, raw.body.at("sha256").get_ref<const std::string&>());
+        const bool discarded = outcome == ResearchImportBuffer::DiscardResult::Discarded;
         response.set_header("Cache-Control", "no-store");
         send_json(response, json{{"schema_version", 1}, {"discarded", discarded}});
     });

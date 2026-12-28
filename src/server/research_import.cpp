@@ -61,12 +61,14 @@ Result ResearchImportBuffer::append(std::string_view world, std::string_view has
     }
     return Result::success({bytes_.size(), {}});
 }
-bool ResearchImportBuffer::discard(std::string_view world, std::string_view hash) {
+ResearchImportBuffer::DiscardResult ResearchImportBuffer::discard_checked(
+    std::string_view world, std::string_view hash) {
     std::lock_guard lock(mutex_);
     expire_locked(std::chrono::steady_clock::now());
-    if (hash_.empty() || world_ != world || hash_ != hash) return false;
+    if (hash_.empty() || world_ != world) return DiscardResult::Missing;
+    if (hash_ != hash) return DiscardResult::HashMismatch;
     reset_locked();
-    return true;
+    return DiscardResult::Discarded;
 }
 common::Result<std::string> ResearchImportBuffer::completed(std::string_view world, std::string_view hash) {
     std::lock_guard lock(mutex_);
