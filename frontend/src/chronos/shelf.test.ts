@@ -9,6 +9,73 @@ const plan = buildPlan(preset("race"));
 const draft: Entry = { version: 1, name: "Reference", saved: 1, until: plan.until_ns, plan };
 afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); });
 
+function run(digit: string, saved = 1): Entry {
+  const checkpoint = { schema: 1, config: plan.config, sha256: digit.repeat(64), time_ns: "1", events: 1 } as unknown as Checkpoint;
+  return { ...draft, plan: undefined, checkpoint, saved };
+}
+
+it("preserves unreadable drafts for explicit removal before autosaving", () => {
+  localStorage.setItem(draftKey, "damaged");
+  expect(() => saveEntry(localStorage, draftKey, draft)).toThrow();
+  expect(localStorage.getItem(draftKey)).toBe("damaged");
+  removeEntry(localStorage, listEntries(localStorage)[0]);
+  saveEntry(localStorage, draftKey, draft);
+  expect(listEntries(localStorage)[0].entry).toEqual(draft);
+});
+
+it("does not overwrite or rotate a checkpoint stored under the wrong digest", () => {
+  const key = recentPrefix + "a".repeat(64);
+  const raw = JSON.stringify(run("b"));
+  localStorage.setItem(key, raw);
+  expect(listEntries(localStorage)[0].entry).toBeUndefined();
+  expect(() => saveEntry(localStorage, key, run("a"))).toThrow();
+  for (let i = 0; i < 12; i++) {
+    const digit = (i + 1).toString(16).padStart(2, "0");
+    const next = run("0", i + 2);
+    const digest = digit.repeat(32);
+    next.checkpoint!.sha256 = digest;
+    saveEntry(localStorage, recentPrefix + digest, next);
+  }
+  expect(localStorage.getItem(key)).toBe(raw);
+});
+
+it("rechecks eviction candidates if another tab replaces a run during rotation", () => {
+  for (let i = 0; i < 12; i++) {
+    const entry = run(i.toString(16), i + 1);
+    saveEntry(localStorage, recentPrefix + entry.checkpoint!.sha256, entry);
+  }
+  const oldest = recentPrefix + "0".repeat(64);
+  const replacement = JSON.stringify(run("0", 99));
+  const store: Storage = {
+    get length() { return localStorage.length; },
+    key: index => localStorage.key(index),
+    setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: key => localStorage.removeItem(key),
+    clear: () => localStorage.clear(),
+    getItem(key) {
+      const raw = localStorage.getItem(key);
+      if (key === oldest) localStorage.setItem(key, replacement);
+      return raw;
+    },
+  };
+  saveEntry(store, recentPrefix + "f".repeat(64), run("f", 13));
+  expect(localStorage.getItem(oldest)).toBe(replacement);
+});
+
+it("keeps automatic checkpoints out of the draft slot and plans out of run slots", () => {
+  expect(() => saveEntry(localStorage, draftKey, run("a"))).toThrow();
+  const key = recentPrefix + "b".repeat(64);
+  localStorage.setItem(key, JSON.stringify(draft));
+  expect(listEntries(localStorage)[0].entry).toBeUndefined();
+});
+
+it("refuses collisions between named saves", () => {
+  const key = namedPrefix + "shared";
+  saveEntry(localStorage, key, draft);
+  expect(() => saveEntry(localStorage, key, run("b"))).toThrow();
+  expect(listEntries(localStorage)[0].entry).toEqual(draft);
+});
+
 it("rotates automatic runs while preserving drafts, bookmarks, unreadable data and other workspaces", () => {
   localStorage.setItem("other", "user data");
   localStorage.setItem(namedPrefix + "broken", "!");

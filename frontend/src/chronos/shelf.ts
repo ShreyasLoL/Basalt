@@ -1,5 +1,17 @@
 import { draftKey, namedPrefix, parseEntry, prefix, recentPrefix, type Entry, type Row } from "./archive";
 
+const recentLimit = 12;
+
+// Damaged or misplaced records remain visible for explicit removal. An
+// automatic save must never replace one or count it toward run rotation.
+function storedEntry(key: string, raw: string): Entry {
+  const entry = parseEntry(raw);
+  if (key === draftKey && entry.plan) return entry;
+  if (key.startsWith(namedPrefix) && key.length > namedPrefix.length) return entry;
+  if (entry.checkpoint && key === recentPrefix + entry.checkpoint.sha256) return entry;
+  throw new Error("Saved experiment does not match its storage key.");
+}
+
 export function listEntries(store: Storage, previous: Row[] = []): Row[] {
   const cache = new Map(previous.map(row => [row.key, row]));
   const rows: Row[] = [];
@@ -14,7 +26,7 @@ export function listEntries(store: Storage, previous: Row[] = []): Row[] {
       continue;
     }
     const row: Row = { key, raw, bytes: (key.length + raw.length) * 2 };
-    try { row.entry = parseEntry(raw); } catch { /* Leave damaged data available for removal. */ }
+    try { row.entry = storedEntry(key, raw); } catch { /* Keep the original bytes for removal. */ }
     rows.push(row);
   }
   return rows.sort((a,b) => (b.entry?.saved ?? 0) - (a.entry?.saved ?? 0));
@@ -22,21 +34,20 @@ export function listEntries(store: Storage, previous: Row[] = []): Row[] {
 
 export function saveEntry(store: Storage, key: string, entry: Entry, previous: Row[] = []) {
   const raw = JSON.stringify(entry);
-  parseEntry(raw);
-  if (key === draftKey || key.startsWith(namedPrefix)) {
-    store.setItem(key, raw);
-    return;
-  }
-  if (!entry.checkpoint || key !== recentPrefix + entry.checkpoint.sha256) throw new Error("Invalid run key.");
+  storedEntry(key, raw);
   const prior = store.getItem(key);
   if (prior === raw) return;
-  // A revisit can update the recency, display name or parent without changing
-  // the checkpoint. Leave unreadable records for explicit removal.
-  if (prior !== null) parseEntry(prior);
+  if (prior !== null) {
+    if (key.startsWith(namedPrefix)) throw new Error("A named save already uses this key.");
+    storedEntry(key, prior);
+  }
   store.setItem(key, raw);
+  if (!key.startsWith(recentPrefix)) return;
   // Evict only successful automatic captures. Never trade a named save for free space.
   const older = listEntries(store, previous).filter(r => r.entry && r.key !== key && r.key.startsWith(recentPrefix));
-  for (const row of older.slice(11)) store.removeItem(row.key);
+  for (const row of older.slice(recentLimit - 1)) {
+    if (store.getItem(row.key) === row.raw) store.removeItem(row.key);
+  }
 }
 
 export function removeEntry(store: Storage, row: Row) {
