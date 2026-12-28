@@ -23,6 +23,8 @@
 #include <string>
 #include <vector>
 
+namespace basalt::persistence::detail { class ExclusiveFileLock; }
+
 namespace basalt::server {
 
 class ResearchArchive;
@@ -71,9 +73,8 @@ private:
         std::string route;
     };
     mutable std::mutex worlds_mutex_{};
-    struct WorldRegistryLock;
     // Declared before world owners so it is released after their checkpoint locks.
-    std::unique_ptr<WorldRegistryLock> durable_world_lock_{};
+    std::unique_ptr<persistence::detail::ExclusiveFileLock> durable_world_lock_{};
     std::map<std::string, std::shared_ptr<economy::SandboxRuntime>> volatile_worlds_{};
     std::map<std::string, std::shared_ptr<economy::SandboxRuntime>> durable_worlds_{};
     struct ArchivedWorld { std::uint64_t revision{}; std::string checkpoint_sha256; };

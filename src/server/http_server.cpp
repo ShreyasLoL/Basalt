@@ -4,6 +4,7 @@
 #include "basalt/economy/default_genesis.hpp"
 #include "basalt/persistence/history.hpp"
 #include "basalt/persistence/checkpoint.hpp"
+#include "../persistence/exclusive_file_lock.hpp"
 #include "../persistence/storage_io.hpp"
 #include "basalt/economy/paced_world.hpp"
 #include "basalt/common/logger.hpp"
@@ -33,16 +34,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#ifdef _WIN32
-#define NOMINMAX
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
-
 namespace basalt::server {
 namespace {
 
@@ -231,16 +222,6 @@ void send_sandbox_command_error(httplib::Response& response, const httplib::Requ
 
 } // namespace
 
-struct HttpServer::WorldRegistryLock {
-#ifdef _WIN32
-    HANDLE handle{INVALID_HANDLE_VALUE};
-    ~WorldRegistryLock() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
-#else
-    int handle{-1};
-    ~WorldRegistryLock() { if (handle >= 0) { (void)flock(handle, LOCK_UN); (void)close(handle); } }
-#endif
-};
-
 HttpServer::~HttpServer() = default;
 
 std::string HttpServer::make_instance_id() {
@@ -269,27 +250,11 @@ common::Result<void> HttpServer::enable_durable_worlds(const std::filesystem::pa
     std::lock_guard lock(worlds_mutex_);
     if (directory.empty() || !durable_world_directory_.empty())
         return Result::failure({"WORLD_DIRECTORY", "Durable world directory is invalid or already configured"});
-    auto registry_lock = std::make_unique<WorldRegistryLock>();
-    const auto lock_path = directory / "basalt-world-registry.lock";
-#ifdef _WIN32
-    registry_lock->handle = CreateFileW(lock_path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-        OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (registry_lock->handle == INVALID_HANDLE_VALUE)
-        return Result::failure({"WORLD_REGISTRY_LOCKED", "Could not exclusively lock the durable world registry"});
-    BY_HANDLE_FILE_INFORMATION lock_info{};
-    if (GetFileType(registry_lock->handle) != FILE_TYPE_DISK || !GetFileInformationByHandle(registry_lock->handle, &lock_info) ||
-        (lock_info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) || lock_info.nNumberOfLinks != 1)
+    auto registry_lock = std::make_unique<persistence::detail::ExclusiveFileLock>(directory / "basalt-world-registry.lock");
+    if (registry_lock->status() == persistence::detail::ExclusiveFileLock::Status::InvalidFile)
         return Result::failure({"WORLD_REGISTRY_LOCK_PATH", "Registry lock must be a regular file without additional hard links"});
-#else
-    registry_lock->handle = ::open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
-    if (registry_lock->handle < 0)
+    if (!registry_lock->acquired())
         return Result::failure({"WORLD_REGISTRY_LOCKED", "Could not exclusively lock the durable world registry"});
-    struct stat lock_info{};
-    if (fstat(registry_lock->handle, &lock_info) != 0 || !S_ISREG(lock_info.st_mode) || lock_info.st_nlink != 1)
-        return Result::failure({"WORLD_REGISTRY_LOCK_PATH", "Registry lock must be a regular file without additional hard links"});
-    if (flock(registry_lock->handle, LOCK_EX | LOCK_NB) != 0)
-        return Result::failure({"WORLD_REGISTRY_LOCKED", "Could not exclusively lock the durable world registry"});
-#endif
     std::error_code ec;
     std::filesystem::directory_iterator it(directory, ec), end;
     if (ec) return Result::failure({"WORLD_DIRECTORY", "Could not read durable world directory"});
