@@ -65,6 +65,7 @@ it("never publishes a delayed instrument over a new selection or its retry", asy
     .mockResolvedValueOnce(Response.json(windowFor("9002", "1s", 500000)));
   vi.stubGlobal("fetch", fetcher);
   const view = render(<ChartPanel instrumentId="9001" />);
+  await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
   view.rerender(<ChartPanel instrumentId="9002" />);
   fireEvent.click(await screen.findByText("Retry history"));
   await screen.findByText("Fit history");
@@ -75,6 +76,23 @@ it("never publishes a delayed instrument over a new selection or its retry", asy
   expect(chart.setData).toHaveBeenCalledOnce();
   expect(screen.getAllByRole("cell", { name: "₹50.00", hidden: true })).toHaveLength(4);
   expect(screen.queryByText("₹100.85")).toBeNull();
+});
+
+it("removes a pending chart when support is withdrawn and ignores its late reply", async () => {
+  let resolve!: (reply: Response) => void;
+  const fetcher = vi.fn().mockReturnValueOnce(new Promise<Response>(done => { resolve = done; }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<ChartPanel instrumentId="9001" />);
+  await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+  act(() => useWorkstation.setState(state => ({
+    health: { ...state.health!, historicalBarsAvailable: false },
+  })));
+  expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
+  await act(async () => resolve(Response.json(windowFor("9001"))));
+  expect(screen.getByText(/does not provide one-minute bars/)).toBeVisible();
+  expect(screen.queryByRole("group", { name: "Chart interval" })).toBeNull();
+  expect(screen.queryByText(/Historical bars/)).toBeNull();
+  expect(chart.setData).not.toHaveBeenCalled();
 });
 
 it("shows the cursor, retention and finalization for the exact rows in the chart", async () => {
