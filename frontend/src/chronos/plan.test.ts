@@ -47,6 +47,22 @@ describe("Chronos plans", () => {
     expect(plan.config.profiles?.[0].paths).toEqual({ market: { min: "9", max: "12" }, service: ["0", "0", "9007199254740993"] });
     expect(buildPlan(edit(plan))).toEqual(plan);
   });
+  it("reserves space for every initial wake, command and operating close", () => {
+    const manual = preset("race");
+    manual.world.capacity = 3;
+    expect(() => buildPlan(manual)).toThrow(/at least 4/);
+    manual.world.capacity = 4;
+    expect(buildPlan(manual).config.capacity).toBe(4);
+
+    const automatic = preset("blank");
+    delete automatic.world.autonomous;
+    delete automatic.world.population;
+    automatic.world.capacity = 96;
+    expect(() => buildPlan(automatic)).toThrow(/at least 97/);
+    automatic.world.capacity = 97;
+    expect(buildPlan(automatic).config.capacity).toBe(97);
+  });
+
   it("rejects numeric send times supplied through JSON", () => {
     const plan = JSON.parse(JSON.stringify(race));
     plan.config.commands[0].send_ns = 42;

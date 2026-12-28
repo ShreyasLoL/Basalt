@@ -1,5 +1,5 @@
 import { NumberField, TimeField } from "./Fields";
-import { seeds, type Draft } from "./plan";
+import { initialEvents, seeds, type Draft } from "./plan";
 
 export interface EditorProps {
   draft: Draft;
@@ -30,11 +30,12 @@ export function WorldEditor({ draft, change }: EditorProps) {
       <div className="ch-grid">
         <NumberField label="Service slots" min={1} max={100000} value={w.service_limit ?? 1024}
           onChange={service_limit => patch({ service_limit })} />
-        <NumberField label="Pending events" min={1} max={100000} value={w.capacity ?? 100000}
+        <NumberField label="Pending events" min={initialEvents(draft)} max={100000} value={w.capacity ?? 100000}
           onChange={capacity => patch({ capacity })} />
         <NumberField label="Same-time events" min={1} max={1000000} value={w.cascade ?? 100000}
           onChange={cascade => patch({ cascade })} />
       </div>
+      <p>The initial schedule needs {initialEvents(draft)} slots. Later events can use more.</p>
     </details>
   </div>;
 }

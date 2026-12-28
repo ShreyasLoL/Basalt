@@ -96,6 +96,15 @@ export function controls(draft: Draft) {
     trace_limit: integer(draft.rows, "Trace rows", 0, 1024) };
 }
 
+// Simulation::Simulation seeds one operating close, all manual sends and
+// exactly one wake per autonomous participant before processing any events.
+export function initialEvents({ world, commands }: Draft) {
+  const population = world.population ?? 96;
+  const wakes = world.autonomous !== false && Number.isInteger(population) && population >= 12 && population <= 256
+    ? population : 0;
+  return 1 + commands.length + wakes;
+}
+
 export function buildPlan(d: Draft): Plan {
   const config: Config = { ...d.world };
   const count = integer(config.population ?? 96, "Population", 12, 256);
@@ -134,6 +143,9 @@ export function buildPlan(d: Draft): Plan {
   for (const seed of seeds) integer(config[seed] ?? 42, seed, 0, Number.MAX_SAFE_INTEGER);
   for (const k of ["capacity", "cascade", "service_limit"] as const)
     integer(config[k] ?? 1, k, 1, k === "cascade" ? 1000000 : 100000);
+  const required = initialEvents(d);
+  if (config.capacity !== undefined && config.capacity < required)
+    throw new Error("Set Pending events to at least " + required + " for the initial schedule.");
   const defaults = delays(d.defaults);
   if (Object.keys(defaults).length || d.keepEmpty.defaults) config.defaults = defaults;
   const actors = new Set<number>();

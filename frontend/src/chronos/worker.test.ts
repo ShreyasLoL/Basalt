@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { expect, it } from "vitest";
 import { readFile } from "./files";
 import { sameCheckpoint } from "./checkpoint";
+import { buildPlan, preset } from "./plan";
 import type { Request } from "./model";
 
 // Frontend-only development does not require a native build. CI supplies the
@@ -12,13 +13,25 @@ import type { Request } from "./model";
 const worker = process.env.BASALT_CHRONOS_WORKER;
 function run(request: Request) {
   const wire = execFileSync(resolve(worker!), {
-    input: JSON.stringify({ ...request, trace_limit: 0 }), encoding: "utf8", timeout: 15_000,
+    input: JSON.stringify({ ...request, trace_limit: 0 }), encoding: "utf8", timeout: 15_000, stdio: "pipe",
   });
   const { checkpoint, status, summary, observed } = JSON.parse(wire);
   const opened = readFile(JSON.stringify(checkpoint));
   if (!("checkpoint" in opened)) throw new Error("Worker returned a plan in place of a checkpoint.");
   return { checkpoint: opened.checkpoint, status, summary, observed };
 }
+
+it.runIf(worker).each([false, true])("matches native initial capacity with autonomous=%s", autonomous => {
+  const draft = preset("race");
+  draft.world.autonomous = autonomous;
+  const initial = autonomous ? 40 : 4;
+  draft.world.capacity = initial;
+  const plan = buildPlan(draft);
+  expect(run({ ...plan, max_events: 0 }).checkpoint.events).toBe(0);
+  draft.world.capacity = initial - 1;
+  expect(() => buildPlan(draft)).toThrow(/at least/);
+  expect(() => run({ ...plan, config: { ...plan.config, capacity: initial - 1 }, max_events: 0 })).toThrow(/calendar full/);
+});
 
 it.runIf(worker).each(["race", "halt", "operating", "supply"])(
   "resumes the desktop %s file to the same native state as uninterrupted execution",
