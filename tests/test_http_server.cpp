@@ -3627,6 +3627,9 @@ TEST_F(HttpServerTest, V1ReadRoutesReturnSchemaVersionedFrontendShapes) {
     EXPECT_EQ(health_json.at("state"), "OK");
     EXPECT_FALSE(health_json.at("websocket_available").get<bool>());
     EXPECT_FALSE(health_json.at("paper_trading_writable").get<bool>());
+    for (const auto* field : {"strategy_commands_available", "market_replay_available",
+                              "backtests_available", "historical_bars_available"})
+        EXPECT_FALSE(health_json.at(field).get<bool>()) << field;
 
     const auto watch = cli.Get("/api/v1/market/watch");
     ASSERT_TRUE(watch);
@@ -3667,6 +3670,37 @@ TEST_F(HttpServerTest, V1ReadRoutesReturnSchemaVersionedFrontendShapes) {
         ASSERT_EQ(response->status, 200) << path;
         EXPECT_EQ(Json::parse(response->body).at("schema_version"), 1) << path;
     }
+}
+
+TEST_F(HttpServerTest, SourceInventoryExposesOnlyTheActiveOfflineProvider) {
+    auto cli = client();
+    const auto response = cli.Get("/api/v1/data-sources");
+    ASSERT_TRUE(response && response->status == 200);
+    const auto body = Json::parse(response->body);
+    EXPECT_EQ(body.at("schema_version"), 1);
+    EXPECT_EQ(body.at("providers"), Json::parse(R"([{"id":"SYNTHETIC","name":"SYNTHETIC",
+        "source":"SYNTHETIC","state":"CONNECTED","subscriptions":1,"quality":"OK"}])"));
+}
+
+TEST_F(HttpServerTest, StrategyInventoryIsReadOnlyAndLeavesThePaperLedgerUntouched) {
+    auto cli = client();
+    const auto before = platform->snapshot();
+    ASSERT_TRUE(before);
+    const auto response = cli.Get("/api/v1/strategies");
+    ASSERT_TRUE(response && response->status == 200);
+    const auto body = Json::parse(response->body);
+    EXPECT_EQ(body.at("schema_version"), 1);
+    EXPECT_EQ(body.at("strategies"), Json::parse(R"([{"id":"SYNTHETIC_DEMO","name":"Synthetic path demonstration",
+        "version":"1.0.0","state":"RUNNING","lastSignal":null,"error":null}])"));
+    const auto write = cli.Post("/api/v1/strategies/SYNTHETIC_DEMO/commands", R"({"action":"pause"})", "application/json");
+    ASSERT_TRUE(write);
+    EXPECT_EQ(write->status, 501);
+    const auto after = platform->snapshot();
+    ASSERT_TRUE(after);
+    EXPECT_EQ(after.value().ticks_processed, before.value().ticks_processed);
+    EXPECT_EQ(after.value().ledger_hash, before.value().ledger_hash);
+    ASSERT_TRUE(platform->strategy_snapshot());
+    EXPECT_EQ(platform->strategy_snapshot()->state, basalt::strategy::LifecycleState::Running);
 }
 
 TEST_F(HttpServerTest, PaperWritesAreUnavailableAndNeverRoutedToTheLegacyBook) {

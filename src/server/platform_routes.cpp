@@ -88,9 +88,42 @@ void HttpServer::register_platform_routes() {
                                  {"storage", "in_memory_session"},
                                  {"websocket_available", false},
                                  {"paper_trading_writable", false},
+                                 {"strategy_commands_available", false},
+                                 {"market_replay_available", false},
+                                 {"backtests_available", false},
+                                 {"historical_bars_available", false},
                                  {"message", connected
                                      ? "REST v1 connected; WebSocket streaming is unavailable in this server build"
                                      : "HTTP server is running without a platform read model"}});
+    });
+
+    server_.Get("/api/v1/data-sources", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!platform_runner_) {
+            send_v1_error(response, request, 503, "PLATFORM_UNAVAILABLE", "Provider inventory is not connected");
+            return;
+        }
+        const auto source = platform_runner_->source_snapshot();
+        const json provider{{"id", source.name}, {"name", source.name},
+                            {"source", std::string(common::to_string(common::DataSourceType::Synthetic))},
+                            {"state", source.connected ? "CONNECTED" : "DISCONNECTED"},
+                            {"quality", std::string(common::to_string(source.quality))},
+                            {"subscriptions", source.subscriptions}};
+        send_json(response, json{{"schema_version", 1}, {"providers", json::array({provider})}});
+    });
+
+    server_.Get("/api/v1/strategies", [this](const httplib::Request& request, httplib::Response& response) {
+        if (!platform_runner_) {
+            send_v1_error(response, request, 503, "PLATFORM_UNAVAILABLE", "Strategy inventory is not connected");
+            return;
+        }
+        json rows = json::array();
+        if (const auto item = platform_runner_->strategy_snapshot()) {
+            // Never publish strategy parameters, generated orders or exception messages.
+            rows.push_back({{"id", item->id}, {"name", item->name}, {"version", item->version},
+                            {"state", std::string(strategy::to_string(item->state))},
+                            {"lastSignal", nullptr}, {"error", nullptr}});
+        }
+        send_json(response, json{{"schema_version", 1}, {"strategies", std::move(rows)}});
     });
 
     server_.Get("/api/v1/market/watch", [this](const httplib::Request& request,
