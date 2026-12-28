@@ -1,6 +1,7 @@
 #include "basalt/server/research_archive.hpp"
 #include "basalt/persistence/history.hpp"
 #include "basalt/economy/private_storage.hpp"
+#include "../persistence/exclusive_file_lock.hpp"
 #include "../persistence/storage_io.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -8,16 +9,6 @@
 #include <mutex>
 #include <stdexcept>
 #include <system_error>
-
-#ifdef _WIN32
-#define NOMINMAX
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 
 namespace basalt::server {
 namespace {
@@ -35,50 +26,6 @@ bool valid_id(std::string_view id) {
         return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
     });
 }
-class ArchiveLock {
-public:
-    explicit ArchiveLock(const std::filesystem::path& path) {
-#ifdef _WIN32
-        handle_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
-                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-        BY_HANDLE_FILE_INFORMATION info{};
-        if (handle_ != INVALID_HANDLE_VALUE && (GetFileType(handle_) != FILE_TYPE_DISK ||
-            !GetFileInformationByHandle(handle_, &info) ||
-            (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) ||
-            info.nNumberOfLinks != 1)) {
-            CloseHandle(handle_); handle_ = INVALID_HANDLE_VALUE;
-        }
-#else
-        handle_ = ::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
-        struct stat info{};
-        if (handle_ >= 0 && (fstat(handle_, &info) != 0 || !S_ISREG(info.st_mode) ||
-            info.st_nlink != 1 || flock(handle_, LOCK_EX | LOCK_NB) != 0)) {
-            close(handle_); handle_ = -1;
-        }
-#endif
-    }
-    ~ArchiveLock() {
-#ifdef _WIN32
-        if (handle_ != INVALID_HANDLE_VALUE) CloseHandle(handle_);
-#else
-        if (handle_ >= 0) { (void)flock(handle_, LOCK_UN); (void)close(handle_); }
-#endif
-    }
-    bool acquired() const {
-#ifdef _WIN32
-        return handle_ != INVALID_HANDLE_VALUE;
-#else
-        return handle_ >= 0;
-#endif
-    }
-private:
-#ifdef _WIN32
-    HANDLE handle_{INVALID_HANDLE_VALUE};
-#else
-    int handle_{-1};
-#endif
-};
-
 common::Result<Json> read_archive(const std::filesystem::path& path) {
     std::error_code ec;
     const auto status = std::filesystem::symlink_status(path, ec);
@@ -152,7 +99,7 @@ common::Result<T> with_archive(const std::filesystem::path& configured, Operatio
     auto directory = configured.empty() ? economy::default_world_directory()
                                         : common::Result<std::filesystem::path>::success(configured);
     if (!directory) return common::Result<T>::failure(directory.error());
-    ArchiveLock lock(directory.value() / "research-runs-v1.lock");
+    persistence::detail::ExclusiveFileLock lock(directory.value() / "research-runs-v1.lock");
     if (!lock.acquired()) return fail<T>("RESEARCH_ARCHIVE_BUSY", "Research archive is unavailable or locked");
     const auto path = directory.value() / "research-runs-v1.json";
     auto archive = read_archive(path);
