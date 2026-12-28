@@ -1538,6 +1538,44 @@ TEST_F(HttpServerTest, ScenarioWarmupPublishesRealBoundedActivity) {
     EXPECT_EQ(Json::parse(primary->body).at("revision"), 0);
 }
 
+// Block only the first reservation for one ID. Release before joining the
+// worker, including when a fatal assertion aborts a concurrency test.
+struct ReservationGate {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool entered{};
+    bool released{};
+
+    void arrive() {
+        std::unique_lock lock(mutex);
+        if (entered) return;
+        entered = true;
+        cv.notify_all();
+        cv.wait(lock, [&] { return released; });
+    }
+    bool wait_for_entry() {
+        std::unique_lock lock(mutex);
+        return cv.wait_for(lock, std::chrono::seconds(10), [&] { return entered; });
+    }
+    struct ReleaseOnExit {
+        ReservationGate& gate;
+        ~ReleaseOnExit() {
+            std::lock_guard lock(gate.mutex);
+            gate.released = true;
+            gate.cv.notify_all();
+        }
+    };
+};
+
+std::shared_ptr<ReservationGate> hold_reservation(basalt::server::HttpServer& server, const std::string& target) {
+    auto gate = std::make_shared<ReservationGate>();
+    basalt::server::HttpServerTestAccess::set_after_world_reservation(
+        server, [gate, target](const std::string& id) {
+            if (id == target) gate->arrive();
+        });
+    return gate;
+}
+
 TEST_F(HttpServerTest, WarmupReservesCapacityWithoutBlockingOtherWorlds) {
     auto cli = client();
     const auto listing = cli.Get("/api/v1/sandbox/worlds"); ASSERT_TRUE(listing);
@@ -1552,32 +1590,7 @@ TEST_F(HttpServerTest, WarmupReservesCapacityWithoutBlockingOtherWorlds) {
     }
     const auto warming_id = "v-" + instance + "-warming";
     const auto body = std::string(R"({"storage":"VOLATILE","name":"warming","scenario":"normal","warmup_steps":1})");
-    struct Gate {
-        std::mutex mutex;
-        std::condition_variable cv;
-        bool entered{};
-        bool released{};
-
-        void release() {
-            {
-                std::lock_guard lock(mutex);
-                released = true;
-            }
-            cv.notify_all();
-        }
-    };
-    auto gate = std::make_shared<Gate>();
-    basalt::server::HttpServerTestAccess::set_after_world_reservation(
-        *server, [gate, warming_id](const std::string& id) {
-            if (id != warming_id) return;
-            std::unique_lock lock(gate->mutex);
-            // Only the first request may wait, even if duplicate detection regresses.
-            if (gate->entered) return;
-            gate->entered = true;
-            gate->cv.notify_all();
-            gate->cv.wait(lock, [&] { return gate->released; });
-        });
-
+    const auto gate = hold_reservation(*server, warming_id);
     int result_status = 0;
     std::jthread creator([&] {
         auto other = client();
@@ -1585,16 +1598,8 @@ TEST_F(HttpServerTest, WarmupReservesCapacityWithoutBlockingOtherWorlds) {
         result_status = result ? result->status : -1;
     });
     {
-        // Release before creator joins, even when a fatal assertion exits the test.
-        struct ReleaseOnExit {
-            Gate& gate;
-            ~ReleaseOnExit() { gate.release(); }
-        } release_on_exit{*gate};
-        {
-            std::unique_lock lock(gate->mutex);
-            ASSERT_TRUE(gate->cv.wait_for(lock, std::chrono::seconds(10),
-                                          [&] { return gate->entered; }));
-        }
+        ReservationGate::ReleaseOnExit release_on_exit{*gate};
+        ASSERT_TRUE(gate->wait_for_entry());
 
         cli.set_read_timeout(5);
         const auto duplicate = cli.Post("/api/v1/sandbox/worlds", body, "application/json");
