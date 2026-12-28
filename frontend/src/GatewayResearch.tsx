@@ -4,7 +4,7 @@ import { EmptyState, PageHeader } from "./WorkspaceUI";
 import { memo, useEffect, useState, type FormEvent } from "react";
 import { RunResults } from "./RunResults";
 import { useSandboxSelection } from "./SandboxWorldSelection";
-import { fetchOptional } from "./api";
+import { fetchOptional, isGatewayId } from "./api";
 import { useWorkstation } from "./store";
 import type { ApiMode } from "./types";
 import { sourceLabel, EndpointNotice, LoadingState } from "./GatewayStatus";
@@ -116,7 +116,7 @@ export const Backtesting = memo(function Backtesting({
           execution_model: "BAR_APPROXIMATION_MODEL",
         }),
       });
-      if (!result.run_id) throw new Error("The server did not return a run identifier.");
+      if (!isGatewayId(result?.run_id)) throw new Error("The server did not return a valid run identifier.");
       const definition = strategies.find(item => item.id === strategy);
       onQueued({ id: result.run_id, dataset: selectedDataset.label, strategy: definition?.name ?? strategy,
         datasetId: selectedDataset.id, datasetHash: selectedDataset.hash, strategyId: strategy, strategyVersion: definition?.version });
@@ -195,14 +195,15 @@ function ReplayTransport({ mode }: { mode: ApiMode }) {
   const sessionHint = "Enter a stored session ID. The local replay API validates availability when a command is sent.";
   const [message, setMessage] = useState(sessionHint);
   const [commandFailed, setCommandFailed] = useState(false);
-  const sessionReady = mode === "v1" && session.trim().length > 0;
+  const sessionId = session.trim();
+  const sessionReady = mode === "v1" && isGatewayId(sessionId);
 
   async function command(action: string, extra: Record<string, unknown> = {}) {
     if (mode !== "v1") {
       setMessage("Replay controls require the REST v1 API; the current server mode does not support them.");
       return;
     }
-    if (!session.trim()) {
+    if (!sessionReady) {
       setMessage("Enter a stored session ID before controlling replay.");
       return;
     }
@@ -210,7 +211,7 @@ function ReplayTransport({ mode }: { mode: ApiMode }) {
     setCommandFailed(false);
     setBusyAction(action);
     try {
-      await fetchOptional("/api/v1/replay/" + encodeURIComponent(session.trim()) + "/commands", {
+      await fetchOptional("/api/v1/replay/" + encodeURIComponent(sessionId) + "/commands", {
         method: "POST",
         body: JSON.stringify({ action, ...extra }),
       });
@@ -222,8 +223,8 @@ function ReplayTransport({ mode }: { mode: ApiMode }) {
       setBusyAction(null);
     }
   }
-  const seekSequence = Number(eventSequence);
-  const seekReady = eventSequence.trim().length > 0 && Number.isSafeInteger(seekSequence) && seekSequence >= 0;
+  const seekSequence = /^\d+$/.test(eventSequence) ? Number(eventSequence) : NaN;
+  const seekReady = Number.isSafeInteger(seekSequence);
   const sessionStatus = mode !== "v1" ? mode === "legacy" ? "LEGACY MODE" : mode.toUpperCase() : session.trim() ? "SESSION ID ENTERED" : "NO SESSION";
   return (
     <>
@@ -231,7 +232,12 @@ function ReplayTransport({ mode }: { mode: ApiMode }) {
       <section className="panel replay-panel">
         <div className="section-heading"><div><div className="eyebrow">REPLAY TRANSPORT</div><h2>Deterministic session</h2></div><span className="quality-badge">{sessionStatus}</span></div>
         {mode !== "v1" && <div className="inline-notice">Replay commands are unavailable until the REST v1 service is connected.</div>}
-        <label>Session ID<input value={session} disabled={busyAction !== null} onChange={(event) => { setSession(event.target.value); setMessage(sessionHint); setCommandFailed(false); }} placeholder="Stored .blog or imported session ID" autoComplete="off" /></label>
+        <label>Session ID<input value={session} disabled={busyAction !== null} onChange={(event) => {
+          setSession(event.target.value);
+          setEventSequence("");
+          setMessage(sessionHint);
+          setCommandFailed(false);
+        }} placeholder="Stored .blog or imported session ID" autoComplete="off" /></label>
         <div className="replay-groups"><fieldset><legend>Playback</legend><div className="transport-controls">
           <button className="subtle-button" type="button" onClick={() => void command("play")} disabled={!sessionReady || busyAction !== null}>{busyAction === "play" ? "Starting…" : "Play"}</button>
           <button className="subtle-button" type="button" onClick={() => void command("pause")} disabled={!sessionReady || busyAction !== null}>{busyAction === "pause" ? "Pausing…" : "Pause"}</button>

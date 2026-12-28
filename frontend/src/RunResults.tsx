@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { fetchOptional } from "./api";
+import { fetchOptional, isGatewayId } from "./api";
 
 interface RunReport {
   status?: string;
@@ -9,7 +9,7 @@ interface RunReport {
 
 export function RunResults({ initialId, connected }: { initialId: string; connected: boolean }) {
   const [input, setInput] = useState(initialId);
-  const [request, setRequest] = useState<{ id: string } | null>(() => initialId ? { id: initialId } : null);
+  const [request, setRequest] = useState<{ id: string } | null>(() => isGatewayId(initialId) ? { id: initialId } : null);
   const [report, setReport] = useState<RunReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -31,14 +31,14 @@ export function RunResults({ initialId, connected }: { initialId: string; connec
   }, [request, connected]);
   function inspect(event: FormEvent) {
     event.preventDefault();
-    if (input.trim() && connected) setRequest({ id: input.trim() });
+    if (isGatewayId(input.trim()) && connected) setRequest({ id: input.trim() });
   }
   const manifest = report?.manifest;
   return <section className="panel run-results">
     <div className="section-heading"><h2>Inspect a run</h2></div>
     <form className="seek-controls" onSubmit={inspect}>
       <label>Run ID<input required value={input} onChange={event => setInput(event.target.value)} /></label>
-      <button className="subtle-button" disabled={!connected || loading || !input.trim()}>Load results</button>
+      <button className="subtle-button" disabled={!connected || loading || !isGatewayId(input.trim())}>Load results</button>
     </form>
     {loading && <p role="status">Loading run results…</p>}
     {error && <p role="alert">{error}</p>}

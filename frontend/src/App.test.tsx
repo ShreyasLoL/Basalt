@@ -515,6 +515,30 @@ describe("BASALT workstation", () => {
     expect(screen.queryByText("Replay command accepted: seek")).not.toBeInTheDocument();
   });
 
+  it("does not accept a rounded sequence or carry a seek target into a different replay", async () => {
+    const api = v1ApiFetch();
+    vi.stubGlobal("fetch", api);
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Operating environment"), { target: { value: "Research Laboratory" } });
+    await screen.findByText("RSI Mean Reversion");
+    fireEvent.click(screen.getByRole("button", { name: "Market Replay" }));
+    const session = screen.getByLabelText("Session ID");
+    fireEvent.change(session, { target: { value: ".." } });
+    expect.soft(screen.getByRole("button", { name: "Play" })).toBeDisabled();
+    fireEvent.change(session, { target: { value: "first" } });
+    const target = screen.getByLabelText("Target event sequence");
+    const seek = screen.getByRole("button", { name: "Seek to event" });
+    for (const value of ["1.00000000000000001", "1e2", "9007199254740992"]) {
+      fireEvent.change(target, { target: { value } });
+      expect.soft(seek).toBeDisabled();
+    }
+    fireEvent.change(target, { target: { value: "0" } });
+    expect(seek).toBeEnabled();
+    fireEvent.change(session, { target: { value: "second" } });
+    expect(seek).toBeDisabled();
+    expect(api.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  });
+
   it("keeps replay transport disabled in legacy mode", async () => {
     render(<App />);
     await waitFor(() => expect(useWorkstation.getState().mode).toBe("legacy"));
