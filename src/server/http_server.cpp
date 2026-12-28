@@ -273,6 +273,14 @@ void HttpServer::register_routes() {
     server_.set_keep_alive_timeout(2);
     server_.set_keep_alive_max_count(5);
 
+    // Session snapshots can change across restarts at the same loopback URL.
+    server_.set_post_routing_handler([](const httplib::Request& request, httplib::Response& response) {
+        if ((request.method == "GET" || request.method == "HEAD") &&
+            request.path.starts_with("/api/v1/") && !response.has_header("Cache-Control")) {
+            response.set_header("Cache-Control", "no-store");
+        }
+    });
+
     register_chronos_routes();
     register_world_registry_routes();
     register_research_archive_routes();
