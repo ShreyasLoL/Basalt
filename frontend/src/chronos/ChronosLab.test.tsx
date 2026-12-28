@@ -237,6 +237,21 @@ it("keeps the visible event when a trace page fails replay verification", async 
   expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({ trace_skip: 1, trace_limit: 1, max_events: 28 });
 });
 
+it("flags inconsistent checkpoints even when the server repeats a digest", async () => {
+  const changed = { ...sample, checkpoint: { ...checkpoint, tail_ns: "200" } };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(sample)).mockResolvedValueOnce(response(changed)));
+  render(<ChronosLab />);
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  click("Pin baseline");
+  click("Run from start");
+  await screen.findByText("Committed 28 events.");
+  expect(await screen.findByText(/previous local run was preserved/)).toBeVisible();
+  click("Compare");
+  expect(screen.getByText(/Conflicting checkpoint data/)).toBeVisible();
+  expect(screen.queryByText(/Identical checkpoints/)).toBeNull();
+});
+
 it("posts a real plan, pins a reference and compares the second race", async () => {
   const send = vi.fn().mockResolvedValueOnce(response(sample)).mockResolvedValueOnce(response({
     ...sample, checkpoint: { ...checkpoint, sha256: "b".repeat(64) },

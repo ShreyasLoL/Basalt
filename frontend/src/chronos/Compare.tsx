@@ -1,3 +1,4 @@
+import { sameCheckpoint } from "./checkpoint";
 import type { Session } from "./useSession";
 import { mean } from "./Timing";
 import { OutcomePanel } from "./OutcomePanel";
@@ -8,6 +9,8 @@ export interface CompareProps { baseline: Session; current: Session }
 export function Compare({ baseline, current }: CompareProps) {
   const a = baseline.result;
   const b = current.result;
+  const identical = sameCheckpoint(a.checkpoint, b.checkpoint);
+  const conflict = !identical && a.checkpoint.sha256 === b.checkpoint.sha256;
   const differences = settingsDiff(a.checkpoint.config, b.checkpoint.config);
   const changed = [...new Set(differences.map(row => row.path.split(/[.\[]/)[0]))];
   const counts = ["trades", "sent", "accepted", "cancelled", "rejected", "overloaded", "decisions", "skipped", "deliveries", "peak_pending"];
@@ -17,7 +20,8 @@ export function Compare({ baseline, current }: CompareProps) {
     {baseline.until !== current.until || a.status !== "horizon" || b.status !== "horizon" ?
       <p className="warning">The runs span different horizons or stopped on an event budget. Use matching completed horizons for a controlled comparison.</p> :
       <p>Both runs reached {current.until} ns.</p>}
-    <p>{changed.length ? "Changed settings · " + changed.join(", ") : "Same configuration"} · {a.checkpoint.sha256 === b.checkpoint.sha256 ? "Identical checkpoints" : "Different checkpoints"}</p>
+    <p>{changed.length ? "Changed settings · " + changed.join(", ") : "Same configuration"} · {identical ? "Identical checkpoints" : "Different checkpoints"}</p>
+    {conflict && <p className="warning">Conflicting checkpoint data shares one ID. Verify both runs before using the comparison.</p>}
     {!!differences.length && <details>
       <summary>Inspect {differences.length} changed inputs</summary>
       <p>Array positions start at zero. Absent settings may inherit a default.</p>
