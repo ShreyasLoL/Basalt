@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { findRows, namedPrefix, type Row } from "./archive";
+import { draftKey, findRows, namedPrefix, type Row } from "./archive";
 import { download } from "./files";
 import { useLibrary } from "./useLibrary";
 import type { Controller } from "./useSession";
@@ -51,7 +51,13 @@ export function Library({ control }: { control: Controller }) {
           })}</tbody></table></div>}
       </div>
     </details>
-    {lib.auto && lib.dirty && <p>Draft incomplete. Autosave retains the previous valid plan.</p>}
+    {lib.auto && lib.draftStatus === "incomplete" && <p>Draft incomplete. Autosave retains the previous valid plan.</p>}
+    {lib.auto && lib.draftStatus === "failed" && <p role="alert">
+      Draft autosave failed. {lib.rows.some(row => row.key === draftKey && !row.entry)
+        ? "An unreadable draft is protected in the project library. Remove it only if you no longer need it."
+        : "Check browser storage or export the current plan to keep a copy."}{" "}
+      <button className="text-button" disabled={!!control.pending} onClick={lib.saveDraft}>Retry draft save</button>
+    </p>}
     {lib.error && <p role="alert">{lib.error}</p>}
   </>;
 }

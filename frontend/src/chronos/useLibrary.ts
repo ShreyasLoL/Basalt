@@ -19,15 +19,19 @@ export function useLibrary(control: Controller) {
   const [auto, enable] = useState(() => {
     try { return localStorage.getItem(preference) !== "off"; } catch { return false; }
   });
-  const [dirty, mark] = useState(false);
+  const [draftStatus, mark] = useState<"idle" | "incomplete" | "failed">("idle");
   const initial = useRef(draft);
-  function update(mutate?: (store: Storage) => void) {
+  function update(mutate?: (store: Storage) => void, operation: "library" | "draft" = "library") {
     try {
       mutate?.(localStorage);
       cache.current = listEntries(localStorage, cache.current);
       show(cache.current);
       fail("");
-    } catch { fail("Browser storage is unavailable, full or changed. Export a file to keep this experiment."); }
+      return true;
+    } catch {
+      if (operation === "library") fail("Browser storage is unavailable, full or changed. Export a file to keep this experiment.");
+      return false;
+    }
   }
   useEffect(() => {
     const refresh = () => {
@@ -38,14 +42,15 @@ export function useLibrary(control: Controller) {
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
   }, []);
-  useEffect(() => {
+  function saveDraft() {
     if (!auto || draft === initial.current) return;
     let plan;
-    try { plan = buildPlan(draft); } catch { mark(true); return; }
+    try { plan = buildPlan(draft); } catch { mark("incomplete"); return; }
     const entry: Entry = { version: 1, saved: Date.now(), name: "Latest draft", until: draft.until, plan };
-    mark(false);
-    update(store => saveEntry(store, draftKey, entry));
-  }, [draft, auto]);
+    // A successful run or bookmark says nothing about the last draft write.
+    mark(update(store => saveEntry(store, draftKey, entry), "draft") ? "idle" : "failed");
+  }
+  useEffect(saveDraft, [draft, auto]);
   const cp = session?.result.checkpoint;
   const pinned = control.baseline;
   useEffect(() => {
@@ -81,5 +86,5 @@ export function useLibrary(control: Controller) {
     enable(!auto);
     update(store => store.setItem(preference, auto ? "off" : "on"));
   }
-  return { rows, error, auto, dirty, toggle, save, open, remove: (row: Row) => update(store => removeEntry(store, row)) };
+  return { rows, error, auto, draftStatus, saveDraft, toggle, save, open, remove: (row: Row) => update(store => removeEntry(store, row)) };
 }

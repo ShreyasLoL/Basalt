@@ -1,4 +1,5 @@
 import { checkpointFixture } from "./test/checkpoint";
+import { draftKey } from "./archive";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import ChronosLab from "./ChronosLab";
@@ -41,6 +42,25 @@ it("finds a named bookmark after remount and verifies it on explicit restore", a
   click("Restore");
   await screen.findByText("Restored verified run.");
   expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({max_events:28,until_ns:"1000"});
+});
+
+it("keeps a failed autosave visible through named saves and retries after explicit removal", () => {
+  localStorage.setItem(draftKey, "damaged");
+  render(<ChronosLab />);
+  fireEvent.click(screen.getByText(/Project library/));
+  fill("Traders", "48");
+  fill("Save as", "Secondary copy");
+  click("Keep draft");
+  expect(screen.getByText("Secondary copy")).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("Draft autosave failed");
+  expect(localStorage.getItem(draftKey)).toBe("damaged");
+  fill("Search projects", "unreadable");
+  click("Remove");
+  click("Confirm removal");
+  expect(localStorage.getItem(draftKey)).toBeNull();
+  click("Retry draft save");
+  expect(JSON.parse(localStorage.getItem(draftKey)!).plan.config.population).toBe(48);
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("does not automatically store drafts or runs after opt-out", async () => {
