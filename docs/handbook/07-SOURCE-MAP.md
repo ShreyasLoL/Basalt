@@ -41,6 +41,29 @@ Try drawing the same path for a cancellation. Find the test `EconomyOrders.Lifec
 
 The name “order” appears in several rows. Always establish who owns the state before changing a handler. For example, a failed v1 snapshot should leave the operator disconnected. Retrying their request against the legacy simulation would change the book and potentially the price unit.
 
+## Why can I see a running strategy but no pause button?
+
+Open **Research Laboratory → Strategy Lab** against the bundled server. The synthetic strategy has a lifecycle state. A separate field tells the desktop whether the server accepts commands. You can trace those two facts independently.
+
+1. Find `platform.run(12)` in [main_server.cpp](../../src/server/main_server.cpp). The server processes a short synthetic session at startup. Reading its strategy state does not schedule another tick.
+2. Compare `/api/v1/strategies` and `/api/v1/health` in [platform_routes.cpp](../../src/server/platform_routes.cpp). The strategy can be `RUNNING` while `strategy_commands_available` is false. [The API guide](../API_SPEC.md) lists the features this server offers.
+3. In [gatewayCatalog.ts](../../frontend/src/gatewayCatalog.ts), follow a strategy row from JSON to the display fields. Try to explain why two strategies with the same ID would make a pause command ambiguous. Then find the read-only view in [GatewayResearch.tsx](../../frontend/src/GatewayResearch.tsx).
+4. Compare that path with [paperSnapshots.ts](../../frontend/src/paperSnapshots.ts). What would happen if a request for account 1 returned the balance of account 2? Find the test that supplies this reply in [store.test.ts](../../frontend/src/store.test.ts).
+
+Use `StrategyInventoryIsReadOnlyAndLeavesThePaperLedgerUntouched` in [test_http_server.cpp](../../tests/test_http_server.cpp) to check your answer about side effects. It compares the ledger before and after the requests.
+
+## How can a fast benchmark lose events?
+
+In **Research Laboratory → Benchmarks**, run **market data burst** with 100 events. Repeat with **slow consumer**. Both runs attempt 100 events. The second leaves a queue of 64 undrained during the timed loop. Once it fills, the remaining 36 events cannot enter. The throughput calculation still counts each attempt.
+
+Find `run_event_bus` and `summarize` in [benchmark_runner.cpp](../../src/bench/benchmark_runner.cpp). Predict the accepted and dropped counts for 50 events before trying it. Follow the counters through [the server response](../../src/server/benchmark_metrics.hpp), [the desktop checks](../../frontend/src/researchResults.ts) and [the results table](../../frontend/src/Benchmarks.tsx). An older gateway can omit these counters. Missing counts tell you nothing about how many events were delivered.
+
+To check both exercises without a provider account, use a Release build and run
+
+```sh
+ctest --test-dir build -C Release --output-on-failure -R "StrategyInventory|SourceInventory|BenchmarkReportsBackpressure"
+```
+
 ## What happens if two requests arrive together?
 
 Imagine you are archiving world A while a second window steps world B. Start in [world_registry_routes.cpp](../../src/server/world_registry_routes.cpp) at the `Delete` handler. Find the point where it releases `worlds_mutex_` and the point where it takes the lock again. The server can prepare A's checkpoint in between while B keeps accepting commands.
