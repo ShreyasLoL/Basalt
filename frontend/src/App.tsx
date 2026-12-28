@@ -9,7 +9,8 @@ import { connectWebSocket } from "./api";
 import { useWorkstation } from "./store";
 import { sourceLabel, StatusDot, QualityBadge } from "./GatewayStatus";
 import { DataSources, SystemMonitor, Settings } from "./SystemWorkspaces";
-import { StrategyLab, type QueuedRun, Backtesting, Replay, Analytics } from "./GatewayResearch";
+import { StrategyLab, type QueuedRun, Backtesting, Analytics } from "./GatewayResearch";
+import { Replay } from "./MarketReplay";
 import { PaperTrading, TradingRecords, PortfolioRisk } from "./PaperAccounts";
 import { Overview, MarketWatchWorkspace, InstrumentWorkstation, OrdersScreen } from "./MarketWorkspaces";
 
