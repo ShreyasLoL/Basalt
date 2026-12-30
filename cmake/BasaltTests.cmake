@@ -54,6 +54,9 @@ basalt_test(basalt_platform_tests STRICT
 basalt_test(basalt_economy_tests
     SOURCES tests/test_economy.cpp tests/test_equilibrium.cpp
     LIBRARIES basalt_economy nlohmann_json::nlohmann_json)
+target_compile_definitions(basalt_economy_tests PRIVATE BASALT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME WorldBenchmark.SettlementCrossesJournalWindow
+    COMMAND basalt_world_bench 1 10001 1)
 basalt_test(basalt_chronos_tests
     SOURCES tests/test_chronos.cpp tests/test_chronos_protocol.cpp
     LIBRARIES basalt_chronos)

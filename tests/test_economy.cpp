@@ -572,6 +572,51 @@ TEST(EconomyGenesis, DefaultPopulationHasSixStrategiesAndAllocatedSupply) {
     EXPECT_TRUE(world.value().verify_invariants());
 }
 
+TEST(EconomyParticipants, EmeraldMarketPreservesSupplyAndResumesAfterCompaction) {
+    std::ifstream file(std::filesystem::path(BASALT_SOURCE_DIR) / "frontend/src/emerald-genesis.json");
+    ASSERT_TRUE(file);
+    const std::string text((std::istreambuf_iterator<char>(file)), {});
+    const auto genesis = parse_genesis_json(text);
+    ASSERT_TRUE(genesis);
+    for (const auto seed : {42U, 713U}) {
+        SCOPED_TRACE(seed);
+        auto config = genesis.value();
+        config.seed = seed;
+        auto initial = World::create(config);
+        ASSERT_TRUE(initial);
+        WorldRuntime world(std::move(initial.value()));
+        for (int i = 1; i <= 1200; ++i) {
+            ASSERT_TRUE(world.step()) << i;
+            if (i == 600) ASSERT_TRUE(world.compact_checkpoint());
+            if (i % 200 != 0) continue;
+            const auto state = world.snapshot();
+            const auto integrity = world.integrity();
+            ASSERT_TRUE(integrity.ledger_ok && integrity.exchange_ok);
+            ASSERT_FALSE(state.trades.empty());
+            ASSERT_FALSE(state.additional_markets.at(2).trades.empty());
+            std::int64_t cash = 0;
+            std::uint64_t diamonds = 0, netherite = 0;
+            for (const auto& [id, account] : state.accounts) {
+                cash += account.cash;
+                diamonds += account.asset_quantity;
+                netherite += account.additional_assets.at(2).quantity;
+            }
+            EXPECT_EQ(cash, 9216);
+            EXPECT_EQ(diamonds, 512U);
+            EXPECT_EQ(netherite, 64U);
+            EXPECT_EQ(state.accounts.at(1).cash, 1024);
+        }
+        auto replay = WorldRuntime::replay(world.journal());
+        ASSERT_TRUE(replay);
+        ASSERT_TRUE(replay.value()->step());
+        ASSERT_TRUE(world.step());
+        const auto expected = serialize_runtime_state_json(world.capture_state_image());
+        const auto actual = serialize_runtime_state_json(replay.value()->capture_state_image());
+        ASSERT_TRUE(expected && actual);
+        EXPECT_TRUE(expected.value() == actual.value());
+    }
+}
+
 TEST(EconomyParticipants, DefaultPopulationTradesAndReplaysOverMultipleSchedules) {
     auto world = World::create(default_genesis());
     ASSERT_TRUE(world);
