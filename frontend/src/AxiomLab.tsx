@@ -29,7 +29,7 @@ function PlanEditor() {
     catch (e) { warn(String(e)); }
   }}>
     <h2>Design a paired study</h2>
-    <p>Compare the preset against a wage bonus paid from positive surplus. Each population uses the same seeds in both arms. Sample every 60 steps.</p>
+    <p>Compare the selected economy with a version that pays a wage bonus from positive surplus. Samples are taken every 60 steps.</p>
     <div className="ax-controls">
       <label>Scenario<select value={scenario} onChange={e => choose(e.target.value)}>
         <option value="equilibrium">Equilibrium · shocks</option><option value="steady">Steady</option>
@@ -134,7 +134,7 @@ export function AxiomLab() {
     } finally { setBusy(false); }
   }
   return <div className="axiom">
-    <PageHeader title="Economic Research" subtitle="Axiom · Local synthetic studies. Files stay in this browser session." />
+    <PageHeader title="Economic Research" subtitle="Compare two scenarios across the same seeds. Reports stay in this browser session." />
     <section className="panel">
       <div className="ax-row">
         <label>Open report<input type="file" accept=".json" disabled={busy} onChange={e => {
@@ -151,9 +151,11 @@ export function AxiomLab() {
       {!report && <p>No study open. Load a local analysis report or prepare a new experiment below.</p>}
       <details open={!report}><summary>Plan and run locally</summary>
         <PlanEditor />
+        <details><summary>Run the saved plan from the command line</summary>
         <p>Place study.json in the repository root and use a fresh output folder. Run the second command during or after execution. Choose a new report filename for each snapshot.</p>
         <pre>python -B -m scripts.axiom.run study.json out/study --worker build-genesis-verify/basalt_axiom.exe --jobs 2{"\n"}python -B -m scripts.axiom.analyze out/study out/report.json --select 0</pre>
         <p>Repeat the first command to resume. Use --retry for recorded failures after investigating the cause. The browser cannot launch processes.</p>
+        </details>
       </details>
     </section>
     {report && <Study data={report} />}

@@ -1,23 +1,23 @@
 .nx-map { display: grid; gap: 4px; grid-template-columns: repeat(auto-fit,minmax(min(135px,100%),1fr)); }
 .nx-map button { display: grid; gap: 3px; color: var(--text-strong); border: 1px solid transparent; text-align: left; }
-.nx-map button[aria-pressed=true] { border-color: var(--amber); }
+.nx-map button[aria-pressed=true] { border-color: var(--blue); }
 .nx-chart { padding: 12px; background: var(--surface-inset); border-radius: 6px; }
 .nx-chart svg { display: block; width: 100%; overflow: visible; }
 .nx-chart text { font-size: 11px; fill: var(--muted); }
-.nx-chart input { width: 100%; accent-color: var(--amber); }
+.nx-chart input { width: 100%; accent-color: var(--blue); }
 .nx-level { position: relative; display: grid; grid-template-columns: repeat(3,1fr); text-align: right; padding: 6px; gap: 4px; }
 .nx-level i { position: absolute; right: 0; inset-block: 1px; opacity: .18; }
 @media (prefers-reduced-motion: no-preference) { .nx-level i { transition: width 200ms ease-out; } }
 .nx-player { padding: 12px; border-radius: 6px; background: var(--surface-inset); }
-.nx-player input[type=range] { accent-color: var(--amber); width: 100%; padding: 0; }
+.nx-player input[type=range] { accent-color: var(--blue); width: 100%; padding: 0; }
 .chronos { font-variant-numeric: tabular-nums; container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
 .chronos :is(fieldset, section, label, .ch-stack, .ch-grid, .ch-row) { min-width: 0; }
 .chronos fieldset { border: 0; margin: 0; padding: 0; }
-.chronos :is(button, select, input) { font: inherit; min-height: 36px; min-width: 0; max-width: 100%; border-radius: 5px; padding: 6px 10px; }
+.chronos :is(button, select, input) { font: inherit; min-height: 40px; min-width: 0; max-width: 100%; border-radius: var(--control-radius); padding: 6px 10px; }
 .chronos :is(button, summary, select) { cursor: pointer; }
 .chronos :is(input, select) { color: var(--text-strong); background: var(--field); border: 1px solid var(--field-border); }
 .chronos :is(button, select, input):disabled { cursor: not-allowed; opacity: .55; }
-.chronos :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.chronos :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .chronos :is(label, small, p, .ch-hint, .ch-stat span, .ch-totals span) { color: var(--muted); line-height: 1.5; font-size: 12px; }
 .chronos h2 { font-size: 16px; font-weight: 600; color: var(--text-strong); margin-right: auto; }
 .chronos h3 { font-size: 13px; font-weight: 600; }
@@ -25,9 +25,12 @@
 .chronos [role=alert] { color: var(--red); margin-top: 10px; }
 .chronos [role=status]:not(:empty) { margin-top: 10px; color: var(--green); }
 .chronos .ch-check { display: flex; gap: 8px; align-items: center; color: var(--text); }
-.chronos .ch-check input { min-height: 22px; width: 18px; accent-color: var(--amber); }
+.chronos .ch-check input { min-height: 22px; width: 18px; accent-color: var(--blue); }
 .chronos label { display: grid; gap: 4px; }
-.ch-layout { display: grid; grid-template-columns: minmax(320px, 32%) minmax(0, 1fr); align-items: start; gap: 14px; margin-top: 14px; }
+.ch-storage { display: flex; flex-wrap: wrap; column-gap: 20px; }
+.ch-storage > * { flex: 1 1 260px; min-width: 0; }
+.ch-storage > :has(details[open]), .ch-storage > details[open] { flex-basis: 100%; }
+.ch-layout { display: grid; grid-template-columns: minmax(340px, 34%) minmax(0, 1fr); align-items: start; gap: var(--layout-gap); margin-top: var(--layout-gap); }
 .ch-layout .panel + .panel { margin: 0; }
 .ch-stack, .ch-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .ch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -39,7 +42,7 @@
 .ch-switch { gap: 3px; background: var(--surface-inset); padding: 4px; border-radius: 6px; }
 .ch-switch button { flex: 1 0 auto; color: var(--muted); font-size: 12px; font-weight: 600; }
 .ch-switch button:hover, .ch-switch button[aria-pressed=true], .ch-selected { color: var(--text-strong); background: var(--panel-raised); }
-.ch-switch button[aria-pressed=true] { box-shadow: inset 0 -2px var(--amber); }
+.ch-switch button[aria-pressed=true] { background: #213b34; color: var(--green); }
 .ch-preview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .ch-preview, .ch-stat { padding: 12px; background: var(--surface-inset); border-radius: 5px; }
 .ch-stat { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -49,13 +52,13 @@
 .chronos details { border-top: 1px solid var(--line-soft); }
 .chronos .ch-files { margin-top: 10px; }
 .chronos .ch-files input { width: 100%; }
-.chronos input::file-selector-button { color: var(--amber); cursor: pointer; margin-right: 8px; }
-.chronos .ch-controls progress { accent-color: var(--amber); }
+.chronos input::file-selector-button { color: var(--blue); cursor: pointer; margin-right: 8px; }
+.chronos .ch-controls progress { accent-color: var(--blue); }
 .chronos p.negative { color: var(--red); }
 .chronos p.warning { color: var(--amber); }
 .chronos .ch-lane small.positive { color: var(--green); }
 .chronos .ch-lane small.negative { color: var(--red); }
-.chronos summary { color: var(--amber); padding: 10px 0; }
+.chronos summary { color: var(--blue); padding: 12px 0; font-weight: 500; }
 .chronos details .ch-row { margin-block: 5px; }
 .chronos pre { font: 12px/1.5 ui-monospace, monospace; background: var(--surface-inset); padding: 12px; overflow: auto; max-height: 310px; }
 .chronos .table-scroll { max-height: 360px; overflow: auto; }

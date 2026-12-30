@@ -57,8 +57,10 @@ function Controls({ control }: { control: Controller }) {
       {!exhausted && next && <button className="text-button" disabled={!!pending}
         onClick={() => change({ until: next })}>Set horizon to next event · {next} ns</button>}
     </div>}
-    <RunFiles control={control} />
-    <Library control={control} />
+    <div className="ch-storage">
+      <RunFiles control={control} />
+      <Library control={control} />
+    </div>
   </div>;
 }
 
@@ -132,7 +134,7 @@ export default function ChronosLab() {
   const { draft, change, session, pending } = control;
   const [section, select] = useState("World");
   return <div className="chronos">
-    <PageHeader title="Chronos" subtitle="Nexus market laboratory · Explore isolated timelines without changing your Sandbox." />
+    <PageHeader title="Chronos" subtitle="Load a preset or edit the experiment, then run it on a separate clock. Your Sandbox stays unchanged." />
     <Controls control={control} />
     <div className="ch-layout">
       <section className="panel">
@@ -163,7 +165,7 @@ export default function ChronosLab() {
         <p>{draft.world.autonomous !== false ? "Strategies will generate instructions at their own scheduled intervals." :
           draft.commands.length ? "Times above are send times. Run the simulation to see arrival priority, service delays and fills." :
           "Add an instruction under Orders or enable autonomous strategies to start trading."}</p>
-        <details open><summary>Try a latency experiment</summary>
+        <details><summary>Try a latency experiment</summary>
           <p>Load Liquidity race, run from start and pin the baseline. In Latency, add an override for actor 25 and set Order transit to 9 ns. Run again to see who buys the last unit.</p>
         </details>
         <details><summary>Branch a race before the fill</summary>
