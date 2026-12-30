@@ -150,40 +150,62 @@ try {
 async function checkWorkspaces() {
   await send("Page.navigate", { url: gateway });
   await until('document.querySelector(".workspace-picker select")');
-  const palette = await evaluate('Object.fromEntries(["--quiet","--panel-raised","--text","--amber","--warning-surface","--accent","--accent-hover"].map(k => [k,getComputedStyle(document.documentElement).getPropertyValue(k).trim()]))');
+  const palette = await evaluate('Object.fromEntries(["--quiet","--panel-raised","--amber","--warning-surface","--accent","--green","--on-green","--green-hover"].map(k => [k,getComputedStyle(document.documentElement).getPropertyValue(k).trim()]))');
   function luminance(hex) {
     assert.match(hex, /^#[0-9a-f]{6}$/i, "Expected 6-digit hex color, got: " + hex);
     const rgb = hex.slice(1).match(/../g).map(channel => parseInt(channel, 16) / 255)
       .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
     return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
   }
-  for (const [fg, bg] of [["--quiet","--panel-raised"],["--amber","--warning-surface"],["#ffffff","--accent"],["#ffffff","--accent-hover"]]) {
+  for (const [fg, bg] of [["--quiet","--panel-raised"],["--amber","--warning-surface"],["#ffffff","--accent"],["--on-green","--green"],["--on-green","--green-hover"]]) {
     const light = [luminance(palette[fg] || fg), luminance(palette[bg])].sort((a,b) => b-a);
     assert.ok((light[0]+0.05)/(light[1]+0.05) >= 4.5, fg + " on " + bg + " lacks text contrast");
   }
   console.log("Secondary text, warning text and primary button contrast passed");
+  // Each environment has its own navigation, including contextual system pages.
+  const environments = {
+    "Economy Sandbox": "Economy Sandbox",
+    "Real Markets": "Overview",
+    "Research Laboratory": "Strategy Lab",
+  };
+  async function selectOption(selector, value) {
+    await evaluate('(() => { const s = document.querySelector(' + JSON.stringify(selector) + '); s.value = ' +
+      JSON.stringify(value) + '; s.dispatchEvent(new Event("change", { bubbles: true })); })()');
+  }
+  async function switchEnvironment(environment) {
+    if (await evaluate('document.querySelector(".environment-picker select").value') === environment) return;
+    await selectOption(".environment-picker select", environment);
+    await until('document.querySelector("h1")?.textContent === ' + JSON.stringify(environments[environment]));
+  }
   const routeDurations = [];
   for (const width of [1920, 1440, 1280, 1024, 768, 390, 320]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
-    const names = await evaluate('Array.from(document.querySelector(".workspace-picker select").options, o => o.value)');
-    assert.ok(names.includes("Benchmarks") && names.includes("Executions"));
-    for (const name of names) {
-      const value = JSON.stringify(name);
-      const navigationStart = performance.now();
-      await evaluate(width > 820
-        ? 'Array.from(document.querySelectorAll(".nav-item")).find(b => b.textContent.trim() === ' + value + ').click()'
-        : '(() => { const s = document.querySelector(".workspace-picker select"); s.value = ' + value + '; s.dispatchEvent(new Event("change", {bubbles:true})); })()');
-      await until('document.querySelector("h1")?.textContent === ' + value);
-      routeDurations.push(performance.now() - navigationStart);
-      const [actual, usable] = await evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]");
-      if (actual > usable) console.log(await evaluate('Array.from(document.querySelectorAll("body *")).filter(e => e.getBoundingClientRect().right > document.documentElement.clientWidth && !e.closest(".table-scroll")).slice(0,10).map(e => e.className || e.tagName)'));
-      assert.ok(actual <= usable, name + " overflows at " + width + "px (" + actual + ")");
-      if (screenshotDirectory && (width === 1440 || (width === 390 && ["Overview", "Market Replay", "Portfolio & Risk"].includes(name)))) {
-        const { data } = await send("Page.captureScreenshot", { format: "png" });
-        await writeFile(join(screenshotDirectory, width + "-" + name.replaceAll(/[^a-z]/gi, "") + ".png"), Buffer.from(data, "base64"));
+    const visited = new Set();
+    for (const environment of Object.keys(environments)) {
+      await switchEnvironment(environment);
+      const names = await evaluate('Array.from(document.querySelector(".workspace-picker select").options, o => o.value)');
+      assert.ok(names.includes(environments[environment]));
+      for (const name of names) {
+        const value = JSON.stringify(name);
+        const navigationStart = performance.now();
+        await evaluate(width > 820
+          ? 'document.querySelectorAll(".nav-item")[' + names.indexOf(name) + '].click()'
+          : '(() => { const s = document.querySelector(".workspace-picker select"); s.value = ' + value + '; s.dispatchEvent(new Event("change", {bubbles:true})); })()');
+        await until('document.querySelector("h1")?.textContent === ' + value);
+        routeDurations.push(performance.now() - navigationStart);
+        visited.add(name);
+        await wait(75);
+        const [actual, usable] = await evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]");
+        if (actual > usable) console.log(await evaluate('Array.from(document.querySelectorAll("body *")).filter(e => e.getBoundingClientRect().right > document.documentElement.clientWidth && !e.closest(".table-scroll")).slice(0,10).map(e => e.className || e.tagName)'));
+        assert.ok(actual <= usable, name + " overflows at " + width + "px (" + actual + ")");
+        if (screenshotDirectory && (width === 1440 || width === 390)) {
+          const { data } = await send("Page.captureScreenshot", { format: "png" });
+          await writeFile(join(screenshotDirectory, width + "-" + environment.split(" ")[0] + "-" + name.replaceAll(/[^a-z]/gi, "") + ".png"), Buffer.from(data, "base64"));
+        }
       }
     }
-    console.log(width + "px: " + names.length + " workspaces");
+    assert.ok(visited.has("Benchmarks") && visited.has("Executions") && visited.has("Sandbox Exchange"));
+    console.log(width + "px: " + visited.size + " distinct workspaces");
   }
   routeDurations.sort((a, b) => a - b);
   console.log("Route dispatch to observed heading, including debugger round trips (ms):", {median: Math.round(routeDurations[Math.floor(routeDurations.length / 2)]), p95: Math.round(routeDurations[Math.floor(routeDurations.length * .95)])});
@@ -193,6 +215,7 @@ async function checkWorkspaces() {
   if (integrationFlag === "--integration") {
     // Use only with a disposable gateway. The benchmark submits a bounded job.
     const choose = async name => {
+      await switchEnvironment(["Analytics", "Benchmarks", "Market Replay"].includes(name) ? "Research Laboratory" : "Real Markets");
       await evaluate('(() => { const select = document.querySelector(".workspace-picker select"); select.value = ' +
         JSON.stringify(name) + '; select.dispatchEvent(new Event("change", { bubbles: true })); })()');
       await until('document.querySelector("h1")?.textContent === ' + JSON.stringify(name));
@@ -204,7 +227,7 @@ async function checkWorkspaces() {
       const switchTo = async id => {
         await evaluate('(() => { const s = document.querySelector(".instrument-picker select"); s.value = ' +
           JSON.stringify(id) + '; s.dispatchEvent(new Event("change", {bubbles:true})); })()');
-        await until('document.querySelector(".order-ticket")?.textContent.includes(' + JSON.stringify("Instrument " + id) + ')');
+        await until('document.querySelector(".instrument-picker select")?.value === ' + JSON.stringify(id) + ' && document.querySelector(".chart-panel h2")?.textContent.includes(' + JSON.stringify(id) + ')');
         await until('Array.from(document.querySelectorAll("dt")).some(dt => dt.textContent === "Price tick")');
       };
       await switchTo(selection[1]);
@@ -226,15 +249,22 @@ async function checkWorkspaces() {
     await until('document.querySelectorAll(".table-scroll tbody tr").length > 0');
     console.log("Live benchmark rows:", await evaluate('document.querySelectorAll(".table-scroll tbody tr").length'));
 
-    // This gateway has no positive bars route. Supply chart data only inside the QA tab.
+    // Use a longer chart fixture to exercise both range controls.
     await send("Fetch.enable", { patterns: [{ urlPattern: "*/bars?*" }] });
     const onRequest = async ({ data }) => {
       const { method, params } = JSON.parse(data);
       if (method !== "Fetch.requestPaused") return;
-      const bars = Array.from({ length: 40 }, (_, i) => ({ open_time_ns: (1700000000 + 60 * i) * 1e9,
-        open_micro: 10010+i, low_micro: 10001+i, high_micro: 10015+i, close_micro: 10013+i }));
+      const url = new URL(params.request.url);
+      const interval = url.searchParams.get("interval");
+      const step = interval === "1s" ? 1 : 60;
+      const bars = Array.from({ length: 40 }, (_, i) => ({ open_time_ns: (1699999980 + step * i) * 1e9,
+        open_micro: 100100000+i, low_micro: 100010000+i, high_micro: 100150000+i, close_micro: 100130000+i,
+        quote_count: 4, finalized: i < 39 }));
+      const history = { bars, interval, instrumentId: url.pathname.split("/").at(-2),
+        basis: "QUOTE", priceUnit: "MICRO_INR", provider: "SYNTHETIC",
+        history_truncated: false, limited: false, as_of_ns: String(bars.at(-1).open_time_ns) };
       await send("Fetch.fulfillRequest", { requestId: params.requestId, responseCode: 200,
-        responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ bars })).toString("base64") });
+        responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(history)).toString("base64") });
     };
     socket.addEventListener("message", onRequest);
     try {
@@ -319,8 +349,10 @@ async function checkWorkspaces() {
     assert.equal(await evaluate('Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Seed demo book")'), false);
     console.log("Legacy replay gating, disconnected ticket and live v1 recovery passed");
   }
+  await send("Page.navigate", { url: "about:blank" });
+  await until('location.href === "about:blank"');
   await send("Page.navigate", { url: gateway });
-  await until('document.querySelector(".skip-link")');
+  await until('document.querySelector(".world-refresh")');
   for (const [key, code] of [["Tab",9], ["Enter",13]]) {
     for (const type of ["keyDown","keyUp"]) await send("Input.dispatchKeyEvent", { type, key, windowsVirtualKeyCode: code });
     if (key === "Tab") assert.equal(await evaluate("document.activeElement.className"), "skip-link");
@@ -328,7 +360,7 @@ async function checkWorkspaces() {
   await until('document.activeElement.id === "main-content"');
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   try {
-    assert.equal(await evaluate('getComputedStyle(document.querySelector(".icon-button")).transitionDuration'), "0s");
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".world-refresh")).transitionDuration'), "0s");
   } finally {
     await send("Emulation.setEmulatedMedia", { features: [] });
   }
