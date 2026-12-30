@@ -20,6 +20,28 @@ const ChronosLab = lazy(() => import("./chronos/ChronosLab")
 const AxiomLab = lazy(() => import("./AxiomLab").then(module => ({ default: module.AxiomLab }))
   .catch(() => ({ default: () => <p role="alert">Research files unavailable. Reconnect to the local server and reload.</p> })));
 
+const iconPaths: Partial<Record<WorkspaceName, string>> = {
+  "Economy Sandbox": "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  "Sandbox Companies": "M3 21h18M5 21V4h9v17m0-13h5v13M9 8h1m-1 4h1m-1 4h1",
+  "Sandbox Exchange": "M3 7h18l-4-4M21 17H3l4 4",
+  "Sandbox Ownership": "M12 3v9h9a9 9 0 1 1-9-9Zm4 0v5h5a8 8 0 0 0-5-5Z",
+  "Sandbox Events": "M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M7 15h3",
+  "Data Sources": "M4 6a8 3 0 1 0 16 0a8 3 0 1 0-16 0M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
+  "System Monitor": "M2 12h5l3-8 4 16 3-8h5",
+  "Settings": "M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zm6 10h4v4h-4z",
+};
+
+function workspaceLabel(name: WorkspaceName) {
+  return name === "Economy Sandbox" ? "Overview" : name.replace(/^Sandbox /, "");
+}
+
+function WorkspaceIcon({ name }: { name: WorkspaceName }) {
+  const path = iconPaths[name];
+  return path ? <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
+    : <span className="nav-indicator" />;
+}
+
 export default function App() {
   return <SandboxWorldProvider><AppContent /></SandboxWorldProvider>;
 }
@@ -152,11 +174,15 @@ function AppContent() {
       : health?.state === "OK" ? "Local service online" : "Service health · " + (health?.state ?? "UNKNOWN");
 
   return (
-    <div className="app-shell">
+    <div className={environment === "Economy Sandbox" ? "app-shell sandbox-shell" : "app-shell"}>
       <a className="skip-link" href="#main-content">Skip to workspace content</a>
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">B</div>
+          <svg className="basalt-mark" viewBox="0 0 36 36" aria-hidden="true">
+            <path fill="#95e2bf" d="m18 2 16 8-16 8-16-8z" />
+            <path fill="#52b593" d="m2 14 16 8 16-8v6l-16 8-16-8z" />
+            <path fill="#32816f" d="m2 24 16 8 16-8v4l-16 8-16-8z" />
+          </svg>
           <div><strong>BASALT</strong><span>RESEARCH WORKSTATION</span></div>
         </div>
         <label className="environment-picker">Operating environment
@@ -170,7 +196,7 @@ function AppContent() {
         <label className="workspace-picker">Workspace
           <select value={workspace} onChange={event => setWorkspace(event.target.value as WorkspaceName)}>
             {groups.map(group => <optgroup label={group.group} key={group.group}>
-              {group.items.map(item => <option key={item}>{item}</option>)}
+              {group.items.map(item => <option key={item} value={item} aria-label={item === "Economy Sandbox" ? "Overview" : item}>{workspaceLabel(item)}</option>)}
             </optgroup>)}
           </select>
         </label>
@@ -181,19 +207,20 @@ function AppContent() {
               {group.items.map((item) => (
                 <button
                   key={item}
+                  aria-label={item === "Economy Sandbox" ? "Overview" : item}
                   className={"nav-item " + (workspace === item ? "selected" : "")}
                   onClick={() => setWorkspace(item)}
                   aria-current={workspace === item ? "page" : undefined}
                 >
-                  <span className="nav-indicator" />
-                  {item}
+                  {environment === "Economy Sandbox" ? <WorkspaceIcon name={item} /> : <span className="nav-indicator" />}
+                  {workspaceLabel(item)}
                 </button>
               ))}
             </div>
           ))}
         </nav>
         <div className="sidebar-footer">
-          {environment === "Economy Sandbox" ? <small>Sandbox status is shown in the workspace.</small> : <>
+          {environment === "Economy Sandbox" ? <small>Local simulation · No live orders</small> : <>
             <div className="status-line"><StatusDot state={sidebarStatusDot} /><span>{sidebarStatusText}</span></div>
             <small>{health?.version ? "Gateway " + health.version : "Local gateway"} · {mode.toUpperCase()}</small>
           </>}
@@ -201,13 +228,13 @@ function AppContent() {
       </aside>
 
       <main className={environment === "Economy Sandbox" ? "main-shell sandbox-main" : "main-shell"}>
-        <header className="topbar">
+        {environment !== "Economy Sandbox" && <header className="topbar">
           <div className="breadcrumb"><span className="session-indicator" aria-hidden="true" /><strong>Local session</strong><i>/</i><span>{environment}</span></div>
           <div className="topbar-actions">
-            {environment !== "Economy Sandbox" && <div className="feed-indicator"><StatusDot state={quality} /><span>{sourceLabel(primarySource)}</span><QualityBadge quality={quality} /></div>}
-            {environment !== "Economy Sandbox" && <button className="icon-button" onClick={() => void refresh({ forceV1Probe: true })} aria-label="Refresh market and system state" title="Refresh">↻</button>}
+            <div className="feed-indicator"><StatusDot state={quality} /><span>{sourceLabel(primarySource)}</span><QualityBadge quality={quality} /></div>
+            <button className="icon-button" onClick={() => void refresh({ forceV1Probe: true })} aria-label="Refresh market and system state" title="Refresh">↻</button>
           </div>
-        </header>
+        </header>}
 
         {environment === "Economy Sandbox" && <><SandboxWorldSelector /><SandboxControlBar key={sandboxKey} diagnostics={workspace === "System Monitor"} /></>}
 
