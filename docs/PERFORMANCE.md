@@ -48,6 +48,12 @@ The optional fifth argument creates 1–2,000 non-crossing resting buy orders ac
 
 These are individual Release runs on Windows. The timed sections exclude order creation, scheduler decisions, settlement, and persistence. A real tick may schedule fewer participants.
 
+### Stress run across a full journal
+
+Run `basalt_world_bench 10000 20000 1000 200 2000` to exercise 10,000 simulated steps, 20,000 order pairs, 1,000 snapshots, 200 durable steps with recovery and a book of 2,000 resting orders. These workloads run separately.
+
+Each settled pair consumes two journal entries. The settlement benchmark compacts its checkpoint between pairs 10,000 and 10,001. The reported settlement time includes that work. For this run, expect one compaction and 40,000 submissions. The benchmark checks the final revision and both ledger and exchange integrity. A shorter run of exactly 10,000 pairs fills the journal without triggering compaction.
+
 ## Sandbox loopback HTTP reads
 
 Run `python scripts/benchmark_sandbox_http.py --server build-genesis-verify/basalt_server.exe` with a Release server. The script starts its own volatile loopback process and warms the default 100-participant, 12-instrument world through 120 actual virtual steps. It interleaves the four routes sequentially, discards 20 warm-up requests per route, and reports nearest-rank percentiles over 500 measured requests per route. Each sample opens a new TCP connection and reads the complete body. Timing includes HTTP request handling, projection, serialization and loopback transfer. JSON validation, browser rendering, concurrent readers, writes and disk persistence are outside this workload. The script checks that each observation has the same revision, response bytes stay constant, and ledger and exchange integrity agree before and after the run.
