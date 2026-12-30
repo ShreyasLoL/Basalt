@@ -259,7 +259,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
     <div className="sandbox-research-workbench" data-has-result={researchResult !== null}>
       <section className="panel sandbox-research" aria-labelledby="sandbox-research-title">
         <h2 id="sandbox-research-title">Sandbox research baseline</h2>
-        <p>Test a moving average crossover on completed one-minute candles for {symbol}. Results use simulated trades.</p>
+        <p>Test a moving average crossover on completed one-minute synthetic candles for {symbol}. Results use simulated trades.</p>
         <details><summary>How this test works</summary>
           <p>Only the final portion of the data is tested. The strategy has no training phase. Orders fill at the next available candle’s open, skipping minutes without trades.</p>
           <p>The simulation uses your starting cash in {currency} and order quantity. Fees apply to each fill and market orders include adverse slippage.</p>
