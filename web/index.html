@@ -3,25 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#0b1220">
+  <meta name="theme-color" content="#121616">
   <title>BASALT Exchange — CLOB Workbench</title>
   <link rel="stylesheet" href="/legacy.css">
   <style>
     :root { color-scheme: dark; }
-    * { scrollbar-width: thin; scrollbar-color: #34445d #111b2b; }
-    body { background: radial-gradient(ellipse at 47% -20%, #1a3150 0, #0b1220 46%); min-height: 100vh; }
-    .panel { background: rgba(17,27,43,.91); border: 1px solid #223047; box-shadow: 0 14px 40px rgba(0,0,0,.16); }
-    .eyebrow { color: #8da2bd; font-size: .65rem; letter-spacing: .15em; text-transform: uppercase; font-weight: 700; }
+    * { scrollbar-width: thin; scrollbar-color: var(--color-line) var(--color-panel); }
+    body { background: var(--color-ink); min-height: 100dvh; }
+    .panel { background: var(--color-panel); border: 1px solid var(--color-line); min-width: 0; }
+    .eyebrow { color: var(--color-slate-500); font-size: .65rem; letter-spacing: .15em; text-transform: uppercase; font-weight: 700; }
     .metric { font-variant-numeric: tabular-nums; }
-    .field { background:#0b1422; border:1px solid #2a3b53; color:#e6eef8; outline:none; }
-    .field:focus { border-color:#4ca6ff; box-shadow:0 0 0 2px rgba(76,166,255,.12); }
+    .field { background:var(--color-slate-950); border:1px solid #455351; color:var(--color-slate-100); outline:none; }
+    .field:focus { border-color:var(--color-blueglow); box-shadow:0 0 0 2px rgba(121,223,180,.12); }
     .btn { transition:transform .12s,background .12s,border-color .12s; }
     .btn:active { transform:translateY(1px); }
     .scroll-area { max-height: 320px; overflow:auto; }
     .depth-cell { position:relative; isolation:isolate; }
     .depth-bar { position:absolute; z-index:-1; top:2px; bottom:2px; opacity:.14; border-radius:3px; }
     .trade-flash { animation:flash .6s ease-out; }
-    @keyframes flash { from { background:rgba(76,166,255,.22); } to { background:transparent; } }
+    @keyframes flash { from { background:rgba(121,223,180,.22); } to { background:transparent; } }
     @media(max-width:1100px) { .dashboard { grid-template-columns:1fr 1fr; } .book-panel { grid-column:span 2; grid-row:1; } }
     @media(max-width:720px) { .dashboard { grid-template-columns:1fr; } .book-panel { grid-column:span 1; } }
   </style>
@@ -30,8 +30,12 @@
   <div class="max-w-[1800px] mx-auto px-4 py-5 lg:px-7">
     <header class="flex flex-wrap items-center justify-between gap-4 mb-5">
       <div class="flex items-center gap-3">
-        <div class="h-10 w-10 rounded-xl bg-gradient-to-br from-blueglow to-mint flex items-center justify-center text-ink font-black text-lg shadow-lg shadow-blue-900/30">B</div>
-        <div><div class="text-sm font-bold tracking-[.18em]">BASALT <span class="text-slate-500 font-medium">/ EXCHANGE</span></div><div class="text-xs text-slate-400 mt-0.5">Single instrument · Continuous limit order book</div></div>
+        <svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true">
+          <path fill="#95e2bf" d="m18 2 16 8-16 8-16-8z"/>
+          <path fill="#52b593" d="m2 14 16 8 16-8v6l-16 8-16-8z"/>
+          <path fill="#32816f" d="m2 24 16 8 16-8v4l-16 8-16-8z"/>
+        </svg>
+        <div><div class="text-sm font-bold tracking-[.18em]">BASALT <span class="text-slate-500 font-medium">/ EXCHANGE</span></div><div class="text-xs text-slate-400 mt-0.5">Single instrument · Simulated order book</div></div>
       </div>
       <div class="flex items-center gap-4 text-xs text-slate-400"><span class="inline-flex items-center gap-2"><i id="statusDot" class="h-2 w-2 rounded-full bg-amber-400"></i><span id="connectionStatus">Connecting</span></span><span class="hidden sm:inline border-l border-line pl-4">100 ticks = $1.00</span><span id="clock" class="metric font-mono text-slate-300"></span></div>
     </header>
@@ -43,7 +47,7 @@
       <div class="panel rounded-xl p-3"><div class="eyebrow">Last trade</div><div id="lastTrade" class="metric text-lg font-semibold text-blueglow mt-1">—</div><div id="lastTradeQty" class="text-[11px] text-slate-500">No executions yet</div></div>
       <div class="panel rounded-xl p-3"><div class="eyebrow">Volume traded</div><div id="volumeTraded" class="metric text-lg font-semibold mt-1">0</div><div id="tradeCount" class="text-[11px] text-slate-500">0 trades</div></div>
       <div class="panel rounded-xl p-3"><div class="eyebrow">Active orders</div><div id="activeOrders" class="metric text-lg font-semibold mt-1">0</div><div id="levelCounts" class="text-[11px] text-slate-500">0 bid / 0 ask levels</div></div>
-      <div class="panel rounded-xl p-3"><div class="eyebrow">Engine</div><div class="mt-2 flex items-center gap-2"><span class="h-2 w-2 rounded-full bg-mint"></span><span class="text-sm font-semibold">LIVE</span></div><div class="text-[11px] text-slate-500 mt-1">Deterministic · single thread</div></div>
+      <div class="panel rounded-xl p-3"><div class="eyebrow">Engine</div><div class="mt-2 flex items-center gap-2"><span class="h-2 w-2 rounded-full bg-mint"></span><span class="text-sm font-semibold">SIMULATED</span></div><div class="text-[11px] text-slate-500 mt-1">Deterministic · single thread</div></div>
     </section>
 
     <main class="dashboard grid grid-cols-[minmax(240px,.85fr)_minmax(480px,1.65fr)_minmax(280px,1fr)] gap-3.5">
@@ -54,7 +58,7 @@
             <div class="grid grid-cols-2 gap-2"><label class="text-xs text-slate-400">Side<select id="orderSide" class="field rounded-lg w-full mt-1.5 px-3 py-2.5 text-sm"><option value="BUY">BUY</option><option value="SELL">SELL</option></select></label><label class="text-xs text-slate-400">Order type<select id="orderType" class="field rounded-lg w-full mt-1.5 px-3 py-2.5 text-sm"><option value="LIMIT">LIMIT</option><option value="MARKET">MARKET</option></select></label></div>
             <div class="grid grid-cols-2 gap-2"><label class="text-xs text-slate-400">Price · ticks<input id="priceTicks" class="field rounded-lg w-full mt-1.5 px-3 py-2.5 text-sm metric" type="number" min="1" step="1" value="10000"></label><label class="text-xs text-slate-400">Approx. dollars<input id="priceDollars" class="field rounded-lg w-full mt-1.5 px-3 py-2.5 text-sm metric" type="number" min="0.01" step="0.01" value="100.00"></label></div>
             <label class="block text-xs text-slate-400">Quantity<input id="orderQty" class="field rounded-lg w-full mt-1.5 px-3 py-2.5 text-sm metric" type="number" min="1" max="1000000000" step="1" value="100" required></label>
-            <button class="btn w-full rounded-lg bg-blueglow hover:bg-blue-400 text-ink font-bold py-2.5 text-sm" type="submit">Submit order</button>
+            <button class="btn w-full rounded-lg bg-blueglow hover:bg-mint text-ink font-bold py-2.5 text-sm" type="submit">Submit order</button>
           </form>
           <div id="orderMessage" class="hidden mt-3 rounded-lg border border-line bg-slate-950/60 p-2.5 text-xs"></div>
         </section>
@@ -62,7 +66,7 @@
         <section class="panel rounded-xl p-4">
           <div class="eyebrow">Simulation controls</div><h2 class="font-semibold mt-1 mb-3">Drive the market</h2>
           <div class="grid grid-cols-2 gap-2"><button id="seedButton" class="btn rounded-lg border border-line hover:border-blueglow px-3 py-2 text-xs font-semibold">Seed demo book</button><button id="resetButton" class="btn rounded-lg border border-coral/40 text-coral hover:bg-coral/10 px-3 py-2 text-xs font-semibold">Reset empty</button></div>
-          <div class="grid grid-cols-2 gap-2 mt-2"><button id="stepOne" class="btn rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-2 text-xs font-semibold">Step +1 order</button><button id="stepTen" class="btn rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-2 text-xs font-semibold">Step +10 orders</button></div>
+          <div class="grid grid-cols-2 gap-2 mt-2"><button id="stepOne" class="btn rounded-lg bg-slate-700 hover:bg-line px-3 py-2 text-xs font-semibold">Step +1 order</button><button id="stepTen" class="btn rounded-lg bg-slate-700 hover:bg-line px-3 py-2 text-xs font-semibold">Step +10 orders</button></div>
           <button id="autoButton" class="btn mt-2 w-full rounded-lg border border-mint/40 text-mint hover:bg-mint/10 px-3 py-2 text-xs font-semibold">▶ Start auto-sim · 5 orders/sec</button>
           <div class="mt-3 flex justify-between text-[11px] text-slate-500"><span>Generated orders</span><span id="simCount" class="metric">0</span></div>
         </section>
@@ -87,8 +91,8 @@
     </main>
 
     <section class="panel rounded-xl p-4 mt-3.5">
-      <div class="flex flex-wrap items-end justify-between gap-4 mb-4"><div><div class="eyebrow">Empirical performance</div><h2 class="font-semibold mt-1">C++ benchmark suite</h2><p class="text-xs text-slate-500 mt-1">Pre-generated workloads · nanosecond latency distributions</p></div><div class="flex flex-wrap items-end gap-2"><label class="text-[11px] text-slate-400">Profile<select id="benchProfile" class="field rounded-lg block mt-1 px-2.5 py-2 text-xs"><option value="ALL">All 7 profiles</option><option>BALANCED</option><option>BUY_HEAVY</option><option>SELL_HEAVY</option><option>AGGRESSIVE_MATCHING</option><option>CANCEL_HEAVY</option><option>CONCENTRATED_LEVELS</option><option>WIDE_DISTRIBUTION</option></select></label><label class="text-[11px] text-slate-400">Operations<select id="benchOrders" class="field rounded-lg block mt-1 px-2.5 py-2 text-xs"><option value="1000">1,000</option><option value="5000">5,000</option><option value="10000" selected>10,000</option></select></label><label class="flex items-center gap-2 pb-2 text-[11px] text-slate-400"><input id="compareBaseline" type="checkbox" checked class="accent-blueglow"> Compare vector baseline</label><button id="runBenchmark" class="btn rounded-lg bg-blueglow hover:bg-blue-400 text-ink font-bold px-4 py-2 text-xs">Run C++ benchmark</button></div></div>
-      <div id="benchmarkStatus" class="hidden mb-3 text-xs text-blue-300"></div>
+      <div class="flex flex-wrap items-end justify-between gap-4 mb-4"><div><div class="eyebrow">Empirical performance</div><h2 class="font-semibold mt-1">C++ benchmark suite</h2><p class="text-xs text-slate-500 mt-1">Pre-generated workloads · nanosecond latency distributions</p></div><div class="flex flex-wrap items-end gap-2"><label class="text-[11px] text-slate-400">Profile<select id="benchProfile" class="field rounded-lg block mt-1 px-2.5 py-2 text-xs"><option value="ALL">All 7 profiles</option><option>BALANCED</option><option>BUY_HEAVY</option><option>SELL_HEAVY</option><option>AGGRESSIVE_MATCHING</option><option>CANCEL_HEAVY</option><option>CONCENTRATED_LEVELS</option><option>WIDE_DISTRIBUTION</option></select></label><label class="text-[11px] text-slate-400">Operations<select id="benchOrders" class="field rounded-lg block mt-1 px-2.5 py-2 text-xs"><option value="1000">1,000</option><option value="5000">5,000</option><option value="10000" selected>10,000</option></select></label><label class="flex items-center gap-2 pb-2 text-[11px] text-slate-400"><input id="compareBaseline" type="checkbox" checked class="accent-blueglow"> Compare vector baseline</label><button id="runBenchmark" class="btn rounded-lg bg-blueglow hover:bg-mint text-ink font-bold px-4 py-2 text-xs">Run C++ benchmark</button></div></div>
+      <div id="benchmarkStatus" class="hidden mb-3 text-xs text-blueglow"></div>
       <div class="overflow-x-auto"><table class="w-full min-w-[940px] text-left text-[11px]"><thead class="border-y border-line text-slate-500"><tr><th class="py-2.5 font-medium">Workload</th><th class="font-medium">Implementation</th><th class="font-medium">Throughput ops/s</th><th class="font-medium">Avg ns</th><th class="font-medium">p50 ns</th><th class="font-medium">p95 ns</th><th class="font-medium">p99 ns</th><th class="font-medium">p99.9 ns</th></tr></thead><tbody id="benchmarkRows"><tr><td colspan="8" class="py-5 text-center text-slate-500">Run a benchmark to populate empirical results.</td></tr></tbody></table></div>
       <div class="mt-3 flex items-center gap-2 text-[10px] text-slate-500"><span class="inline-block h-2 w-20 rounded bg-gradient-to-r from-blueglow/80 to-mint/80"></span>Relative throughput within each workload</div>
     </section>
