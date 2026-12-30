@@ -33,7 +33,7 @@ export const DataSources = memo(function DataSources() {
   }, [mode, attempt]);
   return (
     <>
-      <PageHeader title="Data Sources" subtitle="Provider connectivity is separate from internal simulated liquidity." />
+      <PageHeader title="Data Sources" subtitle="Check provider connections and the source of each quote. Simulated orders use a separate book." />
       {mode === "connecting" || (mode === "v1" && status === "loading") ? <LoadingState label="Loading provider inventory…" />
         : status === "unavailable" ? <section className="panel"><EndpointNotice endpoint="/api/v1/data-sources" />
           {mode === "v1" && <button className="subtle-button" onClick={() => setAttempt(value => value + 1)}>Retry providers</button>}</section>
@@ -71,11 +71,11 @@ export const SystemMonitor = memo(function SystemMonitor() {
       : restOnly ? "REST polling · gateway has no stream" : "Stream disconnected";
   return (
     <>
-      <PageHeader title="System Monitor" subtitle="Pipeline timings and queue health come from measured local telemetry." />
+      <PageHeader title="System Monitor" subtitle="Check the local event stream, queue and processing times." />
       <section className="panel stream-status">
         <div><StatusDot state={streamDotState} /><strong role="status">{streamLabel}</strong></div>
         <span className="mono">Last event sequence: {lastEventSeq || "—"}</span>
-        {replayGapDetected && <span className="warning-copy">Sequence recovery requested; REST snapshot reconciliation is in progress.</span>}
+        {replayGapDetected && <span className="warning-copy">A gap was detected. Refreshing the last confirmed snapshot.</span>}
         <span className="quiet-label">Bounded event buffer · {streamEventCount}/{STREAM_EVENT_CAPACITY}</span>
       </section>
       {status === "unavailable" && <EndpointNotice endpoint="/api/v1/system/metrics" />}
@@ -89,10 +89,10 @@ export const SystemMonitor = memo(function SystemMonitor() {
               <dt>Out of order</dt><dd>{formatNumber(metrics.outOfOrder)}</dd>
             </dl>
           </section>
-          <section className="panel table-panel"><div className="section-heading"><div><div className="eyebrow">T0–T10 PIPELINE</div><h2>Stage latency</h2></div><span className="quiet-label">Nanoseconds · monotonic clock</span></div>{metrics.stages.length ? <div className="table-scroll" role="region" aria-label="Pipeline latency" tabIndex={0}><table><thead><tr><th>Stage</th><th>p50 ns</th><th>p95 ns</th><th>p99 ns</th></tr></thead><tbody>{metrics.stages.map((stage) => <tr key={stage.name}><td>{stage.name}</td><td className="mono">{formatNumber(stage.p50Ns)}</td><td className="mono">{formatNumber(stage.p95Ns)}</td><td className="mono">{formatNumber(stage.p99Ns)}</td></tr>)}</tbody></table></div> : <p className="table-empty">No stage timings reported.</p>}</section>
+          <section className="panel table-panel"><div className="section-heading"><h2>Stage latency</h2><span className="quiet-label">Nanoseconds · monotonic clock</span></div>{metrics.stages.length ? <div className="table-scroll" role="region" aria-label="Pipeline latency" tabIndex={0}><table><thead><tr><th>Stage</th><th>p50 ns</th><th>p95 ns</th><th>p99 ns</th></tr></thead><tbody>{metrics.stages.map((stage) => <tr key={stage.name}><td>{stage.name}</td><td className="mono">{formatNumber(stage.p50Ns)}</td><td className="mono">{formatNumber(stage.p95Ns)}</td><td className="mono">{formatNumber(stage.p99Ns)}</td></tr>)}</tbody></table></div> : <p className="table-empty">No stage timings reported.</p>}</section>
         </>
       ) : <EmptyState title="No runtime telemetry" detail="Latency, queue, duplicate and ordering metrics remain unavailable until the system metrics endpoint responds." />}
-      <section className="panel"><div className="section-heading"><div><div className="eyebrow">AUDIT TRAIL</div><h2>Recent system events</h2></div></div><ActivityList records={activity} /></section>
+      <section className="panel"><div className="section-heading"><h2>Recent system events</h2></div><ActivityList records={activity} /></section>
     </>
   );
 });
@@ -102,14 +102,14 @@ export const Settings = memo(function Settings() {
   const health = useWorkstation((state) => state.health);
   return (
     <>
-      <PageHeader title="Settings" subtitle="Runtime posture and credential handling for this local workstation." />
+      <PageHeader title="Settings" subtitle="Review the local service and how it handles credentials." />
       <section className="panel settings-grid" aria-label="Runtime configuration">
-        <div><div className="eyebrow">API MODE</div><strong>{mode.toUpperCase()}</strong><small>Schema-versioned REST with legacy CLOB compatibility fallback.</small></div>
-        <div><div className="eyebrow">Workstation origin</div><strong>{window.location.origin}</strong><small>API requests use this origin. The default gateway bind is 127.0.0.1:8080.</small></div>
-        <div><div className="eyebrow">SIMULATION</div><strong>Paper only</strong><small>No brokerage order placement is implemented.</small></div>
+        <div><div className="eyebrow">API MODE</div><strong>{mode.toUpperCase()}</strong><small>{mode === "legacy" ? "Using the legacy order book." : mode === "v1" ? "Using the REST v1 API." : "Waiting for the local API."}</small></div>
+        <div><div className="eyebrow">Workstation origin</div><strong>{window.location.origin}</strong><small>This workstation sends requests to this address.</small></div>
+        <div><div className="eyebrow">SIMULATION</div><strong>Paper only</strong><small>All orders stay in the simulation.</small></div>
         <div><div className="eyebrow">HEALTH</div><strong>{health?.state ?? "UNKNOWN"}</strong><small>{health?.message ?? "No health response"}</small></div>
       </section>
-      <section className="panel info-panel"><div className="eyebrow">CREDENTIALS</div><p>Provider tokens are loaded by the local service from environment or protected configuration and are never rendered in this page.</p></section>
+      <section className="panel info-panel"><div className="eyebrow">CREDENTIALS</div><p>The local service reads provider tokens from environment variables or protected configuration. This page never displays them.</p></section>
     </>
   );
 });
