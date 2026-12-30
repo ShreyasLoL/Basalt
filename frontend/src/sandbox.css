@@ -109,6 +109,7 @@
 }
 @media (max-width: 820px) {
   .sandbox-main .page-header { align-items: flex-start; flex-direction: row; }
+  .sandbox-main .page-header .subtle-button { flex-shrink: 0; }
   .sandbox-workstation .panel { padding: 14px; }
   .sandbox-control-actions { gap: 6px; }
   .sandbox-control-actions button { padding-inline: 10px; min-height: 44px; }

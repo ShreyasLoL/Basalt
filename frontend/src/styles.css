@@ -25,6 +25,8 @@
   --quiet: #93a5a2;
   --muted: #a6b6b3;
   --green: #79dfb4;
+  --on-green: #102820;
+  --green-hover: #a1ebcd;
   --red: #ff968e;
   --blue: #92d7c0;
   --accent: #216c59;
@@ -361,8 +363,8 @@ td small { font-size: 10px; }
 .segmented button.active-buy { background: rgba(52, 211, 153, .14); color: #6ee7b7; }
 .segmented button.active-sell { background: rgba(251, 113, 133, .14); color: #fda4af; }
 .primary-button, .subtle-button { min-height: 40px; padding: 8px 13px; border-radius: var(--control-radius); font-size: 12px; }
-.primary-button { background: var(--green); color: #102820; font-weight: 650; }
-.primary-button:hover:not(:disabled) { background: #a1ebcd; }
+.primary-button { background: var(--green); color: var(--on-green); font-weight: 650; }
+.primary-button:hover:not(:disabled) { background: var(--green-hover); }
 .subtle-button { border-color: var(--field-border); background: var(--field); color: var(--text); }
 .subtle-button:hover:not(:disabled) { border-color: var(--field-border); background: var(--panel-raised); }
 .danger-button:not(.primary-button) { border-color: var(--warning-border); background: var(--warning-surface); color: var(--amber); }
@@ -425,8 +427,10 @@ td small { font-size: 10px; }
   .sandbox-main > .topbar { display: none; }
   .workspace-picker { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 8px; color: var(--muted); }
   .workspace-picker select { min-width: 0; max-width: 100%; flex: 0 1 auto; min-height: 44px; padding-inline: 12px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--panel-raised); color: var(--text); font-size: 16px; }
-  .breadcrumb { display: none; }
-  .topbar-actions { flex-wrap: wrap; width: 100%; justify-content: space-between; }
+  .topbar { flex-flow: row wrap; align-items: center; }
+  .breadcrumb { flex-shrink: 0; gap: 6px; }
+  .breadcrumb i, .breadcrumb span:last-child { display: none; }
+  .topbar-actions { flex-wrap: wrap; width: auto; margin-left: auto; }
   .search-box { flex: 1 1 170px; min-width: 0; }
   .ticket-form :is(input,select), .replay-panel :is(input,select), .search-box input { font-size: 16px; }
 }
