@@ -181,8 +181,20 @@ int main(int argc, char** argv) {
     auto small = basalt::economy::World::create(genesis);
     if (!small) { std::cerr << "Settlement world creation failed\n"; return 1; }
     basalt::economy::WorldRuntime exchange(std::move(small.value()));
+    // A pair uses two distinct journal entries. Renew the window only between
+    // complete pairs, retaining all balances, receipts and cumulative revisions.
+    constexpr auto pairs_per_window = basalt::economy::WorldRuntime::max_journal_entries / 2;
+    static_assert(pairs_per_window > 0);
+    std::uint64_t compactions = 0;
     start = Clock::now();
     for (std::uint64_t i = 0; i < pairs; ++i) {
+        if (i != 0 && i % pairs_per_window == 0) {
+            if (!exchange.compact_checkpoint()) {
+                std::cerr << "Settlement compaction failed before pair " << i + 1 << '\n';
+                return 1;
+            }
+            ++compactions;
+        }
         const std::uint64_t seller = i % 2 == 0 ? 2 : 1, buyer = i % 2 == 0 ? 1 : 2;
         if (!exchange.submit(seller, i * 2 + 1, basalt::Side::Sell, 50, 1)) {
             std::cerr << "Sell submission failed at " << i << '\n'; return 1;
@@ -193,6 +205,10 @@ int main(int argc, char** argv) {
         }
     }
     const auto settlement_ns = elapsed_ns(start);
+    if (exchange.status().revision != 2 * pairs) {
+        std::cerr << "Settlement revision count mismatch\n";
+        return 1;
+    }
     const auto status = world.status();
     const auto integrity = exchange.integrity();
     if (!integrity.ledger_ok || !integrity.exchange_ok) { std::cerr << "Settlement integrity failed\n"; return 1; }
@@ -214,6 +230,7 @@ int main(int argc, char** argv) {
               << "Engine-only workload excludes ownership and journals and uses " << warmup << " unmeasured warm-up pairs.\n"
               << "Settled order pairs: " << pairs << ", submissions: " << pairs * 2 << ", elapsed ns: " << settlement_ns << '\n'
               << "Settlement includes reservations, matching, bilateral settlement, invariant checks and journal updates.\n"
+              << "Journal compactions included in settlement time: " << compactions << '\n'
               << "Above measurements exclude persistence, HTTP, serialization and browser time. Results are not exchange latency claims.\n";
     if (dense_orders != 0) {
         auto dense_world = basalt::economy::World::create(basalt::economy::default_genesis());
