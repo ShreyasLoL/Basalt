@@ -259,7 +259,11 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
     <div className="sandbox-research-workbench" data-has-result={researchResult !== null}>
       <section className="panel sandbox-research" aria-labelledby="sandbox-research-title">
         <h2 id="sandbox-research-title">Sandbox research baseline</h2>
-        <p>Run a separate SMA crossover backtest on finalized one-minute synthetic candles for {symbol}. Minutes without executions are omitted, so the next bar may be later than the next minute. Only the final portion is used as the test split; the strategy is not trained. It starts with the selected cash in {currency}, uses the selected order size and next-bar-open fills, applies the selected synthetic fee rate to each fill and adverse slippage to market orders. This is an illustrative simulation, not a forecast.</p>
+        <p>Test a moving average crossover on completed one-minute candles for {symbol}. Results use simulated trades.</p>
+        <details><summary>How this test works</summary>
+          <p>Only the final portion of the data is tested. The strategy has no training phase. Orders fill at the next available candle’s open, skipping minutes without trades.</p>
+          <p>The simulation uses your starting cash in {currency} and order quantity. Fees apply to each fill and market orders include adverse slippage.</p>
+        </details>
         <form className="ticket-form sandbox-research-form" onSubmit={event => {
           event.preventDefault();
           if (instrumentId && canRunBaseline) void runResearch(instrumentId);
@@ -278,7 +282,7 @@ export function SandboxResearch({ worldId, routeId, instanceId, instrumentId, sy
           {!slippageValid && <p role="alert">Slippage must be a whole number from 0 to 10 ticks.</p>}
           {!quantityValid && <p role="alert">Order quantity must be a whole number from 1 to 100.</p>}
           {!periodsValid && <p role="alert">Periods must satisfy 1 ≤ fast &lt; slow ≤ 1000.</p>}
-          <button type="submit" className="subtle-button" disabled={!canRunBaseline || !instrumentId}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
+          <button type="submit" className="primary-button" disabled={!canRunBaseline || !instrumentId}>{researchBusy ? "Running baseline…" : "Run Sandbox baseline"}</button>
         </form>
         <details><summary>Run exported Sandbox history</summary>
           <p>Choose a history JSON bundle exported by BASALT. The selected research settings apply; initial cash uses the bundle's currency. This run is separate from the active world and is not saved in the local archive. Its downloaded result cannot be imported as a saved run. Older bundles without instrument metadata must be exported again.</p>

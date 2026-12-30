@@ -61,12 +61,12 @@ export function SandboxResearchLab() {
     else sectors.set(sector, [instrument]);
   }
   return <>
-    <section className="panel">
+    <section className="panel research-market">
       <h2>Sandbox synthetic data</h2>
-      <p>Choose a market from the local Sandbox world. Each run reads a fresh world snapshot; it does not change the Sandbox or use external market data.</p>
+      <p>Each run reads a fresh snapshot and leaves the Sandbox unchanged.</p>
       {loading && <p role="status">Loading Sandbox markets…</p>}
       {error && <p role="alert">{error} <button className="text-button" onClick={() => void load()}>Retry Sandbox markets</button></p>}
-      {world && <><label>Sandbox market <select value={selected} onChange={event => setSelected(event.target.value)}>
+      {world && <div className="button-row"><label>Sandbox market <select value={selected} onChange={event => setSelected(event.target.value)}>
         {Array.from(sectors, ([sector, instruments]) => {
           const options = instruments.map(item => {
             const company = companies.get(String(item.instrument_id));
@@ -75,7 +75,7 @@ export function SandboxResearchLab() {
           return sector === null && sectors.size === 1 ? options :
             <optgroup key={JSON.stringify(sector)} label={sector ?? "Unclassified instruments"}>{options}</optgroup>;
         })}
-      </select></label><button className="subtle-button" disabled={loading} onClick={() => void load()}>Refresh Sandbox markets</button></>}
+      </select></label><button className="subtle-button" disabled={loading} onClick={() => void load()}>Refresh Sandbox markets</button></div>}
     </section>
     {world && market && <SandboxResearch key={`${sandboxScope(world.world_id, world.instance_id)}:${market.instrument_id}`} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} instrumentId={market.instrument_id} symbol={market.symbol} currency={world.currency} />}
   </>;

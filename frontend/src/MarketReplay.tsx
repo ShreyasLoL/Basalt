@@ -10,8 +10,8 @@ export const Replay = memo(function Replay({ onChronos }: { onChronos: () => voi
   if (mode === "v1" && !available) return <>
     <PageHeader title="Market Replay" subtitle="This gateway cannot control recorded market sessions." />
     <section className="panel">
-      <p>Chronos lets you step through simulated events and replay saved experiments.</p>
-      <button className="subtle-button" onClick={onChronos}>Open Chronos</button>
+      <p className="body-copy">Chronos lets you step through simulated events and replay saved experiments.</p>
+      <button className="primary-button" onClick={onChronos}>Open Chronos</button>
     </section>
   </>;
   return <ReplayTransport mode={mode} />;
@@ -63,7 +63,7 @@ function ReplayTransport({ mode }: { mode: ApiMode }) {
     <>
       <PageHeader title="Market Replay" subtitle="Play recorded events on a virtual clock without modifying the source session." />
       <section className="panel replay-panel">
-        <div className="section-heading"><div><div className="eyebrow">REPLAY TRANSPORT</div><h2>Deterministic session</h2></div><span className="quality-badge">{sessionStatus}</span></div>
+        <div className="section-heading"><h2>Recorded session</h2><span className="quality-badge">{sessionStatus}</span></div>
         {mode !== "v1" && <div className="inline-notice">Replay commands are unavailable until the REST v1 service is connected.</div>}
         <label>Session ID<input value={session} disabled={busyAction !== null} aria-invalid={invalidSession}
           aria-describedby={invalidSession ? "session-error" : undefined} onChange={(event) => {
@@ -74,7 +74,7 @@ function ReplayTransport({ mode }: { mode: ApiMode }) {
         }} placeholder="Stored .blog or imported session ID" autoComplete="off" /></label>
         {invalidSession && <p className="inline-notice" id="session-error">Enter a valid stored session ID. A single or double dot cannot identify a session.</p>}
         <div className="replay-groups"><fieldset><legend>Playback</legend><div className="transport-controls">
-          <button className="subtle-button" type="button" onClick={() => void command("play")} disabled={!sessionReady || busyAction !== null}>{busyAction === "play" ? "Starting…" : "Play"}</button>
+          <button className="primary-button" type="button" onClick={() => void command("play")} disabled={!sessionReady || busyAction !== null}>{busyAction === "play" ? "Starting…" : "Play"}</button>
           <button className="subtle-button" type="button" onClick={() => void command("pause")} disabled={!sessionReady || busyAction !== null}>{busyAction === "pause" ? "Pausing…" : "Pause"}</button>
           <button className="subtle-button" type="button" onClick={() => void command("step")} disabled={!sessionReady || busyAction !== null}>{busyAction === "step" ? "Stepping…" : "Step +1 event"}</button>
         </div></fieldset><fieldset><legend>Playback rate</legend><div className="transport-controls">

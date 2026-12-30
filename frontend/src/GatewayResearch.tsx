@@ -17,7 +17,7 @@ export const StrategyLab = memo(function StrategyLab() {
   const mode = useWorkstation(state => state.mode);
   return (
     <>
-      <PageHeader title="Strategy Lab" subtitle="Inspect strategy lifecycle state; order intents remain subject to server risk controls." />
+      <PageHeader title="Strategy Lab" subtitle="Review strategy status, recent signals and errors. Server risk checks still apply." />
       {status === "unavailable" && <section className="panel"><EndpointNotice endpoint="/api/v1/strategies" />
         {mode === "v1" && <button className="subtle-button" onClick={() => void useWorkstation.getState().refresh({ forceV1Probe: true })}>Retry strategy catalog</button>}</section>}
       {mode === "connecting" || (mode === "v1" && !status && !strategies.length) ? <LoadingState label="Loading strategies…" /> : status === "unavailable" ? null : strategies.length === 0 ? (
@@ -27,11 +27,11 @@ export const StrategyLab = memo(function StrategyLab() {
           {strategies.map((strategy) => <tr key={strategy.id}><th scope="row">{strategy.name}<small>{strategy.id}</small></th><td>{strategy.version}</td><td>{strategy.state}</td><td>{strategy.lastSignal ?? "—"}</td><td>{strategy.error ?? "—"}</td><td><StrategyControls id={strategy.id} state={strategy.state} /></td></tr>)}
         </tbody></table></div></div>
       )}
-      <section className="panel info-panel">
-        <div className="eyebrow">Strategy model reference</div>
+      <details className="panel info-panel">
+        <summary>Strategy model reference</summary>
         <p>SMA crossover · RSI mean reversion · Bollinger bands · Intraday VWAP reversion · Momentum breakout · Order-book imbalance</p>
         <small>The catalog above reports which definitions the connected service can run.</small>
-      </section>
+      </details>
     </>
   );
 });
@@ -131,7 +131,7 @@ export const Backtesting = memo(function Backtesting({
   }
   return (
     <>
-      <PageHeader title="Backtesting" subtitle="Run a Sandbox baseline or use a connected dataset backtest service." />
+      <PageHeader title="Backtesting" subtitle="Choose a synthetic market or an available dataset to test a strategy." />
       <Suspense fallback={<p role="status">Loading Sandbox research…</p>}>
         <SandboxResearchLab key={researchWorld ? `${researchWorld.instanceId}:${researchWorld.routeId}` : "default"} />
       </Suspense>
@@ -140,7 +140,7 @@ export const Backtesting = memo(function Backtesting({
           detail="Use the Sandbox research tools above to test a baseline against simulated market history." />
       </section> : <div className="bento">
         <section className="panel">
-          <div className="section-heading"><div><div className="eyebrow">NEW RUN</div><h2>Backtest configuration</h2></div></div>
+          <div className="section-heading"><h2>Dataset backtest</h2></div>
           {mode === "connecting" || (mode === "v1" && (!datasetStatus || !strategyStatus)) ? <LoadingState label="Loading backtest inputs…" />
             : mode !== "v1" ? <EmptyState title="Backtesting requires REST v1" detail="Connect the research gateway to load licensed datasets and strategy definitions." />
             : datasetStatus === "unavailable" || strategyStatus === "unavailable" ? <div>
@@ -162,7 +162,7 @@ export const Backtesting = memo(function Backtesting({
           )}
         </section>
         <section className="panel">
-          <div className="section-heading"><div><div className="eyebrow">RUN HISTORY</div><h2>Results and manifests</h2></div></div>
+          <div className="section-heading"><h2>Results and manifests</h2></div>
           {runs.length ? <ul className="queued-runs">{runs.map(run => <li key={run.id}>
             <strong>{run.id}</strong><span>{run.dataset} · {run.strategy}</span>
             <details className="run-inputs"><summary>Submitted inputs</summary>
@@ -183,7 +183,7 @@ export const Analytics = memo(function Analytics({ queuedRun }: { queuedRun: str
   const supportsBacktests = useWorkstation(state => state.health?.backtestsAvailable !== false);
   return (
     <>
-      <PageHeader title="Analytics" subtitle="Performance metrics are calculated from completed paper or backtest ledgers." />
+      <PageHeader title="Analytics" subtitle="Review results from completed paper trades and backtests." />
       {supportsBacktests ? <RunResults initialId={queuedRun} connected={mode === "v1"} />
         : <EmptyState title="Dataset run lookup is unavailable" detail="Open Backtesting to inspect saved Sandbox research runs." />}
       <MetricReference />

@@ -33,7 +33,7 @@ export function RunResults({ initialId, connected }: { initialId: string; connec
     <div className="section-heading"><h2>Inspect a run</h2></div>
     <form className="seek-controls" onSubmit={inspect}>
       <label>Run ID<input required value={input} onChange={event => setInput(event.target.value)} /></label>
-      <button className="subtle-button" disabled={!connected || loading || !isGatewayId(input.trim())}>Load results</button>
+      <button className="primary-button" disabled={!connected || loading || !isGatewayId(input.trim())}>Load results</button>
     </form>
     {loading && <p role="status">Loading run results…</p>}
     {error && <p role="alert">{error}</p>}
