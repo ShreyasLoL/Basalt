@@ -349,6 +349,29 @@ it("shows the leading index and exact sector capitalization with unavailable con
   expect(screen.getByRole("row", { name: /^Technology/ })).toHaveTextContent("Unavailable1 / 2");
   expect(screen.getByRole("row", { name: /^Energy/ })).toHaveTextContent("Overflow2 / 2");
 });
+it("shows actual resource balances and trades with whole Emerald prices only in zero-decimal worlds", async () => {
+  const netherite = { instrument_id: 2, asset_symbol: "NETHERITE", bids: [], asks: [], working_orders: [],
+    trades: [], bars: [], trades_truncated: false, bars_truncated: false };
+  const world = { ...snapshot, instrument_id: 1, currency: "EMERALD", currency_decimals: 0, asset_symbol: "DIAMOND",
+    additional_markets: [netherite], trades: [{ ...snapshot.trades[0], price: 8 }, { ...snapshot.trades[0], trade_id: 2, price: 9 }],
+    accounts: [{ ...snapshot.accounts[0], additional_assets: [{ instrument_id: 2, assets: 3, reserved_assets: 1 }] }] };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(world)));
+  const view = render(<Sandbox view="overview" />);
+  const holdings = await screen.findByRole("region", { name: /Participant 1/ });
+  expect(holdings).toHaveTextContent(/Emeralds800Diamonds4Netherite3/);
+  expect(screen.getByRole("row", { name: /DIAMOND/ })).toHaveTextContent("+1");
+  expect(screen.getByRole("row", { name: /NETHERITE/ })).toHaveTextContent("No trade");
+  view.rerender(<Sandbox view="exchange" />);
+  fireEvent.click(screen.getByRole("button", { name: "View NETHERITE market" }));
+  expect(screen.getByText("Available NETHERITE: 2")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Price in Emeralds"), { target: { value: "65" } });
+  fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
+  expect(screen.getByText("Maximum limit expenditure: 130 Emeralds")).toBeInTheDocument();
+  world.currency_decimals = 2;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh Sandbox" }));
+  expect(await screen.findByLabelText("Price in EMERALD minor units")).toBeInTheDocument();
+});
+
 it("shows the last execution change in market watch", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...snapshot, instrument_id: 1, companies: [{ name: "Ore Works", sector: "Materials", instrument_id: 1, outstanding_shares: "4", fundamental_reference: 45, last_trade_price: 50, previous_trade_price: 47, last_trade_change_minor: 3, market_cap_minor: "200", market_cap_status: "AVAILABLE", price_freshness: "FRESH" }] })));
   render(<Sandbox view="exchange" />);

@@ -29,7 +29,7 @@ export function aggregateBars(source: SandboxBar[], minutes: number, virtualTime
   return result;
 }
 
-export function SandboxChart({ bars: source, truncated, currency, marketScope, virtualTimeNs }: { bars: SandboxBar[]; truncated: boolean; currency: string; marketScope: string; virtualTimeNs?: SandboxNanoseconds }) {
+export function SandboxChart({ bars: source, truncated, currency, unit = `${currency} minor units`, marketScope, virtualTimeNs }: { bars: SandboxBar[]; truncated: boolean; currency: string; unit?: string; marketScope: string; virtualTimeNs?: SandboxNanoseconds }) {
   const [minutes, setMinutes] = useState(1);
   const aggregated = useMemo(() => aggregateBars(source, minutes, virtualTimeNs), [source, minutes, virtualTimeNs]);
   const bars = aggregated ?? noBars;
@@ -67,7 +67,7 @@ export function SandboxChart({ bars: source, truncated, currency, marketScope, v
         layout: { background: { type: ColorType.Solid, color: color("--chart-canvas") }, textColor: color("--muted"), fontFamily: theme.fontFamily },
         grid: { vertLines: { color: color("--chart-grid") }, horzLines: { color: color("--chart-grid") } },
         timeScale: {
-          timeVisible: true, lockVisibleTimeRangeOnResize: true,
+          timeVisible: true, lockVisibleTimeRangeOnResize: true, maxBarSpacing: 38,
           tickMarkFormatter: (time: Time) => typeof time === "number" ? virtualLabel(time) : "",
         },
         localization: { timeFormatter: (time: Time) => typeof time === "number" ? virtualLabel(time) : "" },
@@ -84,11 +84,11 @@ export function SandboxChart({ bars: source, truncated, currency, marketScope, v
   }, [hasBars, marketScope, minutes]);
   return <section className="panel chart-panel" data-populated={hasBars && chartStatus !== "unavailable"} aria-labelledby="sandbox-chart-title">
     <div className="section-heading"><div><div className="eyebrow">Committed executions</div><h2 id="sandbox-chart-title">Sandbox price history</h2></div><label>Interval <select value={minutes} onChange={event => setMinutes(Number(event.target.value))}><option value={1}>1 minute</option><option value={5}>5 minutes</option><option value={15}>15 minutes</option></select></label></div>
-    <p>Trade-derived candles in {currency} minor units. Time labels represent virtual minutes from zero. Empty intervals are omitted; the current interval remains active.</p>
+    <p>Trade-derived candles in {unit}. Time labels represent virtual minutes from zero. Empty intervals are omitted; the current interval remains active.</p>
     {truncated && <p>Older candles are not shown.{minutes > 1 ? " The first aggregated interval may be incomplete." : ""}</p>}
     {aggregated === null && <p role="alert">Aggregated volume or trade count exceeds the safe display range.</p>}
     {bars.length === 0 ? (aggregated !== null && <p>No candles yet. Executions create price history.</p>) : <>
-      <div className="chart-wrap"><div className="chart-canvas" ref={container} role="img" aria-label={`Sandbox candle chart, ${bars.length} bars, latest close ${numberFormat.format(bars[bars.length - 1].close)} ${currency} minor units`} /></div>
+      <div className="chart-wrap"><div className="chart-canvas" ref={container} role="img" aria-label={`Sandbox candle chart, ${bars.length} bars, latest close ${numberFormat.format(bars[bars.length - 1].close)} ${unit}`} /></div>
       {chartStatus === "unavailable" && <p role="status">Chart rendering is unavailable; candle values are listed below.</p>}
       {chartStatus === "ready" && <div className="chart-actions"><button className="subtle-button" onClick={() => chartView.current?.chart.timeScale().fitContent()}>Fit history</button></div>}
       <details className="metric-reference"><summary>View candle values</summary><div className="table-scroll candle-history" role="region" tabIndex={0} aria-label="Sandbox candle values"><table><thead><tr><th>Virtual minute</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>Trades</th><th>Interval</th></tr></thead><tbody>{bars.map(bar => <tr key={bar.start_ns}><th scope="row">{numberFormat.format(BigInt(bar.start_ns) / minuteNs)}</th><td>{numberFormat.format(bar.open)}</td><td>{numberFormat.format(bar.high)}</td><td>{numberFormat.format(bar.low)}</td><td>{numberFormat.format(bar.close)}</td><td>{numberFormat.format(bar.volume)}</td><td>{bar.trade_count === undefined ? "Unavailable" : numberFormat.format(bar.trade_count)}</td><td>{bar.finalized === undefined ? "Unavailable" : bar.finalized ? "Finalized" : "Active"}</td></tr>)}</tbody></table></div></details>

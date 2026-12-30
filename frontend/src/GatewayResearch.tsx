@@ -1,12 +1,15 @@
-import { SandboxResearchLab } from "./SandboxResearchLab";
 import { MetricReference } from "./MetricReference";
 import { EmptyState, PageHeader } from "./WorkspaceUI";
-import { memo, useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, memo, useEffect, useState, type FormEvent } from "react";
 import { RunResults } from "./RunResults";
 import { useSandboxSelection } from "./SandboxWorldSelection";
 import { fetchOptional, isGatewayId } from "./api";
 import { useWorkstation } from "./store";
 import { sourceLabel, EndpointNotice, LoadingState } from "./GatewayStatus";
+
+const SandboxResearchLab = lazy(() => import("./SandboxResearchLab")
+  .then(module => ({ default: module.SandboxResearchLab }))
+  .catch(() => ({ default: () => <p role="alert">Sandbox research unavailable. Reconnect to the local server and reload.</p> })));
 
 export const StrategyLab = memo(function StrategyLab() {
   const strategies = useWorkstation((state) => state.strategies);
@@ -129,7 +132,9 @@ export const Backtesting = memo(function Backtesting({
   return (
     <>
       <PageHeader title="Backtesting" subtitle="Run a Sandbox baseline or use a connected dataset backtest service." />
-      <SandboxResearchLab key={researchWorld ? `${researchWorld.instanceId}:${researchWorld.routeId}` : "default"} />
+      <Suspense fallback={<p role="status">Loading Sandbox research…</p>}>
+        <SandboxResearchLab key={researchWorld ? `${researchWorld.instanceId}:${researchWorld.routeId}` : "default"} />
+      </Suspense>
       {!supportsBacktests ? <section className="panel">
         <EmptyState title="Dataset backtests are unavailable on this gateway"
           detail="Use the Sandbox research tools above to test a baseline against simulated market history." />

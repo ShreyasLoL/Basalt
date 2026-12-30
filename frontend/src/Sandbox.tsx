@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, fetchOptional } from "./api";
 import { fetchSandbox, isTransientSandboxReadError } from "./sandboxApi";
 import { useSandboxPolling } from "./useSandboxPolling";
+import { EmeraldHoldings, ResourceIcon, worldLabel } from "./SandboxResources";
 import { PageHeader } from "./WorkspaceUI";
 import { SandboxChart, type SandboxBar } from "./SandboxChart";
 import { SandboxCompanies, type SandboxCompany, type SandboxSector } from "./SandboxCompanies";
@@ -14,10 +15,13 @@ import { SandboxParticipantHistory } from "./SandboxParticipantHistory";
 import { SandboxIndexHistory } from "./SandboxIndexHistory";
 import { SandboxSectorHistory } from "./SandboxSectorHistory";
 import { matchesSandboxTarget, sandboxTargetPath, useSandboxSelection } from "./SandboxWorldSelection";
-import { SandboxResearch } from "./SandboxResearch";
 import { SANDBOX_CHANGED, SANDBOX_STATUS_CHANGED, SANDBOX_STATUS_UNAVAILABLE, sandboxScope, validSandboxInstance, validSandboxRoute, validPacingGeneration, type SandboxStatusChange } from "./sandboxSignals";
 import { validSandboxNanoseconds, type SandboxNanoseconds } from "./sandboxTime";
 import { maxSandboxCash, sandboxWireId, validSandboxAmount, validSandboxId, validSandboxOrderId, type SandboxAmount } from "./sandboxAmount";
+
+const SandboxResearch = lazy(() => import("./SandboxResearch")
+  .then(module => ({ default: module.SandboxResearch }))
+  .catch(() => ({ default: () => <p role="alert">Research tools unavailable. Reconnect to the local server and reload.</p> })));
 
 type IntegrityReport = { world_id: string; revision: number; ledger_ok: boolean; exchange_ok: boolean; storage_uncertain?: boolean };
 type Holding = { instrument_id: SandboxAmount; assets: SandboxAmount; reserved_assets: SandboxAmount };
@@ -33,7 +37,7 @@ type WorldIndex = { index_id: SandboxAmount; name: string; base_value: string; c
 type MarketBreadth = { method: string; rising: number; falling: number; unchanged: number; unavailable: number; stale: number; unknown_age: number };
 const validBreadth = (breadth: MarketBreadth | undefined) => !!breadth && breadth.method === "LAST_TWO_EXECUTIONS" &&
   ([breadth.rising, breadth.falling, breadth.unchanged, breadth.unavailable, breadth.stale, breadth.unknown_age].every(value => Number.isSafeInteger(value) && value >= 0));
-type SandboxSnapshot = { world_id: string; world_route_id?: string; instance_id?: string; pacing_generation?: string; environment: string; revision: number; virtual_time_ns: SandboxNanoseconds; currency: string; buyer_fee_bps?: number; fee_recipient_participant_id?: string | null; market_totals?: MarketTotals; market_breadth?: MarketBreadth; reverse_execution_history_supported?: boolean; participant_execution_history_supported?: boolean; index_history_supported?: boolean; sector_history_supported?: boolean;
+type SandboxSnapshot = { world_id: string; world_route_id?: string; instance_id?: string; pacing_generation?: string; environment: string; revision: number; virtual_time_ns: SandboxNanoseconds; currency: string; currency_decimals?: number; buyer_fee_bps?: number; fee_recipient_participant_id?: string | null; market_totals?: MarketTotals; market_breadth?: MarketBreadth; reverse_execution_history_supported?: boolean; participant_execution_history_supported?: boolean; index_history_supported?: boolean; sector_history_supported?: boolean;
   asset_symbol: string; tick_size?: number; max_order_price?: number; max_order_quantity?: number; book_depth_limit?: number; issued_cash?: SandboxAmount; issued_assets?: SandboxAmount; accepted_order_count?: number; accepted_order_capacity?: number; command_capacity?: number; command_window?: number; journal_entry_count?: number; journal_entry_capacity?: number; operations?: Operations; scenario_name?: string; instrument_id?: SandboxAmount; additional_markets?: Market[]; companies?: SandboxCompany[]; sectors?: SandboxSector[]; indices?: WorldIndex[]; events?: SandboxEvent[]; durable: boolean; checkpoint_compaction_supported?: boolean; checkpoint_export_supported?: boolean; automatic_checkpoint_rollover_supported?: boolean; storage_uncertain?: boolean; autonomous_demo?: boolean; participant_model_version?: number; participants?: Participant[]; clock_mode: "RUNNING" | "PAUSED"; speed: number; pacing_error: string; pacing_error_message?: string; trades_truncated: boolean; bars_truncated: boolean; bars: SandboxBar[]; accounts: Account[]; bids: Level[]; asks: Level[]; working_orders: Order[]; trades: Trade[] };
 const activePath = "/api/v1/sandbox/active";
 const numberFormat = new Intl.NumberFormat();
@@ -391,25 +395,49 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
   const listedMarkets = world?.instrument_id === undefined ? world?.additional_markets ?? [] : [
     { instrument_id: world.instrument_id, asset_symbol: world.asset_symbol }, ...(world.additional_markets ?? []),
   ];
+  const emeralds = world?.currency === "EMERALD" && world.currency_decimals === 0;
+  const manual = overview && emeralds && world.asset_symbol === "DIAMOND"
+    ? world.accounts.find(a => sameId(a.participant_id, 1)) : undefined;
+  const netheriteId = manual && world?.additional_markets?.find(m => m.asset_symbol === "NETHERITE")?.instrument_id;
+  const netherite = manual?.additional_assets?.find(a => sameId(a.instrument_id, netheriteId));
+  const unit = emeralds ? "Emeralds" : `${world?.currency} minor units`;
   const primaryIndex = world?.indices?.[0];
-  const breadth = world?.market_breadth && validBreadth(world.market_breadth) ? world.market_breadth : null;
+  const breadth = world?.market_breadth && validBreadth(world.market_breadth) &&
+    (world.market_breadth.rising || world.market_breadth.falling || world.market_breadth.unchanged || world.market_breadth.unavailable)
+    ? world.market_breadth : null;
   const heading = {
-    overview: ["Economy Sandbox", "Observe the local economy through its exchange activity and issued supply."],
+    overview: ["Economy Sandbox", world?.autonomous_demo && world.revision === 0 && world.clock_mode === "PAUSED"
+      ? "Press Play to start trading, or advance one second at a time."
+      : "Select a market to see its order book and place a simulated trade."],
     companies: ["Sandbox Companies", "Inspect registered companies, execution prices, and sector capitalization."],
-    exchange: ["Sandbox Exchange", "Inspect a market and submit simulated orders to the active world."],
+    exchange: ["Sandbox Exchange", "Choose a market and place an order using a participant’s available balance."],
     ownership: ["Sandbox Ownership", "Inspect participant balances, reservations, valuations, and trading activity."],
     events: ["Sandbox Events", "Inspect scenario events and their status at the confirmed world revision."],
   }[view];
   return <>
-    <PageHeader title={heading[0]} subtitle={heading[1]} action={<button className="subtle-button" onClick={() => void refresh()}>Refresh Sandbox</button>} />
+    <PageHeader title={heading[0]} subtitle={heading[1]} action={<button className="subtle-button" aria-label="Refresh Sandbox" onClick={() => void refresh()}>Refresh</button>} />
     {error && <div role="alert" className="connection-banner">{error} <button className="text-button" onClick={() => void refresh()}>Retry</button></div>}
     {!world && !error && <p role="status">Loading Sandbox world…</p>}
     {message && <p role="status" className="connection-banner">{message}</p>}
     {world && market && <div className={`sandbox-workstation sandbox-view-${view}`}>
-      <section className="panel sandbox-overview"><h2>{world.world_id}{marketContext && ` · ${market.asset_symbol}`}</h2><p><a href={`${path}/genesis.json${downloadScope}`} download>Download initial genesis configuration</a> · Initial allocations and configuration, not current balances.</p>{marketContext && (world.additional_markets?.length ?? 0) > 0 && <label>Market <select value={selectedMarket ? selectedInstrument : "primary"} onChange={event => setSelectedInstrument(event.target.value)}><option value="primary">{world.asset_symbol}</option>{world.additional_markets?.map(item => <option key={item.instrument_id} value={item.instrument_id}>{item.asset_symbol}</option>)}</select></label>}<p>Scenario {world.scenario_name ?? "normal"} · Revision {numberFormat.format(world.revision)} · Virtual time {numberFormat.format(BigInt(world.virtual_time_ns))} ns · {world.durable ? "Checkpoint-backed" : "Volatile: resets on restart"}</p>
-        {marketContext && selectedCompany && <p>{selectedCompany.name} · {selectedCompany.sector} · Shares {selectedCompany.outstanding_shares} · Fundamental reference {numberFormat.format(selectedCompany.fundamental_reference)} · Last trade {selectedCompany.last_trade_price === null ? "unavailable" : numberFormat.format(selectedCompany.last_trade_price)} · Price freshness {selectedCompany.price_freshness?.toLowerCase() ?? "unavailable"} · Market capitalization {selectedCompany.market_cap_minor === null ? (selectedCompany.market_cap_status === "OVERFLOW" ? "exceeds supported range" : "unavailable until first trade") : `${selectedCompany.market_cap_minor} ${world.currency} minor units`}</p>}
-        {marketContext && selectedSector && <p>{selectedSector.sector} sector · {selectedSector.priced_companies} of {selectedSector.company_count} companies have traded · Stale marks {selectedSector.stale_companies ?? "unavailable"} · Unknown mark ages {selectedSector.unknown_age_companies ?? "unavailable"} · Total capitalization {selectedSector.market_cap_minor === null ? (selectedSector.market_cap_status === "OVERFLOW" ? "exceeds supported range" : "unavailable until all constituents trade") : `${selectedSector.market_cap_minor} ${world.currency} minor units`}</p>}
-        <p>Prices and cash use the smallest {world.currency} unit. Clock: {world.clock_mode === "RUNNING" ? `running · target ${world.speed}×` : "paused"}; each step advances one second{world.autonomous_demo ? (world.participant_model_version && world.participant_model_version >= 8 ? " and runs scheduled participants" : ` and runs participants in ${world.asset_symbol}`) : ""}.</p>
+      <section className="sandbox-overview">
+        <h2 title={world.world_id}>{worldLabel(world.world_id)}{marketContext && ` · ${market.asset_symbol}`}</h2>
+        {marketContext && !!world.additional_markets?.length && <label>Market
+          <select value={selectedMarket ? selectedInstrument : "primary"} onChange={event => setSelectedInstrument(event.target.value)}>
+            <option value="primary">{world.asset_symbol}</option>
+            {world.additional_markets.map(item => <option key={item.instrument_id} value={item.instrument_id}>{item.asset_symbol}</option>)}
+          </select>
+        </label>}
+        <span className="sandbox-unit"><ResourceIcon symbol={world.currency} />{unit}</span>
+        <span>{world.durable ? "Checkpoint-backed" : "Volatile · resets on restart"}</span>
+        <a href={`${path}/genesis.json${downloadScope}`} download aria-label="Download initial genesis configuration" title="Initial allocations and configuration only">Download genesis</a>
+        <details className="sandbox-snapshot">
+          <summary>Snapshot details</summary>
+          <p>Scenario {world.scenario_name ?? "normal"} · Revision {numberFormat.format(world.revision)} · Virtual time {numberFormat.format(BigInt(world.virtual_time_ns))} ns</p>
+          {marketContext && selectedCompany && <p>{selectedCompany.name} · {selectedCompany.sector} · Shares {selectedCompany.outstanding_shares} · Fundamental reference {numberFormat.format(selectedCompany.fundamental_reference)} · Last trade {selectedCompany.last_trade_price === null ? "unavailable" : numberFormat.format(selectedCompany.last_trade_price)} · Price freshness {selectedCompany.price_freshness?.toLowerCase() ?? "unavailable"} · Market capitalization {selectedCompany.market_cap_minor === null ? (selectedCompany.market_cap_status === "OVERFLOW" ? "exceeds supported range" : "unavailable until first trade") : `${selectedCompany.market_cap_minor} ${unit}`}</p>}
+          {marketContext && selectedSector && <p>{selectedSector.sector} sector · {selectedSector.priced_companies} of {selectedSector.company_count} companies have traded · Stale marks {selectedSector.stale_companies ?? "unavailable"} · Unknown mark ages {selectedSector.unknown_age_companies ?? "unavailable"} · Total capitalization {selectedSector.market_cap_minor === null ? (selectedSector.market_cap_status === "OVERFLOW" ? "exceeds supported range" : "unavailable until all constituents trade") : `${selectedSector.market_cap_minor} ${unit}`}</p>}
+          <p>Prices and cash use {unit}. Clock: {world.clock_mode === "RUNNING" ? `running · target ${world.speed}×` : "paused"}; each step advances one second{world.autonomous_demo ? (world.participant_model_version && world.participant_model_version >= 8 ? " and runs scheduled participants" : ` and runs participants in ${world.asset_symbol}`) : ""}.</p>
+        </details>
         {world.storage_uncertain && <p role="alert">Checkpoint durability could not be confirmed. Reopen the Sandbox before submitting orders or advancing the world.</p>}
         {world.pacing_error && <p role="alert">Automatic pacing stopped: {world.pacing_error_message || world.pacing_error}</p>}
         {remainingOrders !== undefined && orderCapacity !== undefined && remainingOrders <= orderCapacity / 10 &&
@@ -429,6 +457,7 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
       </section>
       {companies && world.operations && <OperatingCompanies key={"operations-" + sandboxScope(world.world_id, world.instance_id)}
         data={world.operations} companies={world.companies ?? []} revision={world.revision} currency={world.currency} />}
+      {manual && netherite && <EmeraldHoldings cash={manual.cash} diamonds={manual.assets} netherite={netherite.assets} />}
       {overview && world.operations && <MarketQuality data={world.operations} revision={world.revision} />}
       {companies && <SandboxCompanies key={sandboxScope(world.world_id, world.instance_id)}
         companies={world.companies ?? []} sectors={world.sectors ?? []} instrument={market.instrument_id}
@@ -442,43 +471,43 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
         events={world.events ?? []} markets={listedMarkets} revision={world.revision} />}
       {exchange && <>
         <div className="sandbox-exchange-layout">
-          <div className="sandbox-chart"><SandboxChart bars={market.bars} truncated={market.bars_truncated} currency={world.currency} marketScope={`${sandboxScope(world.world_id, world.instance_id)}:${selectedInstrument}`} virtualTimeNs={world.virtual_time_ns} />
-            <div className="sandbox-export"><p>Research export contains finalized one-minute Sandbox candles with virtual timestamps shifted by 2 ns for research compatibility. Prices use 10,000 research units per {world.currency}; precision must be exact.{market.bars_truncated ? " Older candles are unavailable." : ""}</p>
-            {(selectedMarket?.instrument_id ?? world.instrument_id) && market.bars.some(bar => BigInt(bar.start_ns) / 60_000_000_000n < BigInt(world.virtual_time_ns) / 60_000_000_000n) ? <><a href={`${path}/markets/${selectedMarket?.instrument_id ?? world.instrument_id}/history.csv${downloadScope}`} download>Download Sandbox history CSV</a>{" · "}<a href={`${path}/markets/${selectedMarket?.instrument_id ?? world.instrument_id}/history.json${downloadScope}`} download>Download history with provenance</a></> : <span>No finalized candles available to export.</span>}</div></div>
-          <div className="sandbox-exchange-actions">
-            <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · Retained execution volume: {numberFormat.format(retainedVolume)} · Retained notional: {numberFormat.format(retainedNotional)} {world.currency} minor units</p><p>Volume and notional sum the retained executions for this market{market.trades_truncated ? "; earlier executions are excluded" : ""}.</p>
-              <p>Since genesis: executions {totalLabel(market.market_totals?.execution_count)} · Volume {totalLabel(market.market_totals?.volume)} · Notional {totalLabel(market.market_totals?.notional_minor)} {world.currency} minor units · Buyer fees assessed {totalLabel(market.market_totals?.buyer_fees_minor)} {world.currency} minor units. Totals include executions outside the retained history.</p>
-              <h3>Price levels</h3><p>Displayed-depth imbalance: {imbalance} (bid quantity minus ask quantity, divided by total displayed quantity).</p><p>Aggregated quantity at each price{world.book_depth_limit === undefined ? "; depth limit unavailable" : ` · up to ${numberFormat.format(world.book_depth_limit)} levels per side`}.</p>
-              <div className="sandbox-depth"><div><h4>Bids</h4>{market.bids.length === 0 ? <p>No bids.</p> : <div className="table-scroll" role="region" aria-label="Bid depth" tabIndex={0}><table><thead><tr><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.bids.map(level => <tr key={level.price}><td>{numberFormat.format(level.price)}</td><td>{numberFormat.format(level.quantity)}</td></tr>)}</tbody></table></div>}</div>
-              <div><h4>Asks</h4>{market.asks.length === 0 ? <p>No asks.</p> : <div className="table-scroll" role="region" aria-label="Ask depth" tabIndex={0}><table><thead><tr><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.asks.map(level => <tr key={level.price}><td>{numberFormat.format(level.price)}</td><td>{numberFormat.format(level.quantity)}</td></tr>)}</tbody></table></div>}</div></div>
-              <h3>Working orders</h3>{market.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{market.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy || !!error || world.storage_uncertain} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id }, "cancel", order.order_id)}>Cancel</button></td></tr>)}</tbody></table></div>}</section>
-            <section className="panel sandbox-order-entry"><h2>Order entry</h2><form className="ticket-form sandbox-ticket" onSubmit={submit}>
+          <div className="sandbox-chart"><SandboxChart bars={market.bars} truncated={market.bars_truncated} currency={world.currency} unit={unit} marketScope={`${sandboxScope(world.world_id, world.instance_id)}:${selectedInstrument}`} virtualTimeNs={world.virtual_time_ns} />
+            <details className="sandbox-export"><summary>Export price history</summary><p>Research export contains finalized one-minute Sandbox candles with virtual timestamps shifted by 2 ns for research compatibility. Prices use 10,000 research units per {world.currency}; precision must be exact.{market.bars_truncated ? " Older candles are unavailable." : ""}</p>
+            {(selectedMarket?.instrument_id ?? world.instrument_id) && market.bars.some(bar => BigInt(bar.start_ns) / 60_000_000_000n < BigInt(world.virtual_time_ns) / 60_000_000_000n) ? <><a href={`${path}/markets/${selectedMarket?.instrument_id ?? world.instrument_id}/history.csv${downloadScope}`} download>Download Sandbox history CSV</a>{" · "}<a href={`${path}/markets/${selectedMarket?.instrument_id ?? world.instrument_id}/history.json${downloadScope}`} download>Download history with provenance</a></> : <span>No finalized candles available to export.</span>}</details></div>
+
+          <section className="panel sandbox-order-entry"><h2>Order entry <ResourceIcon symbol={market.asset_symbol} />{market.asset_symbol}</h2><form className="ticket-form sandbox-ticket" onSubmit={submit}>
               <label>Participant ID<input inputMode="numeric" value={participant} onChange={e => editDraft("participant", e.target.value)} required /></label>
               <label>Order ID<input inputMode="numeric" value={id} onChange={e => editDraft("id", e.target.value)} required /></label>
               <label>Side<select value={side} onChange={e => editDraft("side", e.target.value)}><option>BUY</option><option>SELL</option></select></label>
               <label>Order type<select value={orderType} onChange={e => editDraft("orderType", e.target.value)}><option value="LIMIT">Limit</option><option value="MARKET">Protected market</option></select></label>
-              <label>{orderType === "MARKET" ? (side === "BUY" ? "Maximum buy price" : "Minimum sell price") : "Price"} in {world.currency} minor units<input inputMode="numeric" value={price} onChange={e => editDraft("price", e.target.value)} required /></label>
+              <label>{orderType === "MARKET" ? (side === "BUY" ? "Maximum buy price" : "Minimum sell price") : "Price"} in {unit}<input inputMode="numeric" value={price} onChange={e => editDraft("price", e.target.value)} required /></label>
+              <label>Quantity<input inputMode="numeric" value={quantity} onChange={e => editDraft("quantity", e.target.value)} required /></label>
               {positiveInteger(opposingQuote) && <button type="button" className="subtle-button" disabled={busy || world.storage_uncertain}
                 onClick={() => editDraft("price", String(opposingQuote))}>Use {market.asset_symbol} best {side === "BUY" ? "ask" : "bid"} ({numberFormat.format(opposingQuote)})</button>}
-              <label>Quantity<input inputMode="numeric" value={quantity} onChange={e => editDraft("quantity", e.target.value)} required /></label>
               {maximumUnits !== undefined && <button type="button" className="subtle-button" disabled={busy || world.storage_uncertain || maximumUnits === 0n}
                 onClick={() => editDraft("quantity", String(maximumUnits))}>Use maximum quantity ({numberFormat.format(maximumUnits)})</button>}
               <button className="primary-button" disabled={busy || !!error || world.storage_uncertain}>Submit {orderType === "MARKET" ? "protected market" : "limit"} order</button>
             </form><div className="sandbox-ticket-context" aria-live="polite">
               {orderType === "MARKET" && <span>Executes immediately only at the protection price or better; any unfilled quantity is cancelled. Buy orders reserve the maximum price and applicable fees for the full quantity.</span>}
-              <span>Available cash: {availableCash === undefined ? "unavailable" : `${numberFormat.format(availableCash)} ${world.currency} minor units`}</span>
+              <span>Available cash: {availableCash === undefined ? "unavailable" : `${numberFormat.format(availableCash)} ${unit}`}</span>
               <span>Available {market.asset_symbol}: {availableAssets === undefined ? "unavailable" : numberFormat.format(availableAssets)}</span>
-              {orderBound !== null && <span>{side === "BUY" ? (orderType === "MARKET" ? "Maximum protected expenditure" : "Maximum limit expenditure") : (orderType === "MARKET" ? "Full quantity at protection price" : "Limit value")}: {numberFormat.format(orderBound)} {world.currency} minor units</span>}
-              <span>Price increment: {market.tick_size === undefined ? "unavailable" : `${numberFormat.format(market.tick_size)} ${world.currency} minor units`} · Maximum price: {world.max_order_price === undefined ? "unavailable" : numberFormat.format(world.max_order_price)} · Maximum quantity: {world.max_order_quantity === undefined ? "unavailable" : numberFormat.format(world.max_order_quantity)}</span>
-              {cashShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this {orderType === "MARKET" ? "protected market" : "limit"} order exceeds available cash by {numberFormat.format(cashShortfall)} {world.currency} minor units.</span>}
+              {orderBound !== null && <span>{side === "BUY" ? (orderType === "MARKET" ? "Maximum protected expenditure" : "Maximum limit expenditure") : (orderType === "MARKET" ? "Full quantity at protection price" : "Limit value")}: {numberFormat.format(orderBound)} {unit}</span>}
+              <span>Price increment: {market.tick_size === undefined ? "unavailable" : `${numberFormat.format(market.tick_size)} ${emeralds && market.tick_size === 1 ? "Emerald" : unit}`} · Maximum price: {world.max_order_price === undefined ? "unavailable" : numberFormat.format(world.max_order_price)} · Maximum quantity: {world.max_order_quantity === undefined ? "unavailable" : numberFormat.format(world.max_order_quantity)}</span>
+              {cashShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this {orderType === "MARKET" ? "protected market" : "limit"} order exceeds available cash by {numberFormat.format(cashShortfall)} {unit}.</span>}
               {assetShortfall !== null && <span>At revision {numberFormat.format(world.revision)}, this order exceeds available {market.asset_symbol} by {numberFormat.format(assetShortfall)} {assetShortfall === 1n ? "unit" : "units"}.</span>}
               <span>Balances reflect the last snapshot; the exchange validates reservations when an order is submitted. {feeBps === 0n ? "Sandbox exchange fees are zero." : `Buyers pay ${feeBps} basis points per execution, rounded up to a minor unit, to participant ${world.fee_recipient_participant_id}. The reservation covers the rounded fee per unit.`}</span>
             </div></section>
-          </div>
+          <section className="panel sandbox-book"><h2>Order book</h2><p>Best bid: {bestBid ?? "—"} · Best ask: {bestAsk ?? "—"} · Spread: {bestBid !== undefined && bestAsk !== undefined ? numberFormat.format(bestAsk - bestBid) : "unavailable"}</p><p>Last execution: {latestTrade ? numberFormat.format(latestTrade.price) : "unavailable"} · Retained execution volume: {numberFormat.format(retainedVolume)} · Retained notional: {numberFormat.format(retainedNotional)} {unit}</p><p>Volume and notional sum the retained executions for this market{market.trades_truncated ? "; earlier executions are excluded" : ""}.</p>
+              <p>Since genesis: executions {totalLabel(market.market_totals?.execution_count)} · Volume {totalLabel(market.market_totals?.volume)} · Notional {totalLabel(market.market_totals?.notional_minor)} {unit} · Buyer fees assessed {totalLabel(market.market_totals?.buyer_fees_minor)} {unit}. Totals include executions outside the retained history.</p>
+              <h3>Price levels</h3><p>Displayed-depth imbalance: {imbalance} (bid quantity minus ask quantity, divided by total displayed quantity).</p><p>Aggregated quantity at each price{world.book_depth_limit === undefined ? "; depth limit unavailable" : ` · up to ${numberFormat.format(world.book_depth_limit)} levels per side`}.</p>
+              <div className="sandbox-depth"><div><h4>Bids</h4>{market.bids.length === 0 ? <p>No bids.</p> : <div className="table-scroll" role="region" aria-label="Bid depth" tabIndex={0}><table><thead><tr><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.bids.map(level => <tr key={level.price}><td>{numberFormat.format(level.price)}</td><td>{numberFormat.format(level.quantity)}</td></tr>)}</tbody></table></div>}</div>
+              <div><h4>Asks</h4>{market.asks.length === 0 ? <p>No asks.</p> : <div className="table-scroll" role="region" aria-label="Ask depth" tabIndex={0}><table><thead><tr><th>Price</th><th>Quantity</th></tr></thead><tbody>{market.asks.map(level => <tr key={level.price}><td>{numberFormat.format(level.price)}</td><td>{numberFormat.format(level.quantity)}</td></tr>)}</tbody></table></div>}</div></div>
+              <h3>Working orders</h3>{market.working_orders.length === 0 ? <p>No working orders.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox working orders"><table><thead><tr><th>ID</th><th>Owner</th><th>Side</th><th>Price</th><th>Remaining</th><th>Action</th></tr></thead><tbody>{market.working_orders.map(order => <tr key={order.order_id}><td>{order.order_id}</td><td>{order.participant_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td><td><button disabled={busy || !!error || world.storage_uncertain} onClick={() => void command(path + "/orders/" + order.order_id + "/cancel", { participant_id: order.participant_id }, "cancel", order.order_id)}>Cancel</button></td></tr>)}</tbody></table></div>}</section>
+
         </div>
-        <section className="panel sandbox-executions"><h2>Committed executions</h2>{(market.trades_truncated || market.trades.length > 100) && <p>Showing the latest {Math.min(100, market.trades.length)} retained executions; older executions are not shown.</p>}{market.trades.length === 0 ? <p>No executions yet. Crossing participant orders create trades.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox executions"><table><thead><tr><th>Trade</th><th>Buyer</th><th>Seller</th><th>Price</th><th>Quantity</th><th>Buyer fee (minor units)</th><th>Fee recipient</th></tr></thead><tbody>{market.trades.slice(-100).reverse().map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.buyer_account_id}</td><td>{trade.seller_account_id}</td><td>{trade.price}</td><td>{trade.quantity}</td><td>{typeof trade.buyer_fee_minor === "string" && /^\d+$/.test(trade.buyer_fee_minor) ? numberFormat.format(BigInt(trade.buyer_fee_minor)) : "Unavailable"}</td><td>{typeof trade.fee_recipient_participant_id === "string" && /^[1-9]\d*$/.test(trade.fee_recipient_participant_id) ? trade.fee_recipient_participant_id : trade.fee_recipient_participant_id === null ? "None" : "Unavailable"}</td></tr>)}</tbody></table></div>}</section>
-        <SandboxExecutionHistory key={`${sandboxScope(world.world_id, world.instance_id)}:${selectedMarket?.instrument_id ?? world.instrument_id}:${world.reverse_execution_history_supported === true}`} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} instrumentId={selectedMarket?.instrument_id ?? world.instrument_id} symbol={market.asset_symbol} currency={world.currency} reverse={world.reverse_execution_history_supported === true} />
-        <SandboxOrderLookup uncertainOrder={uncertainOrder} key={`order-receipt:${sandboxScope(world.world_id, world.instance_id)}`} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} currency={world.currency} revision={world.revision} storageUncertain={world.storage_uncertain} workingOrders={[...world.working_orders, ...(world.additional_markets ?? []).flatMap(item => item.working_orders)]} markets={[{ instrument_id: world.instrument_id, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])]} />
+        <section className="panel sandbox-executions"><h2>Committed executions</h2>{(market.trades_truncated || market.trades.length > 100) && <p>Showing the latest {Math.min(100, market.trades.length)} retained executions; older executions are not shown.</p>}{market.trades.length === 0 ? <p>No executions yet. Crossing participant orders create trades.</p> : <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox executions"><table><thead><tr><th>Trade</th><th>Buyer</th><th>Seller</th><th>Price</th><th>Quantity</th><th>Buyer fee ({emeralds ? "Emeralds" : "minor units"})</th><th>Fee recipient</th></tr></thead><tbody>{market.trades.slice(-100).reverse().map(trade => <tr key={trade.trade_id}><td>{trade.trade_id}</td><td>{trade.buyer_account_id}</td><td>{trade.seller_account_id}</td><td>{trade.price}</td><td>{trade.quantity}</td><td>{typeof trade.buyer_fee_minor === "string" && /^\d+$/.test(trade.buyer_fee_minor) ? numberFormat.format(BigInt(trade.buyer_fee_minor)) : "Unavailable"}</td><td>{typeof trade.fee_recipient_participant_id === "string" && /^[1-9]\d*$/.test(trade.fee_recipient_participant_id) ? trade.fee_recipient_participant_id : trade.fee_recipient_participant_id === null ? "None" : "Unavailable"}</td></tr>)}</tbody></table></div>}</section>
+        <SandboxExecutionHistory key={`${sandboxScope(world.world_id, world.instance_id)}:${selectedMarket?.instrument_id ?? world.instrument_id}:${world.reverse_execution_history_supported === true}`} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} instrumentId={selectedMarket?.instrument_id ?? world.instrument_id} symbol={market.asset_symbol} currency={world.currency} unit={unit} reverse={world.reverse_execution_history_supported === true} />
+        <SandboxOrderLookup uncertainOrder={uncertainOrder} key={`order-receipt:${sandboxScope(world.world_id, world.instance_id)}`} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} currency={world.currency} unit={unit} revision={world.revision} storageUncertain={world.storage_uncertain} workingOrders={[...world.working_orders, ...(world.additional_markets ?? []).flatMap(item => item.working_orders)]} markets={[{ instrument_id: world.instrument_id, trades: world.trades, trades_truncated: world.trades_truncated }, ...(world.additional_markets ?? [])]} />
       </>}
       {overview && <>
         {(primaryIndex || breadth) && <div className="sandbox-economy-pulse">
@@ -495,22 +524,65 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
           </section>}
           {breadth && <section className="panel sandbox-breadth" aria-labelledby="sandbox-breadth-title">
             <h2 id="sandbox-breadth-title">Market breadth</h2>
+            <div className="breadth-bar" aria-hidden="true">
+              {[breadth.rising, breadth.falling, breadth.unchanged, breadth.unavailable].map((count, index) =>
+                <span key={index} style={{ flexGrow: count }} />)}
+            </div>
             <dl className="sandbox-breadth-counts">
               <div><dt>Rising</dt><dd>{numberFormat.format(breadth.rising)}</dd></div>
               <div><dt>Falling</dt><dd>{numberFormat.format(breadth.falling)}</dd></div>
               <div><dt>Unchanged</dt><dd>{numberFormat.format(breadth.unchanged)}</dd></div>
               <div><dt>Unavailable</dt><dd>{numberFormat.format(breadth.unavailable)}</dd></div>
             </dl>
-            <p>Each company compares its last two committed execution prices. Fewer than two executions means unavailable.</p>
-            <p>Stale prices {numberFormat.format(breadth.stale)} · Unknown age {numberFormat.format(breadth.unknown_age)}. Both appear in the directional totals.</p>
+            <p>Based on each company’s last two committed execution prices.</p>
+            <p>Stale prices {numberFormat.format(breadth.stale)} · Unknown age {numberFormat.format(breadth.unknown_age)}. Both count toward totals.</p>
           </section>}
         </div>}
+      </>}
+      {(overview || exchange) && (
+        <section className="panel sandbox-market-watch" aria-labelledby="sandbox-market-watch-title">
+          <h2 id="sandbox-market-watch-title">Market watch</h2>
+          <p>Last change compares the two latest executions in {unit}. A dash means a quote or trade is missing.</p>
+          <div className="table-scroll" role="region" aria-label="Sandbox market watch" tabIndex={0}><table><thead><tr><th>Market</th><th>Best bid</th><th>Best ask</th><th>Spread</th><th>Last trade</th><th>Last change</th><th>Trade freshness</th><th>Inspect</th></tr></thead><tbody>
+            {[{ ...world, key: "primary" }, ...(world.additional_markets ?? []).map(item => ({ ...item, key: String(item.instrument_id) }))].map(item => {
+              const bid = item.bids[0]?.price, ask = item.asks[0]?.price, last = item.trades.at(-1)?.price;
+              const instrumentId = item.key === "primary" ? world.instrument_id : item.key;
+              const company = instrumentId === undefined ? undefined : companiesByInstrument.get(String(instrumentId));
+              const previous = item.trades.at(-2)?.price;
+              const change = company ? company.last_trade_change_minor :
+                last !== undefined && previous !== undefined ? last - previous : undefined;
+              const time = item.trades.at(-1)?.virtual_time_ns;
+              const age = time === undefined ? null : BigInt(world.virtual_time_ns) - BigInt(time);
+              const freshness = company?.price_freshness ?? (age === null || age < 0n ? null : age > 300_000_000_000n ? "stale" : "fresh");
+              const display = (value?: number) => value === undefined ? "—" : numberFormat.format(value);
+              return <tr key={item.key}>
+                <th scope="row"><ResourceIcon symbol={item.asset_symbol} />{item.asset_symbol}</th>
+                <td data-label="Bid">{display(bid)}</td>
+                <td data-label="Ask">{display(ask)}</td>
+                <td data-label="Spread">{display(bid !== undefined && ask !== undefined ? ask - bid : undefined)}</td>
+                <td data-label="Last">{display(last)}</td>
+                <td data-label="Change" className={!change ? "" : change > 0 ? "positive" : "negative"}>
+                  {typeof change === "number" && Number.isSafeInteger(change) ? `${change > 0 ? "+" : ""}${numberFormat.format(change)}` : "—"}
+                </td>
+                <td data-label="Freshness">{last === undefined ? "No trade" : freshness ? freshness.toLowerCase().replaceAll("_", " ") : "Unavailable"}</td>
+                <td><button aria-label={`View ${item.asset_symbol} market`}
+                  aria-pressed={exchange ? (selectedMarket ? selectedInstrument : "primary") === item.key : undefined}
+                  onClick={() => {
+                    setSelectedInstrument(item.key);
+                    if (overview) onOpenExchange?.();
+                  }}>View →</button></td>
+              </tr>;
+            })}
+          </tbody></table></div>
+        </section>
+      )}
+      {overview && <>
         {(world.indices?.length ?? 0) > 0 && <section className="panel sandbox-indices"><h2>Market indices</h2><p>Issued-share capitalization weighted against genesis fundamental references; all constituents must trade. Values are rounded down and membership is fixed.</p><div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox market indices"><table><thead><tr><th>Index</th><th>Value</th><th>Base</th><th>Priced</th><th>Stale</th><th>Unknown age</th><th>Company IDs</th></tr></thead><tbody>{world.indices?.map(index => <tr key={index.index_id}><td>{index.name}</td><td>{index.value ?? (index.status === "OVERFLOW" ? "Overflow" : index.status === "INVALID_BASE" ? "Invalid base" : "Awaiting prices")}</td><td>{index.base_value}</td><td>{index.priced_companies} / {index.company_ids.length}</td><td>{index.stale_companies ?? "—"}</td><td>{index.unknown_age_companies ?? "—"}</td><td>{index.company_ids.join(", ")}</td></tr>)}</tbody></table></div></section>}
         {!!world.sectors?.length && <section className="panel sandbox-sector-summary" aria-labelledby="sandbox-sector-summary-title">
           <h2 id="sandbox-sector-summary-title">Sector capitalization</h2>
           <p>Totals use each company’s latest committed execution and issued shares.</p>
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Sandbox sector capitalization">
-            <table><thead><tr><th scope="col">Sector</th><th scope="col">Capitalization ({world.currency} minor units)</th><th scope="col">Companies priced</th><th scope="col">Stale</th><th scope="col">Unknown age</th></tr></thead>
+            <table><thead><tr><th scope="col">Sector</th><th scope="col">Capitalization ({unit})</th><th scope="col">Companies priced</th><th scope="col">Stale</th><th scope="col">Unknown age</th></tr></thead>
               <tbody>{world.sectors.map(sector => <tr key={sector.sector}><th scope="row">{sector.sector}</th>
                 <td>{validSandboxAmount(sector.market_cap_minor) ? numberFormat.format(BigInt(sector.market_cap_minor)) : sector.market_cap_status === "OVERFLOW" ? "Overflow" : "Unavailable"}</td>
                 <td>{numberFormat.format(sector.priced_companies)} / {numberFormat.format(sector.company_count)}</td>
@@ -527,29 +599,11 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
           {onOpenEvents && <button type="button" className="subtle-button" onClick={onOpenEvents}>Inspect scenario events</button>}
         </section>}
       </>}
-      {(overview || exchange) && (
-        <section className="panel sandbox-market-watch" aria-labelledby="sandbox-market-watch-title">
-          <h2 id="sandbox-market-watch-title">Market watch</h2>
-          <p>Best prices and the latest committed execution at revision {numberFormat.format(world.revision)}. Last change compares the two latest executions in {world.currency} minor units. Empty books and markets without two trades remain unavailable.</p>
-          <div className="table-scroll" role="region" aria-label="Sandbox market watch" tabIndex={0}><table><thead><tr><th>Market</th><th>Best bid</th><th>Best ask</th><th>Spread</th><th>Last trade</th><th>Last change</th><th>Trade freshness</th><th>Inspect</th></tr></thead><tbody>
-            {[{ ...world, key: "primary" }, ...(world.additional_markets ?? []).map(item => ({ ...item, key: String(item.instrument_id) }))].map(item => {
-              const bid = item.bids[0]?.price, ask = item.asks[0]?.price, last = item.trades.at(-1)?.price;
-              const instrumentId = item.key === "primary" ? world.instrument_id : item.key;
-              const company = instrumentId === undefined ? undefined : companiesByInstrument.get(String(instrumentId));
-              const freshness = company?.price_freshness, change = company?.last_trade_change_minor;
-              return <tr key={item.key}><th scope="row">{item.asset_symbol}</th><td>{bid === undefined ? "—" : numberFormat.format(bid)}</td><td>{ask === undefined ? "—" : numberFormat.format(ask)}</td><td>{bid === undefined || ask === undefined ? "—" : numberFormat.format(ask - bid)}</td><td>{last === undefined ? "—" : numberFormat.format(last)}</td><td>{typeof change !== "number" || !Number.isSafeInteger(change) ? "—" : `${change > 0 ? "+" : ""}${numberFormat.format(change)}`}</td><td>{last === undefined ? "No trade" : freshness ? freshness.toLowerCase().replaceAll("_", " ") : "Unavailable"}</td><td><button aria-label={`View ${item.asset_symbol} market`} aria-pressed={exchange ? (selectedMarket ? selectedInstrument : "primary") === item.key : undefined} onClick={() => {
-                setSelectedInstrument(item.key);
-                if (overview) onOpenExchange?.();
-              }}>View</button></td></tr>;
-            })}
-          </tbody></table></div>
-        </section>
-      )}
       {(overview || ownership) && <section className="panel sandbox-supply" aria-labelledby="sandbox-supply-title">
         <h2 id="sandbox-supply-title">Supply and ownership</h2>
         <p>Account totals at revision {numberFormat.format(world.revision)} include reserved balances. These checks compare ownership with genesis issuance; they do not verify individual order reservations.</p>
         <dl className="sandbox-supply-grid">
-          <div><dt>{world.currency} issued / owned</dt><dd>{world.issued_cash === undefined || cashOwned === undefined ? "Unavailable" : `${numberFormat.format(BigInt(world.issued_cash))} / ${numberFormat.format(cashOwned)} minor units`}</dd><dd>{cashConserved === undefined ? "Check unavailable" : cashConserved ? "Supply matches" : "Supply mismatch"}</dd></div>
+          <div><dt>{world.currency} issued / owned</dt><dd>{world.issued_cash === undefined || cashOwned === undefined ? "Unavailable" : `${numberFormat.format(BigInt(world.issued_cash))} / ${numberFormat.format(cashOwned)} ${emeralds ? "Emeralds" : "minor units"}`}</dd><dd>{cashConserved === undefined ? "Check unavailable" : cashConserved ? "Supply matches" : "Supply mismatch"}</dd></div>
           <div><dt>{market.asset_symbol} issued / owned</dt><dd>{selectedSupply === undefined || assetsOwned === undefined ? "Unavailable" : `${numberFormat.format(BigInt(selectedSupply))} / ${numberFormat.format(assetsOwned)} units`}</dd><dd>{assetsConserved === undefined ? "Check unavailable" : assetsConserved ? "Supply matches" : "Supply mismatch"}</dd></div>
         </dl>
         {(cashConserved === false || assetsConserved === false) && <p role="alert">Ownership does not match issued supply in this snapshot.</p>}
@@ -573,28 +627,28 @@ export function Sandbox({ view, onOpenExchange, onOpenEvents }: { view: SandboxV
           <p>Private balances and configured strategy parameters are shown for research. Executions are limited to the histories retained in this snapshot{researchMarkets.some(item => item.trades_truncated) ? "; at least one market has older executions omitted" : ""}.</p>
           <p>Strategy: {inspectedConfig ? inspectedConfig.strategy.toLowerCase().replaceAll("_", " ") : operatingRole(world.operations, inspectedAccount.participant_id) ? "Trading disabled" : "manual or legacy"}{inspectedConfig && !world.autonomous_demo ? " (disabled)" : ""} · Schedule: {inspectedConfig ? `every ${numberFormat.format(inspectedConfig.interval_steps)} steps, phase ${numberFormat.format(inspectedConfig.phase)}` : "unavailable"} · Reference ticks: {inspectedConfig?.reference_ticks ?? "unavailable"} · Inventory limit: {inspectedConfig?.inventory_limit === undefined ? "unavailable" : numberFormat.format(BigInt(inspectedConfig.inventory_limit))}</p>
           {inventoryRisk && <p>Autonomous buy capacity in {inventoryRisk.symbol}: {numberFormat.format(inventoryRisk.room)} units at this revision. {inventoryRisk.countsPending ? `${numberFormat.format(inventoryRisk.counted)} units of outstanding manual buys count toward the limit; scheduler orders are replaced before the next decision.` : "This older participant model does not count pending buys."} Capacity can change before the next decision; manual orders are not limited by this setting.</p>}
-          <p>Cash: {numberFormat.format(BigInt(inspectedAccount.cash))} {world.currency} minor units · Reserved: {numberFormat.format(BigInt(inspectedAccount.reserved_cash))} · Available: {numberFormat.format(inspectedAccount.available_cash === undefined ? BigInt(inspectedAccount.cash) - BigInt(inspectedAccount.reserved_cash) : BigInt(inspectedAccount.available_cash))}</p>
-          <h3>Portfolio valuation</h3><p>At revision {numberFormat.format(world.revision)} · Asset value: {inspectedAccount.asset_value_minor ?? "Unavailable"} · Total cash plus assets: {inspectedAccount.total_value_minor ?? "Unavailable"} {world.currency} minor units · Status: {inspectedAccount.valuation_status?.toLowerCase() ?? "unavailable"}.</p>
+          <p>Cash: {numberFormat.format(BigInt(inspectedAccount.cash))} {unit} · Reserved: {numberFormat.format(BigInt(inspectedAccount.reserved_cash))} · Available: {numberFormat.format(inspectedAccount.available_cash === undefined ? BigInt(inspectedAccount.cash) - BigInt(inspectedAccount.reserved_cash) : BigInt(inspectedAccount.available_cash))}</p>
+          <h3>Portfolio valuation</h3><p>At revision {numberFormat.format(world.revision)} · Asset value: {inspectedAccount.asset_value_minor ?? "Unavailable"} · Total cash plus assets: {inspectedAccount.total_value_minor ?? "Unavailable"} {unit} · Status: {inspectedAccount.valuation_status?.toLowerCase() ?? "unavailable"}.</p>
           <p>Unpriced holdings: {instrumentNames(inspectedAccount.unpriced_instruments)} · Stale marks: {instrumentNames(inspectedAccount.stale_instruments)} · Unknown mark age: {instrumentNames(inspectedAccount.unknown_age_instruments)}.</p>
           <h3>Portfolio concentration</h3><p>Asset exposure: {exposurePercent(inspectedAccount.asset_value_minor, inspectedAccount.total_value_minor)} of total marked portfolio value. Largest position: {validSandboxId(inspectedAccount.largest_position_instrument_id) ? `${instrumentNames([inspectedAccount.largest_position_instrument_id])} · ${exposurePercent(inspectedAccount.largest_position_value_minor, inspectedAccount.total_value_minor)} of total` : inspectedAccount.largest_position_instrument_id === null && inspectedAccount.asset_value_minor === "0" && exposurePercent("0", inspectedAccount.total_value_minor) === "0.00%" ? "none" : "unavailable"}.</p><p>Percentages are rounded down to two decimal places and include reserved holdings and cash. Last-trade marks may be stale and do not guarantee liquidation value.</p>
           {inspectedAccount.sector_exposures !== undefined && <><h3>Sector exposure</h3>
             {inspectedAccount.sector_exposures === null ? <p>Sector weights require a complete portfolio valuation.</p> :
               inspectedAccount.sector_exposures.length === 0 ? <p>No asset holdings at this revision.</p> :
-              <div className="table-scroll"><table aria-label="Participant sector exposure"><thead><tr><th>Sector</th><th>Marked value ({world.currency} minor units)</th><th>Share of total portfolio</th></tr></thead>
+              <div className="table-scroll"><table aria-label="Participant sector exposure"><thead><tr><th>Sector</th><th>Marked value ({unit})</th><th>Share of total portfolio</th></tr></thead>
                 <tbody>{inspectedAccount.sector_exposures.map(row => <tr key={JSON.stringify(row.sector)}><th scope="row">{row.sector ?? "Unclassified holdings"}</th><td>{numberFormat.format(BigInt(row.value_minor))}</td><td>{exposurePercent(row.value_minor, inspectedAccount.total_value_minor)}</td></tr>)}</tbody></table></div>}</>}
-          <h3>Holdings</h3><p>Values use the latest committed trade in {world.currency} minor units; marks can be stale and are not guaranteed sale proceeds.</p><div className="table-scroll" role="region" aria-label="Inspected participant holdings" tabIndex={0}><table><thead><tr><th>Instrument</th><th>Owned</th><th>Reserved</th><th>Available</th><th>Last trade</th><th>Mark age</th><th>Marked value</th></tr></thead><tbody>
+          <h3>Holdings</h3><p>Values use the latest committed trade in {unit}; marks can be stale and are not guaranteed sale proceeds.</p><div className="table-scroll" role="region" aria-label="Inspected participant holdings" tabIndex={0}><table><thead><tr><th>Instrument</th><th>Owned</th><th>Reserved</th><th>Available</th><th>Last trade</th><th>Mark age</th><th>Marked value</th></tr></thead><tbody>
             {(() => { const mark = holdingMark(world.instrument_id, world.trades.at(-1)?.price, inspectedAccount.assets); return <tr><td>{world.asset_symbol}</td><td>{numberFormat.format(BigInt(inspectedAccount.assets))}</td><td>{numberFormat.format(BigInt(inspectedAccount.reserved_assets))}</td><td>{numberFormat.format(BigInt(inspectedAccount.assets) - BigInt(inspectedAccount.reserved_assets))}</td><td>{mark.price}</td><td>{mark.freshness}</td><td>{mark.value}</td></tr>; })()}
             {(world.additional_markets ?? []).map(item => { const holding = inspectedAccount.additional_assets?.find(position => sameId(position.instrument_id, item.instrument_id)); const mark = holdingMark(item.instrument_id, item.trades.at(-1)?.price, holding?.assets); return <tr key={item.instrument_id}><td>{item.asset_symbol}</td><td>{holding ? numberFormat.format(BigInt(holding.assets)) : "Unavailable"}</td><td>{holding ? numberFormat.format(BigInt(holding.reserved_assets)) : "Unavailable"}</td><td>{holding ? numberFormat.format(BigInt(holding.assets) - BigInt(holding.reserved_assets)) : "Unavailable"}</td><td>{mark.price}</td><td>{mark.freshness}</td><td>{mark.value}</td></tr>; })}
           </tbody></table></div>
           <h3>Working orders</h3>{researchOrders.length === 0 ? <p>No working orders in this snapshot.</p> : <div className="table-scroll" role="region" aria-label="Inspected participant orders" tabIndex={0}><table><thead><tr><th>Market</th><th>Order</th><th>Side</th><th>Price</th><th>Remaining</th></tr></thead><tbody>{researchOrders.map(order => <tr key={order.order_id}><td>{order.symbol}</td><td>{order.order_id}</td><td>{order.side}</td><td>{order.price}</td><td>{order.remaining_quantity}</td></tr>)}</tbody></table></div>}
           <h3>Retained executions</h3>{researchTrades.length === 0 ? <p>No retained executions for this participant.</p> : <div className="table-scroll" role="region" aria-label="Inspected participant executions" tabIndex={0}><table><thead><tr><th>Market</th><th>Trade</th><th>Role</th><th>Price</th><th>Quantity</th></tr></thead><tbody>{researchTrades.map(trade => <tr key={`${trade.symbol}-${trade.trade_id}`}><td>{trade.symbol}</td><td>{trade.trade_id}</td><td>{trade.buyer_account_id === String(inspectedParticipant) ? "Buyer" : "Seller"}</td><td>{trade.price}</td><td>{trade.quantity}</td></tr>)}</tbody></table></div>}
-          {world.participant_execution_history_supported && inspectedParticipant !== null && validSandboxId(selectedMarket?.instrument_id ?? world.instrument_id) && <SandboxParticipantHistory key={`${sandboxScope(world.world_id, world.instance_id)}:${inspectedParticipant}:${selectedMarket?.instrument_id ?? world.instrument_id}`} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} participantId={inspectedParticipant} instrumentId={(selectedMarket?.instrument_id ?? world.instrument_id)!} symbol={market.asset_symbol} currency={world.currency} />}
+          {world.participant_execution_history_supported && inspectedParticipant !== null && validSandboxId(selectedMarket?.instrument_id ?? world.instrument_id) && <SandboxParticipantHistory key={`${sandboxScope(world.world_id, world.instance_id)}:${inspectedParticipant}:${selectedMarket?.instrument_id ?? world.instrument_id}`} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} participantId={inspectedParticipant} instrumentId={(selectedMarket?.instrument_id ?? world.instrument_id)!} symbol={market.asset_symbol} currency={world.currency} unit={unit} />}
           <button className="subtle-button" onClick={() => setInspectedParticipant(null)}>Close participant inspection</button>
         </section>}
       </>}
-      {exchange && (
+      {exchange && <Suspense fallback={<p role="status">Loading research tools…</p>}>
         <SandboxResearch key={`${sandboxScope(world.world_id, world.instance_id)}:${selectedMarket?.instrument_id ?? world.instrument_id}`} worldId={world.world_id} routeId={world.world_route_id} instanceId={world.instance_id} instrumentId={selectedMarket?.instrument_id ?? world.instrument_id} symbol={market.asset_symbol} currency={world.currency} />
-      )}
+      </Suspense>}
       {overview && (world.checkpoint_compaction_supported || (world.checkpoint_export_supported && !world.storage_uncertain)) && <section className="panel" aria-labelledby="sandbox-storage-title">
         <h2 id="sandbox-storage-title">World storage</h2>
         {world.checkpoint_export_supported && !world.storage_uncertain && <p><a href={`${path}/checkpoint.bcp${downloadScope}`} download>Download world checkpoint</a> · Captures orders and ownership at download time. Store it privately. Resume a writable copy with <code>basalt_server --sandbox-restore PATH</code>.</p>}

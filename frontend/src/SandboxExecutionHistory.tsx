@@ -9,8 +9,8 @@ type Page = { environment: string; world_id: string; instance_id: string; instru
 
 const numberFormat = new Intl.NumberFormat();
 
-export function SandboxExecutionHistory({ worldId, routeId, instanceId, instrumentId, symbol, currency, reverse = false }: {
-  worldId: string; routeId?: string; instanceId?: string; instrumentId?: SandboxAmount; symbol: string; currency: string; reverse?: boolean;
+export function SandboxExecutionHistory({ worldId, routeId, instanceId, instrumentId, symbol, currency, unit = `${currency} minor units`, reverse = false }: {
+  worldId: string; routeId?: string; instanceId?: string; instrumentId?: SandboxAmount; symbol: string; currency: string; unit?: string; reverse?: boolean;
 }) {
   const firstCursor = reverse ? "" : "0";
   const [page, setPage] = useState<Page | null>(null);
@@ -65,7 +65,7 @@ export function SandboxExecutionHistory({ worldId, routeId, instanceId, instrume
       {error && <p role="alert">{error} {page && "The previous page remains visible."}</p>}
       {page && <>
         <p>Page {index + 1} · World revision {numberFormat.format(BigInt(page.revision))} · Virtual time {numberFormat.format(BigInt(page.virtual_time_ns))} ns{page.storage_uncertain ? " · checkpoint durability unconfirmed" : ""}</p>
-        {page.executions.length === 0 ? <p>No committed executions on this page.</p> : <div className="table-scroll" role="region" tabIndex={0} aria-label="Historical Sandbox executions"><table><thead><tr><th>Trade</th><th>Virtual time (ns)</th><th>Aggressor</th><th>Price ({currency} minor units)</th><th>Quantity</th></tr></thead><tbody>{page.executions.map(item => <tr key={item.trade_id}><td>{numberFormat.format(BigInt(item.trade_id))}</td><td>{numberFormat.format(BigInt(item.virtual_time_ns))}</td><td>{item.aggressor_side}</td><td>{numberFormat.format(BigInt(item.price_minor))}</td><td>{numberFormat.format(BigInt(item.quantity))}</td></tr>)}</tbody></table></div>}
+        {page.executions.length === 0 ? <p>No committed executions on this page.</p> : <div className="table-scroll" role="region" tabIndex={0} aria-label="Historical Sandbox executions"><table><thead><tr><th>Trade</th><th>Virtual time (ns)</th><th>Aggressor</th><th>Price ({unit})</th><th>Quantity</th></tr></thead><tbody>{page.executions.map(item => <tr key={item.trade_id}><td>{numberFormat.format(BigInt(item.trade_id))}</td><td>{numberFormat.format(BigInt(item.virtual_time_ns))}</td><td>{item.aggressor_side}</td><td>{numberFormat.format(BigInt(item.price_minor))}</td><td>{numberFormat.format(BigInt(item.quantity))}</td></tr>)}</tbody></table></div>}
         <div className="button-row"><button className="subtle-button" disabled={busy || index === 0} onClick={() => void load(cursors[index - 1], index - 1, cursors)}>{reverse ? "Newer" : "Previous"} history page</button><button className="subtle-button" disabled={busy || (reverse ? page.next_before : page.next_after) == null} onClick={() => { const next = reverse ? page.next_before : page.next_after; if (next != null) void load(next, index + 1, [...cursors.slice(0, index + 1), next]); }}>{reverse ? "Older" : "Next"} history page</button><button className="subtle-button" disabled={busy} onClick={() => void load(firstCursor, 0, [firstCursor])}>Reload history</button></div>
       </>}
     </>}
