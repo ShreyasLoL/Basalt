@@ -1,51 +1,4 @@
-/* Keep the research and paper trading palettes independent of the simulation. */
-.basalt-mark { width: 32px; height: 32px; flex: none; }
-.sandbox-shell {
-  --canvas: #121616;
-  --surface-inset: #171c1c;
-  --panel: #1b2121;
-  --panel-raised: #222929;
-  --chart-canvas: var(--surface-inset);
-  --chart-grid: var(--line);
-  --line: #333e3d;
-  --line-soft: #2b3534;
-  --field: #151b1b;
-  --field-border: #455351;
-  --text: #e0e9e7;
-  --text-strong: #f3f7f6;
-  --quiet: #93a5a2;
-  --muted: #a6b6b3;
-  --green: #79dfb4;
-  --red: #ff968e;
-  --blue: #92d7c0;
-  --accent: #216c59;
-  --accent-hover: #297762;
-  --radius: 10px;
-  font-size: 13px;
-}
-.sandbox-shell .sidebar { background: var(--surface-inset); }
-.sandbox-shell .brand span { font-size: 9px; letter-spacing: .06em; }
-.sandbox-shell .nav-item { min-height: 42px; font-size: 13px; color: var(--muted); }
-.sandbox-shell .nav-item.selected { background: #213b34; color: var(--green); font-weight: 600; }
-.sandbox-shell .nav-item:hover { color: var(--text-strong); background: var(--panel-raised); }
-.sandbox-shell .nav-group + .nav-group { margin-top: 26px; }
-.sandbox-shell .sidebar-footer small { font-size: 11px; }
-.sandbox-shell :is(button, summary, select):not(:disabled) { cursor: pointer; }
-.sandbox-shell summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
-.sandbox-main { --gutter: clamp(14px, 2.3vw, 36px); }
-.sandbox-main .workspace-content { padding-inline: var(--gutter); scroll-margin-top: 92px; }
-.sandbox-main .page-header { align-items: center; margin-bottom: 16px; }
-.sandbox-main .page-header h1 { margin-top: 0; color: var(--text-strong); }
-.sandbox-main .page-header p { color: var(--muted); }
-.sandbox-main .subtle-button { background: var(--field); color: var(--text); border-color: var(--line); }
-.sandbox-main .subtle-button:hover:not(:disabled) { background: var(--panel-raised); border-color: var(--field-border); }
-.sandbox-main .primary-button { background: var(--green); color: #102820; font-weight: 650; }
-.sandbox-main .primary-button:hover:not(:disabled) { background: #a1ebcd; }
-.sandbox-main :is(.primary-button, .subtle-button):disabled { opacity: .55; }
-.sandbox-main select {
-  min-width: 0; max-width: 100%; padding: 6px 10px; min-height: 38px;
-  color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 6px;
-}
+.sandbox-main .workspace-content { scroll-margin-top: 92px; }
 .sandbox-main :is(.sandbox-world-selector, .sandbox-control-bar) {
   padding: 10px var(--gutter); background: var(--surface-inset); border-color: var(--line-soft);
 }
@@ -155,12 +108,6 @@
   .sandbox-overview a { margin-left: 0; }
 }
 @media (max-width: 820px) {
-  .sandbox-shell .sidebar { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; padding-bottom: 12px; }
-  .sandbox-shell .brand { grid-column: 1 / -1; border: 0; padding: 0; }
-  .sandbox-shell .brand span { display: none; }
-  .sandbox-shell .basalt-mark { width: 24px; height: 24px; }
-  .sandbox-shell :is(.environment-picker, .workspace-picker) { display: grid; gap: 4px; padding: 0; font-size: 11px; justify-content: stretch; }
-  .sandbox-shell :is(.environment-picker, .workspace-picker) select { width: 100%; padding-inline: 5px; min-height: 44px; font-size: 13px; background: var(--field); }
   .sandbox-main .page-header { align-items: flex-start; flex-direction: row; }
   .sandbox-workstation .panel { padding: 14px; }
   .sandbox-control-actions { gap: 6px; }

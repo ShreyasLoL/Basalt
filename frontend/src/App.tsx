@@ -20,12 +20,28 @@ const ChronosLab = lazy(() => import("./chronos/ChronosLab")
 const AxiomLab = lazy(() => import("./AxiomLab").then(module => ({ default: module.AxiomLab }))
   .catch(() => ({ default: () => <p role="alert">Research files unavailable. Reconnect to the local server and reload.</p> })));
 
-const iconPaths: Partial<Record<WorkspaceName, string>> = {
+const iconPaths: Record<WorkspaceName, string> = {
   "Economy Sandbox": "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   "Sandbox Companies": "M3 21h18M5 21V4h9v17m0-13h5v13M9 8h1m-1 4h1m-1 4h1",
   "Sandbox Exchange": "M3 7h18l-4-4M21 17H3l4 4",
   "Sandbox Ownership": "M12 3v9h9a9 9 0 1 1-9-9Zm4 0v5h5a8 8 0 0 0-5-5Z",
   "Sandbox Events": "M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M7 15h3",
+  Overview: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  "Market Watch": "M3 6h3m4 0h11M3 12h3m4 0h11M3 18h3m4 0h11",
+  "Instrument Workstation": "M4 4h16v16H4zM4 10h16m-6 0v10",
+  Charts: "M4 20V4m0 16h17M7 14l4-5 4 3 5-7",
+  "Order Book": "M3 4h7v16H3zM14 4h7v16h-7zM3 9h7m4 6h7",
+  "Paper Trading": "M3 7h18l-4-4M21 17H3l4 4",
+  Orders: "M6 3h12v18H6zM9 8h6m-6 4h6m-6 4h3",
+  Executions: "M20 11a8 8 0 1 1-6-7M9 10l3 3 9-9",
+  "Portfolio & Risk": "M3 7h18v13H3zM8 7V4h8v3M3 12h18m-9-1v3",
+  "Strategy Lab": "M9 3h6m-5 0v7L4 20h16l-6-10V3M8 14h8",
+  Backtesting: "M4 10a8 8 0 1 1 0 5M4 4v6h6m2-3v6l4 2",
+  "Market Replay": "M3 5v14M20 5 8 12l12 7z",
+  Analytics: "M4 20v-7h3v7zm7 0V4h3v16zm7 0V9h3v11z",
+  Benchmarks: "M4 18a9 9 0 1 1 16 0H4zm8-4 5-6",
+  "Economic Research": "M3 8l9-5 9 5H3zm3 3v6m6-6v6m6-6v6M3 20h18",
+  Chronos: "M20 13a8 8 0 1 1-16 0 8 8 0 1 1 16 0zM12 13l4-4M10 2h4m-2 0v3",
   "Data Sources": "M4 6a8 3 0 1 0 16 0a8 3 0 1 0-16 0M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
   "System Monitor": "M2 12h5l3-8 4 16 3-8h5",
   "Settings": "M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zm6 10h4v4h-4z",
@@ -36,10 +52,8 @@ function workspaceLabel(name: WorkspaceName) {
 }
 
 function WorkspaceIcon({ name }: { name: WorkspaceName }) {
-  const path = iconPaths[name];
-  return path ? <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
-    : <span className="nav-indicator" />;
+  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={iconPaths[name]} /></svg>;
 }
 
 export default function App() {
@@ -174,15 +188,11 @@ function AppContent() {
       : health?.state === "OK" ? "Local service online" : "Service health · " + (health?.state ?? "UNKNOWN");
 
   return (
-    <div className={environment === "Economy Sandbox" ? "app-shell sandbox-shell" : "app-shell"}>
+    <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to workspace content</a>
       <aside className="sidebar">
         <div className="brand">
-          <svg className="basalt-mark" viewBox="0 0 36 36" aria-hidden="true">
-            <path fill="#95e2bf" d="m18 2 16 8-16 8-16-8z" />
-            <path fill="#52b593" d="m2 14 16 8 16-8v6l-16 8-16-8z" />
-            <path fill="#32816f" d="m2 24 16 8 16-8v4l-16 8-16-8z" />
-          </svg>
+          <img className="basalt-mark" src={new URL("./basalt.svg", import.meta.url).href} alt="" />
           <div><strong>BASALT</strong><span>RESEARCH WORKSTATION</span></div>
         </div>
         <label className="environment-picker">Operating environment
@@ -212,7 +222,7 @@ function AppContent() {
                   onClick={() => setWorkspace(item)}
                   aria-current={workspace === item ? "page" : undefined}
                 >
-                  {environment === "Economy Sandbox" ? <WorkspaceIcon name={item} /> : <span className="nav-indicator" />}
+                  <WorkspaceIcon name={item} />
                   {workspaceLabel(item)}
                 </button>
               ))}
@@ -229,9 +239,9 @@ function AppContent() {
 
       <main className={environment === "Economy Sandbox" ? "main-shell sandbox-main" : "main-shell"}>
         {environment !== "Economy Sandbox" && <header className="topbar">
-          <div className="breadcrumb"><span className="session-indicator" aria-hidden="true" /><strong>Local session</strong><i>/</i><span>{environment}</span></div>
+          <div className="breadcrumb"><span className="session-indicator" aria-hidden="true" /><strong>{environment === "Real Markets" ? "Paper only" : "Local research"}</strong><i>/</i><span>{environment}</span></div>
           <div className="topbar-actions">
-            <div className="feed-indicator"><StatusDot state={quality} /><span>{sourceLabel(primarySource)}</span><QualityBadge quality={quality} /></div>
+            {environment === "Real Markets" && <div className="feed-indicator"><StatusDot state={quality} /><span>{sourceLabel(primarySource)}</span><QualityBadge quality={quality} /></div>}
             <button className="icon-button" onClick={() => void refresh({ forceV1Probe: true })} aria-label="Refresh market and system state" title="Refresh">↻</button>
           </div>
         </header>}
@@ -239,8 +249,6 @@ function AppContent() {
         {environment === "Economy Sandbox" && <><SandboxWorldSelector /><SandboxControlBar key={sandboxKey} diagnostics={workspace === "System Monitor"} /></>}
 
         {environment === "Economy Sandbox" && isSystemWorkspace(workspace) && <p className="environment-note">{workspace === "System Monitor" ? "Gateway telemetry below describes the local service." : "System diagnostics describe the local gateway, separate from the active Sandbox world."}</p>}
-        {environment === "Real Markets" && <p className="environment-note">Legacy and paper-market interfaces; external provider availability is shown in Data Sources.</p>}
-        {environment === "Research Laboratory" && workspace !== "Chronos" && <p className="environment-note">Sandbox research uses explicitly selected synthetic world data. Other research gateway capabilities may be unavailable.</p>}
 
         {isSandboxWorkspace(workspace) ? null : error ? (
           <div className="connection-banner" role="alert">
