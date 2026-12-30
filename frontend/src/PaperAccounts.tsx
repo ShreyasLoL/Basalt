@@ -35,11 +35,11 @@ export const PaperTrading = memo(function PaperTrading({
   }
   return (
     <>
-      <PageHeader title="Paper Trading" subtitle="Every order and fill in this workspace is simulated; no broker order path is present." />
+      <PageHeader title="Paper Trading" subtitle="Orders and fills are simulated. No orders go to a broker." />
       <div className="paper-grid">
         <OrderTicket key={mode + ":" + book?.instrumentId} mode={mode} instrumentId={book?.instrumentId ?? null} onMessage={onMessage} />
         {mode === "legacy" ? <section className="panel">
-          <div className="section-heading"><div><div className="eyebrow">SIMULATION CONTROLS</div><h2>Internal CLOB session</h2></div><span className="sim-tag">PAPER ONLY</span></div>
+          <div className="section-heading"><h2>Simulated order book</h2><span className="sim-tag">PAPER ONLY</span></div>
           <p className="body-copy">The live market-data gateway and paper account ledger are separate from this compatibility CLOB.</p>
           <div className="button-row">
             <button className="subtle-button" disabled={busy || mode !== "legacy"} onClick={() => void reset(true)}>Seed demo book</button>
@@ -57,11 +57,11 @@ export const PaperTrading = memo(function PaperTrading({
         </section>}
       </div>
       <section className="panel">
-        <div className="section-heading"><div><div className="eyebrow">OPEN ORDERS</div><h2>Working order blotter</h2></div><span className="quiet-label">FIFO sequence is preserved by the C++ engine</span></div>
+        <div className="section-heading"><h2>Working orders</h2><span className="quiet-label">First in, first out at each price</span></div>
         {book ? <ActiveOrders orders={book.restingOrders} unit={book.priceUnit} mode={mode} onMessage={onMessage} /> : <p className="table-empty">Working orders require a book snapshot.</p>}
       </section>
       <section className="panel">
-        <div className="section-heading"><div><div className="eyebrow">EXECUTION BLOTTER</div><h2>Paper fills</h2></div></div>
+        <div className="section-heading"><h2>Paper fills</h2></div>
         <TradeTable trades={trades} unit={book?.priceUnit ?? "TICKS"} />
       </section>
     </>
@@ -141,7 +141,7 @@ export const PortfolioRisk = memo(function PortfolioRisk({
   }
   return (
     <>
-      <PageHeader title="Portfolio & Risk" subtitle="Account state uses ledger postings and conservative bid/ask marks." action={readOnly
+      <PageHeader title="Portfolio & Risk" subtitle="Balances come from the ledger. Open positions use conservative bid and ask prices." action={readOnly
         ? <span className="quiet-label">Read-only paper account</span>
         : <button className="danger-button primary-button" onClick={() => void killSwitch()} disabled={busy || mode !== "v1" || risk?.killSwitch === true}>{risk?.killSwitch ? "Kill switch latched" : "Emergency kill switch"}</button>} />
       {risk?.killSwitch && <div className="inline-notice" role="status">The paper kill switch is latched. New simulated orders are blocked.</div>}
@@ -155,7 +155,7 @@ export const PortfolioRisk = memo(function PortfolioRisk({
       </MetricBand>
       <div className="bento">
         <section className="panel">
-          <div className="section-heading"><div><div className="eyebrow">POSITIONS</div><h2>Position ledger</h2></div>{portfolio && <span className="quiet-label">Fees paid · {formatMoney(portfolio.feesMicro)}</span>}</div>
+          <div className="section-heading"><h2>Positions</h2>{portfolio && <span className="quiet-label">Fees paid · {formatMoney(portfolio.feesMicro)}</span>}</div>
           {portfolio?.positions.length ? (
             <div className="table-scroll" role="region" aria-label="Positions" tabIndex={0}><table><thead><tr><th>Instrument</th><th>Qty</th><th>Average cost</th><th>Mark</th><th>Mark source</th></tr></thead><tbody>
               {portfolio.positions.map((position) => <tr key={position.instrumentId}><td>{position.instrumentId}</td><td className="mono">{formatNumber(position.quantity)}</td><td>{formatMoney(position.averageCostMicro)}</td><td>{formatMoney(position.markMicro)}</td><td>{position.markSource || "—"}</td></tr>)}
@@ -163,7 +163,7 @@ export const PortfolioRisk = memo(function PortfolioRisk({
           ) : <EmptyState title={portfolio ? "No open positions" : "No position snapshot"} detail={portfolio ? "The account ledger reports no open exposure." : "Positions appear when the ledger is available."} />}
         </section>
         <section className="panel">
-          <div className="section-heading"><div><div className="eyebrow">RISK GATES</div><h2>Limit utilization</h2></div><span className={risk?.killSwitch ? "quality-badge stale" : risk?.killSwitch === false ? "quality-badge ok" : "quality-badge"}>{risk?.killSwitch ? "KILL SWITCH ON" : risk?.killSwitch === false ? "KILL SWITCH OFF" : "STATUS UNKNOWN"}</span></div>
+          <div className="section-heading"><h2>Limit utilization</h2><span className={risk?.killSwitch ? "quality-badge stale" : risk?.killSwitch === false ? "quality-badge ok" : "quality-badge"}>{risk?.killSwitch ? "KILL SWITCH ON" : risk?.killSwitch === false ? "KILL SWITCH OFF" : "STATUS UNKNOWN"}</span></div>
           {risk?.limits.length ? <div className="limit-list">{risk.limits.map((limit) => <div className="limit-row" key={limit.name}><div><strong>{limit.name}</strong><span>{limit.unit === "micro-INR" ? formatMoney(limit.used) : formatMeasurement(limit.used)} / {limit.unit === "micro-INR" ? formatMoney(limit.limit) : formatMeasurement(limit.limit) + " " + limit.unit}</span></div>{limit.used !== null && limit.limit !== null && limit.limit > 0 && <div className="limit-track"><span style={{ width: Math.min(100, Math.max(0, limit.used / limit.limit * 100)) + "%" }} /></div>}</div>)}</div> : <EmptyState title="Risk limits unavailable" detail="No utilization values are presented until the risk service responds." />}
         </section>
       </div>

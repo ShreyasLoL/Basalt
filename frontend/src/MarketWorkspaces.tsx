@@ -46,11 +46,11 @@ export const Overview = memo(function Overview({
   const latestEvents = useMemo(() => [...activity].sort((a, b) => b.eventSeq - a.eventSeq).slice(0, 4), [activity]);
   return (
     <>
-      <PageHeader title="Overview" subtitle="Local market state, paper activity, and system health in one view." />
+      <PageHeader title="Overview" subtitle="Check the latest quote, then open Market Watch to switch instruments." />
       <div className="bento">
         <section className="panel quote-hero">
           <div className="section-heading">
-            <div><div className="eyebrow">MARKET WATCH</div><h2>{row?.symbol ?? "No active instrument"}</h2></div>
+            <div><h2>{row?.symbol ?? "No active instrument"}</h2></div>
             {row && <QualityBadge quality={row.quality} />}
           </div>
           {row ? (
@@ -62,13 +62,13 @@ export const Overview = memo(function Overview({
             </div>
           ) : mode === "connecting" ? <LoadingState label="Loading market snapshot…" /> : <EmptyState title="No quote available" detail={mode === "disconnected" ? "Reconnect to the local market service." : "The market watch returned no instruments."} />}
           <div className="button-row">
-            <button className="text-button" onClick={() => onNavigate("Market Watch")}>Open Market Watch →</button>
+            <button className="primary-button" onClick={() => onNavigate("Market Watch")}>Open Market Watch →</button>
             <button className="text-button" onClick={() => onNavigate("Order Book")}>Inspect depth →</button>
             {mode === "v1" && row && <button className="text-button" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? "Hide history" : "Show price history"}</button>}
           </div>
         </section>
         <section className="panel">
-          <div className="section-heading"><div><div className="eyebrow">SYSTEM</div><h2>Service status</h2></div><StatusDot state={health?.state ?? "UNKNOWN"} /></div>
+          <div className="section-heading"><h2>Service status</h2><StatusDot state={health?.state ?? "UNKNOWN"} /></div>
           <div className="health-copy">
             <strong>{health?.state ?? "UNKNOWN"}</strong>
             <span>{health?.message ?? "Waiting for the local service."}</span>
@@ -80,20 +80,20 @@ export const Overview = memo(function Overview({
           <button className="text-button" onClick={() => onNavigate("System Monitor")}>Inspect system →</button>
         </section>
       </div>
-      {book && (book.bids.length > 0 || book.asks.length > 0) && <details className="panel overview-depth" onToggle={event => setShowDepth(event.currentTarget.open)}>
-        <summary>Liquidity preview · first three levels per side</summary>
-        {showDepth && previewBook && <BookDepth book={previewBook} />}
-      </details>}
-      {showHistory && mode === "v1" && row && <ChartPanel instrumentId={row.instrumentId} mode={mode} />}
       <MetricBand label="Market snapshot">
         <Metric label="Best bid" value={row?.bidPrice == null ? "—" : formatPrice(row.bidPrice, row.priceUnit)} tone="positive" detail={quoteOrigin} />
         <Metric label="Best ask" value={row?.askPrice == null ? "—" : formatPrice(row.askPrice, row.priceUnit)} tone="negative" detail={quoteOrigin} />
         <Metric label="Spread" value={row?.spread == null ? "—" : formatPrice(row.spread, row.priceUnit)} detail={row?.priceUnit === "TICKS" ? "Price ticks" : "Quoted price difference"} />
         <Metric label="Recent executions" value={book ? formatNumber(trades.length) : "—"} detail={mode === "disconnected" ? "Last recorded history" : "Bounded recent history"} />
       </MetricBand>
+      {book && (book.bids.length > 0 || book.asks.length > 0) && <details className="panel overview-depth" onToggle={event => setShowDepth(event.currentTarget.open)}>
+        <summary>Liquidity preview · first three levels per side</summary>
+        {showDepth && previewBook && <BookDepth book={previewBook} />}
+      </details>}
+      {showHistory && mode === "v1" && row && <ChartPanel instrumentId={row.instrumentId} mode={mode} />}
       <section className="panel">
         <div className="section-heading">
-          <div><div className="eyebrow">RECENT PAPER EXECUTIONS</div><h2>Time and sales</h2></div>
+          <h2>Recent paper executions</h2>
           <button className="text-button" onClick={() => onNavigate("Executions")}>All executions →</button>
         </div>
         <TradeTable trades={recentTrades} unit={book?.priceUnit ?? "TICKS"} />
@@ -142,7 +142,7 @@ export const MarketWatchWorkspace = memo(function MarketWatchWorkspace({
 
   return (
     <>
-      <PageHeader title="Market Watch" subtitle="Instrument quotes with source, quality and event freshness." />
+      <PageHeader title="Market Watch" subtitle="Select an instrument to inspect its chart and order book." />
       <MarketWatch
         filter={filter} onFilter={onFilter}
         rows={filteredRows}
@@ -178,7 +178,7 @@ export const InstrumentWorkstation = memo(function InstrumentWorkstation({
         <div className="stack">
           <ChartPanel instrumentId={selectedInstrumentId} mode={mode} />
           <section className="panel">
-            <div className="section-heading"><div><div className="eyebrow">TIME AND SALES</div><h2>Recent executions</h2></div></div>
+            <div className="section-heading"><h2>Recent executions</h2></div>
             <TradeTable trades={recentTrades} unit={book?.priceUnit ?? "TICKS"} />
           </section>
         </div>
@@ -201,11 +201,12 @@ export const OrdersScreen = memo(function OrdersScreen({
   const mode = useWorkstation((state) => state.mode);
   return (
     <>
-      <PageHeader title="Order Book" subtitle="External observed liquidity and internal simulated liquidity are kept separate." />
-      <p className="body-copy">{mode === "legacy" ? "Depth and queue sizes come from the internal simulation book." : "Best prices come from the instrument snapshot. Depth appears when the gateway supplies price levels."}</p>
+      <PageHeader title="Order Book" subtitle={mode === "legacy"
+        ? "Depth and queue sizes come from the internal simulation book."
+        : "Bid and ask prices come from the selected instrument. The queue below shows simulated orders only."} />
       <div className="large-book"><BookDepth book={book} /></div>
       <section className="panel">
-        <div className="section-heading"><div><div className="eyebrow">INTERNAL CLOB</div><h2>Active resting queue</h2></div><span className="quiet-label">{book ? formatNumber(book.restingOrders.length) + " resting orders" : "Awaiting snapshot"}</span></div>
+        <div className="section-heading"><h2>Resting orders</h2><span className="quiet-label">{book ? formatNumber(book.restingOrders.length) + " resting orders" : "Awaiting snapshot"}</span></div>
         {book ? <ActiveOrders orders={book.restingOrders} unit={book.priceUnit} mode={mode} onMessage={onMessage} /> : <p className="table-empty">Working orders require a book snapshot.</p>}
       </section>
     </>

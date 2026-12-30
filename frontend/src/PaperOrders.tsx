@@ -105,14 +105,14 @@ export const OrderTicket = memo(function OrderTicket({
   if (readOnly) return (
     <section className="panel order-ticket">
       <h2>Read-only paper account</h2>
-      <p className="body-copy">This gateway provides market and account snapshots. To place simulated orders, open Sandbox Exchange in the Economy Sandbox. It has a separate book and balances.</p>
+      <p className="body-copy">This account shows market and balance snapshots. Place simulated orders in Economy Sandbox → Exchange, which has its own book and balances.</p>
     </section>
   );
 
   return (
     <section className="panel order-ticket">
       <div className="section-heading">
-        <div><div className="eyebrow">PAPER ORDER</div><h2>Order ticket</h2></div>
+        <h2>Order ticket</h2>
         <span className="sim-tag">SIMULATION ONLY</span>
       </div>
       {mode === "legacy" && <div className="inline-notice">Legacy gateway active · LIMIT and MARKET only · price entered in integer ticks</div>}
@@ -182,7 +182,7 @@ export const ActiveOrders = memo(function ActiveOrders({
   const [query, setQuery] = useState("");
   const filtered = useMemo(() => orders.filter(order => String(order.id).includes(query.trim())), [orders, query]);
   if (orders.length === 0) {
-    return <EmptyState title="No open paper orders" detail="Working internal CLOB orders appear with their FIFO sequence and cancel control." />;
+    return <EmptyState title="No open paper orders" detail="Working orders appear here in queue order." />;
   }
   return (
     <>
