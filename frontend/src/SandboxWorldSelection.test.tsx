@@ -35,6 +35,41 @@ it("does not invalidate a current selection for an older instance's delayed resp
   expect(screen.getByText(`Selected: ${id}`)).toBeInTheDocument();
 });
 
+it("creates the Emerald Exchange with balanced issuance and a separate manual account", async () => {
+  let created = false;
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      created = true;
+      return Response.json({ world_id: id, world_route_id: id, instance_id: instance, durable: false, revision: 0 });
+    }
+    return Response.json({ ...registry(created ? [defaultWorld, otherWorld] : [defaultWorld]), genesis_import_supported: true });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SandboxWorldProvider><SandboxWorldSelector /><Current /></SandboxWorldProvider>);
+  fireEvent.click(await screen.findByText("Create a world"));
+  expect(screen.getByLabelText("Configuration")).toHaveValue("EMERALD");
+  fireEvent.change(screen.getByLabelText("World name"), { target: { value: "test" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create volatile world" }));
+  expect(await screen.findByText(`Selected: ${id}`)).toBeInTheDocument();
+  const post = fetcher.mock.calls.find(([, init]) => init?.method === "POST");
+  const { genesis, name } = JSON.parse(String(post?.[1]?.body));
+  expect(name).toBe("test");
+  expect(genesis).toMatchObject({ currency: "EMERALD", currency_decimals: 0, asset_symbol: "DIAMOND", issued_assets: 512 });
+  const [rare] = genesis.additional_instruments;
+  expect(rare).toMatchObject({ symbol: "NETHERITE", issued_assets: 64 });
+  const sum = (rows: number[][], column: number) => rows.reduce((n, row) => n + row[column], 0);
+  expect(sum(genesis.allocations, 1)).toBe(genesis.issued_cash);
+  expect(sum(genesis.allocations, 2)).toBe(genesis.issued_assets);
+  expect(sum(rare.allocations, 1)).toBe(rare.issued_assets);
+  expect(genesis.allocations[0]).toEqual([1, 1024, 32]);
+  expect(rare.allocations[0]).toEqual([1, 4]);
+  expect(genesis.participants).toHaveLength(8);
+  for (const [participant, , , reference, , , instrument] of genesis.participants) {
+    expect(participant).not.toBe(1);
+    expect(reference).toBe(instrument === genesis.instrument_id ? 8 : 64);
+  }
+});
+
 it("creates and selects a separately allocated volatile world", async () => {
   let worlds = [defaultWorld];
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {

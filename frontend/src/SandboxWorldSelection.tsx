@@ -4,6 +4,8 @@ import { toHex } from "./hex";
 import { fetchSandbox } from "./sandboxApi";
 import { SANDBOX_INSTANCE_CHANGED } from "./sandboxSignals";
 import { parseWorldRegistry, type Registry } from "./sandboxWorldRegistry";
+import emeraldGenesis from "./emerald-genesis.json";
+import { EmeraldPreview, ResourceIcon, worldLabel } from "./SandboxResources";
 
 type SandboxTarget = { worldId: string; routeId: string; instanceId: string };
 type Selection = { target: SandboxTarget | null; select: (target: SandboxTarget | null) => void };
@@ -39,7 +41,8 @@ export function SandboxWorldSelector() {
   const [restoreError, setRestoreError] = useState("");
   const [deletionError, setDeletionError] = useState("");
   const [storage, setStorage] = useState<"VOLATILE" | "DURABLE">("VOLATILE");
-  const [creationMode, setCreationMode] = useState<"SIMPLE" | "GENESIS" | "SCENARIO">("SIMPLE");
+  const [creationMode, setCreationMode] = useState<"SIMPLE" | "GENESIS" | "SCENARIO" | "EMERALD">("EMERALD");
+  const createPanel = useRef<HTMLDetailsElement>(null);
   const [scenario, setScenario] = useState("normal");
   const [scenarioSeed, setScenarioSeed] = useState("42");
   const [warmup, setWarmup] = useState("20");
@@ -81,7 +84,7 @@ export function SandboxWorldSelector() {
       instance.current = result.instance_id;
       setRegistry(result); setError("");
       if (!result.durable_world_creation_supported) setStorage("VOLATILE");
-      if (!result.genesis_import_supported) setCreationMode(previous => previous === "GENESIS" ? "SIMPLE" : previous);
+      if (!result.genesis_import_supported) setCreationMode(previous => previous === "GENESIS" || previous === "EMERALD" ? "SIMPLE" : previous);
       if (!result.scenario_presets?.length) setCreationMode(previous => previous === "SCENARIO" ? "SIMPLE" : previous);
       if (result.scenario_presets?.length) setScenario(previous => result.scenario_presets!.includes(previous) ? previous : result.scenario_presets![0]);
       const selected = currentTarget.current;
@@ -176,6 +179,7 @@ export function SandboxWorldSelector() {
       // These validated decimal tokens may exceed JavaScript's exact number range.
       // Embed them directly so issuance and allocations arrive at the server unchanged.
       let body = `{"storage":${JSON.stringify(storage)},"genesis":{"version":1,"world_id":${JSON.stringify(worldId)},"seed":42,"start_time_ns":1,"currency":${JSON.stringify(currency)},"currency_decimals":2,"issued_cash":${cash},"instrument_id":1,"asset_symbol":${JSON.stringify(symbol)},"tick_size":${tick},"issued_assets":${assets},"allocations":[[1,${cash},0],[2,0,${assets}]]}}`;
+      if (creationMode === "EMERALD") body = JSON.stringify({ storage, name: suffix, genesis: emeraldGenesis });
       if (creationMode === "SCENARIO") body = JSON.stringify({ storage, name: suffix, scenario, ...(registry.scenario_seed_supported ? { seed: scenarioSeed } : {}), ...(registry.scenario_warmup_supported ? { warmup_steps: Number(warmup) } : {}) });
       if (creationMode === "GENESIS" && genesisFile) {
         if (genesisFile.size <= 60_000) {
@@ -226,6 +230,10 @@ export function SandboxWorldSelector() {
       currentTarget.current = selected;
       select(selected);
       setSuffix("");
+      if (createPanel.current) {
+        createPanel.current.open = false;
+        createPanel.current.querySelector("summary")?.focus();
+      }
       void refresh();
     } catch (cause) {
       if (request === actionSequence.current) {
@@ -240,6 +248,7 @@ export function SandboxWorldSelector() {
       if (request === actionSequence.current) { actionBusyRef.current = false; uploadController.current = null; setUploading(false); setAction(null); setUploadProgress(""); }
     }
   }
+  const choices = registry?.worlds.filter(item => !item.default) ?? [];
   return <section className="sandbox-world-selector" aria-label="Sandbox world selection">
     {registry ? <>
       {registry.world_registry_uncertain && <p role="alert">Durable world registry changes are unavailable until the server is restarted.</p>}
@@ -247,16 +256,33 @@ export function SandboxWorldSelector() {
         const entry = registry.worlds.find(item => item.world_route_id === event.target.value);
         setDeletionError("");
         select(!entry || entry.default ? null : { worldId: entry.world_id, routeId: entry.world_route_id, instanceId: registry.instance_id });
-      }}><option value="">Default world</option>{registry.worlds.filter(item => !item.default).map(item => <option key={item.world_route_id} value={item.world_route_id}>{item.world_id} · {item.durable ? "checkpoint-backed" : "volatile"}</option>)}</select></label>{" "}
-      <button className="subtle-button" disabled={action !== null} onClick={() => void refresh()}>Refresh worlds</button>
+      }}>
+        <option value="">Default world</option>
+        {choices.map(item => {
+          const label = worldLabel(item.world_id);
+          const storageLabel = item.durable ? "checkpoint-backed" : "volatile";
+          const duplicate = choices.some(other => other !== item && other.durable === item.durable && worldLabel(other.world_id) === label);
+          return <option key={item.world_route_id} value={item.world_route_id} title={item.world_id}
+            aria-label={`${label} · ${storageLabel} · ${item.world_id}`}>
+            {duplicate ? item.world_id : label} · {storageLabel}
+          </option>;
+        })}
+      </select></label>
+      <button className="world-refresh" aria-label="Refresh worlds" title="Refresh worlds" disabled={action !== null} onClick={() => void refresh()}>↻</button>
       {target && registry.worlds.some(item => item.world_route_id === target.routeId && !item.default) && (confirmDelete ? <span>{registry.worlds.some(item => item.world_route_id === target.routeId && item.durable) ? `Archive ${target.worldId}? Its checkpoint remains on disk.` : `Remove ${target.worldId} and its simulated state?`} <button className="subtle-button" disabled={deleting} onClick={() => void removeWorld()}>{deleting ? "Removing…" : "Confirm removal"}</button>{" "}<button className="subtle-button" disabled={deleting} onClick={() => setConfirmDelete(false)}>Keep world</button></span> : <button className="subtle-button" disabled={action !== null} onClick={() => setConfirmDelete(true)}>Remove selected world</button>)}
       {deletionError && <p role="alert">{deletionError}</p>}
-      <details><summary>Create a world</summary><p>Volatile worlds disappear when the server stops.</p>
+      <details ref={createPanel}><summary>{registry.genesis_import_supported && <ResourceIcon symbol="EMERALD" />}Create a world</summary><p>Volatile worlds disappear when the server stops.</p>
         <form className="ticket-form sandbox-ticket" onSubmit={event => void create(event)}>
           {registry.durable_world_creation_supported && <label>Storage<select disabled={action !== null} value={storage} onChange={event => setStorage(event.target.value === "DURABLE" ? "DURABLE" : "VOLATILE")}><option value="VOLATILE">Volatile</option><option value="DURABLE">Checkpoint-backed</option></select></label>}
           <label>World name<input disabled={action !== null} value={suffix} onChange={event => setSuffix(event.target.value)} maxLength={32} required /></label>
-          {(registry.genesis_import_supported || !!registry.scenario_presets?.length) && <label>Configuration<select disabled={action !== null} value={creationMode} onChange={event => setCreationMode(event.target.value === "GENESIS" ? "GENESIS" : event.target.value === "SCENARIO" ? "SCENARIO" : "SIMPLE")}><option value="SIMPLE">Two-participant economy</option>{registry.genesis_import_supported && <option value="GENESIS">Genesis JSON file</option>}{!!registry.scenario_presets?.length && <option value="SCENARIO">Scenario preset</option>}</select></label>}
-          {creationMode === "GENESIS" ? <><label>Genesis JSON<input disabled={action !== null} type="file" accept="application/json,.json" onChange={event => setGenesisFile(event.target.files?.[0] ?? null)} required /></label><p>The selected name becomes the new world ID. All other configuration comes from the file.</p></> : <>
+          {(registry.genesis_import_supported || !!registry.scenario_presets?.length) && <label>Configuration
+            <select disabled={action !== null} value={creationMode} onChange={event => setCreationMode(event.target.value as typeof creationMode)}>
+              {registry.genesis_import_supported && <option value="EMERALD">Emerald Exchange</option>}
+              <option value="SIMPLE">Two-participant economy</option>
+              {registry.genesis_import_supported && <option value="GENESIS">Genesis JSON file</option>}
+              {!!registry.scenario_presets?.length && <option value="SCENARIO">Scenario preset</option>}
+            </select></label>}
+          {creationMode === "EMERALD" ? <EmeraldPreview /> : creationMode === "GENESIS" ? <><label>Genesis JSON<input disabled={action !== null} type="file" accept="application/json,.json" onChange={event => setGenesisFile(event.target.files?.[0] ?? null)} required /></label><p>The selected name becomes the new world ID. All other configuration comes from the file.</p></> : <>
           {creationMode === "SCENARIO" ? <><label>Scenario<select disabled={action !== null} value={scenario} onChange={event => setScenario(event.target.value)}>{registry.scenario_presets?.map(name => <option key={name} value={name}>{name.replaceAll("-", " ")}</option>)}</select></label>{registry.scenario_seed_supported && <label>Scenario seed<input disabled={action !== null} inputMode="numeric" value={scenarioSeed} onChange={event => setScenarioSeed(event.target.value)} maxLength={20} required /></label>}{registry.scenario_warmup_supported && <label>Warm-up steps<input disabled={action !== null} inputMode="numeric" value={warmup} onChange={event => setWarmup(event.target.value)} maxLength={3} required /></label>}<p>Each warm-up step advances one virtual second using participant orders. Choose 0 to start before any activity.</p></> : <>
           <p>Participant 1 receives the cash and participant 2 receives the asset.</p>
           <label>Currency symbol<input value={currency} onChange={event => setCurrency(event.target.value)} maxLength={12} required /></label>
