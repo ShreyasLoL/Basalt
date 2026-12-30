@@ -11,6 +11,16 @@ It combines a deterministic exchange simulator with a growing research infrastru
 
 New to the code? [Trace a partial fill from the screen to settlement](docs/handbook/07-SOURCE-MAP.md) and see which parts of the application share state.
 
+## Try the Emerald Exchange
+
+In **Economy Sandbox → Create a world**, enter a name and choose **Emerald Exchange**. Create a volatile world for a temporary session, then press **Play**. The original world remains available in the world picker.
+
+Eight simulated traders use starting references of **8 Emeralds per Diamond** and **64 per Netherite**. The world contains 512 Diamonds and 64 Netherite, so both supplies start at the same reference value. Orders determine actual prices. One Emerald is the smallest payment.
+
+Participant 1 starts with 1,024 Emeralds, 32 Diamonds and 4 Netherite. To try a trade, pause once a market has an ask, choose **View**, enter an unused order ID, use the best ask and set quantity to 1. Submit a buy limit order, then check **Overview** for the updated holdings.
+
+The [world configuration](frontend/src/emerald-genesis.json) also works with the server's `--sandbox-genesis` option.
+
 ## Project Nexus
 
 The **Nexus market laboratory** is part of **Research Laboratory → Chronos**. Run a race, branch it before settlement and follow the first different event back to the original order. Inspect the complete ownership ledger, reopen verified comparisons or compare strategies across matched seeds.
