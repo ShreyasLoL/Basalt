@@ -5991,13 +5991,13 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/ws/-/ws-8.23.2.tgz"
+          "url": "https://registry.npmjs.org/ws/-/ws-8.23.4.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "93c65cec7b2aa513876caa501ca2ebc219b10a3b508e29d068cd3ef4a4e632fc25fa42af2ca4b70d95af25870155c7356d15f4968f53d33815c2699c950f55ee"
+          "content": "7c2bc15bde74b023d0771b7d867c4cbc135f12ea155feca85f8ec07c557596b3641f65156b9d5e93d338e0c6cd62a27cc8be9a901dc935dcd26068de0efdc333"
         }
       ],
       "name": "ws",
@@ -6007,9 +6007,9 @@
           "value": "node_modules/ws"
         }
       ],
-      "purl": "pkg:npm/ws@8.23.2",
+      "purl": "pkg:npm/ws@8.23.4",
       "type": "library",
-      "version": "8.23.2"
+      "version": "8.23.4"
     },
     {
       "bom-ref": "urn:basalt:npm:node_modules%2Fxml-name-validator",
@@ -7552,7 +7552,7 @@
       "version": "1.0.0"
     }
   },
-  "serialNumber": "urn:uuid:e25d9197-5738-5329-aa3d-8f06e4132ea4",
+  "serialNumber": "urn:uuid:7f7f5ecd-433f-5153-b0a5-cf720b2897ab",
   "specVersion": "1.5",
   "version": 1
 }
